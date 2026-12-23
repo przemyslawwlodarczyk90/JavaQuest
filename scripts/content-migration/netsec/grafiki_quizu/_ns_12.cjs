@@ -188,4 +188,106 @@ module.exports = {
       rows: [{ name: 'DatagramSocket', desc: 'czeka', tag: 'blokuje', tone: 'host' }, { name: 'DatagramChannel', desc: 'receive()', tag: 'null', tone: 'ok' }, { name: 'SocketChannel', desc: 'read()', tag: '0 albo −1', tone: 'net' }],
       note: 'Czytaj w pętli, aż zobaczysz null.' }] },
   ],
+  '03': [
+    { plik: 'flip', pytania: [1, 2, 3, 61, 64], svg: ['warstwy', {
+      title: 'Bufor na 16 bajtów, dane DATA',
+      alt: 'Co wyśle write()?',
+      rows: [{ name: 'bez flip()', desc: 'pos=4 lim=16', tag: '12 zer', tone: 'no' }, { name: 'po flip()', desc: 'pos=0 lim=4', tag: 'DATA', tone: 'ok' }, { name: 'po clear()', desc: 'pos=0 lim=16', tag: 'DATA i 12 zer', tone: 'host' }],
+      note: 'write() bierze bajty od pos do lim.' }] },
+    { plik: 'compact', pytania: [62, 63, 81, 82, 90], svg: ['przeplyw', {
+      title: 'Co zostaje po odczycie?',
+      alt: 'HELLO, odczytano HE.',
+      steps: [{ code: 'przed', lines: ['HELLO', 'pos=2 lim=5'], tone: 'net' }, { code: 'compact()', lines: ['LLO na początku', 'pos=3 lim=16'], tone: 'ok' }, { code: 'put(!)', lines: ['LLO!', 'pos=4'], tone: 'ok' }, { code: 'flip()', lines: ['do odczytu', 'LLO!'], tone: 'ok' }],
+      note: 'clear() zgubiłby LLO.' }] },
+    { plik: 'opwrite', pytania: [4, 5, 6, 68, 83, 84], svg: ['warstwy', {
+      title: 'Kiedy prosić o OP_WRITE?',
+      alt: 'Co robi select().',
+      rows: [{ name: 'zawsze', desc: 'miejsce jest prawie zawsze', tag: 'CPU 100%', tone: 'no' }, { name: 'gdy coś zostało', desc: 'budzi, gdy zwolni się miejsce', tag: 'dobrze', tone: 'ok' }, { name: 'nic nie zostało', desc: 'śpi', tag: 'CPU 0%', tone: 'ok' }],
+      note: 'Po wysłaniu reszty zrezygnuj z OP_WRITE.' }] },
+    { plik: 'remove', pytania: [7, 8, 9, 69], svg: ['warstwy', {
+      title: 'Kto czyści gotowe klucze?',
+      alt: 'Drugi obrót pętli.',
+      rows: [{ name: 'bez remove()', desc: 'stary klucz nadal tam jest', tag: 'read = 0', tone: 'no' }, { name: 'z remove()', desc: 'tylko nowe zdarzenia', tag: 'dobrze', tone: 'ok' }],
+      note: 'Selektor dokłada, a wyjmujesz Ty.' }] },
+    { plik: 'zapis', pytania: [10, 11, 12, 67], svg: ['warstwy', {
+      title: '8 MiB do kogoś, kto nie czyta',
+      alt: 'Kolejne write().',
+      rows: [{ name: 'pierwszy write()', desc: 'bufory jądra', tag: '2 625 195 B', tone: 'host' }, { name: 'drugi write()', desc: 'brak miejsca', tag: '0 B', tone: 'no' }, { name: 'zostaje u Ciebie', desc: 'czeka na OP_WRITE', tag: '5 763 413 B', tone: 'net' }],
+      note: 'Zero to nie błąd, tylko „później”.' }] },
+    { plik: 'blokada', pytania: [13, 14, 15, 76, 87, 88], svg: ['warstwy', {
+      title: 'Zapytanie 50 ms w pętli',
+      alt: '2000 żądań na sekundę.',
+      rows: [{ name: 'w pętli', desc: '1000 / 50', tag: '20 na sekundę', tone: 'no' }, { name: 'w pięciu pętlach', desc: '5 × 20', tag: '100 na sekundę', tone: 'no' }, { name: 'poza pętlą', desc: 'czekają inne wątki', tag: 'wystarczy', tone: 'ok' }],
+      note: 'Limitem zostaje wtedy pula bazy.' }] },
+    { plik: 'direct', pytania: [16, 17, 18, 77, 97, 98], svg: ['warstwy', {
+      title: 'Gdzie jest ta pamięć?',
+      alt: 'Direct buffer memory.',
+      rows: [{ name: 'jmap, wykres sterty', desc: 'prawie pusta', tag: 'nic nie widać', tone: 'no' }, { name: 'NMT', desc: 'pamięć poza stertą', tag: 'widać', tone: 'ok' }, { name: 'pula buforów', desc: 'te same bufory', tag: 'stały rozmiar', tone: 'ok' }],
+      note: 'W Netty każdy bufor trzeba oddać: release().' }] },
+    { plik: 'wolny', pytania: [19, 20, 21, 80], svg: ['przeplyw', {
+      title: 'Jeden klient, który nie czyta',
+      alt: 'Skąd biorą się gigabajty.',
+      steps: [{ code: 'serwer', lines: ['szykuje', 'odpowiedzi'], tone: 'net' }, { code: 'gniazdo', lines: ['pełne', 'write() = 0'], tone: 'host' }, { code: 'kolejka', lines: ['rośnie', 'w pamięci'], tone: 'no' }, { code: 'limit 1 MB', lines: ['przestań czytać', 'albo zamknij'], tone: 'ok' }],
+      note: 'W Netty pilnuje tego isWritable().' }] },
+    { plik: 'limity', pytania: [22, 23, 24, 25, 26, 27, 85, 86], svg: ['warstwy', {
+      title: 'Co skończy się pierwsze?',
+      alt: '100 000 połączeń.',
+      rows: [{ name: 'wątek na połączenie', desc: 'liczba wątków, pamięć', tag: 'pids.max', tone: 'no' }, { name: 'Selector', desc: 'otwarte pliki', tag: 'ulimit -n', tone: 'host' }],
+      note: 'Sprawdzaj limit procesu, nie konsoli.' }] },
+    { plik: 'pamiec', pytania: [28, 29, 30, 71, 72, 73, 74, 93], svg: ['warstwy', {
+      title: '10 000 połączeń',
+      alt: 'Pomiar z laboratorium.',
+      rows: [{ name: 'wątek na połączenie', desc: '10 026 wątków', tag: '502 MB', tone: 'no' }, { name: 'Selector', desc: '20 wątków', tag: '61 MB', tone: 'ok' }, { name: 'pusta JVM', desc: '18 wątków', tag: '40 MB', tone: 'net' }],
+      note: 'Połączenia prawie zawsze milczą.' }] },
+    { plik: 'register', pytania: [31, 32, 33, 75], svg: ['warstwy', {
+      title: 'register(), gdy pętla śpi w select()',
+      alt: 'Pomiar na trzech wersjach.',
+      rows: [{ name: 'JDK 8', desc: 'czeka na koniec select', tag: 'wisi 3,5 s', tone: 'no' }, { name: 'JDK 21 i 25', desc: 'wraca po 3 do 7 ms', tag: 'kanału nie widać', tone: 'host' }, { name: 'kolejka i wakeup()', desc: 'pętla robi to sama', tag: 'od razu', tone: 'ok' }],
+      note: 'Bez wakeup() klient poczeka na każdej wersji.' }] },
+    { plik: 'koniec', pytania: [34, 35, 36, 65, 66], svg: ['warstwy', {
+      title: 'Co znaczy wynik?',
+      alt: 'Kanał nieblokujący.',
+      rows: [{ name: 'read() = 0', desc: 'teraz nic nie ma', tag: 'czekaj', tone: 'net' }, { name: 'read() = −1', desc: 'druga strona skończyła', tag: 'zamknij', tone: 'no' }, { name: 'accept() = null', desc: 'nikt nie czeka', tag: 'czekaj', tone: 'net' }],
+      note: 'Bez zamknięcia po −1 uciekają deskryptory.' }] },
+    { plik: 'ramki', pytania: [37, 38, 39, 89], svg: ['przeplyw', {
+      title: 'Półtorej wiadomości w buforze',
+      alt: 'Co z tym zrobić?',
+      steps: [{ code: 'odczyt', lines: ['cała ramka', 'i pół drugiej'], tone: 'net' }, { code: 'wyjmij', lines: ['całą', 'pierwszą'], tone: 'ok' }, { code: 'druga', lines: ['niepełna:', 'reset()'], tone: 'host' }, { code: 'compact()', lines: ['zostaw ją', 'do dalszych'], tone: 'ok' }],
+      note: 'Brak kawałka to nie błąd.' }] },
+    { plik: 'rdzenie', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Średnie CPU 12%, a jest wolno',
+      alt: 'Osiem rdzeni.',
+      rows: [{ name: 'jeden Selector', desc: 'rdzeń 1', tag: '100%', tone: 'no' }, { name: 'pozostałe 7', desc: 'nie mają pracy', tag: '0%', tone: 'host' }, { name: '8 pętli', desc: 'każda na swoim', tag: 'równo', tone: 'ok' }],
+      note: 'Zawsze patrz na każdy rdzeń osobno.' }] },
+    { plik: 'cisza', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Żywy czy martwy?',
+      alt: 'Od 10 minut nic nie przyszło.',
+      rows: [{ name: 'ss', desc: 'ESTAB u obu', tag: 'nie odróżni', tone: 'no' }, { name: 'selektor', desc: 'nie ma zdarzenia', tag: 'milczy', tone: 'host' }, { name: 'czas ostatnich danych', desc: 'za długo cicho', tag: 'zamknij', tone: 'ok' }],
+      note: 'setSoTimeout nie działa w tym trybie.' }] },
+    { plik: 'tomcat', pytania: [46, 47, 48, 78, 91, 92], svg: ['warstwy', {
+      title: '9000 połączeń do Tomcata',
+      alt: 'Gdzie kto czeka?',
+      rows: [{ name: '200', desc: 'mają wątek', tag: 'pracują', tone: 'ok' }, { name: 'do 8192', desc: 'pilnuje ich Poller', tag: 'otwarte', tone: 'net' }, { name: 'następne ok. 100', desc: 'kolejka systemu', tag: 'bez obsługi', tone: 'host' }, { name: 'reszta', desc: 'cisza na SYN', tag: 'timeout', tone: 'no' }],
+      note: 'Więcej połączeń niż wątków to norma.' }] },
+    { plik: 'webflux', pytania: [49, 50, 51, 94], svg: ['warstwy', {
+      title: 'JDBC w WebFlux',
+      alt: '4 pętle, jedna czeka na bazę.',
+      rows: [{ name: 'w pętli', desc: 'co czwarty klient stoi', tag: 'źle', tone: 'no' }, { name: 'boundedElastic', desc: 'czeka osobny wątek', tag: 'dobrze', tone: 'ok' }, { name: 'Mono.just(jdbc…)', desc: 'nadal w pętli', tag: 'źle', tone: 'no' }],
+      note: 'Wskaże to BlockHound w testach.' }] },
+    { plik: 'kafka', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'send() miało nie czekać',
+      alt: 'Broker nie nadąża.',
+      steps: [{ code: 'aplikacja', lines: ['wysyła', 'szybciej'], tone: 'net' }, { code: 'bufor', lines: ['32 MB', 'pełny'], tone: 'host' }, { code: 'send()', lines: ['czeka do', 'max.block.ms'], tone: 'no' }, { code: 'potem', lines: ['rzuca', 'wyjątek'], tone: 'no' }],
+      note: 'Zdecyduj, co zrobić, gdy brak miejsca.' }] },
+    { plik: 'connect', pytania: [58, 59, 60, 79, 95, 96], svg: ['przeplyw', {
+      title: 'connect() zwrócił false',
+      alt: 'Tryb nieblokujący.',
+      steps: [{ code: 'connect()', lines: ['zaczyna', 'false'], tone: 'net' }, { code: 'selektor', lines: ['zgłasza', 'OP_CONNECT'], tone: 'net' }, { code: 'finishConnect()', lines: ['kończy albo', 'rzuca błąd'], tone: 'ok' }, { code: 'brak zdarzenia', lines: ['mija Twój', 'termin'], tone: 'no' }],
+      note: 'false to „w toku”, a nie „nie udało się”.' }] },
+    { plik: 'pomiar', pytania: [55, 56, 57, 99, 100], svg: ['warstwy', {
+      title: 'Ile naprawdę czekał klient?',
+      alt: 'Dane czekały 40 ms na pętlę.',
+      rows: [{ name: 'zegar w pętli', desc: 'tylko obsługa', tag: '2 ms', tone: 'no' }, { name: 'zegar od wysłania', desc: 'czekanie i obsługa', tag: '42 ms', tone: 'ok' }],
+      note: 'Podawaj p50 i p99, nie samą średnią.' }] },
+  ],
 };
