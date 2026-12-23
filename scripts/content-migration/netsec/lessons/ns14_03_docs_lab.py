@@ -112,7 +112,7 @@ ip access-list extended KAMERY-IN
  deny ip 10.20.20.192 0.0.0.31 10.20.30.0 0.0.0.255 log
  deny ip 10.20.20.192 0.0.0.31 any log
 snmp-server group RO v3 priv read MONVIEW access 99
-logging host 10.10.9.20 transport tcp port 6514
+logging host 10.10.9.20 transport tls port 6514
 ntp server 10.10.0.1
 line vty 0 4
  transport input ssh
