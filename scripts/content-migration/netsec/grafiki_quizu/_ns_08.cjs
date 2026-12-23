@@ -728,4 +728,121 @@ module.exports = {
       steps: [{ code: 'w pakiecie', lines: ['64497', 'zakryty'], tone: 'host' }, { code: 'XOR', lines: ['0x2112', '= 8466'], tone: 'net' }, { code: 'wynik', lines: ['56035', 'port NAT'], tone: 'ok' }, { code: 'po co?', lines: ['router go', 'nie podmieni'], tone: 'ok' }],
       note: 'To nie szyfr, bo klucz zna każdy.' }] },
   ],
+  '08': [
+    { plik: 'otwarty', pytania: [1, 2, 3], svg: ['warstwy', {
+      title: 'Co widzi obcy na brokerze?',
+      alt: 'Port 1883 dostępny z Internetu.',
+      rows: [{ name: 'bez hasła', desc: 'wszystkie pomiary', tag: 'otwarte', tone: 'no' }, { name: 'hasło, bez TLS', desc: 'hasło w podsłuchu', tag: 'słabo', tone: 'no' }, { name: 'TLS, hasło i ACL', desc: 'tylko swoje', tag: 'dobrze', tone: 'ok' }, { name: 'niewidoczny z zewnątrz', desc: 'nic', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Inny port skaner i tak znajdzie.' }] },
+    { plik: 'wild', pytania: [4, 5, 6, 63, 64, 68, 78, 81, 82, 84], svg: ['warstwy', {
+      title: 'Co obejmuje wzorzec MQTT?',
+      alt: 'Temat hala/1/czujnik-17/temperatura.',
+      rows: [{ name: 'hala/+/+/temperatura', desc: '+ to jeden poziom', tag: 'pasuje', tone: 'ok' }, { name: 'hala/1/#', desc: '# to cała reszta', tag: 'pasuje', tone: 'ok' }, { name: 'hala/+/temperatura', desc: 'brakuje poziomu', tag: 'nie pasuje', tone: 'no' }, { name: '#', desc: 'wszystko na brokerze', tag: '0x80 z ACL', tone: 'no' }],
+      note: 'Bez ACL intruz z # dostał 5 wiadomości.' }] },
+    { plik: 'falsz', pytania: [7, 8, 9, 83, 98], svg: ['przeplyw', {
+      title: 'Skąd 99,9 w hali 2?',
+      alt: 'Temat to tylko napis.',
+      steps: [{ code: 'czujnik-17', lines: ['pisze do', 'czujnik-99'], tone: 'no' }, { code: 'bez ACL', lines: ['broker', 'przyjmuje'], tone: 'no' }, { code: 'ACL z %u', lines: ['tylko', 'własna gałąź'], tone: 'ok' }, { code: 'log brokera', lines: ['pokaże,', 'kto pisał'], tone: 'ok' }],
+      note: '%c to client id, a jego każdy wpisze sam.' }] },
+    { plik: 'cert', pytania: [10, 11, 12, 97], svg: ['warstwy', {
+      title: 'Wyciekło z jednego czujnika',
+      alt: 'Firma ma 10 000 urządzeń.',
+      rows: [{ name: 'wspólne hasło', desc: 'działa na wszystkich', tag: '10 000', tone: 'no' }, { name: 'własny certyfikat', desc: 'działa na jednym', tag: '1', tone: 'ok' }],
+      note: 'Jeden certyfikat można odwołać.' }] },
+    { plik: 'connect', pytania: [13, 14, 15, 61, 62], svg: ['przeplyw', {
+      title: 'Kiedy leci hasło?',
+      alt: 'MQTT na porcie 1883.',
+      steps: [{ code: 'CONNECT', lines: ['login i hasło', 'S3nsor!17'], tone: 'no' }, { code: 'CONNACK', lines: ['broker', 'wpuszcza'], tone: 'net' }, { code: 'PUBLISH', lines: ['pomiar', '21.4'], tone: 'no' }, { code: 'port 8883', lines: ['wszystko', 'w szyfrze'], tone: 'ok' }],
+      note: 'Czujnik ma sprawdzać certyfikat brokera.' }] },
+    { plik: 'will', pytania: [16, 17, 18, 66, 67, 85, 86], svg: ['przeplyw', {
+      title: 'Skąd dashboard wie, że czujnik padł?',
+      alt: 'Last Will i retained.',
+      steps: [{ code: 'CONNECT', lines: ['„gdy zniknę,', 'ogłoś offline”'], tone: 'net' }, { code: 'cisza', lines: ['brak znaku', 'życia'], tone: 'host' }, { code: 'broker', lines: ['ogłasza', 'offline'], tone: 'ok' }, { code: 'nowy klient', lines: ['od razu', 'widzi offline'], tone: 'ok' }],
+      note: 'Po DISCONNECT testamentu nie ma.' }] },
+    { plik: 'dwa', pytania: [19, 20, 21, 65, 95], svg: ['przeplyw', {
+      title: 'Dlaczego karta obciążona dwa razy?',
+      alt: 'Broker woli powtórzyć niż zgubić.',
+      steps: [{ code: 'wiadomość', lines: ['eventId 7', 'obciąż'], tone: 'net' }, { code: 'potwierdzenie', lines: ['zginęło', 'po drodze'], tone: 'host' }, { code: 'powtórka', lines: ['eventId 7', 'znowu'], tone: 'host' }, { code: 'baza', lines: ['„7 już było”', 'pomiń'], tone: 'ok' }],
+      note: 'Zapis eventId i obciążenie w jednej transakcji.' }] },
+    { plik: 'part', pytania: [22, 23, 24, 72, 73, 79, 89, 90], svg: ['warstwy', {
+      title: 'Do której partycji?',
+      alt: 'Reszta z dzielenia przez 6.',
+      rows: [{ name: 'klient-1001', desc: 'zawsze ta sama', tag: '3', tone: 'ok' }, { name: 'klient-1002', desc: 'zawsze ta sama', tag: '1', tone: 'ok' }, { name: 'bez klucza', desc: 'raz tu, raz tam', tag: 'kolejność ginie', tone: 'no' }, { name: '12 partycji', desc: 'reszta może być inna', tag: 'uważaj', tone: 'host' }],
+      note: 'Kolejność jest tylko w jednej partycji.' }] },
+    { plik: 'kafka', pytania: [25, 26, 27, 74], svg: ['warstwy', {
+      title: 'Co chroni ustawienie Kafki?',
+      alt: 'security.protocol',
+      rows: [{ name: 'PLAINTEXT', desc: 'nic', tag: 'źle', tone: 'no' }, { name: 'SASL_PLAINTEXT', desc: 'logowanie, ale jawne', tag: 'słabo', tone: 'no' }, { name: 'SSL', desc: 'szyfr', tag: 'bez kont SASL', tone: 'host' }, { name: 'SASL_SSL', desc: 'logowanie i szyfr', tag: 'i dodaj ACL', tone: 'ok' }],
+      note: 'Bez ACL i tak każdy czyta payments.' }] },
+    { plik: 'guest', pytania: [28, 29, 30, 31, 32, 33, 69], svg: ['warstwy', {
+      title: 'Kto wejdzie do RabbitMQ?',
+      alt: 'Trzy wejścia do tego samego brokera.',
+      rows: [{ name: 'guest z localhost', desc: 'domyślnie', tag: 'tylko lokalnie', tone: 'host' }, { name: 'guest z sieci', desc: 'ktoś zdjął blokadę', tag: 'usuń', tone: 'no' }, { name: 'panel 15672', desc: 'zarządza wszystkim', tag: 'tylko VPN', tone: 'host' }, { name: 'svc-orders, 5671', desc: 'własne konto i TLS', tag: 'dobrze', tone: 'ok' }],
+      note: 'Hasło guest zna każdy.' }] },
+    { plik: 'deser', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Kto decyduje, co powstanie?',
+      alt: 'Wiadomość napisał ktoś obcy.',
+      rows: [{ name: 'ObjectInputStream', desc: 'nadawca wybiera klasę', tag: 'obcy kod', tone: 'no' }, { name: 'JSON do OrderDto', desc: 'klasę wybierasz Ty', tag: 'tylko dane', tone: 'ok' }],
+      note: 'Atak działa, zanim sprawdzisz treść.' }] },
+    { plik: 'dlq', pytania: [37, 38, 39, 96], svg: ['przeplyw', {
+      title: 'Jedna zła wiadomość',
+      alt: 'Reszta czeka za nią.',
+      steps: [{ code: 'próba 1', lines: ['błąd', 'wraca'], tone: 'host' }, { code: 'próba 2, 3', lines: ['znów', 'błąd'], tone: 'host' }, { code: 'DLQ', lines: ['odłożona', 'na bok'], tone: 'ok' }, { code: 'reszta', lines: ['kolejka', 'rusza dalej'], tone: 'ok' }],
+      note: 'Ustaw alert, bo do DLQ nikt nie zagląda.' }] },
+    { plik: 'duze', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Jak wysłać plik 20 MB?',
+      alt: 'Broker ma kopie na kilku serwerach.',
+      rows: [{ name: 'plik w wiadomości', desc: '20 MB × kopie', tag: 'broker zwalnia', tone: 'no' }, { name: 'adres w wiadomości', desc: 'kilkadziesiąt bajtów', tag: 'szybko', tone: 'ok' }],
+      note: 'Jak numerek z szatni.' }] },
+    { plik: 'brama', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Kto otworzył bramę?',
+      alt: 'Rozkaz przyszedł przez MQTT.',
+      steps: [{ code: 'ACL', lines: ['kto może', 'rozkazywać'], tone: 'ok' }, { code: 'podpis', lines: ['brama sama', 'sprawdza'], tone: 'ok' }, { code: 'brama', lines: ['„otwarta,', 'rozkaz 81”'], tone: 'net' }, { code: 'log', lines: ['konto', 'i godzina'], tone: 'net' }],
+      note: 'Podpis broni także przejętego brokera.' }] },
+    { plik: 'zk', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Boczne wejście do Kafki',
+      alt: 'Port 2181.',
+      rows: [{ name: 'ZooKeeper otwarty', desc: 'zmieni ustawienia Kafki', tag: 'źle', tone: 'no' }, { name: 'ZooKeeper i SASL', desc: 'trzeba się zalogować', tag: 'na teraz', tone: 'host' }, { name: 'KRaft', desc: 'ZooKeepera nie ma', tag: 'docelowo', tone: 'ok' }],
+      note: 'Kafka 4.0 działa już tylko z KRaft.' }] },
+    { plik: 'limit', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Jeden klient, 50 000 subskrypcji',
+      alt: 'Broker obsługuje też innych.',
+      rows: [{ name: 'bez limitu', desc: 'zajmuje całą pamięć', tag: 'stoją wszyscy', tone: 'no' }, { name: 'limit na klienta', desc: 'odmowa dla jednego', tag: 'reszta działa', tone: 'ok' }],
+      note: 'Często to błąd w pętli, a nie atak.' }] },
+    { plik: 'ampl', pytania: [52, 53, 54, 75], svg: ['przeplyw', {
+      title: 'Cudzy adres w pytaniu',
+      alt: 'CoAP na UDP nie sprawdza nadawcy.',
+      steps: [{ code: 'atakujący', lines: ['podaje adres', 'ofiary'], tone: 'no' }, { code: 'czujnik', lines: ['duża', 'odpowiedź'], tone: 'host' }, { code: 'ofiara', lines: ['zalana', 'ruchem'], tone: 'no' }, { code: 'DTLS', lines: ['najpierw', 'sprawdza adres'], tone: 'ok' }],
+      note: 'Urządzenia trzymaj poza Internetem.' }] },
+    { plik: 'retain', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Co zostaje na brokerze?',
+      alt: 'Temat z lokalizacją pracownika.',
+      rows: [{ name: 'zwykła wiadomość', desc: 'znika po wysłaniu', tag: 'dobrze', tone: 'ok' }, { name: 'retained', desc: 'dostaje ją każdy nowy', tag: 'wyciek', tone: 'no' }, { name: 'pusta retained', desc: 'kasuje poprzednią', tag: 'sprzątanie', tone: 'ok' }],
+      note: 'Samo wyłączenie nie usuwa starej.' }] },
+    { plik: 'amqp', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Dwa języki, jedna nazwa',
+      alt: 'Kto kogo zrozumie?',
+      rows: [{ name: '0-9-1', desc: 'Spring AMQP', tag: 'RabbitMQ', tone: 'ok' }, { name: '1.0 i RabbitMQ 3.x', desc: 'trzeba włączyć wtyczkę', tag: 'dopiero wtedy', tone: 'host' }, { name: '1.0 i RabbitMQ 4.x', desc: 'działa od razu', tag: 'tak', tone: 'ok' }],
+      note: 'To nie starsza i nowsza wersja.' }] },
+    { plik: 'exch', pytania: [70, 71, 87, 88], svg: ['warstwy', {
+      title: 'Dokąd trafi order.pl.created?',
+      alt: 'Klucz ma trzy słowa.',
+      rows: [{ name: '#', desc: 'wszystko', tag: 'q-audit', tone: 'ok' }, { name: 'order.#', desc: 'order i cokolwiek dalej', tag: 'q-orders-all', tone: 'ok' }, { name: '*.pl.*', desc: 'słowo, pl, słowo', tag: 'q-pl', tone: 'ok' }],
+      note: 'order.pl nie pasuje do *.pl.*, ma dwa słowa.' }] },
+    { plik: 'bajty', pytania: [91, 92], svg: ['przeplyw', {
+      title: 'Jak przeczytać żądanie Kafki?',
+      alt: '23 bajty z laboratorium.',
+      steps: [{ code: '00000013', lines: ['długość', '19'], tone: 'net' }, { code: '0012', lines: ['ApiVersions', '18'], tone: 'ok' }, { code: '00000007', lines: ['numer', 'żądania: 7'], tone: 'net' }, { code: '0009…', lines: ['9 znaków:', 'atlas-app'], tone: 'ok' }],
+      note: 'Liczby są szesnastkowe: 0012 to 18.' }] },
+    { plik: 'coap', pytania: [76, 77, 80, 93, 94], svg: ['przeplyw', {
+      title: 'Jak przeczytać żądanie CoAP?',
+      alt: '25 bajtów, HTTP miałoby 106.',
+      steps: [{ code: '42', lines: ['wersja 1,', 'token 2 B'], tone: 'net' }, { code: '01', lines: ['0.01', 'GET'], tone: 'ok' }, { code: 'b4 …', lines: ['opcja 11:', 'hala'], tone: 'ok' }, { code: 'odpowiedź', lines: ['2.05', '21.4'], tone: 'ok' }],
+      note: 'Każdy kawałek ścieżki to osobna opcja.' }] },
+    { plik: 'wybor', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Co wybrać?',
+      alt: 'Cztery zadania, cztery narzędzia.',
+      rows: [{ name: 'Kafka', desc: 'wiele zespołów i historia', tag: 'dziennik', tone: 'ok' }, { name: 'RabbitMQ', desc: 'zadania, ponowienia, DLQ', tag: 'kolejka', tone: 'ok' }, { name: 'MQTT', desc: 'tysiące czujników, GSM', tag: 'tablica', tone: 'ok' }, { name: 'CoAP', desc: 'bateria, małe pakiety', tag: 'UDP', tone: 'ok' }],
+      note: 'RabbitMQ usuwa wiadomość po odebraniu.' }] },
+  ],
 };
