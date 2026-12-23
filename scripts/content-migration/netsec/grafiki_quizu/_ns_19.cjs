@@ -198,4 +198,106 @@ module.exports = {
       rows: [{ name: 'Debian, Ubuntu', desc: 'z rsyslog', tag: 'auth.log', tone: 'ok' }, { name: 'RHEL, Fedora', desc: 'z rsyslog', tag: 'secure', tone: 'ok' }, { name: 'bez rsyslog', desc: 'np. nowy Debian', tag: 'journalctl', tone: 'host' }],
       note: 'Invalid user znaczy, że takiego konta nie ma.' }] },
   ],
+  '03': [
+    { plik: 'sesja', pytania: [1, 2, 3, 9, 14, 23, 77, 87], svg: ['przeplyw', {
+      title: 'Idź za numerem sesji',
+      alt: 'ses=7, auid=deploy.',
+      steps: [{ code: 'sudoers', lines: ['NOPASSWD:', 'ALL'], tone: 'no' }, { code: 'rootkey', lines: ['klucz SSH', 'roota'], tone: 'no' }, { code: 'identity', lines: ['konto', 'z UID 0'], tone: 'no' }, { code: 'cron', lines: ['zadanie', 'updater'], tone: 'no' }],
+      note: 'Zwykłe wdrożenie miało inną sesję: ses=5.' }] },
+    { plik: 'klucz', pytania: [4, 5, 6], svg: ['warstwy', {
+      title: 'Co usunie klucz włamywacza?',
+      alt: 'authorized_keys roota.',
+      rows: [{ name: 'zmiana hasła', desc: 'klucz o haśle nic nie wie', tag: 'zostaje', tone: 'no' }, { name: 'wylogowanie', desc: 'wróci za chwilę', tag: 'zostaje', tone: 'no' }, { name: 'usunięcie z pliku', desc: 'i zakaz logowania na roota', tag: 'koniec', tone: 'ok' }],
+      note: 'Odcisk z pliku znajdziesz w logach sshd.' }] },
+    { plik: 'auid', pytania: [7, 8, 22, 24, 64, 65, 84], svg: ['warstwy', {
+      title: 'Kto to zrobił?',
+      alt: 'Zmiana wykonana przez sudo.',
+      rows: [{ name: 'uid=0', desc: 'za kogo działa', tag: 'root', tone: 'host' }, { name: 'auid=1002', desc: 'kto się zalogował', tag: 'deploy', tone: 'ok' }, { name: 'auid=unset', desc: 'nikt, usługa z systemd', tag: 'usługa', tone: 'net' }],
+      note: 'sudo zmienia uid, ale nie auid.' }] },
+    { plik: 'cron', pytania: [10, 11, 12], svg: ['przeplyw', {
+      title: 'Co minutę coś innego',
+      alt: '/etc/cron.d/updater.',
+      steps: [{ code: 'cron', lines: ['startuje', 'sam'], tone: 'host' }, { code: 'curl', lines: ['pobiera', 'skrypt'], tone: 'no' }, { code: 'sh', lines: ['uruchamia go', 'jako root'], tone: 'no' }, { code: 'jutro', lines: ['inna treść', 'skryptu'], tone: 'no' }],
+      note: 'Usuń zadanie i zablokuj adres.' }] },
+    { plik: 'suid', pytania: [13, 15, 88], svg: ['warstwy', {
+      title: 'Co się zmieniło w find?',
+      alt: 'Klucz perm_mod.',
+      rows: [{ name: 'przed', desc: '-rwxr-xr-x', tag: 'Twoje prawa', tone: 'ok' }, { name: 'po', desc: '-rwsr-xr-x', tag: 'prawa roota', tone: 'no' }, { name: 'naprawa', desc: 'chmod u-s', tag: 'jak przed', tone: 'ok' }],
+      note: 'Zabierz bit, a program zostaw.' }] },
+    { plik: 'rce', pytania: [16, 17, 18, 72, 75, 82, 95, 100], svg: ['przeplyw', {
+      title: 'Co uruchomiła aplikacja?',
+      alt: 'Klucz app_exec, 6 wpisów.',
+      steps: [{ code: 'java', lines: ['ma wyjątek,', 'bez wpisu'], tone: 'ok' }, { code: 'jspawnhelper', lines: ['pomocnik', 'Javy'], tone: 'net' }, { code: '/bin/sh', lines: ['po to', 'był atak'], tone: 'no' }, { code: 'id … curl', lines: ['rozgląda się', 'i pobiera'], tone: 'no' }],
+      note: 'Aplikacja sama niczego nie uruchamia.' }] },
+    { plik: 'net', pytania: [19, 20, 21, 73, 96], svg: ['warstwy', {
+      title: 'Dokąd łączy się aplikacja?',
+      alt: 'Klucz app_net.',
+      rows: [{ name: '127.0.0.1', desc: 'znany adres', tag: 'zwykłe', tone: 'ok' }, { name: '203.0.113.50', desc: 'curl, nikt go nie zna', tag: 'alarm', tone: 'no' }],
+      note: 'Zabroń wszystkiego poza znaną listą.' }] },
+    { plik: 'koszt', pytania: [25, 26, 27, 68, 69, 70, 85, 86, 89], svg: ['warstwy', {
+      title: 'Ile wpisów z tej samej minuty?',
+      alt: '679 sprawdzonych wywołań.',
+      rows: [{ name: 'wszystko', desc: 'execve, openat, connect', tag: '655', tone: 'no' }, { name: '18 reguł', desc: 'tylko to, co ważne', tag: '35', tone: 'ok' }],
+      note: 'Ataku jest w obu tyle samo.' }] },
+    { plik: 'lost', pytania: [28, 29, 30, 79, 99], svg: ['przeplyw', {
+      title: 'Gdzie giną wpisy?',
+      alt: 'auditctl -s.',
+      steps: [{ code: 'jądro', lines: ['tysiące', 'na sekundę'], tone: 'host' }, { code: 'kolejka', lines: ['backlog', 'pełna'], tone: 'no' }, { code: 'lost', lines: ['rośnie,', 'nie wrócą'], tone: 'no' }, { code: 'naprawa', lines: ['mniej reguł,', 'większe -b'], tone: 'ok' }],
+      note: 'lost ma być 0.' }] },
+    { plik: 'kolej', pytania: [31, 32, 33, 66, 91, 92], svg: ['warstwy', {
+      title: 'Pod którym kluczem jest curl?',
+      alt: 'Uruchomiło go konto aplikacji.',
+      rows: [{ name: 'reguła 12', desc: 'execve, uid=998', tag: 'app_exec', tone: 'ok' }, { name: 'reguła 16', desc: '/usr/bin/curl', tag: 'nie sprawdzona', tone: 'host' }],
+      note: 'Wygrywa pierwsza, która pasuje.' }] },
+    { plik: 'wyjatek', pytania: [34, 35, 36, 37, 38, 39, 71, 81], svg: ['warstwy', {
+      title: 'Jak uciszyć tylko javę?',
+      alt: 'Reguła never przed always.',
+      rows: [{ name: 'brak wyjątku', desc: 'java alarmuje przy każdym starcie', tag: 'hałas', tone: 'host' }, { name: 'never dla uid=998', desc: 'milczy też /bin/sh', tag: 'atak ukryty', tone: 'no' }, { name: 'never dla exe=java', desc: 'milczy tylko java', tag: 'dobrze', tone: 'ok' }],
+      note: 'Potem sprawdź, uruchamiając coś innego.' }] },
+    { plik: 'restart', pytania: [40, 41, 42, 43, 44, 45, 67, 93], svg: ['warstwy', {
+      title: 'Co przetrwa?',
+      alt: 'Reguły audytu.',
+      rows: [{ name: 'auditctl', desc: 'tylko w pamięci', tag: 'do restartu', tone: 'no' }, { name: 'rules.d', desc: 'plik wczytywany przy starcie', tag: 'na stałe', tone: 'ok' }, { name: 'rules.d i -e 2', desc: 'root też ich nie zmieni', tag: 'do restartu', tone: 'ok' }],
+      note: 'Restart serwera to też sygnał.' }] },
+    { plik: 'kontener', pytania: [46, 47, 48, 76, 97, 98], svg: ['warstwy', {
+      title: 'Gdzie ustawić reguły?',
+      alt: 'Jedno jądro dla wszystkich.',
+      rows: [{ name: 'w kontenerze', desc: 'Operation not permitted', tag: 'nie działa', tone: 'no' }, { name: 'na hoście', desc: 'widzi też kontenery', tag: 'działa', tone: 'ok' }, { name: 'Falco, Tetragon', desc: 'poda też nazwę poda', tag: 'działa', tone: 'ok' }],
+      note: 'Kontener nie ma własnego jądra.' }] },
+    { plik: 'b32', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Czy reguła to zobaczy?',
+      alt: 'Ustawiona tylko dla b64.',
+      rows: [{ name: 'program 64-bitowy', desc: 'execve ma numer 59', tag: 'widzi', tone: 'ok' }, { name: 'program 32-bitowy', desc: 'execve ma numer 11', tag: 'nie widzi', tone: 'no' }],
+      note: 'Każdą regułę napisz też dla b32.' }] },
+    { plik: 'odczyt', pytania: [52, 53, 54, 63, 90], svg: ['warstwy', {
+      title: 'Co zostawi ślad?',
+      alt: 'Plik z hasłem do bazy.',
+      rows: [{ name: '-p wa', desc: 'ktoś go zmienił', tag: 'tylko zapis', tone: 'host' }, { name: '-p r', desc: 'ktoś go przeczytał', tag: 'odczyt', tone: 'ok' }],
+      note: 'Java czyta go przy starcie, więc daj jej wyjątek.' }] },
+    { plik: 'dysk', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Co, gdy zabraknie miejsca?',
+      alt: 'auditd.conf.',
+      rows: [{ name: 'halt', desc: 'serwer się wyłącza', tag: 'awaria', tone: 'no' }, { name: 'suspend', desc: 'serwer działa, zapisu brak', tag: 'dziura', tone: 'host' }, { name: 'space_left_action', desc: 'ostrzega wcześniej', tag: 'zdążysz', tone: 'ok' }],
+      note: 'Ustal to, zanim dysk się zapełni.' }] },
+    { plik: 'laurel', pytania: [58, 59, 60, 78], svg: ['przeplyw', {
+      title: 'Pięć linii, jedno zdarzenie',
+      alt: 'audit(…:1014).',
+      steps: [{ code: 'SYSCALL', lines: ['kto', 'i jak'], tone: 'net' }, { code: 'EXECVE', lines: ['jakie', 'polecenie'], tone: 'net' }, { code: 'PATH', lines: ['jaki', 'plik'], tone: 'net' }, { code: 'Laurel', lines: ['jeden', 'JSON'], tone: 'ok' }],
+      note: 'Wspólny numer mówi, że to jedno zdarzenie.' }] },
+    { plik: 'narzedzia', pytania: [61, 62, 74, 80], svg: ['warstwy', {
+      title: 'Które polecenie do czego?',
+      alt: 'Pakiet auditd.',
+      rows: [{ name: 'auditctl', desc: 'ustawia i pokazuje', tag: 'reguły', tone: 'net' }, { name: 'ausearch', desc: 'szuka', tag: 'zdarzeń', tone: 'ok' }, { name: 'aureport', desc: 'liczy', tag: 'ile czego', tone: 'ok' }],
+      note: 'Reguły są w /etc/audit, a zdarzenia w /var/log/audit.' }] },
+    { plik: 'flagi', pytania: [83], svg: ['przeplyw', {
+      title: 'Jak czytać a2=441?',
+      alt: 'openat, szesnastkowo.',
+      steps: [{ code: '0x1', lines: ['O_WRONLY', 'zapis'], tone: 'net' }, { code: '0x40', lines: ['O_CREAT', 'utwórz'], tone: 'net' }, { code: '0x400', lines: ['O_APPEND', 'dopisz'], tone: 'net' }, { code: '0x441', lines: ['to zwykłe', '>> w bashu'], tone: 'ok' }],
+      note: 'Suma trzech liczb.' }] },
+    { plik: 'ukryc', pytania: [94], svg: ['warstwy', {
+      title: 'Co zostanie po włamaniu na roota?',
+      alt: 'audit.log.',
+      rows: [{ name: 'większy dysk', desc: 'root usunie', tag: 'nic', tone: 'no' }, { name: 'rotacja', desc: 'root usunie', tag: 'nic', tone: 'no' }, { name: 'SIEM', desc: 'poza serwerem', tag: 'wszystko', tone: 'ok' }],
+      note: 'Wysyłaj od razu, a nie raz dziennie.' }] },
+  ],
 };
