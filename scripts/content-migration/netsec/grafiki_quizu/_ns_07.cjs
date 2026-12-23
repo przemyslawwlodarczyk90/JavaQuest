@@ -921,4 +921,96 @@ module.exports = {
       steps: [{ code: 'serwer', lines: ['prosi o', 'certyfikat'], tone: 'net' }, { code: 'klient', lines: ['certyfikat, podpis,', 'Finished'], tone: 'ok' }, { code: 'klient', lines: ['„gotowe”,', 'wysyła żądanie'], tone: 'host' }, { code: 'serwer', lines: ['odmowa', 'przy odczycie'], tone: 'no' }],
       note: 'Podpis dowodzi, że klient ma klucz.' }] },
   ],
+  '10': [
+    { plik: 'petla', pytania: [1, 2, 3, 71, 76, 83, 84, 99], svg: ['przeplyw', {
+      title: 'Skąd się bierze pętla?',
+      alt: 'Klient cały czas używa HTTPS.',
+      steps: [{ code: 'klient', lines: ['https://…/secure', 'do proxy'], tone: 'ok' }, { code: 'proxy', lines: ['odszyfrowuje,', 'dalej http'], tone: 'net' }, { code: 'aplikacja', lines: ['widzi http:', '„wróć po https”'], tone: 'no' }, { code: 'klient', lines: ['wraca na ten', 'sam adres'], tone: 'no' }],
+      note: 'Lekarstwo: aplikacja czyta X-Forwarded-Proto.' }] },
+    { plik: 'schemat', pytania: [4, 5, 6, 13, 14, 15, 52, 53, 54], svg: ['warstwy', {
+      title: 'Co psuje się, gdy aplikacja widzi http?',
+      alt: 'Jedna przyczyna, kilka objawów.',
+      rows: [{ name: 'linki', desc: 'http://api.atlas.test/…', tag: 'jawny krok', tone: 'no' }, { name: 'po zalogowaniu', desc: 'Location: http://…/home', tag: 'jawny krok', tone: 'no' }, { name: 'ciasteczko', desc: 'bez Secure', tag: 'może wyciec', tone: 'no' }, { name: 'forward headers', desc: 'aplikacja widzi https', tag: 'naprawia trzy', tone: 'ok' }],
+      note: 'Łatanie każdego objawu osobno nie wystarczy.' }] },
+    { plik: 'adres', pytania: [7, 8, 9, 77], svg: ['warstwy', {
+      title: 'Jaki adres widzi aplikacja?',
+      alt: 'Do aplikacji łączy się proxy.',
+      rows: [{ name: 'bez zaufania', desc: 'adres z gniazda, czyli proxy', tag: '127.0.0.1', tone: 'no' }, { name: 'z zaufaniem', desc: 'X-Forwarded-For od proxy', tag: '203.0.113.50', tone: 'ok' }],
+      note: 'Wynik z laboratorium.' }] },
+    { plik: 'komuwierzyc', pytania: [10, 11, 12, 43, 44, 45, 70, 80], svg: ['warstwy', {
+      title: 'Komu uwierzy aplikacja?',
+      alt: 'Tomcat: internal-proxies.',
+      rows: [{ name: '.*', desc: 'każdemu', tag: 'każdy oszuka', tone: 'no' }, { name: 'domyślnie', desc: 'adresom prywatnym i lokalnym', tag: 'swoim', tone: 'host' }, { name: 'adresy proxy', desc: 'tylko Twoim', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Balancer z publicznym IP trzeba dopisać.' }] },
+    { plik: 'hsts', pytania: [16, 17, 18, 66], svg: ['warstwy', {
+      title: 'Użytkownik wpisuje adres bez https',
+      alt: 'Kto zamieni http na https?',
+      rows: [{ name: 'samo 301', desc: 'serwer, po jawnym pytaniu', tag: 'ryzyko', tone: 'no' }, { name: 'HSTS, kolejny raz', desc: 'przeglądarka, od razu', tag: 'bezpiecznie', tone: 'ok' }, { name: 'HSTS, pierwszy raz', desc: 'jeszcze nie zna strony', tag: 'ryzyko', tone: 'host' }, { name: 'lista preload', desc: 'przeglądarka zna ją od zera', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'HSTS liczy się tylko z odpowiedzi po HTTPS.' }] },
+    { plik: 'subdomeny', pytania: [19, 20, 21, 22, 23, 24, 98], svg: ['warstwy', {
+      title: 'Kogo obejmie includeSubDomains?',
+      alt: 'Każdą nazwę pod domeną.',
+      rows: [{ name: 'www.atlas.test', desc: 'ma HTTPS', tag: 'działa', tone: 'ok' }, { name: 'api.atlas.test', desc: 'ma HTTPS', tag: 'działa', tone: 'ok' }, { name: 'intranet.atlas.test', desc: 'tylko HTTP', tag: 'przestaje', tone: 'no' }, { name: 'stara.atlas.test', desc: 'tylko HTTP, zapomniana', tag: 'przestaje', tone: 'no' }],
+      note: 'Najpierw HTTPS wszędzie, potem to słowo.' }] },
+    { plik: 'tryby', pytania: [25, 26, 27, 28, 29, 30, 61, 62, 63, 95, 96, 100], svg: ['warstwy', {
+      title: 'Trzy tryby TLS na proxy',
+      alt: 'Kto widzi treść i co jest szyfrowane?',
+      rows: [{ name: 'terminacja', desc: 'WAF działa, dalej jawnie', tag: 'pół drogi', tone: 'host' }, { name: 'passthrough', desc: 'WAF ślepy, szyfr do końca', tag: 'cała droga', tone: 'net' }, { name: 're-encryption', desc: 'WAF działa, szyfr od nowa', tag: 'cała droga', tone: 'ok' }],
+      note: 'Przy re-encryption sprawdzaj certyfikat aplikacji.' }] },
+    { plik: 'acme', pytania: [31, 32, 33, 79], svg: ['warstwy', {
+      title: 'Czy urząd dostanie plik?',
+      alt: 'HTTP-01 zaczyna się na porcie 80.',
+      rows: [{ name: 'plik z portu 80', desc: 'wyjątek w nginx', tag: 'tak', tone: 'ok' }, { name: '301 na https', desc: 'plik jest i tam', tag: 'tak', tone: 'ok' }, { name: '301 na https', desc: 'odpowiada aplikacja: 404', tag: 'nie', tone: 'no' }, { name: '301 na port 8443', desc: 'urząd tam nie pójdzie', tag: 'nie', tone: 'no' }],
+      note: 'Certyfikatu po drodze Let’s Encrypt nie sprawdza.' }] },
+    { plik: 'reload', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Certyfikat nowy, a w sieci stary',
+      alt: 'nginx trzyma go w pamięci.',
+      steps: [{ code: 'certbot', lines: ['nowy plik', 'na dysku'], tone: 'ok' }, { code: 'nginx', lines: ['nadal stary', 'w pamięci'], tone: 'no' }, { code: 'reload', lines: ['czyta plik', 'od nowa'], tone: 'net' }, { code: 'sieć', lines: ['widać nową', 'datę'], tone: 'ok' }],
+      note: 'Reload nie zrywa połączeń.' }] },
+    { plik: 'spring', pytania: [37, 38, 39, 75], svg: ['warstwy', {
+      title: 'Czy Spring Boot zauważy nowy plik?',
+      alt: 'Certyfikat serwera, Tomcat lub Netty.',
+      rows: [{ name: 'server.ssl.key-store', desc: 'czyta raz, na starcie', tag: 'restart', tone: 'no' }, { name: 'SSL bundle 3.1', desc: 'bez przeładowania', tag: 'restart', tone: 'no' }, { name: 'SSL bundle 3.2+', desc: 'reload-on-update: true', tag: 'sam', tone: 'ok' }],
+      note: 'Trzeba i wersji, i ustawienia.' }] },
+    { plik: 'h2', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'Gdzie wybiera się HTTP/2?',
+      alt: 'Tylko na odcinku do proxy.',
+      steps: [{ code: 'klient', lines: ['umiem h2', 'i http/1.1'], tone: 'net' }, { code: 'proxy', lines: ['ALPN:', 'wybiera h2'], tone: 'ok' }, { code: 'proxy', lines: ['do aplikacji', 'osobno'], tone: 'host' }, { code: 'aplikacja', lines: ['może mieć', 'http/1.1'], tone: 'host' }],
+      note: 'Pytaj proxy: openssl s_client -alpn h2.' }] },
+    { plik: 'xff', pytania: [46, 47, 48, 93, 94], svg: ['przeplyw', {
+      title: 'Który adres to klient?',
+      alt: 'Czytaj od prawej i skreślaj swoje.',
+      steps: [{ code: 'fałszywy wpis', lines: ['klient mógł', 'dodać sam'], tone: 'no' }, { code: '203.0.113.50', lines: ['pierwszy obcy:', 'to klient'], tone: 'ok' }, { code: '198.51.100.7', lines: ['CDN,', 'skreśl'], tone: 'host' }, { code: '10.20.0.11', lines: ['nginx, dzwoni', 'do aplikacji'], tone: 'host' }],
+      note: 'Kolejność na liście: najstarszy wpis z lewej.' }] },
+    { plik: 'port80', pytania: [55, 56, 57, 72], svg: ['warstwy', {
+      title: 'Co odpowiada port 80?',
+      alt: 'curl -I http://domena/',
+      rows: [{ name: '200', desc: 'cała strona jawnie', tag: 'źle', tone: 'no' }, { name: '301 na https', desc: 'tylko odsyła', tag: 'dobrze', tone: 'ok' }, { name: 'brak odpowiedzi', desc: 'stare linki nie działają', tag: 'bezpiecznie', tone: 'host' }],
+      note: 'Przeglądarka z HSTS tego nie pokaże.' }] },
+    { plik: 'naglowki', pytania: [64, 65, 69], svg: ['warstwy', {
+      title: 'Co proxy mówi aplikacji?',
+      alt: 'Każdy nagłówek odpowiada na inne pytanie.',
+      rows: [{ name: 'X-Forwarded-Proto', desc: 'http czy https?', tag: 'schemat', tone: 'ok' }, { name: 'X-Forwarded-For', desc: 'kto dzwoni?', tag: 'adres klienta', tone: 'net' }, { name: 'X-Forwarded-Host', desc: 'pod jaką nazwą?', tag: 'host', tone: 'host' }, { name: 'Forwarded', desc: 'wszystko naraz', tag: 'RFC 7239', tone: 'brak' }],
+      note: 'Aplikacja musi chcieć je czytać.' }] },
+    { plik: 'login', pytania: [81, 82, 85, 86, 87, 88, 89, 90, 91, 92], svg: ['przeplyw', {
+      title: '/login bez zaufania do proxy',
+      alt: 'Kod mówi, kto odpowiedział.',
+      steps: [{ code: '302', lines: ['backend: idź na', 'http://…/home'], tone: 'no' }, { code: '301', lines: ['proxy: wróć', 'na https'], tone: 'host' }, { code: '200', lines: ['backend:', 'strona'], tone: 'ok' }, { code: 'z zaufaniem', lines: ['od razu https:', '302 i 200'], tone: 'ok' }],
+      note: 'Drugi krok poszedł jawnie, choć wynik był dobry.' }] },
+    { plik: 'sek', pytania: [67, 97], svg: ['warstwy', {
+      title: 'max-age w dniach',
+      alt: '86400 sekund to jedna doba.',
+      rows: [{ name: '300', desc: '5 minut', tag: 'na próbę', tone: 'net' }, { name: '86400', desc: '1 dzień', tag: 'na próbę', tone: 'net' }, { name: '2592000', desc: '30 dni', tag: 'za mało', tone: 'host' }, { name: '31536000', desc: '365 dni', tag: 'preload', tone: 'ok' }],
+      note: 'Zaczynaj od małej liczby.' }] },
+    { plik: 'linter', pytania: [49, 50, 51, 74, 78], svg: ['warstwy', {
+      title: 'Sześć braków w działającej stronie',
+      alt: 'Tyle znalazł linter w konfiguracji nginx.',
+      rows: [{ name: 'TLS', desc: 'stare 1.0 i 1.1, brak 1.3', tag: '2', tone: 'no' }, { name: 'dla przeglądarki', desc: 'brak HSTS, brak łańcucha', tag: '2', tone: 'no' }, { name: 'do aplikacji', desc: 'brak nagłówka, jawny ruch', tag: '2', tone: 'no' }],
+      note: 'Strona się otwierała, więc nikt nie widział.' }] },
+    { plik: 'kto', pytania: [58, 59, 60, 73], svg: ['warstwy', {
+      title: 'Kto odnawia certyfikat?',
+      alt: 'Święta, w biurze nikogo nie ma.',
+      rows: [{ name: 'człowiek', desc: 'ma urlop', tag: 'wygasa', tone: 'no' }, { name: 'automat bez alertu', desc: 'psuje się po cichu', tag: 'kiedyś wygaśnie', tone: 'host' }, { name: 'automat z alertem', desc: 'odnawia albo woła', tag: 'działa', tone: 'ok' }],
+      note: 'Caddy robi to sam, od pierwszego dnia.' }] },
+  ],
 };
