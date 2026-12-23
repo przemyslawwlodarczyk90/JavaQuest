@@ -121,4 +121,66 @@ module.exports = {
       marks: [{ part: 3, at: 0, label: '6 B', tone: 'vio' }, { part: 3, at: 1, label: '25 B', tone: 'ok' }],
       note: 'A ma 4 B, AAAA 16 B, a CNAME do lb.atlas.example 18 B.' }] },
   ],
+  '03': [
+    { plik: 'okno', pytania: [1, 2, 3, 19, 20, 21, 43, 44, 45, 73, 79, 85, 86], svg: ['skala', {
+      title: 'Jak długo widać stary adres?',
+      alt: 'Czasy trzech warstw się dodają, a najdłużej trzyma adres pula połączeń.',
+      parts: [{ label: '300 s', sub: 'resolver', tone: 'net' }, { label: '30 s', sub: 'JVM', tone: 'host' }, { label: '1800 s', sub: 'pula połączeń', tone: 'no' }],
+      marks: [{ part: 0, at: 0, label: 'zmiana rekordu', tone: 'ok' }, { part: 2, at: 1, label: '2130 s', tone: 'no' }],
+      note: 'Przy 60 + 30 + 180 zmiana dociera w 270 s.' }] },
+    { plik: 'zawsze', pytania: [4, 5, 6, 63, 74, 91, 92], svg: ['warstwy', {
+      title: 'Co trzyma adres do restartu?',
+      alt: 'Trzy miejsca nigdy nie pytają DNS ponownie.',
+      rows: [{ name: 'ttl = -1', desc: 'JVM pamięta bez końca', tag: 'ustaw 30', tone: 'no' }, { name: 'static final', desc: 'InetSocketAddress utworzony raz', tag: 'twórz na nowo', tone: 'no' }, { name: 'max-lifetime = 0', desc: 'połączenia puli żyją bez limitu', tag: 'ustaw limit', tone: 'no' }],
+      note: 'createUnresolved nie pomoże: zwykły Socket go odrzuci.' }] },
+    { plik: 'obnizanie', pytania: [7, 8, 9, 70, 80, 83, 84], svg: ['skala', {
+      title: 'Kiedy obniżyć TTL?',
+      alt: 'Trzeba odczekać cały stary TTL, zanim zmieni się adres.',
+      parts: [{ label: 'niedziela 10:00', sub: 'TTL 86 400 na 60', tone: 'host' }, { label: '24 godziny', sub: 'stare kopie wygasają', tone: 'net' }, { label: 'poniedziałek 10:00', sub: 'zmiana adresu', tone: 'ok' }],
+      marks: [{ part: 2, at: 1, label: 'po 60 s nowy adres', tone: 'ok' }],
+      note: 'Obniżenie pięć minut wcześniej nic nie da.' }] },
+    { plik: 'odliczanie', pytania: [37, 38, 39, 66, 69, 81, 82], svg: ['skala', {
+      title: 'Jaki TTL zobaczy klient?',
+      alt: 'Resolver oddaje tylko czas, który pozostał do końca ważności rekordu.',
+      parts: [{ label: '200 s', sub: 'już minęło', tone: 'brak' }, { label: '100 s', sub: 'zostało', tone: 'ok' }],
+      marks: [{ part: 0, at: 0, label: '12:00:00', tone: 'net' }, { part: 1, at: 0, label: '12:03:20', tone: 'host' }, { part: 1, at: 1, label: '12:05:00', tone: 'no' }],
+      note: 'Pytania klientów nie przedłużają tego czasu.' }] },
+    { plik: 'ttl2', pytania: [76, 87, 88], svg: ['skala', {
+      title: 'Dlaczego nowy adres widać po 2,4 s?',
+      alt: 'Pamięć wygasa po dwóch sekundach, a następna próbka wypada w 2,4 sekundy.',
+      parts: [{ label: '0,0', sub: 'pyta: .80', tone: 'net' }, { label: '0,6', sub: 'pamięć: .80', tone: 'brak' }, { label: '1,2', sub: 'pamięć: .80', tone: 'brak' }, { label: '1,8', sub: 'pamięć: .80', tone: 'brak' }, { label: '2,4', sub: 'pyta: .90', tone: 'ok' }, { label: '3,0', sub: 'pamięć: .90', tone: 'ok' }],
+      marks: [{ part: 0, at: 0.8, label: 'zmiana: 0,3 s', tone: 'host' }, { part: 4, at: 0, label: 'koniec pamięci', tone: 'no' }],
+      note: 'Dwa pytania do resolvera na sześć próbek.' }] },
+    { plik: 'koszt', pytania: [13, 14, 15, 40, 41, 42, 64, 77, 89, 90, 97, 98], svg: ['warstwy', {
+      title: 'Ile kosztuje krótka pamięć?',
+      alt: 'Bez pamięci liczba zapytań rośnie razem z liczbą połączeń.',
+      rows: [{ name: 'ttl = 0', desc: '500 połączeń/s × 40 instancji', tag: '20 000/s', tone: 'no' }, { name: 'ttl = 5', desc: '40 instancji × 12 nazw / 5', tag: '96/s', tone: 'host' }, { name: 'ttl = 30', desc: '40 instancji × 12 nazw / 30', tag: '16/s', tone: 'ok' }],
+      note: 'Po restarcie pamięć jest pusta i wszyscy pytają naraz.' }] },
+    { plik: 'blad', pytania: [10, 11, 12, 62, 93, 94, 99, 100], svg: ['skala', {
+      title: 'Kiedy zniknie zapamiętany błąd?',
+      alt: 'Brak nazwy pamięta najpierw resolver, a potem jeszcze przez chwilę Java.',
+      parts: [{ label: '1 min', sub: 'rekordu nie ma', tone: 'no' }, { label: '14 min', sub: 'resolver pamięta brak', tone: 'host' }, { label: '10 s', sub: 'JVM pamięta błąd', tone: 'vio' }],
+      marks: [{ part: 0, at: 0, label: '9:00', tone: 'no' }, { part: 1, at: 0, label: '9:01 rekord', tone: 'net' }, { part: 2, at: 0, label: '9:15', tone: 'host' }, { part: 2, at: 1, label: '9:15:10', tone: 'ok' }],
+      note: 'Najpierw dodaj rekord, potem uruchom aplikację.' }] },
+    { plik: 'awaria', pytania: [16, 17, 18, 34, 35, 36, 65, 71, 78, 95, 96], svg: ['warstwy', {
+      title: 'Co się dzieje, gdy DNS nie działa?',
+      alt: 'stale.ttl pozwala użyć ostatniego adresu, zamiast zgłaszać błąd.',
+      rows: [{ name: 'wpis jest ważny', desc: 'JVM nie pyta DNS', tag: 'działa', tone: 'ok' }, { name: 'wygasł, stale = 0', desc: 'pyta i dostaje błąd', tag: 'UnknownHost', tone: 'no' }, { name: 'wygasł, stale = 10', desc: 'pyta, a po błędzie bierze stary adres', tag: 'działa', tone: 'host' }],
+      note: 'Ustaw limit, bo przy długiej awarii stary adres może być nieprawdziwy.' }] },
+    { plik: 'polaczenie', pytania: [22, 23, 24, 55, 56, 57, 58, 59, 60, 72], svg: ['warstwy', {
+      title: 'Kto zapyta DNS po zmianie?',
+      alt: 'Otwarte połączenie nie pyta DNS, dopóki nie zostanie zamknięte.',
+      rows: [{ name: 'nowe połączenie', desc: 'pyta, gdy wygaśnie pamięć', tag: 'przechodzi', tone: 'ok' }, { name: 'pula JDBC', desc: 'dopiero po maxLifetime', tag: 'do 30 min', tone: 'host' }, { name: 'gRPC i HTTP/2', desc: 'jedno połączenie na wszystko', tag: 'bez limitu', tone: 'no' }, { name: 'telefon klienta', desc: 'własna biblioteka HTTP', tag: 'nieznane', tone: 'vio' }],
+      note: 'Stary serwer wyłącz, gdy ruch na nim spadnie do zera.' }] },
+    { plik: 'zapozno', pytania: [25, 26, 27, 61, 67, 68], svg: ['przeplyw', {
+      title: 'Dlaczego ustawienie nie działa?',
+      alt: 'JVM czyta politykę raz, przy pierwszym rozwiązaniu nazwy.',
+      steps: [{ code: 'start JVM', lines: ['czyta plik', 'java.security'], tone: 'ok' }, { code: 'pierwsza nazwa', lines: ['polityka ustalona', 'na stałe'], tone: 'host' }, { code: 'Spring', lines: ['setProperty', 'po czasie'], tone: 'no' }, { code: 'ttl = 30', lines: ['zmiana', 'nie działa'], tone: 'no' }],
+      note: 'Ustaw to w pliku albo w pierwszej linii main.' }] },
+    { plik: 'rozne', pytania: [28, 29, 30, 31, 32, 33, 52, 53, 54], svg: ['warstwy', {
+      title: 'Czyja to pamięć?',
+      alt: 'Każda warstwa ma własne ustawienie i nie słucha pozostałych.',
+      rows: [{ name: 'Windows', desc: 'ipconfig /displaydns', tag: 'TTL z DNS', tone: 'net' }, { name: 'systemd-resolved', desc: 'resolvectl statistics', tag: 'TTL z DNS', tone: 'net' }, { name: 'InetAddress', desc: 'networkaddress.cache.ttl', tag: '30 s', tone: 'host' }, { name: 'Netty', desc: 'DnsNameResolver, ttl min i max', tag: 'TTL z DNS', tone: 'vio' }],
+      note: 'W kontenerze zwykle nie ma pamięci systemu.' }] },
+  ],
 };
