@@ -494,4 +494,96 @@ module.exports = {
       rows: [{ name: 'Spring 6.1.3', desc: 'tylko nagłówki', tag: '200 po 4 s', tone: 'no' }, { name: 'Spring 6.2.5', desc: 'także ciało', tag: 'błąd po 1 s', tone: 'ok' }],
       note: 'Metryki dostajesz w RestClient z Boota.' }] },
   ],
+  '06': [
+    { plik: 'fabryki', pytania: [1, 2, 3, 34, 35, 36, 61, 62, 80], svg: ['warstwy', {
+      title: 'Co ustawiła za Ciebie fabryka?',
+      alt: 'Domyślne zachowanie.',
+      rows: [{ name: 'Simple', desc: 'bez limitu czasu', tag: 'wisi bez końca', tone: 'no' }, { name: 'JDK', desc: 'bez limitu połączeń', tag: 'zaleje partnera', tone: 'host' }, { name: 'HC5', desc: '5 na host, 25 razem', tag: 'ma kolejkę', tone: 'net' }],
+      note: 'Czas ustaw w każdej z nich.' }] },
+    { plik: 'builder', pytania: [4, 5, 6, 65], svg: ['warstwy', {
+      title: 'Skąd wziąć RestClient?',
+      alt: 'Metryki http.client.requests.',
+      rows: [{ name: 'RestClient.create()', desc: 'sam klient', tag: 'brak metryk', tone: 'no' }, { name: 'wstrzyknięty Builder', desc: 'klient i ustawienia Boota', tag: 'są metryki', tone: 'ok' }],
+      note: 'Oba działają tak samo, więc brak widać późno.' }] },
+    { plik: 'szablon', pytania: [7, 8, 9, 74, 99], svg: ['warstwy', {
+      title: 'Milion zamówień w Prometheusie',
+      alt: 'Etykieta uri.',
+      rows: [{ name: '"/orders/" + id', desc: '/orders/1, /orders/2 …', tag: '1 000 000', tone: 'no' }, { name: '"/orders/{id}", id', desc: '/orders/{id}', tag: '1', tone: 'ok' }],
+      note: 'Każda inna wartość to nowy wykres.' }] },
+    { plik: 'pula', pytania: [10, 11, 12, 66, 67, 83, 84], svg: ['warstwy', {
+      title: '20 wywołań, 5 połączeń',
+      alt: 'Odpowiedź trwa 300 ms.',
+      rows: [{ name: '5', desc: 'rozmawia', tag: 'leased = 5', tone: 'ok' }, { name: '15', desc: 'stoi u nas', tag: 'pending = 15', tone: 'host' }, { name: '4 tury', desc: 'po 300 ms', tag: '1566 ms', tone: 'net' }],
+      note: 'Partner nie wie o tych, którzy czekają.' }] },
+    { plik: 'czekanie', pytania: [13, 14, 15, 16, 17, 18, 68, 69, 82, 98], svg: ['warstwy', {
+      title: 'Ile czekać na miejsce w puli?',
+      alt: '20 wywołań, 5 połączeń.',
+      rows: [{ name: '200 ms', desc: 'za krótko na turę', tag: '15 błędów', tone: 'host' }, { name: '2 s', desc: 'wszyscy się doczekali', tag: '0 błędów', tone: 'ok' }, { name: '3 min (domyślnie)', desc: 'użytkownik dawno odszedł', tag: '504 z proxy', tone: 'no' }],
+      note: 'Wybierz tyle, ile może czekać użytkownik.' }] },
+    { plik: 'ponowienia', pytania: [19, 20, 21, 78], svg: ['warstwy', {
+      title: 'Co HC5 ponawia sam?',
+      alt: 'Pomiar na HC5 5.4.2.',
+      rows: [{ name: 'POST i 503', desc: '2 żądania', tag: 'ponawia', tone: 'no' }, { name: 'GET i 429', desc: '2 żądania', tag: 'ponawia', tone: 'host' }, { name: 'POST i zerwanie', desc: '1 żądanie', tag: 'nie ponawia', tone: 'ok' }, { name: 'GET lub POST i 500', desc: '1 żądanie', tag: 'nie ponawia', tone: 'ok' }],
+      note: 'disableAutomaticRetries() i decydujesz sam.' }] },
+    { plik: 'cisza', pytania: [22, 23, 24, 93, 94], svg: ['przeplyw', {
+      title: 'Błąd po przerwie',
+      alt: 'Partner zamyka po 15 s.',
+      steps: [{ code: '0 s', lines: ['ostatnie', 'żądanie'], tone: 'net' }, { code: '10 s', lines: ['u Ciebie', 'zamknij'], tone: 'ok' }, { code: '15 s', lines: ['partner', 'zamyka'], tone: 'host' }, { code: '20 s', lines: ['stare połączenie', 'to błąd'], tone: 'no' }],
+      note: 'Zamknij pierwszy.' }] },
+    { plik: 'dns', pytania: [25, 26, 27, 77, 89, 90], svg: ['przeplyw', {
+      title: 'DNS się zmienił, a ruch nie',
+      alt: 'timeToLive 5 min.',
+      steps: [{ code: '0 min', lines: ['DNS mówi', 'nowy adres'], tone: 'net' }, { code: 'w puli', lines: ['połączenia', 'do starego'], tone: 'host' }, { code: '5 min', lines: ['połączenie', 'idzie do kosza'], tone: 'net' }, { code: 'nowe', lines: ['pyta DNS', 'i trafia dobrze'], tone: 'ok' }],
+      note: 'Otwarte połączenie nie pyta DNS.' }] },
+    { plik: 'status', pytania: [28, 29, 30, 72, 73, 86], svg: ['warstwy', {
+      title: 'Partner zwrócił 503',
+      alt: 'Co dostanie Twój kod?',
+      rows: [{ name: 'exchange', desc: 'odpowiedź do ręki', tag: 'sprawdź sam', tone: 'host' }, { name: 'retrieve', desc: 'wyjątek', tag: 'dla 4xx i 5xx', tone: 'ok' }, { name: 'i onStatus', desc: 'własny wyjątek', tag: 'z Retry-After', tone: 'ok' }],
+      note: 'defaultStatusHandler działa dla każdej metody.' }] },
+    { plik: 'exchange', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Trzy wywołania i pula',
+      alt: 'Pomiar w Springu 6.2.5.',
+      rows: [{ name: 'exchange(…)', desc: 'Spring zamyka', tag: 'leased = 0', tone: 'ok' }, { name: 'exchange(…, false)', desc: 'nikt nie zamknął', tag: 'leased = 3', tone: 'no' }],
+      note: 'Po pięciu takich pula na host jest pełna.' }] },
+    { plik: 'blok', pytania: [37, 38, 39, 40, 41, 42, 91, 92], svg: ['warstwy', {
+      title: 'Który klient do czego?',
+      alt: 'Wątki.',
+      rows: [{ name: 'MVC', desc: 'RestClient', tag: 'prosto', tone: 'ok' }, { name: 'MVC', desc: 'WebClient i block()', tag: 'zbędne', tone: 'host' }, { name: 'WebFlux', desc: 'WebClient', tag: 'naturalnie', tone: 'ok' }, { name: 'WebFlux', desc: 'block()', tag: 'wyjątek', tone: 'no' }],
+      note: 'Współbieżność w MVC dają wątki wirtualne.' }] },
+    { plik: 'zegar', pytania: [43, 44, 45, 71], svg: ['warstwy', {
+      title: 'Bajt co 900 ms, limit 1 s',
+      alt: 'Po minucie.',
+      rows: [{ name: 'responseTimeout', desc: 'rusza od nowa co bajt', tag: 'dalej czeka', tone: 'no' }, { name: 'limit na całość', desc: 'jeden zegar', tag: 'przerwane', tone: 'ok' }],
+      note: 'Krótszy responseTimeout tu nie pomoże.' }] },
+    { plik: 'przyczyna', pytania: [46, 47, 48, 70], svg: ['warstwy', {
+      title: 'ResourceAccessException',
+      alt: 'Co jest w środku?',
+      rows: [{ name: 'ConnectionRequest…', desc: 'brak miejsca w puli', tag: 'u nas', tone: 'net' }, { name: 'SocketTimeout', desc: 'partner milczy', tag: 'u partnera', tone: 'host' }, { name: 'Connect', desc: 'nikt nie słucha', tag: 'port, adres', tone: 'no' }],
+      note: 'Szukaj „Caused by”, a nie samego komunikatu.' }] },
+    { plik: 'metryka', pytania: [55, 56, 57, 75, 87, 88], svg: ['warstwy', {
+      title: 'Status w metryce',
+      alt: 'Czy odpowiedź przyszła?',
+      rows: [{ name: '200', desc: 'tak', tag: 'sukces', tone: 'ok' }, { name: '503', desc: 'tak', tag: 'awaria partnera', tone: 'host' }, { name: 'CLIENT_ERROR', desc: 'nie', tag: 'patrz: exception', tone: 'no' }],
+      note: 'CLIENT_ERROR to nie jest błąd 4xx.' }] },
+    { plik: 'testy', pytania: [58, 59, 60, 97], svg: ['warstwy', {
+      title: 'Co sprawdza test?',
+      alt: 'Ten sam klient.',
+      rows: [{ name: 'Mockito', desc: 'gotowy obiekt', tag: 'bez sieci', tone: 'no' }, { name: 'WireMock', desc: 'pula, limity, 503', tag: 'prawdziwe', tone: 'ok' }],
+      note: 'verify liczy żądania, pula liczy zajęte.' }] },
+    { plik: 'rachunek', pytania: [81], svg: ['warstwy', {
+      title: 'Ile połączeń potrzeba?',
+      alt: '40 wywołań na sekundę.',
+      rows: [{ name: 'odpowiedź 200 ms', desc: '40 × 0,2', tag: '8', tone: 'ok' }, { name: 'odpowiedź 1 s', desc: '40 × 1', tag: '40', tone: 'no' }],
+      note: 'Gdy partner zwalnia, potrzeba rośnie.' }] },
+    { plik: 'interfejs', pytania: [63, 64, 85], svg: ['przeplyw', {
+      title: 'Kto wysyła żądanie?',
+      alt: '@HttpExchange.',
+      steps: [{ code: 'Twój interfejs', lines: ['order(7)', 'bez kodu'], tone: 'net' }, { code: 'fabryka proxy', lines: ['tworzy', 'obiekt'], tone: 'net' }, { code: 'RestClient', lines: ['wysyła', 'GET'], tone: 'net' }, { code: 'wynik', lines: ['Item', 'id = 7'], tone: 'ok' }],
+      note: 'Piszesz tylko interfejs.' }] },
+    { plik: 'wspolne', pytania: [49, 50, 51, 79, 95, 96], svg: ['warstwy', {
+      title: 'Gdzie ustawić limity?',
+      alt: 'Boot 3.4.',
+      rows: [{ name: 'spring.http.client.*', desc: 'dla wszystkich', tag: 'domyślne', tone: 'ok' }, { name: 'requestFactory(…)', desc: 'dla jednego partnera', tag: 'wyjątek', tone: 'net' }],
+      note: 'server.tomcat.* dotyczy ruchu przychodzącego.' }] },
+  ],
 };
