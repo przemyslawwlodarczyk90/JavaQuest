@@ -26,9 +26,11 @@ Plan: etapy połączenia (DNS → trasa → connect → TLS → dane), mapowanie
 - **NoRouteToHostException: No route to host** — ICMP host-unreachable/host-prohibited (firewall REJECT) albo brak odpowiedzi ARP dla adresu w lokalnej podsieci.
 - **SSLException: Unsupported or unrecognized SSL message** — klient TLS rozmawia z usługą, która nie mówi TLS (np. HTTPS na port HTTP).
 - **SSLHandshakeException** — handshake TLS nieudany: „PKIX path building failed” (certyfikat niezaufany — brak CA w truststore, self-signed), „No subject alternative names matching…” / „No name matching…” (nazwa hosta nie pasuje), „Received fatal alert: handshake_failure” (brak wspólnych szyfrów/protokołów, wymagany certyfikat klienta), błąd ważności (certyfikat wygasł).
-- **SocketTimeoutException: Read timed out** — połączenie działa, ale przez \`soTimeout\` nie przyszły żadne dane. W java.net.http: \`HttpTimeoutException: request timed out\`.
+- **SocketTimeoutException: Read timed out** — połączenie działa, ale przez \`soTimeout\` nie przyszły żadne dane. W java.net.http: \`HttpTimeoutException: request timed out\` (do JDK 25 \`HttpRequest.timeout()\` obejmuje czekanie na nagłówki, od JDK 26 także na treść odpowiedzi).
 - **SocketException: Connection reset** — przy odczycie przyszedł **RST** (druga strona/LB/firewall przerwał połączenie).
 - **SocketException: Broken pipe** (lub „Connection reset by peer” przy zapisie) — zapis do połączenia, które druga strona zamknęła lub zresetowała.
+- **java.net.http opakowuje inaczej niż gniazda** (sprawdzone na JDK 25): nieznana nazwa i odmowa to ten sam \`ConnectException\` z komunikatem \`null\`. Różni je dopiero przyczyna na dnie: \`UnresolvedAddressException\` (DNS) albo \`ClosedChannelException\` (refused). Gdy serwer zamknie połączenie bez odpowiedzi: \`IOException: HTTP/1.1 header parser received no bytes\`.
+- **ConnectException: Connection timed out** — skończyły się próby SYN w systemie, zanim minął limit aplikacji (Windows po ok. 21 s). To cisza, a nie odmowa, choć typ jest ten sam co przy „Connection refused”.
 - **Opakowania**: Spring \`RestClient\`/\`RestTemplate\` → \`ResourceAccessException: I/O error on GET request…\` (przyczyna w \`getCause()\`); WebClient → \`WebClientRequestException\`, Netty \`ReadTimeoutException\`, \`PrematureCloseException: Connection prematurely closed BEFORE response\`; JDBC → \`SQLException\` z przyczyną sieciową; Hikari → \`SQLTransientConnectionException: Connection is not available, request timed out after …\` (pula, nie sieć!).` },
 
   { type: 'ANALOGY', heading: 'Dzwonienie do firmy', body:
@@ -157,16 +159,24 @@ TrustManager[] trustAll = { new X509TrustManager() {
     code:
 `enum NetFailure { REFUSED, CONNECT_TIMEOUT, READ_TIMEOUT, RESET, DNS, ROUTE, TLS, OTHER }
 
+// Sprawdzamy cały łańcuch, nie tylko dno: java.net.http ma na dnie np. ClosedChannelException
+static boolean has(Throwable t, Class<?>... types) {
+    for (Throwable c = t; c != null; c = c.getCause())
+        for (Class<?> type : types) if (type.isInstance(c)) return true;
+    return false;
+}
+
 static NetFailure classify(Throwable t) {
-    Throwable r = rootCause(t);
-    if (r instanceof UnknownHostException) return NetFailure.DNS;
-    if (r instanceof NoRouteToHostException) return NetFailure.ROUTE;
-    if (r instanceof ConnectException) return NetFailure.REFUSED;
-    if (r instanceof SSLException) return NetFailure.TLS;
-    if (r instanceof SocketTimeoutException s)
-        return String.valueOf(s.getMessage()).toLowerCase().contains("connect") ? NetFailure.CONNECT_TIMEOUT : NetFailure.READ_TIMEOUT;
-    if (r instanceof SocketException s && String.valueOf(s.getMessage()).contains("unreachable")) return NetFailure.ROUTE;
-    if (r instanceof SocketException) return NetFailure.RESET;           // reset, broken pipe
+    String msg = "";
+    for (Throwable c = t; c != null; c = c.getCause()) msg += String.valueOf(c.getMessage()).toLowerCase() + "; ";
+
+    if (has(t, UnknownHostException.class, UnresolvedAddressException.class)) return NetFailure.DNS;
+    if (has(t, NoRouteToHostException.class) || msg.contains("unreachable")) return NetFailure.ROUTE;
+    if (msg.contains("connect timed out")) return NetFailure.CONNECT_TIMEOUT;
+    if (has(t, ConnectException.class)) return msg.contains("timed out") ? NetFailure.CONNECT_TIMEOUT : NetFailure.REFUSED;
+    if (has(t, SocketTimeoutException.class, HttpTimeoutException.class)) return NetFailure.READ_TIMEOUT;
+    if (has(t, SocketException.class, EOFException.class)) return NetFailure.RESET;   // reset, broken pipe, zamknięcie bez odpowiedzi
+    if (has(t, SSLException.class)) return NetFailure.TLS;
     return NetFailure.OTHER;
 }
 
@@ -228,7 +238,7 @@ const more = [
   ['Dlaczego „Broken pipe” podczas wysyłania dużego żądania często oznacza odrzucenie po stronie serwera, a nie problem sieci?', 'Serwer zamyka po decyzji.', 'Serwer (lub proxy) może zdecydować o odrzuceniu już po nagłówkach — za duże body (np. limit 10 MB), brak autoryzacji, przekroczony czas — wysyła odpowiedź błędu (413/401) i zamyka połączenie, nie czytając reszty. Klient dalej zapisuje treść, dostaje RST i zgłasza Broken pipe, często zanim przeczyta odpowiedź z kodem błędu. Rozwiązanie: Expect: 100-continue, sprawdzenie limitów, odczyt odpowiedzi błędu.'],
   ['Jak przetestować w CI, że aplikacja poprawnie reaguje na Connection reset i Read timed out zależności?', 'ToxiProxy.', 'Testcontainers z ToxiProxy przed zależnością: toksyczność reset_peer (RST po zadanym czasie) i timeout (zatrzymanie danych) lub latency większe niż read timeout. Asercje: właściwy typ błędu po stronie aplikacji (np. 503 z czytelnym komunikatem), retry tylko dla idempotentnych wywołań (licznik wywołań w mocku), działanie circuit breakera, brak zawieszonych wątków, czas odpowiedzi ograniczony timeoutami.'],
   ['Opisz, jak w Wiresharku ustalić, czy Connection reset wysłał serwer, czy urządzenie pośrednie.', 'TTL, seq, czas, przechwyt po obu stronach.', 'Porównaj pole TTL pakietu RST z TTL innych pakietów od serwera (różnica = inne urządzenie wstrzyknęło RST), sprawdź numer sekwencyjny RST (urządzenia czasem używają nietypowych wartości), czas względem ostatniej aktywności (RST tuż po długiej ciszy = idle timeout LB/NAT), przechwyć ruch jednocześnie po stronie serwera — jeśli serwer nie wysłał RST, zrobiło to coś po drodze; sprawdź logi LB/IPS.'],
-  ['Wyjaśnij różnicę między HttpConnectTimeoutException a HttpTimeoutException w java.net.http.', 'Connect vs request.', 'HttpConnectTimeoutException (podklasa HttpTimeoutException) — nie udało się nawiązać połączenia w czasie connectTimeout z HttpClient.Builder. HttpTimeoutException „request timed out” — połączenie było, ale odpowiedź (nagłówki) nie przyszła w czasie HttpRequest.timeout(). Kolejność catch: najpierw HttpConnectTimeoutException.'],
+  ['Wyjaśnij różnicę między HttpConnectTimeoutException a HttpTimeoutException w java.net.http.', 'Connect vs request.', 'HttpConnectTimeoutException (podklasa HttpTimeoutException) — nie udało się nawiązać połączenia w czasie connectTimeout z HttpClient.Builder. HttpTimeoutException „request timed out” — połączenie było, ale odpowiedź nie przyszła w czasie HttpRequest.timeout(). Do JDK 25 limit kończy się po odebraniu nagłówków, od JDK 26 obejmuje też treść. Kolejność catch: najpierw HttpConnectTimeoutException.'],
   ['Kolega proponuje „naprawić” PKIX przez TrustManager akceptujący wszystko w środowisku testowym. Co odpowiesz i jakie bezpieczne alternatywy wskażesz?', 'MITM, wyciek do produkcji.', 'Taki TrustManager akceptuje dowolny certyfikat — każdy w sieci może podszyć się pod serwer (MITM), a kod „testowy” regularnie trafia na produkcję. Alternatywy: dodać testowe CA do truststore testów (Spring SSL bundles, -Djavax.net.ssl.trustStore), użyć certyfikatów od wewnętrznego CA, mkcert lokalnie, Testcontainers z certyfikatem i truststore generowanym w teście. Reguła analizy statycznej blokująca „trust all” (Sonar S4830).'],
   ['Dlaczego warto logować czas do błędu, a nie tylko typ wyjątku? Podaj dwa przykłady, w których typ jest ten sam, a czas zmienia diagnozę.', 'ARP vs ICMP, connect timeout.', 'NoRouteToHostException po 2 ms = ICMP host-prohibited (firewall REJECT), a po ~3000 ms = brak odpowiedzi ARP w lokalnej podsieci (host nie istnieje). SocketTimeoutException: Connect timed out równy skonfigurowanemu timeoutowi = cisza (DROP), ale jeśli timeout wynosi 30 s, a błąd przychodzi po 21 s na Windows — zadziałał systemowy limit retransmisji SYN, a nie timeout aplikacji (konfiguracja nie działa).'],
   ['Zbuduj krótki runbook „pierwsze polecenie” dla pięciu najczęstszych wyjątków.', 'Jedno polecenie na wyjątek.', 'Connection refused → na celu: ss -ltnp | grep :PORT (czy nasłuchuje, na jakim adresie). Connect timed out → z klienta: nc -vz -w 3 host port, traceroute -T -p port host; sprawdź SG/firewall. UnknownHost → z kontenera: dig nazwa; cat /etc/resolv.conf. Read timed out → na celu: metryki czasu odpowiedzi, jcmd PID Thread.print. PKIX → openssl s_client -connect host:443 -servername host -showcerts. Każdy krok z zapisem wyniku w incydencie.'],

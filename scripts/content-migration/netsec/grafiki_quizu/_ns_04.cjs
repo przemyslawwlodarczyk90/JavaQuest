@@ -438,4 +438,228 @@ module.exports = {
       rows: [{ name: 'nic nie wysyłasz', desc: 'telefon stracił zasięg', tag: 'keepalive', tone: 'net' }, { name: 'wysyłasz dane', desc: 'brak ACK, system powtarza ok. 15 min', tag: 'USER_TIMEOUT', tone: 'host' }, { name: 'telefon', desc: 'częste sondy zużywają baterię', tag: 'rzadziej', tone: 'vio' }, { name: 'dłuższy limit', desc: 'porzucone wpisy zapychają tablicę zapory', tag: 'nie rób tego', tone: 'no' }],
       note: 'Najlepiej ustawić keepalive i TCP_USER_TIMEOUT razem.' }] },
   ],
+  '09': [
+    { plik: 'czas', pytania: [31, 32, 33, 34, 35, 36, 37, 38, 68, 69, 85, 90, 55], svg: ['warstwy', {
+      title: 'Ile trwało, zanim przyszedł błąd?',
+      alt: 'Szybki błąd to odpowiedź, a pełny limit to cisza.',
+      rows: [{ name: '0 ms', desc: 'Network is unreachable: brak trasy', tag: 'lokalnie', tone: 'brak' }, { name: '2–9 ms', desc: 'refused, reset, REJECT', tag: 'ktoś odmówił', tone: 'net' }, { name: 'ok. 3 s', desc: 'No route to host: brak odpowiedzi ARP', tag: 'ta sama sieć', tone: 'host' }, { name: 'pełny limit', desc: 'connect lub read timed out', tag: 'cisza', tone: 'no' }],
+      note: 'W labie limit łączenia wynosił 3 s, a odczytu 2 s.' }] },
+    { plik: 'etapy', pytania: [41, 42, 43, 44, 45, 46, 47, 48, 97], svg: ['przeplyw', {
+      title: 'Na którym etapie padło?',
+      alt: 'Wyjątek wskazuje etap, więc wiadomo, gdzie szukać.',
+      steps: [{ code: 'DNS', lines: ['UnknownHost', 'Exception'], tone: 'net' }, { code: 'trasa i SYN', lines: ['no route, refused,', 'connect timed out'], tone: 'host' }, { code: 'TLS', lines: ['SSLHandshake', 'Exception'], tone: 'vio' }, { code: 'dane', lines: ['read timed out,', 'connection reset'], tone: 'no' }],
+      note: 'Etapy po lewej od błędu działają. Nie trzeba ich sprawdzać.' }] },
+    { plik: 'syn', pytania: [1, 2, 3, 4, 5, 6, 21, 22, 23, 70, 71], svg: ['warstwy', {
+      title: 'Co odpowiedziano na SYN?',
+      alt: 'Trzy różne odpowiedzi dają trzy różne wyjątki.',
+      rows: [{ name: 'RST', desc: 'nikt nie słucha na porcie', tag: 'refused', tone: 'net' }, { name: 'ICMP port unreachable', desc: 'zapora z regułą REJECT', tag: 'refused', tone: 'net' }, { name: 'ICMP host prohibited', desc: 'zapora zabrania dostępu', tag: 'No route', tone: 'host' }, { name: 'nic', desc: 'DROP albo wyłączony host', tag: 'connect timeout', tone: 'no' }],
+      note: 'Brak odpowiedzi ARP w tej samej sieci: też „No route to host”.' }] },
+    { plik: 'lokalnie', pytania: [7, 8, 24, 91, 9, 10, 25, 57, 58], svg: ['warstwy', {
+      title: 'Gdy SYN w ogóle nie wyszedł',
+      alt: 'Dwa błędy pojawiają się przed łączeniem.',
+      rows: [{ name: 'brak trasy', desc: 'system nie wie, dokąd wysłać', tag: 'unreachable', tone: 'no' }, { name: 'nazwa nie istnieje', desc: 'DNS odpowiedział NXDOMAIN', tag: 'not known', tone: 'host' }, { name: 'DNS milczy', desc: 'nie wiadomo, czy nazwa istnieje', tag: 'Temporary…', tone: 'vio' }],
+      note: 'Pierwszy sprawdzisz przez ip route, a dwa pozostałe przez dig.' }] },
+    { plik: 'broken', pytania: [15, 16, 28, 65], svg: ['osCzasu', {
+      title: 'Dlaczego Broken pipe przychodzi późno?',
+      alt: 'Pierwszy zapis się udaje, a błąd zgłasza dopiero następny.',
+      actors: ['klient', 'serwer'],
+      steps: [{ who: 1, text: 'FIN', tone: 'host' }, { who: 0, text: 'write(): OK', tone: 'ok' }, { who: 1, text: 'RST', tone: 'no' }, { who: 0, text: 'write(): błąd', tone: 'no' }],
+      note: 'Udany write() znaczy tylko, że dane są w buforze systemu.' }] },
+    { plik: 'dane', pytania: [11, 12, 13, 14, 26, 27, 82], svg: ['warstwy', {
+      title: 'Połączenie działało i coś poszło nie tak',
+      alt: 'Cisza i RST po nawiązaniu połączenia.',
+      rows: [{ name: 'ACK, potem cisza', desc: 'serwer pracuje za długo', tag: 'Read timed out', tone: 'host' }, { name: 'RST od serwera', desc: 'program zerwał połączenie', tag: 'Connection reset', tone: 'no' }, { name: 'RST po przerwie', desc: 'load balancer zapomniał połączenie', tag: 'Connection reset', tone: 'no' }, { name: 'RST z innym TTL', desc: 'wysłało je urządzenie po drodze', tag: 'sprawdź kto', tone: 'vio' }],
+      note: 'Przechwyć ruch po obu stronach, żeby ustalić nadawcę.' }] },
+    { plik: 'tls', pytania: [17, 18, 19, 20, 29, 30, 39, 40, 73, 74, 94, 95, 56], svg: ['warstwy', {
+      title: 'Który błąd TLS?',
+      alt: 'Komunikat mówi, co się nie zgadza.',
+      rows: [{ name: 'Unsupported SSL message', desc: 'druga strona nie mówi TLS', tag: 'popraw port', tone: 'host' }, { name: 'PKIX path building', desc: 'nieznany urząd certyfikacji', tag: 'dodaj CA', tone: 'no' }, { name: 'No subject alternative', desc: 'inna nazwa w certyfikacie', tag: 'popraw adres', tone: 'vio' }, { name: 'handshake_failure', desc: 'różne wersje, szyfry lub brak mTLS', tag: 'ustawienia', tone: 'net' }],
+      note: 'Wyłączenie sprawdzania usuwa ochronę, a nie przyczynę.' }] },
+    { plik: 'ponow', pytania: [49, 50, 51, 52, 53, 54, 66, 60, 61, 100], svg: ['warstwy', {
+      title: 'Czy można ponowić?',
+      alt: 'Najważniejsze pytanie: czy żądanie mogło dotrzeć?',
+      rows: [{ name: 'brak połączenia', desc: 'refused, connect timeout: żądanie nie dotarło', tag: 'ponów', tone: 'ok' }, { name: 'read timeout, reset', desc: 'mogło się wykonać', tag: 'tylko GET', tone: 'host' }, { name: 'DNS, trasa, TLS', desc: 'błąd ustawień, sam nie minie', tag: 'napraw', tone: 'no' }, { name: 'POST z kluczem', desc: 'serwer rozpozna powtórkę', tag: 'ponów', tone: 'ok' }],
+      note: 'Zawsze z przerwą między próbami i limitem ich liczby.' }] },
+    { plik: 'przyczyna', pytania: [62, 63, 64, 86, 96], svg: ['warstwy', {
+      title: 'Zajrzyj do środka wyjątku',
+      alt: 'Zewnętrzny wyjątek jest zawsze ten sam, więc niewiele mówi.',
+      rows: [{ name: 'RestClient', desc: 'ResourceAccessException', tag: 'getCause()', tone: 'net' }, { name: 'java.net.http', desc: 'ConnectException, komunikat null', tag: 'getCause()', tone: 'net' }, { name: 'Reactor Netty', desc: 'PrematureCloseException', tag: 'stare połączenie', tone: 'host' }, { name: 'Hikari bez przyczyny', desc: 'brak wolnego połączenia w puli', tag: 'nie sieć', tone: 'no' }],
+      note: 'Do metryk zapisuj cel i typ przyczyny.' }] },
+    { plik: 'polecenie', pytania: [72, 78, 79, 80, 81], svg: ['warstwy', {
+      title: 'Od czego zacząć?',
+      alt: 'Każdy wyjątek ma swoje pierwsze polecenie.',
+      rows: [{ name: 'Connection refused', desc: 'na serwerze', tag: 'ss -ltnp', tone: 'net' }, { name: 'Connect timed out', desc: 'z miejsca aplikacji, potem zapora', tag: 'nc -vz', tone: 'host' }, { name: 'UnknownHost', desc: 'z wnętrza kontenera', tag: 'dig', tone: 'vio' }, { name: 'Read timed out', desc: 'na serwerze: na co czekają wątki', tag: 'thread dump', tone: 'no' }, { name: 'PKIX', desc: 'openssl s_client', tag: '-showcerts', tone: 'ok' }],
+      note: 'Sprawdzaj z tego samego miejsca, w którym działa program.' }] },
+  ],
+  '10': [
+    { plik: 'miejsce', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 53, 55, 70, 86], svg: ['skala', {
+      title: 'Ile danych zmieści się w pakiecie 1500 B?',
+      alt: 'Od MTU odejmij nagłówek IP i 8 bajtów UDP.',
+      parts: [{ label: '20 B', sub: 'IPv4 (IPv6: 40)', tone: 'net' }, { label: '8 B', sub: 'UDP', tone: 'host' }, { label: '1472 B', sub: 'dane (IPv6: 1452)', tone: 'ok' }],
+      marks: [{ part: 2, at: 1, label: 'koniec: 1500 B', tone: 'no' }],
+      note: 'Tak samo dla innego MTU: odejmij 28 dla IPv4 albo 48 dla IPv6.' }] },
+    { plik: 'podzial', pytania: [9, 10, 11, 12, 13, 14, 15, 16, 40, 95, 85], svg: ['skala', {
+      title: 'Datagram 3000 B w trzech pakietach',
+      alt: 'Trzy tysiące osiem bajtów dzieli się po 1480, więc trzeci pakiet niesie resztę.',
+      parts: [{ label: '1480 B', sub: 'z nagłówkiem UDP', tone: 'net' }, { label: '1480 B', sub: 'bez portów', tone: 'host' }, { label: '48 B', sub: 'bez portów', tone: 'host' }],
+      marks: [{ part: 0, at: 0.5, label: 'MF=1', tone: 'net' }, { part: 1, at: 0.5, label: 'MF=1', tone: 'host' }, { part: 2, at: 0.5, label: 'MF=0', tone: 'host' }],
+      note: 'Zapora widzi porty tylko w pierwszym kawałku.' }] },
+    { plik: 'strata', pytania: [17, 18, 19, 20, 21, 22, 54, 63], svg: ['warstwy', {
+      title: 'Im więcej kawałków, tym gorzej',
+      alt: 'Strata jednego fragmentu niszczy cały datagram.',
+      rows: [{ name: '1 pakiet, strata 1%', desc: '0,99', tag: '99%', tone: 'ok' }, { name: '3 pakiety, strata 1%', desc: '0,99 × 0,99 × 0,99', tag: '97%', tone: 'net' }, { name: '6 pakietów, strata 5%', desc: '0,95 sześć razy', tag: '73,5%', tone: 'host' }, { name: '45 pakietów, strata 1%', desc: '0,99 czterdzieści pięć razy', tag: '63,6%', tone: 'no' }],
+      note: 'Trzymaj się poniżej MTU, a w Internecie ok. 1200 B.' }] },
+    { plik: 'odbicie', pytania: [23, 24, 25, 26, 71, 72, 73, 74, 75, 76, 91, 92, 93], svg: ['przeplyw', {
+      title: 'Atak przez odbicie',
+      alt: 'Serwer odpowiada temu, czyj adres wpisano w pakiecie.',
+      steps: [{ code: 'napastnik', lines: ['podaje adres', 'ofiary'], tone: 'no' }, { code: 'pytanie 60 B', lines: ['do otwartego', 'serwera DNS'], tone: 'host' }, { code: 'odpowiedź 3000 B', lines: ['50 razy', 'więcej'], tone: 'host' }, { code: 'ofiara', lines: ['dostaje dane,', 'o które nie prosiła'], tone: 'no' }],
+      note: 'TCP to utrudnia: SYN-ACK trafia do ofiary, a nie do napastnika.' }] },
+    { plik: 'porty', pytania: [27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 68, 89, 90], svg: ['warstwy', {
+      title: 'Kto używa UDP?',
+      alt: 'Krótkie wiadomości, dane na żywo i tunele.',
+      rows: [{ name: 'nazwy i czas', desc: 'DNS, DHCP, NTP', tag: '53, 67/68, 123', tone: 'net' }, { name: 'nadzór', desc: 'SNMP, trap, syslog, StatsD', tag: '161/162/514/8125', tone: 'host' }, { name: 'tunele', desc: 'VXLAN, WireGuard', tag: '4789, 51820', tone: 'vio' }, { name: 'strony WWW', desc: 'HTTP/3, czyli QUIC', tag: '443', tone: 'ok' }],
+      note: 'Reguła dla TCP nie przepuszcza UDP o tym samym numerze.' }] },
+    { plik: 'cisza', pytania: [39, 42, 43, 48, 50, 59, 66, 67], svg: ['osCzasu', {
+      title: 'Nadawca nie wie, co zginęło',
+      alt: 'Po send() nie przychodzi żadna informacja.',
+      actors: ['nadawca', 'odbiorca'],
+      steps: [{ who: 0, text: 'send() 1', tone: 'net' }, { who: 1, text: 'jest', tone: 'ok' }, { who: 0, text: 'send() 2', tone: 'net' }, { who: 1, text: 'zginął', tone: 'no' }, { who: 0, text: 'nic nie wie', tone: 'brak' }],
+      note: 'W labie dotarły 783 datagramy z 1000. Wiedział o tym tylko odbiorca.' }] },
+    { plik: 'java', pytania: [41, 49, 51, 58, 60, 61, 62, 96, 98, 99], svg: ['warstwy', {
+      title: 'UDP w Javie: co musisz zrobić sam?',
+      alt: 'System daje tylko wysyłanie i odbieranie całych wiadomości.',
+      rows: [{ name: 'setSoTimeout(500)', desc: 'inaczej receive() czeka bez końca', tag: 'limit', tone: 'ok' }, { name: 'connect(serwer)', desc: 'tylko ten nadawca, widać błędy ICMP', tag: 'filtr', tone: 'net' }, { name: 'numer w wiadomości', desc: 'dopasowanie odpowiedzi i kolejność', tag: 'ponowienia', tone: 'vio' }, { name: 'ponad 65 507 B', desc: 'Message too long', tag: 'wyjątek', tone: 'no' }],
+      note: 'Gdy lista rośnie, wybierz TCP albo QUIC.' }] },
+    { plik: 'skan', pytania: [77, 78, 79, 100], svg: ['warstwy', {
+      title: 'Co mówi skan portu UDP?',
+      alt: 'Cisza może znaczyć dwie różne rzeczy.',
+      rows: [{ name: 'jest odpowiedź', desc: 'usługa działa', tag: 'open', tone: 'ok' }, { name: 'ICMP unreachable', desc: 'nikt nie słucha', tag: 'closed', tone: 'net' }, { name: 'cisza', desc: 'usługa milczy albo zapora wyrzuca', tag: 'open|filtered', tone: 'host' }],
+      note: 'System wysyła mało komunikatów ICMP, dlatego skan trwa długo.' }] },
+    { plik: 'bufor', pytania: [80, 81, 82], svg: ['przeplyw', {
+      title: 'Sieć działa, a datagramy giną',
+      alt: 'Bufor zapełnia się szybciej, niż program czyta.',
+      steps: [{ code: 'sieć', lines: ['datagram', 'dotarł'], tone: 'ok' }, { code: 'bufor gniazda', lines: ['pełny,', 'więc wyrzuca'], tone: 'no' }, { code: 'receive()', lines: ['program', 'nie nadąża'], tone: 'host' }, { code: 'RcvbufErrors', lines: ['tu widać', 'porzucone'], tone: 'vio' }],
+      note: 'Większy bufor pomaga przy krótkich szczytach, a nie stale.' }] },
+    { plik: 'dns', pytania: [37, 38, 56, 57, 87, 83, 84], svg: ['przeplyw', {
+      title: 'Pytanie DNS po UDP',
+      alt: 'Zwykle wystarczą dwa pakiety, a długa odpowiedź idzie przez TCP.',
+      steps: [{ code: 'A? i AAAA?', lines: ['dwa pytania', 'naraz'], tone: 'net' }, { code: 'zgubione?', lines: ['5 s czekania,', 'potem ponowienie'], tone: 'no' }, { code: 'flaga TC', lines: ['odpowiedź się', 'nie zmieściła'], tone: 'host' }, { code: 'TCP 53', lines: ['to samo pytanie', 'jeszcze raz'], tone: 'ok' }],
+      note: 'Długie, losowe nazwy w pytaniach mogą oznaczać tunel DNS.' }] },
+  ],
+  '11': [
+    { plik: 'sam', pytania: [10, 11, 12, 80], svg: ['osCzasu', {
+      title: 'Zginął pakiet strumienia A',
+      alt: 'W QUIC czeka tylko strumień, który stracił dane.',
+      actors: ['TCP: A, B, C', 'QUIC: B, C', 'QUIC: A'],
+      steps: [{ who: 1, text: 'B po 10 ms', tone: 'ok' }, { who: 1, text: 'C po 12 ms', tone: 'ok' }, { who: 2, text: 'A po 42 ms', tone: 'host' }, { who: 0, text: 'wszystko 42 ms', tone: 'no' }],
+      note: 'TCP oddaje dane po kolei, więc jedna luka zatrzymuje wszystkich.' }] },
+    { plik: 'migracja', pytania: [4, 5, 6, 7, 8, 9, 40, 41, 42, 71], svg: ['przeplyw', {
+      title: 'Telefon przechodzi z Wi-Fi na LTE',
+      alt: 'Połączenie rozpoznaje Connection ID, a nie adres.',
+      steps: [{ code: 'Wi-Fi', lines: ['stary adres,', 'ID = 7a'], tone: 'net' }, { code: 'LTE', lines: ['nowy adres,', 'nadal rozpoznany'], tone: 'host' }, { code: 'PATH_CHALLENGE', lines: ['serwer sprawdza', 'nowy adres'], tone: 'vio' }, { code: 'ta sama instancja', lines: ['gdy balanser', 'patrzy na ID'], tone: 'ok' }],
+      note: 'Zapora i balanser patrzące tylko na adres psują migrację.' }] },
+    { plik: 'varint', pytania: [37, 38, 39, 66, 67, 68, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100], svg: ['warstwy', {
+      title: 'Dwa bity mówią, ile bajtów czytać',
+      alt: 'Prefiks zajmuje miejsce, więc na liczbę zostaje mniej bitów.',
+      rows: [{ name: '00: 1 bajt', desc: 'do 63', tag: '37 to 25', tone: 'ok' }, { name: '01: 2 bajty', desc: 'do 16 383', tag: '15293 to 7bbd', tone: 'net' }, { name: '10: 4 bajty', desc: 'do 1 073 741 823', tag: '16384: 80004000', tone: 'host' }, { name: '11: 8 bajtów', desc: 'do 2^62 − 1', tag: 'c2197c5e…', tone: 'vio' }],
+      note: 'Najpierw wybierz długość, potem dodaj prefiks do pierwszego bajtu.' }] },
+    { plik: 'widac', pytania: [16, 17, 18, 19, 20, 21, 22, 23, 24, 46, 47, 48, 65, 77, 78, 79], svg: ['warstwy', {
+      title: 'Co widzi ktoś z boku?',
+      alt: 'QUIC szyfruje prawie wszystko poza początkiem.',
+      rows: [{ name: 'adresy, porty, ID', desc: 'zawsze jawne', tag: 'widać', tone: 'host' }, { name: 'Initial: nazwa serwera', desc: 'klucz liczy się z ID w pakiecie', tag: 'widać', tone: 'host' }, { name: 'spin bit', desc: 'raz na obieg, nieobowiązkowy', tag: 'czasem', tone: 'net' }, { name: 'numery, ACK, HTTP/3', desc: 'potrzebny plik kluczy albo qlog', tag: 'ukryte', tone: 'no' }],
+      note: 'Dlatego IDS i pomiar RTT z boku przestają działać.' }] },
+    { plik: 'powtorka', pytania: [13, 14, 15, 72, 73, 74], svg: ['osCzasu', {
+      title: '0-RTT można wysłać drugi raz',
+      alt: 'Serwer nie odróżni kopii od oryginału.',
+      actors: ['klient', 'napastnik', 'serwer'],
+      steps: [{ who: 0, text: 'POST w 0-RTT', tone: 'net' }, { who: 2, text: 'płatność 1', tone: 'ok' }, { who: 1, text: 'kopia pakietu', tone: 'no' }, { who: 2, text: 'płatność 2', tone: 'no' }],
+      note: 'Na POST z nagłówkiem Early-Data: 1 odpowiedz 425.' }] },
+    { plik: 'blokada', pytania: [1, 2, 3, 25, 26, 27, 43, 44, 45, 52, 53, 54], svg: ['przeplyw', {
+      title: 'Zapora blokuje UDP/443',
+      alt: 'Dobry klient przechodzi na TCP i użytkownik nic nie widzi.',
+      steps: [{ code: 'Alt-Svc', lines: ['serwer ogłasza', 'HTTP/3'], tone: 'net' }, { code: 'UDP/443', lines: ['klient próbuje', 'QUIC'], tone: 'host' }, { code: 'brak odpowiedzi', lines: ['zapora', 'wyrzuca pakiety'], tone: 'no' }, { code: 'TCP/443', lines: ['działa dalej', 'przez HTTP/2'], tone: 'ok' }],
+      note: 'Klient, który zna tylko HTTP/3, w takiej sieci nie zadziała.' }] },
+    { plik: 'limit', pytania: [55, 56, 57, 58, 59, 60, 75, 76], svg: ['skala', {
+      title: 'Ile może wysłać serwer, zanim sprawdzi adres?',
+      alt: 'Klient wysyła 1200 bajtów, a serwer może odpowiedzieć najwyżej 3600.',
+      parts: [{ label: '1200 B', sub: 'od klienta', tone: 'net' }, { label: '3 × 1200 = 3600 B', sub: 'od serwera, potem czeka', tone: 'ok' }],
+      marks: [{ part: 0, at: 1, label: 'co najmniej tyle', tone: 'net' }, { part: 1, at: 1, label: 'stop', tone: 'no' }],
+      note: 'Pakiet 600 B serwer odrzuci. Limit znika, gdy adres jest potwierdzony.' }] },
+    { plik: 'numer', pytania: [31, 32, 33, 34, 35, 36, 69, 70], svg: ['przeplyw', {
+      title: 'Jak odtworzyć numer pakietu?',
+      alt: 'Początek bierzesz z ostatnich pakietów, a końcówkę z tego.',
+      steps: [{ code: '0xa82f30ea', lines: ['największy', 'odebrany'], tone: 'net' }, { code: '0x9b32', lines: ['tyle jest', 'w pakiecie'], tone: 'host' }, { code: '0xa82f9b32', lines: ['pełny', 'numer'], tone: 'ok' }, { code: 'ponowienie', lines: ['zawsze ma', 'nowy numer'], tone: 'vio' }],
+      note: 'Wybierz wynik najbliższy następnemu oczekiwanemu numerowi.' }] },
+    { plik: 'uklad', pytania: [49, 50, 51, 61, 62, 63, 64], svg: ['warstwy', {
+      title: 'Z czego składa się HTTP/3?',
+      alt: 'QUIC łączy transport i szyfrowanie w jednej warstwie.',
+      rows: [{ name: 'HTTP/3', desc: 'RFC 9114, w Javie od JDK 26', tag: 'aplikacja', tone: 'ok' }, { name: 'QUIC i TLS 1.3', desc: 'RFC 9000, wiadomości TLS w CRYPTO', tag: 'transport', tone: 'net' }, { name: 'UDP', desc: 'zwykle port 443', tag: 'tylko porty', tone: 'host' }, { name: 'IP', desc: 'jak zawsze', tag: 'adresy', tone: 'brak' }],
+      note: 'Klucze zmieniają się: Initial, 0-RTT, Handshake, 1-RTT.' }] },
+    { plik: 'klucze', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Plik kluczy to sekret',
+      alt: 'Z nagraniem ruchu daje całą treść rozmowy.',
+      rows: [{ name: 'nagranie ruchu', desc: 'samo pokazuje tylko szum', tag: 'bezpieczne', tone: 'net' }, { name: 'plik kluczy', desc: 'sam nie zawiera treści', tag: 'groźny', tone: 'host' }, { name: 'oba razem', desc: 'hasła, ciasteczka, dane', tag: 'cała treść', tone: 'no' }, { name: 'po analizie', desc: 'usuń plik i sprawdź, kto go czytał', tag: 'sprzątanie', tone: 'ok' }],
+      note: 'Klucze zapisuj tylko w testach.' }] },
+  ],
+  '12': [
+    { plik: 'czas', pytania: [22, 23, 24, 66, 78, 79, 89, 90, 95, 96, 98, 99, 100], svg: ['skala', {
+      title: 'Gdzie poszło 437 ms?',
+      alt: 'Od wysłania żądania do ostatniego bajtu najwięcej zajęło okno zerowe klienta.',
+      parts: [{ label: '12 ms', sub: 'jeden obieg', tone: 'net' }, { label: '37 ms', sub: 'praca serwera', tone: 'host' }, { label: '39 ms', sub: 'przesyłanie', tone: 'ok' }, { label: '324 ms', sub: 'klient nie czyta', tone: 'no' }],
+      marks: [{ part: 1, at: 1, label: 'pierwszy bajt: 48,7 ms', tone: 'host' }],
+      note: 'Szybsze łącze nic tu nie da. Trzeba poprawić program klienta.' }] },
+    { plik: 'luka', pytania: [4, 5, 6, 25, 26, 27, 61, 62, 93, 94], svg: ['osCzasu', {
+      title: 'Zginął segment 1461',
+      alt: 'Trzy powtórzone ACK wywołują ponowienie.',
+      actors: ['serwer', 'klient'],
+      steps: [{ who: 0, text: '1461 ginie', tone: 'no' }, { who: 0, text: '2921, 4381…', tone: 'net' }, { who: 1, text: '3 × ACK 1461', tone: 'host' }, { who: 0, text: '1461 znowu', tone: 'ok' }, { who: 1, text: 'ACK 8761', tone: 'ok' }],
+      note: 'Naprawa trwała 13 ms, czyli mniej więcej jeden obieg.' }] },
+    { plik: 'okno', pytania: [1, 2, 3, 34, 35, 36, 63, 68, 69, 80, 97], svg: ['osCzasu', {
+      title: 'Okno spada do zera',
+      alt: 'Klient nie czyta, więc serwer musi czekać.',
+      actors: ['klient', 'serwer'],
+      steps: [{ who: 0, text: 'okno 7296', tone: 'host' }, { who: 1, text: 'Window Full', tone: 'net' }, { who: 0, text: 'okno 0', tone: 'no' }, { who: 1, text: 'sonda', tone: 'vio' }, { who: 0, text: 'okno 65152', tone: 'ok' }],
+      note: 'Okno ogłasza ten, kto odbiera dane.' }] },
+    { plik: 'hamulec', pytania: [31, 32, 33, 37, 38, 39, 77], svg: ['warstwy', {
+      title: 'Kto spowalnia transfer?',
+      alt: 'Porównaj okno odbiorcy z danymi w drodze.',
+      rows: [{ name: 'okno 0 od klienta', desc: 'program klienta nie czyta', tag: 'klient', tone: 'no' }, { name: 'okno 0 od serwera', desc: 'serwer nie nadąża odbierać pliku', tag: 'serwer', tone: 'no' }, { name: 'Window Full', desc: 'klient czyta, ale okno jest mniejsze niż BDP', tag: 'za małe okno', tone: 'host' }, { name: 'mało danych w drodze', desc: 'okno duże, hamuje cwnd nadawcy albo sieć', tag: 'nadawca', tone: 'net' }],
+      note: 'Wykres Window Scaling pokazuje obie wartości naraz.' }] },
+    { plik: 'skala', pytania: [16, 17, 18, 64, 65, 85, 86, 87, 88], svg: ['przeplyw', {
+      title: 'Jak odczytać okno?',
+      alt: 'Liczbę z nagłówka mnożysz przez skalę ustaloną w SYN.',
+      steps: [{ code: 'SYN: 64 240', lines: ['bez skali,', 'tak jak jest'], tone: 'brak' }, { code: 'skala 7', lines: ['mnożnik', '2^7 = 128'], tone: 'net' }, { code: '502 × 128', lines: ['64 256 B', ''], tone: 'ok' }, { code: '57 × 128', lines: ['7296 B, czyli', '4 segmenty + 1456'], tone: 'host' }],
+      note: 'Bez SYN w pliku skala jest nieznana.' }] },
+    { plik: 'wdrodze', pytania: [28, 29, 30, 67, 81, 82, 83, 84, 91, 92], svg: ['skala', {
+      title: 'Ramka 13: 7300 bajtów w drodze',
+      alt: 'Liczy się wszystko za ostatnim potwierdzeniem, razem z luką.',
+      parts: [{ label: '1460 B', sub: 'potwierdzone', tone: 'ok' }, { label: '1460 B', sub: 'luka', tone: 'no' }, { label: '5840 B', sub: 'klient ma, bez ACK', tone: 'net' }],
+      marks: [{ part: 0, at: 1, label: 'ACK 1461', tone: 'ok' }, { part: 2, at: 1, label: 'następny: 8761', tone: 'net' }],
+      note: 'W drodze = następny numer − ostatni ACK = 8761 − 1461.' }] },
+    { plik: 'zludzenia', pytania: [7, 8, 9, 10, 11, 12, 13, 14, 15, 73, 74], svg: ['warstwy', {
+      title: 'To nie sieć, to pomiar',
+      alt: 'Te etykiety powstają na komputerze, który przechwytuje.',
+      rows: [{ name: 'luki bez duplikatów ACK', desc: 'tcpdump nie nadążył z zapisem', tag: 'dropped', tone: 'host' }, { name: 'ramki po 64 KB', desc: 'karta tnie je dopiero później', tag: 'TSO, GRO', tone: 'net' }, { name: 'zła suma kontrolna', desc: 'karta wpisuje ją na końcu', tag: 'offload', tone: 'vio' }],
+      note: 'Prawdziwa strata ma ślad: duplikaty ACK i ponowienie.' }] },
+    { plik: 'dopasuj', pytania: [40, 41, 42, 43, 44, 45, 46, 47, 48, 72, 19, 20, 21], svg: ['warstwy', {
+      title: 'Jak połączyć log i dwa pliki?',
+      alt: 'Szukaj cech, które są takie same w obu miejscach.',
+      rows: [{ name: 'adresy, porty, ISN', desc: 'to samo połączenie w obu plikach', tag: 'pewne', tone: 'ok' }, { name: 'port lokalny w logu', desc: 'łączy żądanie z pakietami', tag: 'pewne', tone: 'ok' }, { name: 'numer tcp.stream', desc: 'w każdym pliku liczony od nowa', tag: 'nie', tone: 'no' }, { name: 'godzina', desc: 'najpierw sprawdź różnicę zegarów', tag: 'ostrożnie', tone: 'host' }],
+      note: 'Przy NAT port lub adres po drodze się zmienia.' }] },
+    { plik: 'filtr', pytania: [55, 56, 57, 70, 71, 76], svg: ['warstwy', {
+      title: 'Dwa rodzaje filtrów',
+      alt: 'Jeden decyduje, co zapisać, a drugi tylko ukrywa.',
+      rows: [{ name: 'przechwytywania', desc: 'port 8080', tag: 'na zawsze', tone: 'no' }, { name: 'wyświetlania', desc: 'tcp.port == 8080', tag: 'można cofnąć', tone: 'ok' }, { name: 'tcp.len > 0', desc: 'ukrywa ACK, a w nich okno 0', tag: 'uważaj', tone: 'host' }, { name: 'tcp.analysis.flags', desc: 'wszystkie etykiety naraz', tag: 'na początek', tone: 'net' }],
+      note: 'Etykiety wylicza Wireshark. W pliku ich nie ma.' }] },
+    { plik: 'tokeny', pytania: [58, 59, 60, 75], svg: ['przeplyw', {
+      title: 'Plik z ruchem to dane z produkcji',
+      alt: 'Do analizy TCP wystarczą początki pakietów.',
+      steps: [{ code: 'filtr i -s 128', lines: ['mniej treści', 'w pliku'], tone: 'ok' }, { code: 'zamknięty katalog', lines: ['dostęp tylko', 'dla analityka'], tone: 'net' }, { code: 'po analizie', lines: ['usuń', 'plik'], tone: 'net' }, { code: 'był token?', lines: ['unieważnij go,', 'plik to za mało'], tone: 'no' }],
+      note: 'Nagłówek Authorization pozwala działać jako użytkownik.' }] },
+    { plik: 'rytm', pytania: [49, 50, 51, 52, 53, 54], svg: ['warstwy', {
+      title: 'Równe liczby to czyjś zegar',
+      alt: 'Stały odstęp wskazuje ustawienie, a nie przypadek.',
+      rows: [{ name: '40 ms lub 200 ms', desc: 'ACK zwleka, a Nagle czeka', tag: 'jeden zapis', tone: 'host' }, { name: '200 ms po stracie', desc: 'zegar RTO w Linuksie', tag: 'ponowienie', tone: 'net' }, { name: '1, 3, 7 s', desc: 'kolejne próby SYN', tag: 'łączenie', tone: 'vio' }, { name: '30, 60, 350 s', desc: 'limit bezczynności', tag: 'RST lub cisza', tone: 'no' }],
+      note: 'Losowe opóźnienia wyglądałyby za każdym razem inaczej.' }] },
+  ],
 };
