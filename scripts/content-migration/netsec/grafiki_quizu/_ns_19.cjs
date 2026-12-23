@@ -494,4 +494,106 @@ module.exports = {
       rows: [{ name: 'T1053.003', desc: 'zadania na czas', tag: 'cron', tone: 'net' }, { name: 'T1098.004', desc: 'zmiany przy koncie', tag: 'klucz SSH', tone: 'net' }, { name: 'T1556.003', desc: 'zmiana logowania', tag: 'PAM', tone: 'net' }],
       note: 'Przed kropką rodzina, po kropce odmiana.' }] },
   ],
+  '06': [
+    { plik: 'jar', pytania: [1, 2, 3, 67, 73, 78, 82, 85, 86], svg: ['warstwy', {
+      title: 'Co zdradziło podmianę?',
+      alt: 'app.jar przed i po.',
+      rows: [{ name: 'mtime', desc: 'cofnięty przez touch -r', tag: 'taki sam', tone: 'no' }, { name: 'ctime', desc: 'ustawia go jądro', tag: 'inny', tone: 'ok' }, { name: 'i-węzeł', desc: 'to nowy plik pod starą nazwą', tag: 'inny', tone: 'ok' }, { name: 'SHA-256', desc: '7d55b592… i 7c5357a5…', tag: 'inny', tone: 'ok' }],
+      note: 'Datę da się podrobić, a sumy nie.' }] },
+    { plik: 'echo', pytania: [13, 14, 15, 68, 70, 81], svg: ['warstwy', {
+      title: 'Ile z tego to atak?',
+      alt: 'Raport AIDE, 10 pozycji.',
+      rows: [{ name: '5 pozycji', desc: 'app.jar, passwd, shadow, group, sudoers.d/90', tag: 'atak', tone: 'no' }, { name: '5 pozycji', desc: 'trzy kopie z minusem i dwa katalogi', tag: 'echo', tone: 'host' }],
+      note: 'useradd sam robi kopie, więc godziny są te same.' }] },
+    { plik: 'konto', pytania: [4, 5, 6, 7, 8, 9, 10, 11, 12, 71, 72], svg: ['przeplyw', {
+      title: 'Cztery ślady jednego włamania',
+      alt: 'svc-monitor.',
+      steps: [{ code: 'passwd', lines: ['nowe konto', 'uid 1002'], tone: 'no' }, { code: 'sudoers.d', lines: ['NOPASSWD', 'dla niego'], tone: 'no' }, { code: '4444', lines: ['python3', 'czeka'], tone: 'no' }, { code: 'Ty', lines: ['zapisz, zabij,', 'usuń'], tone: 'ok' }],
+      note: 'Zanim zabijesz proces, zapisz jego połączenia.' }] },
+    { plik: 'szum', pytania: [16, 17, 18, 69, 76, 83, 84, 100], svg: ['warstwy', {
+      title: 'Jaka część raportu jest ważna?',
+      alt: 'Ten sam atak, dwie konfiguracje.',
+      rows: [{ name: 'wszystko', desc: '5 z 74, reszta to logi i cache', tag: '7%', tone: 'no' }, { name: 'ważne ścieżki', desc: '5 z 10', tag: '50%', tone: 'ok' }],
+      note: 'Logi chroń, wysyłając je do SIEM.' }] },
+    { plik: 'baza', pytania: [19, 20, 21, 65, 97], svg: ['przeplyw', {
+      title: 'Jak oszukać AIDE?',
+      alt: 'Baza na tym samym serwerze.',
+      steps: [{ code: 'root', lines: ['zmienia', 'plik'], tone: 'no' }, { code: '--update', lines: ['nowa baza', 'ze zmianą'], tone: 'no' }, { code: '--check', lines: ['wszystko', 'w porządku'], tone: 'no' }, { code: 'kopia', lines: ['poza serwerem', 'mówi prawdę'], tone: 'ok' }],
+      note: 'Bazę trzymaj tam, gdzie ten root nie sięga.' }] },
+    { plik: 'zmiana', pytania: [22, 23, 24, 75, 89, 90], svg: ['przeplyw', {
+      title: 'Wdrożenie czy atak?',
+      alt: 'Zmienił się app.jar.',
+      steps: [{ code: 'zmiana', lines: ['suma', 'inna'], tone: 'host' }, { code: 'wdrożenie?', lines: ['było o tej', 'godzinie'], tone: 'net' }, { code: 'suma?', lines: ['taka jak', 'w repozytorium'], tone: 'net' }, { code: 'dwa razy tak', lines: ['bez', 'alarmu'], tone: 'ok' }],
+      note: 'Choć jedno „nie” to incydent.' }] },
+    { plik: 'ptrace', pytania: [25, 26, 27, 74], svg: ['warstwy', {
+      title: 'Dlaczego tabela jest pusta?',
+      alt: 'listening_ports w kontenerze.',
+      rows: [{ name: 'bez CAP_SYS_PTRACE', desc: 'nie zajrzy do cudzych procesów', tag: 'pusto', tone: 'no' }, { name: 'z CAP_SYS_PTRACE', desc: 'python3, uid 1002, 4444', tag: 'widać', tone: 'ok' }],
+      note: 'Błędu nie będzie, więc sprawdź na znanym porcie.' }] },
+    { plik: 'cacerts', pytania: [28, 29, 30, 80, 99], svg: ['przeplyw', {
+      title: 'Co daje jeden wpis w cacerts?',
+      alt: 'JDK aplikacji.',
+      steps: [{ code: 'cacerts', lines: ['obcy urząd', 'na liście'], tone: 'no' }, { code: 'fałszywy bank', lines: ['certyfikat', 'od niego'], tone: 'no' }, { code: 'Java', lines: ['sprawdza', 'i ufa'], tone: 'no' }, { code: 'FIM', lines: ['pilnuje', 'tego pliku'], tone: 'ok' }],
+      note: 'Dla aplikacji połączenie wygląda na bezpieczne.' }] },
+    { plik: 'sbom', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Kto to tu włożył?',
+      alt: 'BOOT-INF/lib.',
+      rows: [{ name: 'biblioteka ze spisu', desc: 'dodana przy budowie', tag: 'zwykła', tone: 'ok' }, { name: 'biblioteka spoza', desc: 'nikt jej nie dodawał', tag: 'wyjaśnij', tone: 'no' }],
+      note: 'Java wczyta obie tak samo.' }] },
+    { plik: 'agent', pytania: [34, 35, 36, 92], svg: ['warstwy', {
+      title: 'Gdzie szukać agenta?',
+      alt: 'JAR bez zmian.',
+      rows: [{ name: 'jednostka systemd', desc: 'JAVA_TOOL_OPTIONS', tag: 'plik', tone: 'net' }, { name: 'process_envs', desc: 'zmienne działającej Javy', tag: 'teraz', tone: 'net' }, { name: 'MANIFEST agenta', desc: 'Premain-Class', tag: 'to agent', tone: 'net' }],
+      note: 'Po usunięciu wpisu zrestartuj Javę.' }] },
+    { plik: 'czesto', pytania: [37, 38, 39, 66, 95, 96], svg: ['warstwy', {
+      title: 'Jak długo nie wiesz?',
+      alt: 'Od zmiany do alarmu.',
+      rows: [{ name: 'raz w tygodniu', desc: 'nawet 7 dni', tag: 'za długo', tone: 'no' }, { name: 'raz dziennie', desc: 'wszystko od zera', tag: 'reszta plików', tone: 'ok' }, { name: 'na żywo', desc: 'file_events', tag: 'ważne pliki', tone: 'ok' }],
+      note: 'Najlepiej jedno i drugie.' }] },
+    { plik: 'kto', pytania: [40, 41, 42, 77, 93, 94], svg: ['warstwy', {
+      title: 'Kto odpowie na które pytanie?',
+      alt: 'Zmiana w sudoers.d.',
+      rows: [{ name: 'co?', desc: '90-monitor', tag: 'FIM', tone: 'ok' }, { name: 'kiedy?', desc: 'ctime', tag: 'FIM', tone: 'ok' }, { name: 'kto?', desc: 'auid, program, sesja', tag: 'auditd', tone: 'net' }],
+      note: 'Łączy je godzina.' }] },
+    { plik: 'potok', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Dlaczego FIM milczy?',
+      alt: 'Zły kod w paczce.',
+      steps: [{ code: 'potok CI', lines: ['tu dodano', 'zły kod'], tone: 'no' }, { code: 'podpis', lines: ['paczka', 'jest nasza'], tone: 'host' }, { code: 'serwer', lines: ['suma', 'się zgadza'], tone: 'host' }, { code: 'FIM', lines: ['bez', 'zmian'], tone: 'no' }],
+      note: 'Sprawdzaj też, z jakiego kodu powstała paczka.' }] },
+    { plik: 'ro', pytania: [46, 47, 48, 79], svg: ['warstwy', {
+      title: 'Czy da się podmienić JAR w podzie?',
+      alt: 'readOnlyRootFilesystem.',
+      rows: [{ name: 'nie ustawione', desc: 'domyślnie wolno zapisywać', tag: 'da się', tone: 'no' }, { name: 'true', desc: 'zapis odrzucony', tag: 'nie da się', tone: 'ok' }],
+      note: 'Restart usunie podmianę, ale nie przeszkodzi w następnej.' }] },
+    { plik: 'uploads', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Co gdzie trzymać?',
+      alt: 'Kod osobno, dane osobno.',
+      rows: [{ name: '/opt/app', desc: 'app.jar i ustawienia', tag: 'pilnuj', tone: 'ok' }, { name: '/srv/uploads', desc: 'pliki od użytkowników', tag: 'pomiń', tone: 'host' }],
+      note: 'Skąd Java bierze kod, tam nikt nie wgrywa plików.' }] },
+    { plik: 'xattr', pytania: [52, 53, 54, 55, 56, 57], svg: ['warstwy', {
+      title: 'Suma ta sama, a co się zmieniło?',
+      alt: 'Trzy miejsca w pliku.',
+      rows: [{ name: 'treść', desc: 'sha256', tag: 'bez zmian', tone: 'ok' }, { name: 'prawa', desc: 'bit s, widać w ls -l', tag: 'flaga p', tone: 'no' }, { name: 'xattr', desc: 'cap_setuid, widać w getcap', tag: 'trzeba dopisać', tone: 'no' }],
+      note: 'Reguła z labu nie pilnuje xattr.' }] },
+    { plik: 'pci', pytania: [58, 59, 60, 62], svg: ['warstwy', {
+      title: 'O co zapyta audytor?',
+      alt: 'PCI DSS 11.5.',
+      rows: [{ name: 'narzędzie', desc: 'zainstalowane', tag: 'za mało', tone: 'no' }, { name: 'raporty', desc: 'sprawdzane regularnie', tag: 'dobrze', tone: 'ok' }, { name: 'reakcja', desc: 'ktoś na nie odpowiada', tag: 'dobrze', tone: 'ok' }],
+      note: 'Liczy się to, co da się pokazać.' }] },
+    { plik: 'aide', pytania: [61, 63, 64], svg: ['przeplyw', {
+      title: 'Trzy polecenia AIDE',
+      alt: 'Kolejność pracy.',
+      steps: [{ code: '--init', lines: ['czysty', 'system'], tone: 'ok' }, { code: '--check', lines: ['porównaj', 'z bazą'], tone: 'net' }, { code: 'wdrożenie', lines: ['zmiana', 'zatwierdzona'], tone: 'host' }, { code: '--update', lines: ['nowa', 'baza'], tone: 'ok' }],
+      note: '--init na zmienionym systemie utrwali zmiany.' }] },
+    { plik: 'badaj', pytania: [91], svg: ['warstwy', {
+      title: 'Jak zajrzeć do klasy bez ryzyka?',
+      alt: 'Updater.class.',
+      rows: [{ name: 'java, jshell', desc: 'uruchamia kod', tag: 'nie', tone: 'no' }, { name: 'javap -c', desc: 'tylko czyta', tag: 'tak', tone: 'ok' }],
+      note: 'W labie w środku był adres 203.0.113.50.' }] },
+    { plik: 'cisza', pytania: [98], svg: ['warstwy', {
+      title: 'Dziś nie ma raportu',
+      alt: 'Co to znaczy?',
+      rows: [{ name: 'raport: 0 zmian', desc: 'sprawdzono', tag: 'spokój', tone: 'ok' }, { name: 'brak raportu', desc: 'cron wyłączony albo pełny dysk', tag: 'zajrzyj', tone: 'no' }],
+      note: 'Ustaw alarm na brak raportu.' }] },
+  ],
 };
