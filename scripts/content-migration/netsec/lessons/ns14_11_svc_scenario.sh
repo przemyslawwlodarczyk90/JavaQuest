@@ -27,8 +27,8 @@ out S1_AFTER "$(X c4 busybox udhcpc -i e0 -n -q -t 3 -T 1 -s /bin/true 2>&1 | gr
 # 2. fałszywy serwer DHCP (odpowiada szybciej, daje złą bramę i DNS)
 reset; sw lan; host srv; host rogue; host cli; plug srv s0 ps lan; plug rogue r0 pr lan; plug cli e0 pc lan
 X srv ip addr add 10.1.0.2/24 dev s0; X rogue ip addr add 10.1.0.66/24 dev r0
-X srv dnsmasq --no-hosts --no-resolv --port=0 --interface=s0 --bind-interfaces --dhcp-range=10.1.0.100,10.1.0.150,1h --dhcp-option=3,10.1.0.1 --dhcp-option=6,10.1.0.2 --dhcp-reply-delay=1 --dhcp-leasefile=/tmp/l2 --pid-file=/tmp/d2.pid
-X rogue dnsmasq --no-hosts --no-resolv --port=0 --interface=r0 --bind-interfaces --dhcp-range=10.1.0.200,10.1.0.210,1h --dhcp-option=3,10.1.0.66 --dhcp-option=6,10.1.0.66 --dhcp-leasefile=/tmp/l3 --pid-file=/tmp/d3.pid
+X srv dnsmasq --no-hosts --no-resolv --port=0 --interface=s0 --bind-interfaces --no-ping --dhcp-range=10.1.0.100,10.1.0.150,1h --dhcp-option=3,10.1.0.1 --dhcp-option=6,10.1.0.2 --dhcp-reply-delay=1 --dhcp-leasefile=/tmp/l2 --pid-file=/tmp/d2.pid
+X rogue dnsmasq --no-hosts --no-resolv --port=0 --interface=r0 --bind-interfaces --no-ping --dhcp-range=10.1.0.200,10.1.0.210,1h --dhcp-option=3,10.1.0.66 --dhcp-option=6,10.1.0.66 --dhcp-leasefile=/tmp/l3 --pid-file=/tmp/d3.pid
 cat > /tmp/show.sh <<'EOF'
 #!/bin/sh
 [ "$1" = bound ] && echo "BOUND ip=$ip router=$router dns=$dns serverid=$serverid"
