@@ -621,4 +621,106 @@ module.exports = {
       rows: [{ name: 'NTLM', desc: 'skrót hasła wystarczy', tag: 'ograniczać', tone: 'no' }, { name: 'Kerberos, RC4', desc: 'klucz ze słabego hasła', tag: 'poprawić', tone: 'host' }, { name: 'Kerberos, AES', desc: 'i mocne hasło', tag: 'zostaje', tone: 'ok' }],
       note: 'Zanim wyłączysz NTLM, policz, kto go używa.' }] },
   ],
+  '07': [
+    { plik: 'tier', pytania: [1, 2, 3, 62, 78, 85, 99], svg: ['przeplyw', {
+      title: 'Klucz generalny na recepcji',
+      alt: 'Administrator domeny, zwykła stacja.',
+      steps: [{ code: 'logowanie', lines: ['adm.kowalski', 'na stacji'], tone: 'no' }, { code: 'pamięć', lines: ['bilet', 'zostaje'], tone: 'no' }, { code: 'złodziej', lines: ['był tam', 'wcześniej'], tone: 'no' }, { code: 'domena', lines: ['ma cudzy', 'bilet admina'], tone: 'no' }],
+      note: 'Alarm: konto z góry na maszynie z dołu.' }] },
+    { plik: 'ntlm', pytania: [4, 5, 6, 64, 65, 66, 81, 91], svg: ['warstwy', {
+      title: 'Co zmieniła Protected Users?',
+      alt: 'adm.kowalski, lab.',
+      rows: [{ name: 'NTLM przed', desc: 'NT_STATUS_OK', tag: 'działał', tone: 'no' }, { name: 'NTLM po', desc: 'ACCOUNT_RESTRICTION', tag: 'odmowa', tone: 'ok' }, { name: 'Kerberos po', desc: 'logowanie po nazwie serwera', tag: 'działa', tone: 'ok' }],
+      note: 'Hasło jest to samo. Zmieniły się zasady.' }] },
+    { plik: 'laps', pytania: [7, 8, 9, 71, 72, 73, 83, 93], svg: ['warstwy', {
+      title: 'Ile maszyn otwiera jeden skrót?',
+      alt: '60 maszyn w labie.',
+      rows: [{ name: 'wspólne hasło', desc: 'ten sam skrót wszędzie', tag: '60, czyli 100%', tone: 'no' }, { name: 'mocne, ale wspólne', desc: 'ten sam skrót wszędzie', tag: '60, czyli 100%', tone: 'no' }, { name: 'LAPS', desc: 'każda ma swoje', tag: '1, czyli 2%', tone: 'ok' }],
+      note: 'Liczy się to, że są różne.' }] },
+    { plik: 'dlakogo', pytania: [10, 11, 12, 68, 77, 82, 88, 97], svg: ['warstwy', {
+      title: 'Człowiek czy program?',
+      alt: 'Jaką ochronę dać kontu?',
+      rows: [{ name: 'administrator', desc: 'człowiek przy klawiaturze', tag: 'Protected Users', tone: 'ok' }, { name: 'svc-sql', desc: 'program, bywa delegowany', tag: 'gMSA i AES', tone: 'ok' }, { name: 'svc-sql', desc: 'w Protected Users', tag: 'aplikacja stoi', tone: 'no' }],
+      note: 'Najpierw zabierz usłudze władzę nad domeną.' }] },
+    { plik: 'zagniezdzenie', pytania: [13, 14, 15, 89], svg: ['przeplyw', {
+      title: 'Skąd usługa w administratorach?',
+      alt: 'Grupa w grupie.',
+      steps: [{ code: 'svc-sql', lines: ['członek', 'SQL-Admins'], tone: 'net' }, { code: 'SQL-Admins', lines: ['członek', 'Administrators'], tone: 'host' }, { code: 'skutek', lines: ['usługa', 'rządzi domeną'], tone: 'no' }, { code: 'naprawa', lines: ['wyjmij', 'z grupy'], tone: 'ok' }],
+      note: 'Raport ma liczyć także członków członków.' }] },
+    { plik: 'deleg', pytania: [16, 17, 18, 19, 20, 21, 58, 59, 60, 69], svg: ['warstwy', {
+      title: 'Czyj bilet zostanie na serwerze?',
+      alt: 'SRV-APP01, delegacja nieograniczona.',
+      rows: [{ name: 'zwykły użytkownik', desc: 'flagi nie ma', tag: 'zostaje', tone: 'host' }, { name: 'administrator', desc: 'flagi nie ma', tag: 'zostaje', tone: 'no' }, { name: 'administrator', desc: 'NOT_DELEGATED, 0x100000', tag: 'nie zostaje', tone: 'ok' }],
+      note: 'Jeden pominięty administrator wystarczy.' }] },
+    { plik: 'aclaps', pytania: [22, 23, 24, 80, 84], svg: ['warstwy', {
+      title: 'Kto czyta hasła z LAPS?',
+      alt: 'Prawa do atrybutu w AD.',
+      rows: [{ name: 'helpdesk, wszystko', desc: 'jedno przejęte konto', tag: 'cała firma', tone: 'no' }, { name: 'helpdesk, stacje', desc: 'swoja praca', tag: 'tylko stacje', tone: 'ok' }, { name: 'admini serwerów', desc: 'swoja praca', tag: 'tylko serwery', tone: 'ok' }],
+      note: 'Odczyt zapisze 4662, jeśli włączono audyt atrybutu.' }] },
+    { plik: 'paw', pytania: [25, 26, 27, 63, 74], svg: ['warstwy', {
+      title: 'Z czego zarządzasz domeną?',
+      alt: 'Zasada clean source.',
+      rows: [{ name: 'stacja z pocztą', desc: 'jeden zły załącznik', tag: 'cała domena', tone: 'no' }, { name: 'PAW', desc: 'bez poczty i internetu', tag: 'trudno wejść', tone: 'ok' }, { name: 'PAW i zasada', desc: 'z innej stacji się nie da', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Serwer jest tak bezpieczny jak stacja, z której nim rządzisz.' }] },
+    { plik: 'konta', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Co daje jeden udany phishing?',
+      alt: 'Konta jednego administratora.',
+      rows: [{ name: 'jedno do wszystkiego', desc: 'poczta i domena', tag: 'cała domena', tone: 'no' }, { name: 'codzienne', desc: 'tylko poczta', tag: 'skrzynka', tone: 'host' }, { name: 'adm-t0', desc: 'nie ma poczty', tag: 'nie kliknie', tone: 'ok' }],
+      note: 'Najmocniejsze konto ma być najmniej używane.' }] },
+    { plik: 'maq', pytania: [31, 32, 33, 75], svg: ['warstwy', {
+      title: 'Kto może dodać komputer do domeny?',
+      alt: 'ms-DS-MachineAccountQuota.',
+      rows: [{ name: '10', desc: 'każdy użytkownik', tag: 'domyślnie', tone: 'no' }, { name: '0', desc: 'tylko wybrana grupa', tag: 'tak ustaw', tone: 'ok' }],
+      note: 'Własny komputer w domenie to początek ataku RBCD.' }] },
+    { plik: 'dryf', pytania: [34, 35, 36, 52, 53, 54, 90, 100], svg: ['przeplyw', {
+      title: 'Dlaczego ochrona znika sama?',
+      alt: 'Raport zgodności.',
+      steps: [{ code: 'maj', lines: ['3 z 3', 'chronione'], tone: 'ok' }, { code: 'czerwiec', lines: ['nowe konto', 'w Domain Admins'], tone: 'host' }, { code: 'lipiec', lines: ['3 z 4,', 'nikt nie wie'], tone: 'no' }, { code: 'alarm', lines: ['na różnicę', 'tego dnia'], tone: 'ok' }],
+      note: 'Nikt nic nie zepsuł, tylko doszło konto.' }] },
+    { plik: 'krbtgt', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Czego ta grupa nie obejmuje?',
+      alt: 'Protected Users i złoty bilet.',
+      rows: [{ name: 'skrót administratora', desc: 'NTLM zabroniony', tag: 'chroni', tone: 'ok' }, { name: 'klucz krbtgt', desc: 'bilet zrobiony od zera', tag: 'nie chroni', tone: 'no' }, { name: 'krbtgt zmieniony', desc: 'dwa razy', tag: 'bilet nieważny', tone: 'ok' }],
+      note: 'Znajdź też, jak ktoś dotarł do kontrolera.' }] },
+    { plik: 'pamiec', pytania: [40, 41, 42, 76], svg: ['warstwy', {
+      title: 'Co leży w pamięci?',
+      alt: 'LSASS na serwerze.',
+      rows: [{ name: 'WDigest włączony', desc: 'hasło, jak je wpisano', tag: 'gotowe', tone: 'no' }, { name: 'WDigest wyłączony', desc: 'skróty i bilety', tag: 'też się przyda', tone: 'host' }, { name: 'Credential Guard', desc: 'sekrety poza Windows', tag: 'niedostępne', tone: 'ok' }],
+      note: 'Hasła, które tam leżały, trzeba zmienić.' }] },
+    { plik: 'stary', pytania: [43, 44, 45, 92, 98], svg: ['warstwy', {
+      title: 'Jeden stary serwer',
+      alt: 'Zna tylko NTLM.',
+      rows: [{ name: 'ochrona wyłączona', desc: 'dla wszystkich', tag: 'zły interes', tone: 'no' }, { name: 'wyjątek bez daty', desc: 'dla jednego konta', tag: 'na zawsze', tone: 'host' }, { name: 'wyjątek z datą', desc: 'i przejście na Kerberos', tag: 'dobrze', tone: 'ok' }],
+      note: 'Zacznij od kilku kont ludzi, a potem reszta.' }] },
+    { plik: 'ci', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Od commita do domeny',
+      alt: 'Runner jako Domain Admin.',
+      steps: [{ code: 'commit', lines: ['każdy', 'programista'], tone: 'host' }, { code: 'runner', lines: ['wykonuje', 'kod'], tone: 'net' }, { code: 'konto', lines: ['Domain', 'Admin'], tone: 'no' }, { code: 'skutek', lines: ['rządzi', 'domeną'], tone: 'no' }],
+      note: 'Runnerowi wystarczy zwykłe konto.' }] },
+    { plik: 'runas', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Co mówi 4648?',
+      alt: 'runas na serwerze Tier 1.',
+      rows: [{ name: 'jakie konto', desc: 'adm.kowalski', tag: 'Tier 0', tone: 'no' }, { name: 'gdzie wpisano', desc: 'serwer aplikacji', tag: 'Tier 1', tone: 'host' }, { name: 'co dalej', desc: 'sprawdź ten serwer', tag: 'i zakaz', tone: 'ok' }],
+      note: 'Hasło wpisane na słabszej maszynie uznaj za znane.' }] },
+    { plik: 'jit', pytania: [55, 56, 57, 79], svg: ['warstwy', {
+      title: 'Ile godzin działa skradzione konto?',
+      alt: 'Prawa administratora.',
+      rows: [{ name: 'stałe', desc: 'także w nocy i na urlopie', tag: 'cały rok', tone: 'no' }, { name: 'na żądanie', desc: '2 godziny, potem znika', tag: '2 godziny', tone: 'ok' }],
+      note: 'Zapytaj, kiedy ktoś ostatnio użył tych praw.' }] },
+    { plik: 'warstwy', pytania: [61, 87], svg: ['warstwy', {
+      title: 'Co do której warstwy?',
+      alt: 'Mała firma.',
+      rows: [{ name: 'Tier 0', desc: 'DC, administratorzy domeny, ADCS', tag: 'tożsamość', tone: 'no' }, { name: 'Tier 1', desc: 'SQL, serwer aplikacji Java', tag: 'serwery', tone: 'host' }, { name: 'Tier 2', desc: '50 stacji, drukarki', tag: 'ludzie', tone: 'net' }],
+      note: 'Pytaj: co się stanie, gdy to ktoś przejmie?' }] },
+    { plik: 'trzy', pytania: [67, 70, 86, 95, 96], svg: ['warstwy', {
+      title: 'Trzy ochrony, trzy zadania',
+      alt: 'Która co robi?',
+      rows: [{ name: 'Protected Users', desc: 'NTLM, RC4, delegacja, bufor, 4 h', tag: 'jak', tone: 'ok' }, { name: 'NOT_DELEGATED', desc: 'tylko delegacja', tag: 'w czyim imieniu', tone: 'ok' }, { name: 'silosy, Deny logon', desc: 'tylko wskazane komputery', tag: 'skąd', tone: 'ok' }],
+      note: 'Tylko trzecia zatrzyma logowanie na zwykłej stacji.' }] },
+    { plik: 'smb', pytania: [94], svg: ['warstwy', {
+      title: 'Kto z kim musi rozmawiać?',
+      alt: 'SMB i WinRM.',
+      rows: [{ name: 'stacja → serwer', desc: 'pliki, wydruki', tag: 'potrzebne', tone: 'ok' }, { name: 'stacja → stacja', desc: 'prawie nikt', tag: 'odetnij', tone: 'no' }],
+      note: 'Ten sam skrót nic nie da, gdy nie ma drogi.' }] },
+  ],
 };
