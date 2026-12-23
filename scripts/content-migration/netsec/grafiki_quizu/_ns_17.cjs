@@ -885,4 +885,126 @@ module.exports = {
       rows: [{ name: 'cert-manager', desc: 'zamawia i odnawia w klastrze', tag: 'program', tone: 'net' }, { name: 'ARI', desc: 'urząd mówi, kiedy odnowić', tag: 'podpowiedź', tone: 'net' }, { name: 'CBOM', desc: 'jaki algorytm, jaki klucz', tag: 'spis pod PQC', tone: 'host' }],
       note: 'ARI bywa ważne, gdy urząd coś masowo odwołuje.' }] },
   ],
+  '09': [
+    { plik: 'suma', pytania: [1, 2, 3, 69, 85, 86], svg: ['warstwy', {
+      title: 'Podmieniono plik na serwerze',
+      alt: 'Napastnik ma cały serwer.',
+      rows: [{ name: 'plik i suma obok', desc: 'podmienił oba', tag: 'nic nie widać', tone: 'no' }, { name: 'przez HTTPS', desc: 'dowiezie podmieniony', tag: 'nic nie widać', tone: 'no' }, { name: 'podpisany spis sum', desc: 'klucza tam nie ma', tag: 'widać', tone: 'ok' }],
+      note: 'Klucz do sprawdzania też nie może leżeć obok.' }] },
+    { plik: 'nonce', pytania: [4, 5, 6, 8, 65, 66, 67, 83, 84], svg: ['przeplyw', {
+      title: 'Dwa podpisy i klucz na wierzchu',
+      alt: 'ECDSA, to samo k.',
+      steps: [{ code: 'r = r', lines: ['to samo r,', 'to samo k'], tone: 'no' }, { code: 'k', lines: ['z różnicy', 'podpisów'], tone: 'no' }, { code: 'klucz', lines: ['z k', 'i podpisu'], tone: 'no' }, { code: 'fałszywka', lines: ['podpis', 'poprawny'], tone: 'no' }],
+      note: 'Wystarczą publiczne podpisy, bez żadnego włamania.' }] },
+    { plik: 'firmware', pytania: [7, 9], svg: ['warstwy', {
+      title: 'Podpis dobry, plik zły',
+      alt: 'Klucz ma ktoś jeszcze.',
+      rows: [{ name: 'producent', desc: 'podpisuje swoim kluczem', tag: 'przyjęte', tone: 'ok' }, { name: 'napastnik', desc: 'podpisuje tym samym kluczem', tag: 'przyjęte', tone: 'no' }, { name: 'po wymianie klucza', desc: 'stary klucz już się nie liczy', tag: 'odrzucone', tone: 'ok' }],
+      note: 'Klucza wypalonego w układzie nie wymienisz.' }] },
+    { plik: 'strict', pytania: [10, 11, 12, 59, 60, 71, 72, 87, 88], svg: ['warstwy', {
+      title: 'Co widzi skrypt?',
+      alt: 'jarsigner -verify, kod wyjścia.',
+      rows: [{ name: 'plik dopisany', desc: 'bez -strict', tag: '0', tone: 'no' }, { name: 'plik dopisany', desc: 'z -strict', tag: '16', tone: 'ok' }, { name: 'nieznany wydawca', desc: 'z -strict', tag: '4', tone: 'ok' }, { name: 'plik zmieniony', desc: 'zawsze', tag: '1', tone: 'ok' }],
+      note: 'Ostrzeżenia w tekście skrypt nie czyta.' }] },
+    { plik: 'klucz', pytania: [13, 14, 15, 99], svg: ['warstwy', {
+      title: 'Skąd wziąć klucz do sprawdzenia?',
+      alt: 'Token albo webhook.',
+      rows: [{ name: 'z wiadomości', desc: 'napastnik dołączył swój', tag: 'zawsze pasuje', tone: 'no' }, { name: 'z adresu w żądaniu', desc: 'napastnik podał swój', tag: 'zawsze pasuje', tone: 'no' }, { name: 'z własnych ustawień', desc: 'kid tylko wybiera', tag: 'pasuje dobry', tone: 'ok' }],
+      note: 'I przeczytaj wynik verify().' }] },
+    { plik: 'klaster', pytania: [16, 17, 18, 89], svg: ['przeplyw', {
+      title: 'Kto stoi w drzwiach?',
+      alt: 'Od kodu do klastra.',
+      steps: [{ code: 'CI', lines: ['buduje', 'i podpisuje'], tone: 'ok' }, { code: 'rejestr', lines: ['przyjmie', 'każdy obraz'], tone: 'host' }, { code: 'kontroler', lines: ['czy to nasz', 'workflow?'], tone: 'ok' }, { code: 'klaster', lines: ['uruchamia', 'tylko nasze'], tone: 'ok' }],
+      note: 'Podpis, którego nikt nie sprawdza, nic nie daje.' }] },
+    { plik: 'gdzie', pytania: [19, 20, 21, 43, 44, 45], svg: ['warstwy', {
+      title: 'Skąd można ukraść klucz?',
+      alt: 'Klucz do podpisywania programów.',
+      rows: [{ name: 'plik .pfx', desc: 'laptop, kopia, poczta', tag: 'łatwo', tone: 'no' }, { name: 'sekret w CI', desc: 'kod z obcego forka', tag: 'łatwo', tone: 'no' }, { name: 'HSM', desc: 'klucz nie wychodzi', tag: 'nie da się', tone: 'ok' }, { name: 'keyless', desc: 'certyfikat na 10 minut', tag: 'nie ma czego', tone: 'ok' }],
+      note: 'Do podpisu dopuść tylko chronioną gałąź.' }] },
+    { plik: 'czas', pytania: [22, 23, 24, 74], svg: ['przeplyw', {
+      title: 'Certyfikat wygasł w 2025',
+      alt: 'Wydanie z 2023.',
+      steps: [{ code: '2023', lines: ['podpis', 'i znacznik czasu'], tone: 'ok' }, { code: '2025', lines: ['certyfikat', 'wygasa'], tone: 'host' }, { code: '2026', lines: ['bez znacznika:', 'odrzucone'], tone: 'no' }, { code: '2026', lines: ['ze znacznikiem:', 'przyjęte'], tone: 'ok' }],
+      note: 'Data w pliku się nie liczy, bo każdy może ją wpisać.' }] },
+    { plik: 'dwa', pytania: [25, 26, 27, 68, 93, 94], svg: ['warstwy', {
+      title: 'Jedno zlecenie, dwa podpisy',
+      alt: 'ECDSA: (r, s) oraz (r, n−s).',
+      rows: [{ name: 'po bajtach podpisu', desc: 'inne bajty', tag: 'zapłacone 2 razy', tone: 'no' }, { name: 'po numerze zlecenia', desc: 'numer 881 już był', tag: 'zapłacone raz', tone: 'ok' }],
+      note: 'Drugi podpis zrobi każdy, bez klucza.' }] },
+    { plik: 'sha1', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Dwa pliki, jeden skrót',
+      alt: 'Podpis dotyczy skrótu.',
+      rows: [{ name: 'SHA-1', desc: 'umiemy zrobić taką parę', tag: 'podpis pasuje', tone: 'no' }, { name: 'SHA-256', desc: 'nikt nie umie', tag: 'nie pasuje', tone: 'ok' }],
+      note: 'Dłuższy klucz RSA tego nie naprawi.' }] },
+    { plik: 'kto', pytania: [31, 32, 33, 77], svg: ['warstwy', {
+      title: 'Czy ktoś podpisał, czy my?',
+      alt: 'cosign verify, tryb keyless.',
+      rows: [{ name: 'bez nazwy', desc: 'podpisało obce repozytorium', tag: 'przyjęte', tone: 'no' }, { name: 'z --certificate-…', desc: 'podpisało obce repozytorium', tag: 'odrzucone', tone: 'ok' }, { name: 'z --certificate-…', desc: 'podpisało firma/api', tag: 'przyjęte', tone: 'ok' }],
+      note: 'Certyfikat dostanie tu każdy, kto się zaloguje.' }] },
+    { plik: 'xml', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Sprawdził jedno, przeczytał drugie',
+      alt: 'SAML z dwoma elementami.',
+      steps: [{ code: 'Assertion 1', lines: ['anna,', 'podpis dobry'], tone: 'ok' }, { code: 'Assertion 2', lines: ['admin,', 'bez podpisu'], tone: 'no' }, { code: 'weryfikacja', lines: ['patrzy', 'na pierwszy'], tone: 'host' }, { code: 'program', lines: ['czyta', 'drugi'], tone: 'no' }],
+      note: 'Używaj dokładnie tego, co sprawdzono.' }] },
+    { plik: 'cofnij', pytania: [37, 38, 39, 95, 96], svg: ['warstwy', {
+      title: 'Prawdziwa, ale stara',
+      alt: 'Aktualizacja, mam wersję 5.',
+      rows: [{ name: 'wersja 6', desc: 'podpis dobry', tag: 'instaluj', tone: 'ok' }, { name: 'wersja 3 z dziurą', desc: 'podpis też dobry', tag: 'odmów', tone: 'no' }, { name: 'wersja 6, inny klucz', desc: 'podpis zły', tag: 'odmów', tone: 'no' }],
+      note: 'Podpis mówi „od nas”, a nie „najnowsza”.' }] },
+    { plik: 'maven', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Z czym porównać bibliotekę?',
+      alt: 'Pośrednik oddał zmieniony JAR.',
+      rows: [{ name: 'z niczym', desc: 'build przechodzi', tag: 'w produkcji', tone: 'no' }, { name: 'ze skrótem pośrednika', desc: 'też zmieniony', tag: 'w produkcji', tone: 'no' }, { name: 'ze spisem w repo', desc: 'inny skrót', tag: 'build stoi', tone: 'ok' }],
+      note: 'Błąd musi zatrzymać build, a nie tylko go wypisać.' }] },
+    { plik: 'wynik', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Kto przeczyta odpowiedź?',
+      alt: 'v.verify(sig);',
+      rows: [{ name: 'dobry podpis', desc: 'true', tag: 'przetworzone', tone: 'ok' }, { name: 'zły, wynik pominięty', desc: 'false', tag: 'przetworzone', tone: 'no' }, { name: 'zły, jest if', desc: 'false', tag: 'odrzucone', tone: 'ok' }],
+      note: 'Test tylko z dobrym podpisem tego nie pokaże.' }] },
+    { plik: 'wlasna', pytania: [49, 50, 51, 64], svg: ['warstwy', {
+      title: 'Skąd bierze się k?',
+      alt: 'Dwa podpisy tej samej treści.',
+      rows: [{ name: 'ECDSA w JDK', desc: 'losowe k', tag: 'różne podpisy', tone: 'host' }, { name: 'Ed25519', desc: 'wyliczone z klucza i treści', tag: 'takie same', tone: 'ok' }, { name: 'własny kod', desc: 'stałe k jak w PS3', tag: 'klucz znany', tone: 'no' }],
+      note: 'Testy pokażą, że podpis działa, a nie że jest bezpieczny.' }] },
+    { plik: 'digest', pytania: [52, 53, 54, 80, 90], svg: ['warstwy', {
+      title: 'Naklejka i odcisk palca',
+      alt: 'Obraz podpisany w poniedziałek.',
+      rows: [{ name: 'api:latest, pon.', desc: 'wskazuje obraz A', tag: 'podpisany', tone: 'ok' }, { name: 'api:latest, wt.', desc: 'wskazuje obraz B', tag: 'inny obraz', tone: 'no' }, { name: 'api@sha256:a1…', desc: 'zawsze obraz A', tag: 'podpisany', tone: 'ok' }],
+      note: 'Podpisuj i wdrażaj to samo.' }] },
+    { plik: 'sbom', pytania: [55, 56, 57, 78], svg: ['warstwy', {
+      title: 'Które wydania mają tę bibliotekę?',
+      alt: 'Rano ogłoszono podatność.',
+      rows: [{ name: 'bez spisu', desc: 'rozpakuj każde wydanie', tag: 'kilka dni', tone: 'no' }, { name: 'SBOM przy wydaniu', desc: 'przeszukaj spisy', tag: 'minuta', tone: 'ok' }, { name: 'SLSA', desc: 'kto i z czego zbudował', tag: 'inne pytanie', tone: 'net' }],
+      note: 'Spis ma powstawać przy każdym buildzie.' }] },
+    { plik: 'swiadek', pytania: [58, 61, 70], svg: ['warstwy', {
+      title: 'Kto ręczy za autora?',
+      alt: 'Trzy sposoby sprawdzenia.',
+      rows: [{ name: 'MAC', desc: 'klucz mają obie strony', tag: 'któraś z dwóch', tone: 'host' }, { name: 'podpis, sam dla siebie', desc: 'nikt znany nie ręczy', tag: 'jakiś autor', tone: 'host' }, { name: 'podpis i zaufane CA', desc: 'urząd zna autora', tag: 'ten autor', tone: 'ok' }],
+      note: 'Żaden z nich nie ukrywa treści.' }] },
+    { plik: 'liczby', pytania: [62, 63, 79, 81, 82], svg: ['warstwy', {
+      title: 'Cztery algorytmy, lab',
+      alt: 'Podpis i sprawdzanie na sekundę.',
+      rows: [{ name: 'Ed25519', desc: '64 B', tag: '1 504', tone: 'net' }, { name: 'ECDSA P-256', desc: '72 B', tag: '1 607', tone: 'net' }, { name: 'RSA-PSS 3072', desc: '384 B', tag: '16 199', tone: 'ok' }, { name: 'ML-DSA-65', desc: '3309 B', tag: '10 386', tone: 'host' }],
+      note: 'Na 30 lat: ML-DSA, FIPS 204.' }] },
+    { plik: 'jar', pytania: [73, 75], svg: ['warstwy', {
+      title: 'Co jest w META-INF?',
+      alt: 'Każdy pilnuje poprzedniego.',
+      rows: [{ name: 'MANIFEST.MF', desc: 'skrót każdego pliku', tag: 'pilnuje plików', tone: 'net' }, { name: 'RELEASE.SF', desc: 'skrót manifestu', tag: 'pilnuje spisu', tone: 'net' }, { name: 'RELEASE.EC', desc: 'podpis i certyfikat', tag: 'pilnuje skrótu', tone: 'ok' }],
+      note: 'Jedna zmiana w pliku psuje cały ciąg.' }] },
+    { plik: 'rekor', pytania: [76, 91, 92], svg: ['warstwy', {
+      title: 'Po co publiczna księga?',
+      alt: 'Rekor.',
+      rows: [{ name: 'Twój wpis, 10:02', desc: 'release.yml', tag: 'to my', tone: 'ok' }, { name: 'Twój wpis, 03:14', desc: 'nikt nie wydawał', tag: 'kto to?', tone: 'no' }, { name: 'sieć odcięta', desc: 'własny klucz, decyzja na piśmie', tag: 'można pominąć', tone: 'host' }],
+      note: '„Bo nie przechodzi” to nie powód.' }] },
+    { plik: 'migracja', pytania: [97, 98], svg: ['przeplyw', {
+      title: 'Najpierw czytać, potem pisać',
+      alt: 'Z SHA-1 na nowe.',
+      steps: [{ code: 'spis', lines: ['gdzie', 'co jest'], tone: 'net' }, { code: 'czytają', lines: ['stare', 'i nowe'], tone: 'ok' }, { code: 'piszą', lines: ['już tylko', 'nowe'], tone: 'ok' }, { code: 'koniec', lines: ['starych nikt', 'nie przyjmie'], tone: 'ok' }],
+      note: 'Odwrotna kolejność odrzuci własne tokeny.' }] },
+    { plik: 'powtorka', pytania: [100], svg: ['warstwy', {
+      title: 'Ten sam webhook drugi raz',
+      alt: 'Podpis jest dobry.',
+      rows: [{ name: 'id 77, 12:00', desc: 'nowy', tag: 'przyjęty', tone: 'ok' }, { name: 'id 77, 12:01', desc: 'numer już był', tag: 'odrzucony', tone: 'no' }, { name: 'id 77, 18:00', desc: 'za stary', tag: 'odrzucony', tone: 'no' }],
+      note: 'Czas i numer muszą być w podpisanej treści.' }] },
+  ],
 };
