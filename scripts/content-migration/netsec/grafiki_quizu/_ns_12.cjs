@@ -83,7 +83,7 @@ module.exports = {
     { plik: 'jednostki', pytania: [58, 59, 60], svg: ['warstwy', {
       title: 'Co znaczy 30000?',
       alt: 'Limit na odczyt.',
-      rows: [{ name: 'setSoTimeout', desc: 'milisekundy', tag: '30 s', tone: 'ok' }, { name: 'pgjdbc socketTimeout', desc: 'sekundy', tag: '8 h 20 min', tone: 'no' }],
+      rows: [{ name: 'setSoTimeout', desc: 'milisekundy', tag: '30 s', tone: 'ok' }, { name: 'pgjdbc: gniazdo', desc: 'sekundy', tag: '8 h 20 min', tone: 'no' }],
       note: 'Wymuś awarię i zmierz czas.' }] },
     { plik: 'jstack', pytania: [97, 98], svg: ['warstwy', {
       title: '200 wątków RUNNABLE',
@@ -585,5 +585,97 @@ module.exports = {
       alt: 'Boot 3.4.',
       rows: [{ name: 'spring.http.client.*', desc: 'dla wszystkich', tag: 'domyślne', tone: 'ok' }, { name: 'requestFactory(…)', desc: 'dla jednego partnera', tag: 'wyjątek', tone: 'net' }],
       note: 'server.tomcat.* dotyczy ruchu przychodzącego.' }] },
+  ],
+  '07': [
+    { plik: 'watki', pytania: [1, 2, 3, 4, 5, 6, 61, 62, 63, 64, 81, 82], svg: ['warstwy', {
+      title: 'Partner milczy, /ping go nie potrzebuje',
+      alt: '10 wątków, 15 żądań do partnera.',
+      rows: [{ name: 'bez limitu', desc: '10 z 10 wątków czeka', tag: '/ping: 000', tone: 'no' }, { name: 'limit 500 ms', desc: 'wątki wracają', tag: '/ping: 6 ms', tone: 'ok' }],
+      note: 'Partner nie działa w obu przypadkach.' }] },
+    { plik: 'marne', pytania: [7, 8, 9, 89, 90], svg: ['przeplyw', {
+      title: 'Praca dla nikogo',
+      alt: 'Klient czeka 3 s, serwis 30 s.',
+      steps: [{ code: '0 s', lines: ['klient', 'pyta'], tone: 'net' }, { code: '3 s', lines: ['klient', 'odchodzi'], tone: 'host' }, { code: '3 do 30 s', lines: ['serwis', 'pracuje'], tone: 'no' }, { code: '30 s', lines: ['odpowiedź', 'do nikogo'], tone: 'no' }],
+      note: 'Przekaż dalej, ile czasu zostało.' }] },
+    { plik: 'kolejnosc', pytania: [10, 11, 12, 40, 41, 42, 75], svg: ['warstwy', {
+      title: 'Kto podda się pierwszy?',
+      alt: 'Od klienta w głąb.',
+      rows: [{ name: 'klient', desc: 'czeka najdłużej', tag: '10 s', tone: 'net' }, { name: 'proxy', desc: 'zdąży oddać błąd', tag: '5 s', tone: 'net' }, { name: 'serwis', desc: 'wie, co zawiodło', tag: '3 s', tone: 'ok' }, { name: 'baza', desc: 'poddaje się pierwsza', tag: '2 s', tone: 'ok' }],
+      note: 'Przy równych limitach nie wiadomo, kto zawinił.' }] },
+    { plik: 'dobor', pytania: [13, 14, 15, 72, 73, 74, 85, 86], svg: ['warstwy', {
+      title: 'Gdzie postawić limit?',
+      alt: 'p50 = 82 ms, p99 = 200 ms.',
+      rows: [{ name: '100 ms', desc: 'odcina zdrowe odpowiedzi', tag: 'ok. 30%', tone: 'no' }, { name: '400 ms', desc: 'odcina tylko awarie', tag: 'prawie 0%', tone: 'ok' }, { name: '30 s', desc: 'w awarii nie chroni', tag: 'wątki stoją', tone: 'no' }],
+      note: 'Średnia (89 ms) to zły doradca.' }] },
+    { plik: 'jednostki', pytania: [16, 17, 18, 19, 20, 21, 67, 68, 91], svg: ['warstwy', {
+      title: 'Co znaczy 5000?',
+      alt: 'Ta sama liczba, dwa ustawienia.',
+      rows: [{ name: 'Hikari: czekanie', desc: 'milisekundy', tag: '5 s', tone: 'ok' }, { name: 'pgjdbc: gniazdo', desc: 'sekundy', tag: '83 min', tone: 'no' }],
+      note: 'Domyślnie: 30 s i bez limitu.' }] },
+    { plik: 'proby', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Budżet 3 s i trzy próby',
+      alt: 'Partner milczy.',
+      rows: [{ name: '3 próby po 3 s', desc: 'nikt nie zsumował', tag: '9 s', tone: 'no' }, { name: '3 próby po 0,9 s', desc: 'razem w budżecie', tag: '2,7 s', tone: 'ok' }],
+      note: 'Dolicz też przerwy między próbami.' }] },
+    { plik: 'przerwij', pytania: [25, 26, 27, 77], svg: ['warstwy', {
+      title: 'Limit minął. Co z zadaniem?',
+      alt: 'CompletableFuture.',
+      rows: [{ name: 'orTimeout', desc: 'budzi czekającego', tag: 'zadanie trwa', tone: 'no' }, { name: 'cancel(true)', desc: 'też tylko oznacza wynik', tag: 'zadanie trwa', tone: 'no' }, { name: 'limit w kliencie HTTP', desc: 'przerywa czekanie', tag: 'koniec', tone: 'ok' }],
+      note: 'Limit musi być tam, gdzie wątek czeka.' }] },
+    { plik: 'baza', pytania: [28, 29, 30, 79, 92], svg: ['warstwy', {
+      title: 'Kto przerwie zapytanie?',
+      alt: 'Raport liczy się godzinę.',
+      rows: [{ name: 'statement_timeout', desc: 'baza', tag: 'koniec pracy', tone: 'ok' }, { name: 'socketTimeout', desc: 'sterownik', tag: 'baza liczy dalej', tone: 'host' }, { name: 'lock_timeout', desc: 'liczy czekanie na blokadę', tag: 'nie przerwie', tone: 'no' }],
+      note: 'Ustaw osobny limit dla raportów.' }] },
+    { plik: 'transakcja', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Baza czeka na cudzy serwis',
+      alt: 'idle in transaction.',
+      steps: [{ code: 'BEGIN', lines: ['UPDATE', 'blokada'], tone: 'net' }, { code: 'HTTP', lines: ['partner', 'myśli 20 s'], tone: 'no' }, { code: 'baza', lines: ['trzyma', 'blokadę'], tone: 'host' }, { code: 'COMMIT', lines: ['dopiero', 'teraz'], tone: 'net' }],
+      note: 'Zadzwoń przed transakcją albo po niej.' }] },
+    { plik: 'port', pytania: [37, 38, 39, 78], svg: ['warstwy', {
+      title: 'Skąd wziąć metryki w awarii?',
+      alt: 'Wątki aplikacji zajęte.',
+      rows: [{ name: 'ten sam port', desc: 'ta sama kolejka', tag: 'brak metryk', tone: 'no' }, { name: 'management.server.port', desc: 'własne wątki', tag: 'działa', tone: 'ok' }],
+      note: 'Sama zmiana ścieżki niczego nie rozdzieli.' }] },
+    { plik: 'domyslne', pytania: [34, 35, 36, 43, 44, 45, 46, 47, 48, 66], svg: ['warstwy', {
+      title: 'Ile czekają, gdy nic nie ustawisz?',
+      alt: 'Wartości domyślne.',
+      rows: [{ name: 'JDK HttpClient, gRPC', desc: 'nikt nie ustawił', tag: 'bez końca', tone: 'no' }, { name: 'Kafka send()', desc: 'max.block.ms', tag: '60 s', tone: 'host' }, { name: 'Redis (Lettuce)', desc: 'commandTimeout', tag: '60 s', tone: 'host' }, { name: 'Hikari', desc: 'czekanie na pulę', tag: '30 s', tone: 'host' }],
+      note: 'To też decyzja, tylko nie Twoja.' }] },
+    { plik: 'budzet', pytania: [49, 50, 51, 69, 70], svg: ['przeplyw', {
+      title: 'Budżet 300 ms',
+      alt: 'Ile dostanie partner?',
+      steps: [{ code: 'klient', lines: ['daje', '300 ms'], tone: 'net' }, { code: 'serwis', lines: ['własna praca', '−15 ms'], tone: 'host' }, { code: 'zapas', lines: ['na odpowiedź', '−10 ms'], tone: 'host' }, { code: 'partner', lines: ['dostaje', '275 ms'], tone: 'ok' }],
+      note: 'Każdy odejmuje swoje i podaje resztę.' }] },
+    { plik: 'prog', pytania: [52, 53, 54, 71], svg: ['warstwy', {
+      title: 'Zostało mało czasu. Pytać?',
+      alt: 'Partner odpowiada zwykle w 80 ms.',
+      rows: [{ name: '15 ms', desc: 'bez szans', tag: '504 od razu', tone: 'ok' }, { name: '150 ms', desc: 'zdąży prawie zawsze', tag: 'pytaj', tone: 'ok' }, { name: 'próg 500 ms', desc: 'odrzuca dobre żądania', tag: 'za ostrożnie', tone: 'no' }],
+      note: 'Próg ustaw blisko zwykłego czasu.' }] },
+    { plik: 'test', pytania: [55, 56, 57, 87, 88], svg: ['warstwy', {
+      title: 'Test wolnego partnera',
+      alt: 'WireMock odpowiada po 20 s.',
+      rows: [{ name: '15 żądań /checkout', desc: 'partner nie działa', tag: '503 po 0,5 s', tone: 'ok' }, { name: '/ping w tym czasie', desc: 'nie potrzebuje partnera', tag: 'poniżej 100 ms', tone: 'ok' }, { name: 'cały test', desc: '@Timeout', tag: '5 s', tone: 'net' }],
+      note: 'Wyślij więcej żądań, niż masz wątków.' }] },
+    { plik: 'wirtualne', pytania: [58, 59, 60, 80, 95, 96], svg: ['warstwy', {
+      title: 'Co skończy się pierwsze?',
+      alt: 'Partner milczy, brak limitów.',
+      rows: [{ name: 'zwykłe wątki', desc: '200 wątków', tag: 'stoi serwis', tone: 'no' }, { name: 'wątki wirtualne', desc: '10 połączeń do bazy', tag: 'stoi baza', tone: 'no' }, { name: 'limity czasu i liczby', desc: 'nic', tag: 'działa', tone: 'ok' }],
+      note: 'Tłok tylko zmienia miejsce.' }] },
+    { plik: 'rownolegle', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Płatność 450 ms i rabat 150 ms',
+      alt: 'Ile trwa krok?',
+      rows: [{ name: 'po kolei', desc: '450 + 150', tag: '600 ms', tone: 'host' }, { name: 'równolegle', desc: 'dłuższy z nich', tag: '450 ms', tone: 'ok' }],
+      note: 'Brak rabatu nie powinien psuć zakupu.' }] },
+    { plik: 'zegar', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Jak zapisać termin?',
+      alt: 'Zegar odbiorcy spieszy się o 2 s.',
+      rows: [{ name: '„do 12:00:05”', desc: 'jego zdaniem jest 12:00:06', tag: 'już po czasie', tone: 'no' }, { name: '„zostało 1000 ms”', desc: 'liczy od odebrania', tag: 'działa', tone: 'ok' }],
+      note: 'Czas w drodze odejmij z zapasem.' }] },
+    { plik: 'hedge', pytania: [99, 100], svg: ['przeplyw', {
+      title: 'Drugie pytanie do innej kopii',
+      alt: 'p95 = 150 ms.',
+      steps: [{ code: '0 ms', lines: ['pytam', 'kopię A'], tone: 'net' }, { code: '150 ms', lines: ['A milczy,', 'pytam B'], tone: 'host' }, { code: '180 ms', lines: ['B', 'odpowiada'], tone: 'ok' }, { code: 'potem', lines: ['odpowiedź A', 'niepotrzebna'], tone: 'host' }],
+      note: 'Tylko dla żądań, które można powtórzyć.' }] },
   ],
 };
