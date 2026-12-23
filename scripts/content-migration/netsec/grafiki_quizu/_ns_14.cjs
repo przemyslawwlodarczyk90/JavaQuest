@@ -285,4 +285,101 @@ module.exports = {
       rows: [{ name: 'arkusz', desc: 'przyjmie wszystko', tag: 'awaria później', tone: 'no' }, { name: 'IPAM', desc: 'porówna z resztą', tag: 'odrzuci', tone: 'ok' }],
       note: 'I codziennie porównuj zapis z siecią.' }] },
   ],
+  '04': [
+    { plik: 'przejecie', pytania: [1, 2, 3, 63, 65, 81, 82], svg: ['przeplyw', {
+      title: 'Skąd 3,6 sekundy?',
+      alt: 'Meldunek co sekundę.',
+      steps: [{ code: 'r1', lines: ['ostatni', 'meldunek'], tone: 'ok' }, { code: 'cisza', lines: ['3 opuszczone', '3 s'], tone: 'host' }, { code: 'dodatek', lines: ['za priorytet', '0,61 s'], tone: 'host' }, { code: 'r2', lines: ['przejmuje', 'bramę'], tone: 'ok' }],
+      note: 'Liczy się od meldunku, a nie od awarii.' }] },
+    { plik: 'dziura', pytania: [4, 5, 6, 68, 89, 90, 99], svg: ['przeplyw', {
+      title: 'r1 stracił wyjście',
+      alt: 'Kto o tym wie?',
+      steps: [{ code: 'klient', lines: ['wysyła', 'do bramy'], tone: 'net' }, { code: 'r1', lines: ['w biurze', '„żyję”'], tone: 'ok' }, { code: 'wyjście', lines: ['kabel', 'przecięty'], tone: 'no' }, { code: 'pakiet', lines: ['nie ma', 'dokąd iść'], tone: 'no' }],
+      note: 'Awaria WAN musi też oddać bramę w LAN.' }] },
+    { plik: 'dwa', pytania: [7, 8, 9, 61, 69, 91, 92], svg: ['warstwy', {
+      title: 'Dwóch kierowców',
+      alt: 'Meldunki nie dochodzą.',
+      rows: [{ name: 'r1', desc: '„jestem sam, prowadzę”', tag: '10.0.0.254', tone: 'no' }, { name: 'r2', desc: '„jestem sam, prowadzę”', tag: '10.0.0.254', tone: 'no' }],
+      note: 'Zapora często blokuje protokół 112.' }] },
+    { plik: 'skacze', pytania: [10, 11, 12, 70], svg: ['przeplyw', {
+      title: 'Dlaczego VIP skacze?',
+      alt: 'r1 ma wyższy priorytet.',
+      steps: [{ code: 'r1', lines: ['znowu', 'pada'], tone: 'no' }, { code: 'r2', lines: ['przejmuje', 'bramę'], tone: 'ok' }, { code: 'r1', lines: ['wraca', 'i zabiera'], tone: 'host' }, { code: 'r1', lines: ['znowu', 'pada'], tone: 'no' }],
+      note: 'preempt_delay każe mu najpierw odczekać.' }] },
+    { plik: 'interwal', pytania: [13, 14, 15, 77, 83, 84], svg: ['warstwy', {
+      title: 'Co ile się meldować?',
+      alt: 'Szybciej znaczy też nerwowo.',
+      rows: [{ name: 'co 1 s', desc: 'znosi drobne spóźnienia', tag: '3,6 s', tone: 'ok' }, { name: 'co 100 ms', desc: 'kilka spóźnień i przełącza', tag: '0,36 s', tone: 'host' }, { name: '1 s i BFD', desc: 'drogę sprawdza sprzęt', tag: 'szybko', tone: 'ok' }],
+      note: 'Sprawdzaj to przy dużym ruchu.' }] },
+    { plik: 'pozegnanie', pytania: [16, 17, 18, 66, 87, 88], svg: ['warstwy', {
+      title: 'Restart r1 w oknie serwisowym',
+      alt: 'Uprzedzić czy nie?',
+      rows: [{ name: 'od razu restart', desc: 'r2 czeka na ciszę', tag: '3,44 s', tone: 'no' }, { name: 'najpierw oddaj rolę', desc: 'r1 mówi „kończę”', tag: '0,41 s', tone: 'ok' }],
+      note: 'Przedtem sprawdź, czy r2 jest zdrowy.' }] },
+    { plik: 'arp', pytania: [19, 20, 21, 67], svg: ['przeplyw', {
+      title: 'Kto powie hostom o zmianie?',
+      alt: 'Adres IP zostaje, MAC jest nowy.',
+      steps: [{ code: 'r2', lines: ['przejmuje', '10.0.0.254'], tone: 'net' }, { code: 'ogłoszenie', lines: ['„to teraz', 'mój MAC”'], tone: 'ok' }, { code: 'host A', lines: ['usłyszał', 'i wie'], tone: 'ok' }, { code: 'host B', lines: ['nie usłyszał', 'śle do r1'], tone: 'no' }],
+      note: 'Wspólny wirtualny MAC rozwiązuje to całkiem.' }] },
+    { plik: 'wspolne', pytania: [22, 23, 24, 25, 26, 27, 94], svg: ['warstwy', {
+      title: 'Dwie sztuki, jedna przyczyna',
+      alt: 'Co je łączy?',
+      rows: [{ name: 'dwa zasilacze', desc: 'jedna listwa', tag: 'gasną razem', tone: 'no' }, { name: 'dwóch operatorów', desc: 'jedna rura', tag: 'giną razem', tone: 'no' }, { name: 'dwa routery', desc: 'ten sam błąd w programie', tag: 'padają razem', tone: 'no' }],
+      note: 'Zapas działa, gdy nic go nie łączy z resztą.' }] },
+    { plik: 'zapas', pytania: [31, 32, 33, 80], svg: ['warstwy', {
+      title: 'Dwa serwery, jeden pada',
+      alt: 'Ile dostanie drugi?',
+      rows: [{ name: 'po 70%', desc: '70 + 70', tag: '140%', tone: 'no' }, { name: 'po 45%', desc: '45 + 45', tag: '90%', tone: 'ok' }],
+      note: 'Licz w szczycie, a nie średnio.' }] },
+    { plik: 'kopie', pytania: [34, 35, 36, 75], svg: ['warstwy', {
+      title: 'Wirus na serwerze',
+      alt: 'Które kopie przeżyją?',
+      rows: [{ name: 'dysk obok', desc: 'widoczny jak folder', tag: 'zaszyfrowany', tone: 'no' }, { name: 'druga serwerownia', desc: 'serwer może ją zmienić', tag: 'zaszyfrowana', tone: 'no' }, { name: 'niezmienialna', desc: 'nikt nie nadpisze', tag: 'cała', tone: 'ok' }],
+      note: 'Kopia, której nie odtwarzano, to tylko nadzieja.' }] },
+    { plik: 'rpo', pytania: [37, 38, 39, 72, 73, 95, 96], svg: ['przeplyw', {
+      title: 'Co zginie, a co potrwa?',
+      alt: 'Awaria o 15:30.',
+      steps: [{ code: '13:00', lines: ['ostatnia', 'kopia'], tone: 'ok' }, { code: '15:30', lines: ['awaria', '−2,5 h danych'], tone: 'no' }, { code: '17:30', lines: ['dane', 'wgrane'], tone: 'host' }, { code: '18:30', lines: ['sprawdzone', 'praca rusza'], tone: 'ok' }],
+      note: 'RPO patrzy wstecz, RTO patrzy w przód.' }] },
+    { plik: 'osrodki', pytania: [40, 41, 42, 74, 97, 98], svg: ['warstwy', {
+      title: 'Jak szybko wstaniemy?',
+      alt: 'Trzy rodzaje ośrodków.',
+      rows: [{ name: 'gorący', desc: 'wszystko już działa', tag: 'minuty', tone: 'ok' }, { name: 'ciepły', desc: 'sprzęt stoi, wgraj dane', tag: 'godziny', tone: 'host' }, { name: 'zimny', desc: 'najpierw przywieź sprzęt', tag: 'dni', tone: 'net' }],
+      note: 'Prawdziwy czas poznasz dopiero na próbie.' }] },
+    { plik: 'java', pytania: [43, 44, 45, 46, 47, 48], svg: ['warstwy', {
+      title: 'Baza jest już gdzie indziej',
+      alt: 'Kto trzyma stary adres?',
+      rows: [{ name: 'DNS', desc: 'ma nowy adres', tag: 'gotowy', tone: 'ok' }, { name: 'JVM', desc: 'pamięta stary', tag: 'cache.ttl', tone: 'no' }, { name: 'pula', desc: 'trzyma połączenia', tag: 'maxLifetime', tone: 'no' }],
+      note: 'Otwarte połączenie nie pyta DNS.' }] },
+    { plik: 'plan', pytania: [49, 50, 51, 52, 53, 54, 79, 100], svg: ['warstwy', {
+      title: 'Plan, który zadziała',
+      alt: 'Od najtańszego sprawdzenia.',
+      rows: [{ name: 'rozmowa przy stole', desc: 'pokaże pierwsze dziury', tag: 'bez ryzyka', tone: 'ok' }, { name: 'próba obok produkcji', desc: 'czy da się uruchomić?', tag: 'trochę pracy', tone: 'net' }, { name: 'pełne przełączenie', desc: 'czy naprawdę działa?', tag: 'w oknie', tone: 'host' }],
+      note: 'Trzymaj kopię planu w innym miejscu.' }] },
+    { plik: 'lacp', pytania: [55, 56, 57, 76], svg: ['warstwy', {
+      title: 'Dwa kable po 1 Gb/s',
+      alt: 'Kopia 10 GB.',
+      rows: [{ name: 'jeden strumień', desc: 'zawsze ten sam kabel', tag: '1 Gb/s', tone: 'no' }, { name: 'kilka strumieni', desc: 'rozkładają się na oba', tag: 'do 2 Gb/s', tone: 'ok' }],
+      note: 'Jeden strumień na dwóch kablach pomieszałby kolejność.' }] },
+    { plik: 'dostepnosc', pytania: [71, 78, 93], svg: ['warstwy', {
+      title: 'Ile przestoju w roku?',
+      alt: '100 000 h pracy, 4 h naprawy.',
+      rows: [{ name: 'jeden router', desc: '99,9960%', tag: '21 minut', tone: 'host' }, { name: 'para na papierze', desc: '99,9999998%', tag: 'ułamek sekundy', tone: 'net' }, { name: 'para naprawdę', desc: 'każde przełączenie trwa', tag: 'sekundy', tone: 'ok' }],
+      note: 'Wzór nie wie o błędach ludzi.' }] },
+    { plik: 'kto', pytania: [85, 86], svg: ['warstwy', {
+      title: 'Przerwa 3,44 s',
+      alt: 'Co poczuje użytkownik?',
+      rows: [{ name: 'rozmowa', desc: '172 pakiety przepadły', tag: '3 s ciszy', tone: 'no' }, { name: 'TCP', desc: 'wyśle jeszcze raz', tag: 'czeka i wraca', tone: 'ok' }, { name: 'krótki timeout', desc: 'aplikacja nie zaczeka', tag: 'błąd', tone: 'no' }],
+      note: 'Sonda co 10 ms zgubiła około 340.' }] },
+    { plik: 'zapora', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Zapasowa zapora przejęła ruch',
+      alt: 'Co wie?',
+      rows: [{ name: 'reguły sprzed roku', desc: 'nowe usługi zablokowane', tag: 'część nie działa', tone: 'no' }, { name: 'te same reguły', desc: 'stare połączenia zerwane', tag: 'połącz ponownie', tone: 'host' }, { name: 'reguły i sesje', desc: 'nikt nie zauważył', tag: 'działa', tone: 'ok' }],
+      note: 'Diff obu zapór pokaże braki przed awarią.' }] },
+    { plik: 'skew', pytania: [62, 64], svg: ['warstwy', {
+      title: 'Kto z zapasowych pierwszy?',
+      alt: '(256 − priorytet) / 256.',
+      rows: [{ name: 'priorytet 200', desc: '56 / 256', tag: '0,22 s', tone: 'ok' }, { name: 'priorytet 100', desc: '156 / 256', tag: '0,61 s', tone: 'host' }],
+      note: 'Wyższy priorytet czeka krócej.' }] },
+  ],
 };
