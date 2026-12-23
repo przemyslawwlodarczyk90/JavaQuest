@@ -290,4 +290,116 @@ module.exports = {
       rows: [{ name: '5.x', desc: 'JSch, oryginał porzucony', tag: 'stara', tone: 'host' }, { name: '6.x', desc: 'Apache MINA SSHD', tag: 'rozwijana', tone: 'ok' }],
       note: 'Przy przejściu zmienia się część kodu.' }] },
   ],
+  '04': [
+    { plik: 'droga', pytania: [16, 17, 18, 61, 62, 64, 65, 99, 100], svg: ['przeplyw', {
+      title: 'Którędy idzie list z aplikacji?',
+      alt: 'Każdy odcinek ma swój port.',
+      steps: [{ code: 'aplikacja', lines: ['587 lub 465', 'z logowaniem'], tone: 'ok' }, { code: 'Twój serwer', lines: ['25', 'do serwera obcego'], tone: 'net' }, { code: 'skrzynka', lines: ['czeka', 'na odbiorcę'], tone: 'net' }, { code: 'odczyt', lines: ['IMAP 993', 'POP3 995'], tone: 'ok' }],
+      note: 'Z chmury port 25 jest zwykle zamknięty.' }] },
+    { plik: 'auth', pytania: [1, 2, 69, 81, 82], svg: ['warstwy', {
+      title: 'Co kryje AUTH PLAIN?',
+      alt: 'Ciąg AGFwcEBh… z laboratorium.',
+      rows: [{ name: 'base64', desc: 'AGFwcEBhdGxhcy50ZXN0…', tag: 'wygląda tajnie', tone: 'host' }, { name: 'po odkodowaniu', desc: 'app@atlas.test, Mail#Haslo2026', tag: 'jawne', tone: 'no' }, { name: 'co robić', desc: 'zmień hasło, wymuś TLS', tag: 'od razu', tone: 'ok' }],
+      note: 'Do odkodowania nie trzeba klucza.' }] },
+    { plik: 'strip', pytania: [4, 5, 70], svg: ['przeplyw', {
+      title: 'Jak znika STARTTLS',
+      alt: 'Nikt nie łamie szyfru.',
+      steps: [{ code: 'serwer', lines: ['ogłasza', 'STARTTLS'], tone: 'ok' }, { code: 'ktoś po drodze', lines: ['wycina', 'tę linię'], tone: 'no' }, { code: 'klient enable', lines: ['„nie umie,', 'to jawnie”'], tone: 'no' }, { code: 'klient required', lines: ['przerywa', 'wysyłkę'], tone: 'ok' }],
+      note: 'Ochrona musi być po stronie klienta.' }] },
+    { plik: 'wymus', pytania: [3, 6, 77, 85], svg: ['warstwy', {
+      title: 'Co zrobi aplikacja, gdy serwer nie ma TLS?',
+      alt: 'Trzy ustawienia Jakarta Mail.',
+      rows: [{ name: 'starttls.enable', desc: 'wyśle hasło jawnie', tag: 'źle', tone: 'no' }, { name: 'starttls.required', desc: 'przerwie przed hasłem', tag: 'dobrze', tone: 'ok' }, { name: 'port 465', desc: 'bez TLS się nie połączy', tag: 'dobrze', tone: 'ok' }],
+      note: 'enable to „spróbuj”, required to „musi”.' }] },
+    { plik: 'k538', pytania: [7, 8, 9, 80, 86], svg: ['przeplyw', {
+      title: 'Dlaczego 538 nie chroni hasła?',
+      alt: 'Liczy się kolejność.',
+      steps: [{ code: 'klient', lines: ['AUTH PLAIN', 'z hasłem'], tone: 'no' }, { code: 'sieć', lines: ['hasło', 'już przeszło'], tone: 'no' }, { code: 'serwer', lines: ['538', 'odmowa'], tone: 'host' }, { code: 'naprawa', lines: ['najpierw TLS,', 'potem hasło'], tone: 'ok' }],
+      note: 'Odmowa przychodzi za późno.' }] },
+    { plik: 'jawne', pytania: [63, 83, 84], svg: ['warstwy', {
+      title: 'Co widać w podsłuchu?',
+      alt: 'Trzy wysyłki z laboratorium.',
+      rows: [{ name: 'bez TLS', desc: 'hasło, adresy i treść', tag: '749 B', tone: 'no' }, { name: '587 i STARTTLS', desc: 'tylko EHLO i STARTTLS', tag: '3169 B', tone: 'ok' }, { name: '465', desc: 'żadnego polecenia', tag: '3048 B', tone: 'ok' }],
+      note: 'Większy ruch to koszt TLS.' }] },
+    { plik: 'koperta', pytania: [13, 14, 50, 72, 73, 87], svg: ['warstwy', {
+      title: 'Koperta i list',
+      alt: 'SMTP nie porównuje tych adresów.',
+      rows: [{ name: 'MAIL FROM', desc: 'bounces+u123@mailer.example', tag: 'odbicia', tone: 'host' }, { name: 'From:', desc: 'Prezes Atlas <prezes@atlas.test>', tag: 'widzi człowiek', tone: 'no' }, { name: 'RCPT TO', desc: 'komu doręczyć', tag: 'dla serwera', tone: 'net' }],
+      note: 'Czytelnik widzi tylko From.' }] },
+    { plik: 'dmarc', pytania: [10, 11, 12, 15, 88], svg: ['warstwy', {
+      title: 'Kto może pisać w imieniu domeny?',
+      alt: 'Trzy wpisy w DNS nadawcy.',
+      rows: [{ name: 'SPF', desc: 'lista serwerów', tag: 'sprawdza kopertę', tone: 'net' }, { name: 'DKIM', desc: 'podpis listu', tag: 'sprawdza treść', tone: 'net' }, { name: 'DMARC', desc: 'ta sama domena co w From?', tag: 'reject', tone: 'ok' }],
+      note: 'Podobna domena oszusta i tak przejdzie.' }] },
+    { plik: 'kody', pytania: [25, 26, 27, 58, 59, 60, 66, 67, 68, 89, 90], svg: ['warstwy', {
+      title: 'Co zrobić z odpowiedzią serwera?',
+      alt: 'Wystarczy pierwsza cyfra.',
+      rows: [{ name: '2xx', desc: 'np. 250, przyjęte', tag: 'gotowe', tone: 'ok' }, { name: '3xx', desc: 'np. 354, czekam na treść', tag: 'wysyłaj dalej', tone: 'net' }, { name: '4xx', desc: 'np. 452, pełna skrzynka', tag: 'spróbuj później', tone: 'host' }, { name: '5xx', desc: 'np. 550, odmowa', tag: 'nie ponawiaj', tone: 'no' }],
+      note: 'W HTTP jest inaczej: tam 5xx często mija.' }] },
+    { plik: 'relay', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Obcy prosi o wysyłkę bez logowania',
+      alt: 'Połączenie z Internetu.',
+      rows: [{ name: 'do ola@atlas.test', desc: 'to Twoja skrzynka', tag: '250', tone: 'ok' }, { name: 'do obcej domeny', desc: 'dobry serwer', tag: '550', tone: 'ok' }, { name: 'do obcej domeny', desc: 'otwarty przekaźnik', tag: '250', tone: 'no' }],
+      note: 'Testuj z zewnątrz, nie z biura.' }] },
+    { plik: 'outbox', pytania: [22, 23, 24], svg: ['przeplyw', {
+      title: 'Rejestracja nie czeka na pocztę',
+      alt: 'Serwer SMTP właśnie nie działa.',
+      steps: [{ code: 'w kontrolerze', lines: ['wątek stoi', 'na send()'], tone: 'no' }, { code: 'outbox', lines: ['zapis', 'do tabeli'], tone: 'ok' }, { code: 'odpowiedź', lines: ['użytkownik', 'nie czeka'], tone: 'ok' }, { code: 'zadanie', lines: ['wyśle, gdy', 'poczta wróci'], tone: 'ok' }],
+      note: 'Limit czasu ustaw i tak.' }] },
+    { plik: 'crlf', pytania: [28, 29, 30, 97, 98], svg: ['przeplyw', {
+      title: 'Jeden temat, dwa nagłówki',
+      alt: 'Pole „temat” z formularza.',
+      steps: [{ code: 'wpisano', lines: ['Pytanie, CR LF,', 'Bcc: lista'], tone: 'no' }, { code: 'setHeader', lines: ['wkleja', 'bez zmian'], tone: 'no' }, { code: 'w liście', lines: ['Subject', 'i nowe Bcc'], tone: 'no' }, { code: 'naprawa', lines: ['odrzuć', 'CR i LF'], tone: 'ok' }],
+      note: 'Stały adresat ogranicza szkody.' }] },
+    { plik: 'trust', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Komu ufa aplikacja?',
+      alt: 'TLS działa w każdym wierszu.',
+      rows: [{ name: 'ssl.trust=*', desc: 'każdemu, także obcemu', tag: 'podsłuch', tone: 'no' }, { name: 'bez nazwy', desc: 'każdemu z ważnym certyfikatem', tag: 'ryzyko', tone: 'host' }, { name: 'urząd i nazwa', desc: 'tylko temu serwerowi', tag: 'dobrze', tone: 'ok' }],
+      note: 'Firmowy urząd dodaj do truststore.' }] },
+    { plik: 'pop', pytania: [34, 35, 36, 78, 95, 96], svg: ['warstwy', {
+      title: 'Gdzie leży poczta?',
+      alt: 'Telefon i laptop, jedna skrzynka.',
+      rows: [{ name: 'POP3', desc: 'na laptopie, serwer pusty', tag: 'telefon: nic', tone: 'no' }, { name: 'POP3 z kopią', desc: 'wszędzie, ale bez flag', tag: 'półśrodek', tone: 'host' }, { name: 'IMAP', desc: 'na serwerze', tag: 'telefon: widzi', tone: 'ok' }],
+      note: 'POP3 kasuje dopiero przy QUIT.' }] },
+    { plik: 'faktury', pytania: [37, 38, 39, 79, 93, 94], svg: ['przeplyw', {
+      title: 'Faktura z maila tylko raz',
+      alt: 'Awaria może przyjść w każdej chwili.',
+      steps: [{ code: 'BODY.PEEK', lines: ['czytaj,', 'bez flagi'], tone: 'net' }, { code: 'baza', lines: ['Message-ID', 'unikalny'], tone: 'ok' }, { code: 'flaga', lines: ['dopiero', 'po zapisie'], tone: 'ok' }, { code: 'powtórka', lines: ['ten sam numer,', 'pomiń'], tone: 'ok' }],
+      note: 'Sama flaga nie wystarczy.' }] },
+    { plik: 'oauth', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Czym loguje się usługa?',
+      alt: 'Skrzynka w Microsoft 365.',
+      rows: [{ name: 'LOGIN, PLAIN', desc: 'hasło do konta', tag: 'odmowa', tone: 'no' }, { name: 'XOAUTH2', desc: 'token na krótko', tag: 'działa', tone: 'ok' }],
+      note: 'Nowe hasło nic nie zmieni.' }] },
+    { plik: 'testy', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Dokąd pójdzie list z testu?',
+      alt: 'Zależy od adresu serwera.',
+      rows: [{ name: 'serwer produkcyjny', desc: 'do prawdziwego klienta', tag: 'źle', tone: 'no' }, { name: 'Mailpit, GreenMail', desc: 'zostaje w narzędziu', tag: 'dobrze', tone: 'ok' }],
+      note: 'Osobne hasło to druga blokada.' }] },
+    { plik: 'haslo', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'List leży w skrzynce rok',
+      alt: 'Ktoś przejął skrzynkę.',
+      rows: [{ name: 'nowe hasło', desc: 'dalej działa', tag: 'wejdzie', tone: 'no' }, { name: 'link na 15 minut', desc: 'dawno wygasł', tag: 'nie wejdzie', tone: 'ok' }],
+      note: 'Szyfrowana wysyłka tego nie zmienia.' }] },
+    { plik: 'odbicia', pytania: [49, 51], svg: ['przeplyw', {
+      title: 'Co się dzieje z odbiciem?',
+      alt: 'Adres odbiorcy już nie istnieje.',
+      steps: [{ code: 'list', lines: ['na zły', 'adres'], tone: 'net' }, { code: 'odbicie', lines: ['wraca na', 'adres z koperty'], tone: 'host' }, { code: 'webhook', lines: ['program', 'to czyta'], tone: 'ok' }, { code: 'baza', lines: ['adres', 'wyłączony'], tone: 'ok' }],
+      note: 'Bez tego piszesz w próżnię.' }] },
+    { plik: 'mta', pytania: [52, 53, 54, 71], svg: ['warstwy', {
+      title: 'Poczta między serwerami',
+      alt: 'Druga strona nie ogłasza TLS.',
+      rows: [{ name: 'bez zasad', desc: 'wyśle jawnie', tag: 'źle', tone: 'no' }, { name: 'MTA-STS testing', desc: 'wyśle i zgłosi', tag: 'raport', tone: 'host' }, { name: 'MTA-STS enforce', desc: 'nie wyśle', tag: 'dobrze', tone: 'ok' }],
+      note: 'Zasadę publikuje domena odbiorcy.' }] },
+    { plik: 'kropka', pytania: [55, 56, 57, 76], svg: ['przeplyw', {
+      title: 'Kropka na początku linii',
+      alt: 'Samotna kropka kończy list.',
+      steps: [{ code: 'treść', lines: ['linia', '.'], tone: 'net' }, { code: 'bez podwojenia', lines: ['serwer:', 'koniec listu'], tone: 'no' }, { code: 'biblioteka', lines: ['wysyła', '..'], tone: 'ok' }, { code: 'serwer', lines: ['zdejmuje', 'jedną kropkę'], tone: 'ok' }],
+      note: 'Jakarta Mail robi to sama.' }] },
+    { plik: 'mx', pytania: [74, 75, 91, 92], svg: ['warstwy', {
+      title: 'Do którego serwera najpierw?',
+      alt: 'Rekordy MX domeny atlas.test.',
+      rows: [{ name: '10 mx1', desc: 'najmniejsza liczba', tag: 'pierwszy', tone: 'ok' }, { name: '20 mx2', desc: 'gdy mx1 milczy', tag: 'drugi', tone: 'net' }, { name: '30 backup', desc: 'cel spamerów', tag: 'te same filtry', tone: 'host' }],
+      note: 'Kolejność zapisu nie ma znaczenia.' }] },
+  ],
 };
