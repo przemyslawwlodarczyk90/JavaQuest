@@ -462,4 +462,126 @@ module.exports = {
       steps: [{ code: '/oauth2/…', lines: ['authorization/', 'google'], tone: 'net' }, { code: 'Google', lines: ['logowanie', 'i zgoda'], tone: 'ok' }, { code: '/login/…', lines: ['oauth2/code/', 'google'], tone: 'ok' }, { code: 'sesja', lines: ['kod zamieniony', 'na token'], tone: 'ok' }],
       note: 'Ten adres wpisz też w konsoli Google.' }] },
   ],
+  '05': [
+    { plik: 'bola', pytania: [1, 2, 3, 72, 73, 74], svg: ['warstwy', {
+      title: 'Zmień numer w adresie',
+      alt: 'Zalogowany jest Bartek, rola STUDENT.',
+      rows: [{ name: '/progress/p-bartek', desc: 'jego własny', tag: '200', tone: 'ok' }, { name: '/progress/p-ala', desc: 'dziś: rola wystarcza', tag: '200, wyciek', tone: 'no' }, { name: '/progress/p-ala', desc: 'po poprawce: a czyj to?', tag: '404', tone: 'ok' }],
+      note: 'Test wymaga dwóch kont. UUID niczego nie zmienia.' }] },
+    { plik: 'tenant', pytania: [4, 5, 6, 75], svg: ['warstwy', {
+      title: 'Z jakiej jesteś firmy?',
+      alt: 'Kto na to odpowiada?',
+      rows: [{ name: '?tenant=t1', desc: 'wpisał użytkownik', tag: 'nie wierz', tone: 'no' }, { name: 'nagłówek X-Tenant', desc: 'wpisał frontend', tag: 'nie wierz', tone: 'no' }, { name: 'token: tenant = t2', desc: 'podpisał dostawca', tag: 'wierz', tone: 'ok' }],
+      note: 'Bierz to stamtąd, gdzie nikt nic nie dopisze.' }] },
+    { plik: 'mass', pytania: [7, 8, 9], svg: ['przeplyw', {
+      title: 'Jedno pole za dużo',
+      alt: 'PATCH /api/users/me',
+      steps: [{ code: 'JSON', lines: ['imię: Ala', 'admin: true'], tone: 'no' }, { code: 'kod', lines: ['kopiuje', 'wszystko'], tone: 'no' }, { code: 'baza', lines: ['Ala jest', 'adminem'], tone: 'no' }, { code: 'DTO', lines: ['tylko imię', 'reszta odpada'], tone: 'ok' }],
+      note: 'Sprawdź rolę w bazie, a nie kod odpowiedzi.' }] },
+    { plik: 'przycisk', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Ukryty przycisk',
+      alt: 'Uczeń chce opublikować lekcję.',
+      rows: [{ name: 'przeglądarka', desc: 'przycisku nie widać', tag: 'wygoda', tone: 'net' }, { name: 'curl -X POST', desc: 'przycisk niepotrzebny', tag: '200', tone: 'no' }, { name: 'reguła na serwerze', desc: 'pyta za każdym razem', tag: '403', tone: 'ok' }],
+      note: 'Interfejs nie chroni niczego.' }] },
+    { plik: 'drzwi', pytania: [13, 14, 15, 16, 17, 18], svg: ['warstwy', {
+      title: 'Ile wejść do tych samych danych?',
+      alt: 'Obce konto próbuje każdego.',
+      rows: [{ name: 'GET /groups/g1/members', desc: 'lista', tag: '403', tone: 'ok' }, { name: 'GET /members/7', desc: 'pojedynczy', tag: '200', tone: 'no' }, { name: 'PATCH /members/7', desc: 'zmiana', tag: '200', tone: 'no' }, { name: 'GET /members/export', desc: 'eksport', tag: 'kto pamiętał?', tone: 'host' }],
+      note: 'Jedna reguła dla wszystkich wejść.' }] },
+    { plik: 'role', pytania: [19, 20, 21, 70], svg: ['warstwy', {
+      title: 'Ile ról potrzeba?',
+      alt: '5 działów, 4 poziomy, 3 regiony.',
+      rows: [{ name: 'każda kombinacja', desc: '5 × 4 × 3', tag: '60 ról', tone: 'no' }, { name: 'rola i atrybuty', desc: 'MENTOR oraz dział, poziom, region', tag: '1 rola', tone: 'ok' }],
+      note: 'Rola to rodzaj pracy, a nie adres.' }] },
+    { plik: 'sod', pytania: [22, 23, 24, 71], svg: ['warstwy', {
+      title: 'Prosi i zatwierdza',
+      alt: 'Rozdział obowiązków.',
+      rows: [{ name: 'statyczny', desc: 'nie możesz mieć obu ról', tag: 'nigdy', tone: 'host' }, { name: 'dynamiczny', desc: 'masz obie, nie w tej samej sprawie', tag: 'nie tutaj', tone: 'net' }, { name: 'bez rozdziału', desc: 'wniosek i zgoda od Jana', tag: 'wypłacone', tone: 'no' }],
+      note: 'Każda rola osobno jest w porządku.' }] },
+    { plik: 'mover', pytania: [25, 26, 27, 76], svg: ['przeplyw', {
+      title: 'Trzy działy, trzy pęki kluczy',
+      alt: 'Co zostaje po przeniesieniu?',
+      steps: [{ code: '2024', lines: ['mentor', 'g1'], tone: 'ok' }, { code: '2025', lines: ['mentor', 'g1, g2'], tone: 'host' }, { code: '2026', lines: ['mentor', 'g1, g2, g3'], tone: 'no' }, { code: 'porządek', lines: ['mentor', 'tylko g3'], tone: 'ok' }],
+      note: 'O nowe upomni się sam, o stare nikt.' }] },
+    { plik: 'leaver', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Ostatni dzień w pracy',
+      alt: 'Co trzeba zamknąć?',
+      rows: [{ name: 'konto w IdP', desc: 'wyłączone', tag: 'zamknięte', tone: 'ok' }, { name: 'token API', desc: 'ważny do grudnia', tag: 'otwarte', tone: 'no' }, { name: 'klucz SSH', desc: 'na trzech serwerach', tag: 'otwarte', tone: 'no' }, { name: 'relacja editor', desc: 'w aplikacji', tag: 'otwarte', tone: 'no' }],
+      note: 'Aplikacja nie pyta IdP, czy ktoś jeszcze pracuje.' }] },
+    { plik: 'przeglad', pytania: [31, 32, 33, 78], svg: ['warstwy', {
+      title: 'Zatwierdzić?',
+      alt: 'Przegląd uprawnień, próg 90 dni.',
+      rows: [{ name: 'ADMIN: ewa', desc: 'ostatnio 178 dni temu', tag: 'po co?', tone: 'no' }, { name: 'AUTHOR: piotr', desc: 'ostatnio 103 dni temu', tag: 'po co?', tone: 'host' }, { name: 'AUTHOR: ola', desc: 'ostatnio wczoraj', tag: 'zostaje', tone: 'ok' }],
+      note: 'Data podpowiada, decyduje właściciel.' }] },
+    { plik: 'szkic', pytania: [34, 35, 36, 97, 98], svg: ['warstwy', {
+      title: 'Lekcja w dwóch stanach',
+      alt: 'Ten sam adres.',
+      rows: [{ name: 'szkic, uczeń', desc: 'jeszcze niegotowa', tag: 'odmowa', tone: 'no' }, { name: 'szkic, redaktor', desc: 'jego rozdział', tag: 'widzi', tone: 'ok' }, { name: 'gotowa, uczeń', desc: 'opublikowana', tag: 'widzi', tone: 'ok' }],
+      note: 'Reguła musi pytać też o stan obiektu.' }] },
+    { plik: 'mfa', pytania: [37, 38, 39, 91, 92, 93, 94], svg: ['warstwy', {
+      title: 'Ola publikuje',
+      alt: 'Ta sama osoba, dwa logowania.',
+      rows: [{ name: 'hasło i MFA', desc: 'AUTHOR, editor c1', tag: 'ALLOW', tone: 'ok' }, { name: 'samo hasło', desc: 'AUTHOR, editor c1', tag: 'DENY: brak MFA', tone: 'no' }, { name: 'RBAC w obu', desc: 'zna tylko rolę', tag: 'ALLOW', tone: 'host' }],
+      note: 'Hasło mogło wyciec.' }] },
+    { plik: 'enum', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Czego uczy odpowiedź?',
+      alt: 'Skrypt pyta o tysiąc numerów.',
+      rows: [{ name: 'obcy: 403', desc: 'brak: 404', tag: 'lista klientów', tone: 'no' }, { name: 'obcy: 404', desc: 'brak: 404', tag: 'nic', tone: 'ok' }, { name: 'log', desc: 'obcy i brak zapisane osobno', tag: 'dla zespołu', tone: 'net' }],
+      note: 'Porównaj też treść i czas.' }] },
+    { plik: 'fail', pytania: [43, 44, 45, 63, 79], svg: ['warstwy', {
+      title: 'Usługa autoryzacji nie odpowiada',
+      alt: 'Co robi brama?',
+      rows: [{ name: 'fail-open', desc: '„żeby nie blokować”', tag: 'wchodzą wszyscy', tone: 'no' }, { name: 'fail-closed', desc: 'nie wiem, więc nie', tag: 'odmowa i alert', tone: 'ok' }],
+      note: 'Atak: przeciąż ją i wejdź.' }] },
+    { plik: 'krotki', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Grupa pod starym numerem',
+      alt: 'Krotki member zostały.',
+      steps: [{ code: 'g7', lines: ['członkowie:', 'Ala, Bartek'], tone: 'ok' }, { code: 'g7', lines: ['usunięta', 'krotki zostały'], tone: 'host' }, { code: 'nowa g7', lines: ['pusta?', 'Ala i Bartek!'], tone: 'no' }, { code: 'porządek', lines: ['usuń grupę', 'razem z nimi'], tone: 'ok' }],
+      note: 'Numerów lepiej nie używać drugi raz.' }] },
+    { plik: 'plik', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Link do płatnego kursu',
+      alt: 'Kto pobierze plik?',
+      rows: [{ name: 'dziś: zalogowany?', desc: 'kolega dostał link', tag: 'pobiera', tone: 'no' }, { name: 'po poprawce: kupił?', desc: 'kolega nie kupił', tag: 'odmowa', tone: 'ok' }, { name: 'po poprawce: kupił?', desc: 'Ala kupiła', tag: 'pobiera', tone: 'ok' }],
+      note: 'Załóż drugie konto i kliknij link.' }] },
+    { plik: 'cache', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Czyj to postęp?',
+      alt: 'Brama pamięta odpowiedzi.',
+      steps: [{ code: 'Ala', lines: ['GET /progress/me', '87%'], tone: 'ok' }, { code: 'brama', lines: ['zapamiętuje', '/progress/me'], tone: 'host' }, { code: 'Bartek', lines: ['GET /progress/me', '87% Ali'], tone: 'no' }, { code: 'no-store', lines: ['brama', 'nie zapamięta'], tone: 'ok' }],
+      note: 'Aplikacji drugi raz nikt nie zapytał.' }] },
+    { plik: 'trzy', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Jedna reguła, trzy serwisy',
+      alt: 'Czy mentor widzi ucznia z obcej grupy?',
+      rows: [{ name: 'postępy', desc: 'sprawdza grupę', tag: 'nie', tone: 'ok' }, { name: 'raporty', desc: 'sprawdza rolę', tag: 'tak', tone: 'no' }, { name: 'powiadomienia', desc: 'sprawdza tenant', tag: 'tak', tone: 'no' }],
+      note: 'Te same przypadki puść na wszystkich.' }] },
+    { plik: 'awaryjne', pytania: [58, 59, 60, 77], svg: ['warstwy', {
+      title: 'Konto awaryjne',
+      alt: 'Jak często go używać?',
+      rows: [{ name: 'co wtorek', desc: '„restart usługi”', tag: 'to nie awaria', tone: 'no' }, { name: 'raz na rok', desc: 'alert i wyjaśnienie', tag: 'tak ma być', tone: 'ok' }, { name: 'zwykła praca', desc: 'JIT: dwie godziny i znika', tag: 'zamiast niego', tone: 'net' }],
+      note: 'Każde użycie ma dzwonić.' }] },
+    { plik: 'pep', pytania: [61, 62], svg: ['przeplyw', {
+      title: 'Strażnik i sędzia',
+      alt: 'PEP pyta, PDP decyduje.',
+      steps: [{ code: 'żądanie', lines: ['Bartek', 'chce p-ala'], tone: 'net' }, { code: 'PEP', lines: ['pyta', 'PDP'], tone: 'net' }, { code: 'PIP', lines: ['p-ala', 'jest Ali'], tone: 'host' }, { code: 'PDP', lines: ['nie', 'PEP zamyka'], tone: 'ok' }],
+      note: 'Reguły wpisuje się w PAP.' }] },
+    { plik: 'modele', pytania: [64, 65, 68, 69], svg: ['warstwy', {
+      title: 'Kto decyduje?',
+      alt: 'Modele kontroli dostępu.',
+      rows: [{ name: 'DAC', desc: 'właściciel: chmod', tag: 'właściciel', tone: 'net' }, { name: 'MAC', desc: 'etykieta: SELinux', tag: 'centrala', tone: 'host' }, { name: 'RBAC', desc: 'rola: MENTOR', tag: 'stanowisko', tone: 'net' }, { name: 'ABAC', desc: 'tenant, MFA, godzina', tag: 'cechy', tone: 'ok' }, { name: 'ReBAC', desc: 'mentor tej grupy', tag: 'graf relacji', tone: 'ok' }],
+      note: 'W praktyce łączy się kilka naraz.' }] },
+    { plik: 'blp', pytania: [66, 67], svg: ['warstwy', {
+      title: 'Bell-LaPadula',
+      alt: 'Masz poziom „poufne”.',
+      rows: [{ name: 'ściśle tajne', desc: 'czytać nie, pisać tak', tag: 'w górę', tone: 'no' }, { name: 'poufne', desc: 'czytać i pisać', tag: 'ten sam', tone: 'ok' }, { name: 'jawne', desc: 'czytać tak, pisać nie', tag: 'w dół', tone: 'net' }],
+      note: 'Pisząc w dół, wyniósłbyś tajemnicę.' }] },
+    { plik: 'lab', pytania: [80, 81, 82, 83, 84, 85, 86, 87, 88, 99, 100], svg: ['warstwy', {
+      title: 'Kto przeczyta postęp Ali?',
+      alt: 'RBAC i pełna polityka.',
+      rows: [{ name: 'Ala', desc: 'RBAC: tak, właścicielka', tag: 'ALLOW', tone: 'ok' }, { name: 'Marek, mentor g1', desc: 'RBAC: tak, jej mentor', tag: 'ALLOW', tone: 'ok' }, { name: 'Bartek z g1', desc: 'RBAC: tak, ale nie jego rekord', tag: 'DENY', tone: 'no' }, { name: 'Ala usuwa', desc: 'RBAC: nie, brak progress.delete', tag: 'DENY', tone: 'no' }],
+      note: 'RBAC przepuścił 6 żądań, które trzeba było zatrzymać.' }] },
+    { plik: 'kolejka', pytania: [89, 90, 95, 96], svg: ['przeplyw', {
+      title: 'Pytania po kolei',
+      alt: 'Ewa, ADMIN z t2, i postęp z t1.',
+      steps: [{ code: 'rola', lines: ['ADMIN', 'tak'], tone: 'ok' }, { code: 'tenant', lines: ['t2 a t1', 'nie!'], tone: 'no' }, { code: 'relacja', lines: ['nikt już', 'nie pyta'], tone: 'net' }, { code: 'wynik', lines: ['DENY:', 'inny tenant'], tone: 'no' }],
+      note: 'Piotr odpada krok później: nie jest editorem.' }] },
+  ],
 };
