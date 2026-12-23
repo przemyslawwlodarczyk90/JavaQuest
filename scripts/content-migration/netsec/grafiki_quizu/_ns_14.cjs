@@ -872,4 +872,106 @@ module.exports = {
       steps: [{ code: 'serwer', lines: ['nowa', 'trasa'], tone: 'net' }, { code: 'klienci', lines: ['wreszcie', 'działa'], tone: 'ok' }, { code: 'goście', lines: ['też', 'wchodzą'], tone: 'no' }, { code: 'plan', lines: ['reguła', 'na zaporze'], tone: 'ok' }],
       note: 'Zapytaj o to przed zmianą.' }] },
   ],
+  '10': [
+    { plik: 'liczniki', pytania: [61, 62, 63, 64, 65, 81], svg: ['warstwy', {
+      title: 'Który licznik rośnie?',
+      alt: 'Każdy mówi coś innego.',
+      rows: [{ name: 'CRC', desc: 'ramka uszkodzona', tag: 'kabel, złącze', tone: 'no' }, { name: 'runts, late collisions', desc: 'ramki urwane', tag: 'duplex', tone: 'no' }, { name: 'giants', desc: 'ramki za duże', tag: 'MTU', tone: 'host' }, { name: 'output drops', desc: 'dobre, ale brak miejsca', tag: 'kolejka', tone: 'host' }],
+      note: 'Dwa ostatnie to nie uszkodzenia.' }] },
+    { plik: 'duplex', pytania: [1, 2, 3, 82], svg: ['warstwy', {
+      title: 'Dwa końce jednego kabla',
+      alt: 'Każdy widzi co innego.',
+      rows: [{ name: 'przełącznik, full', desc: 'mówi, kiedy chce', tag: 'runts, CRC', tone: 'no' }, { name: 'serwer, half', desc: 'czeka na ciszę', tag: 'late collisions', tone: 'no' }],
+      note: 'Zawsze patrz na obie strony.' }] },
+    { plik: 'auto', pytania: [58, 59, 60, 66], svg: ['przeplyw', {
+      title: 'Skąd wzięło się half?',
+      alt: 'Ktoś „ustabilizował” port.',
+      steps: [{ code: 'strona A', lines: ['ręcznie', '100/full'], tone: 'host' }, { code: 'strona B', lines: ['auto, nikt', 'nie odpowiada'], tone: 'net' }, { code: 'prędkość', lines: ['poznana', 'z sygnału'], tone: 'ok' }, { code: 'duplex', lines: ['nieznany,', 'więc half'], tone: 'no' }],
+      note: 'Obie auto albo obie tak samo ręcznie.' }] },
+    { plik: 'crc', pytania: [4, 5, 6, 69, 83, 93], svg: ['warstwy', {
+      title: '0,12% złych ramek',
+      alt: '20 milionów ramek w 10 minut.',
+      rows: [{ name: 'dobre', desc: '99,88%', tag: '19 976 015', tone: 'ok' }, { name: 'z błędem CRC', desc: '0,12%', tag: '23 985', tone: 'no' }],
+      note: 'TCP zwalnia już przy takich stratach.' }] },
+    { plik: 'giants', pytania: [7, 8, 9, 85, 86], svg: ['warstwy', {
+      title: 'Zdrowa, tylko za duża',
+      alt: 'Serwer ma MTU 9000.',
+      rows: [{ name: 'port z MTU 1500', desc: 'nie przyjmie', tag: 'giant', tone: 'no' }, { name: 'port z MTU 9000', desc: 'przyjmie', tag: 'OK', tone: 'ok' }],
+      note: 'ping -M do -s 8972 sprawdzi całą drogę.' }] },
+    { plik: 'burst', pytania: [10, 11, 12, 87, 88, 100], svg: ['warstwy', {
+      title: 'Średnio 28%, a gubi',
+      alt: '3 porty po 1 Gb/s do jednego.',
+      rows: [{ name: 'przyszło za dużo', desc: 'przez 10 ms', tag: '2,5 MB', tone: 'host' }, { name: 'zmieści się', desc: 'w buforze', tag: '2 MB', tone: 'ok' }, { name: 'wypadnie', desc: '333 ramki', tag: '0,5 MB', tone: 'no' }],
+      note: 'Licz odrzucenia, a nie średnią.' }] },
+    { plik: 'swiatlo', pytania: [13, 14, 15, 70, 72, 78, 89, 90, 95, 96], svg: ['warstwy', {
+      title: 'Ile światła dochodzi?',
+      alt: 'Czułość wkładki: -14,4 dBm.',
+      rows: [{ name: 'w projekcie', desc: '-8,2 dBm', tag: 'zapas 6,2 dB', tone: 'ok' }, { name: 'zmierzone', desc: '-13,7 dBm', tag: 'zapas 0,7 dB', tone: 'no' }],
+      note: '5,5 dB zabrało brudne złącze.' }] },
+    { plik: 'zamocno', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Za mało i za dużo',
+      alt: 'Moc odbierana w dBm.',
+      rows: [{ name: 'powyżej -1', desc: 'oślepia odbiornik', tag: 'tłumik', tone: 'no' }, { name: 'od -12 do -1', desc: 'w sam raz', tag: 'OK', tone: 'ok' }, { name: 'poniżej -12', desc: 'ledwo widać', tag: 'wyczyść', tone: 'no' }],
+      note: 'Większość patrzy tylko na dolny próg.' }] },
+    { plik: 'pary', pytania: [16, 17, 18, 67, 91, 92, 99], svg: ['warstwy', {
+      title: 'Jedna para padła',
+      alt: 'Dlaczego nie ma błędów?',
+      rows: [{ name: '1000 Mb/s', desc: 'potrzebuje 4 par', tag: 'nie da rady', tone: 'no' }, { name: '100 Mb/s', desc: 'wystarczą 2 pary', tag: 'działa', tone: 'ok' }],
+      note: 'Pilnuj prędkości, bo liczniki milczą.' }] },
+    { plik: 'err', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Port zamknął się sam',
+      alt: 'err-disabled.',
+      steps: [{ code: 'port', lines: ['widzi coś', 'zakazanego'], tone: 'no' }, { code: 'ochrona', lines: ['zamyka', 'port'], tone: 'host' }, { code: 'log', lines: ['mówi', 'dlaczego'], tone: 'net' }, { code: 'Ty', lines: ['usuń powód,', 'włącz'], tone: 'ok' }],
+      note: 'Bez usunięcia powodu zamknie się znowu.' }] },
+    { plik: 'txrx', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Oba końce świecą',
+      alt: 'A łącza nie ma.',
+      rows: [{ name: 'Tx do Tx', desc: 'Rx patrzy w Rx', tag: 'ciemno', tone: 'no' }, { name: 'Tx do Rx', desc: 'jeden świeci, drugi widzi', tag: 'łącze', tone: 'ok' }],
+      note: 'Zamień włókna tylko po jednej stronie.' }] },
+    { plik: 'dlugosc', pytania: [28, 29, 30, 40, 41, 42, 68], svg: ['warstwy', {
+      title: 'Ile metrów wolno?',
+      alt: 'Kanał miedziany.',
+      rows: [{ name: 'w ścianie', desc: 'do 90 m', tag: 'OK', tone: 'ok' }, { name: 'patchcordy', desc: 'razem do 10 m', tag: 'OK', tone: 'ok' }, { name: 'hala: 120 m', desc: '20 m za dużo', tag: 'błędy', tone: 'no' }],
+      note: 'Dalej światłowodem albo z przełącznikiem w połowie.' }] },
+    { plik: 'poe', pytania: [31, 32, 33, 77, 97], svg: ['warstwy', {
+      title: 'Jeden worek mocy',
+      alt: 'Przełącznik ma 370 W.',
+      rows: [{ name: 'telefony, AP', desc: '156 + 153 W', tag: '309 W', tone: 'ok' }, { name: 'kamery stałe', desc: '+ 56 W', tag: '365 W', tone: 'host' }, { name: 'kamery PTZ', desc: '+ 120 W', tag: '485 W', tone: 'no' }],
+      note: 'Brakuje 115 W, więc coś zgaśnie.' }] },
+    { plik: 'czas', pytania: [46, 47, 48, 79], svg: ['warstwy', {
+      title: '2 000 000 błędów CRC',
+      alt: 'Dużo czy mało?',
+      rows: [{ name: '12:00', desc: '2 000 000', tag: 'pierwszy odczyt', tone: 'net' }, { name: '12:15, stoi', desc: '2 000 000', tag: 'zostaw', tone: 'ok' }, { name: '12:15, rośnie', desc: '2 004 100', tag: 'szukaj', tone: 'no' }],
+      note: 'Liczy się tylko różnica.' }] },
+    { plik: 'split', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Ciągłość dobra, kabel zły',
+      alt: 'Split pair.',
+      rows: [{ name: 'test ciągłości', desc: '1–1, 2–2, 3–3…', tag: '„dobry”', tone: 'host' }, { name: 'pomiar przesłuchu', desc: 'żyły z różnych par', tag: '„zły”', tone: 'no' }],
+      note: 'Zrób końcówkę od nowa według schematu.' }] },
+    { plik: 'tdr', pytania: [73, 74, 84, 98], svg: ['przeplyw', {
+      title: 'Jak zmierzyć odległość?',
+      alt: 'Impuls i jego echo.',
+      steps: [{ code: '356 ns', lines: ['tam i', 'z powrotem'], tone: 'net' }, { code: 'x 0,69 c', lines: ['cała', 'droga'], tone: 'net' }, { code: '73,7 m', lines: ['podziel', 'przez 2'], tone: 'host' }, { code: '36,8 m', lines: ['tu jest', 'usterka'], tone: 'ok' }],
+      note: 'Bez dzielenia wyjdzie dwa razy za daleko.' }] },
+    { plik: 'kierunek', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Wolno w jedną stronę',
+      alt: 'Błąd zapisuje odbiorca.',
+      rows: [{ name: 'do przełącznika', desc: 'CRC na przełączniku: 0', tag: 'dobrze', tone: 'ok' }, { name: 'do serwera', desc: 'CRC na serwerze rośnie', tag: 'tutaj', tone: 'no' }],
+      note: 'Wymień to, czym idzie zły kierunek.' }] },
+    { plik: 'narzedzia', pytania: [52, 53, 54, 71, 75, 76, 80], svg: ['warstwy', {
+      title: 'Czym to sprawdzić?',
+      alt: 'Miedź i światłowód.',
+      rows: [{ name: 'miedź: gdzie zepsuty?', desc: 'TDR', tag: 'metry', tone: 'net' }, { name: 'miedź: który to kabel?', desc: 'toner i sonda', tag: 'dźwięk', tone: 'net' }, { name: 'włókno: gdzie pękło?', desc: 'OTDR', tag: 'metry', tone: 'ok' }, { name: 'włókno: które miejsce?', desc: 'VFL', tag: 'czerwone światło', tone: 'ok' }],
+      note: 'Moc i temperaturę wkładki pokaże DOM.' }] },
+    { plik: 'updown', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Dwa słowa o porcie',
+      alt: 'Pierwsze: prąd, drugie: rozmowa.',
+      rows: [{ name: 'up/up', desc: 'słychać się', tag: 'działa', tone: 'ok' }, { name: 'up/down', desc: 'jest prąd, nie ma rozmowy', tag: 'drugi koniec', tone: 'no' }, { name: 'admin down', desc: 'ktoś go wyłączył', tag: 'no shutdown', tone: 'host' }],
+      note: 'Przy up/down sprawdź drugą stronę.' }] },
+    { plik: 'ber', pytania: [94], svg: ['przeplyw', {
+      title: 'Jak często pada bit?',
+      alt: '10 Gb/s i BER 10⁻¹².',
+      steps: [{ code: '1 s', lines: ['10¹⁰', 'bitów'], tone: 'net' }, { code: 'x 10⁻¹²', lines: ['0,01', 'błędu'], tone: 'net' }, { code: '100 s', lines: ['1', 'błąd'], tone: 'ok' }, { code: 'BER 10⁻⁷', lines: ['1000', 'na sekundę'], tone: 'no' }],
+      note: 'Dlatego norma wymaga 10⁻¹² lub lepiej.' }] },
+  ],
 };
