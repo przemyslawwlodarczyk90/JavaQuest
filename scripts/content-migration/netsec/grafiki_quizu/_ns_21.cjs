@@ -355,4 +355,121 @@ module.exports = {
       rows: [{ name: 'adres aplikacji', desc: 'nowa kopia ma inny', tag: 'zmieniaj ciągle', tone: 'no' }, { name: 'grupa sg-app', desc: 'nowa kopia też w niej jest', tag: 'działa sama', tone: 'ok' }, { name: 'wyjątek dla DNS', desc: 'przed zakazem 10.0.0.0/8', tag: 'kolejność ACL', tone: 'host' }],
       note: 'W ACL liczy się kolejność, w grupach nie.' }] },
   ],
+  '04': [
+    { plik: 'kod', pytania: [1, 2, 3, 62, 64], svg: ['przeplyw', {
+      title: 'Dwa zapisy, jedna ścieżka',
+      alt: 'Atak z %2e.',
+      steps: [{ code: 'w pakiecie', lines: ['/static/%2e%2e', '/…/etc/passwd'], tone: 'net' }, { code: 'reguła 1', lines: ['szuka liter:', 'nie ma'], tone: 'no' }, { code: 'odczytanie', lines: ['%2e to', 'kropka'], tone: 'host' }, { code: 'reguła 2', lines: ['/etc/passwd:', 'jest'], tone: 'ok' }],
+      note: 'Oceniaj po odczytaniu, a nie przed.' }] },
+    { plik: 'blog', pytania: [4, 5, 6, 63], svg: ['warstwy', {
+      title: 'Kto tu atakuje?',
+      alt: 'Oba żądania mają /etc/passwd.',
+      rows: [{ name: '?q=/etc/passwd', desc: 'ktoś szuka artykułu', tag: 'czytelnik', tone: 'ok' }, { name: '/../../etc/passwd', desc: 'ktoś chce pliku', tag: 'atak', tone: 'no' }],
+      note: 'Tekst jest ten sam, więc liczy się miejsce.' }] },
+    { plik: 'tls', pytania: [7, 8, 9, 65, 72, 94], svg: ['przeplyw', {
+      title: 'Gdzie widać treść?',
+      alt: 'Droga żądania HTTPS.',
+      steps: [{ code: 'internet', lines: ['zamknięta', 'koperta'], tone: 'no' }, { code: 'proxy', lines: ['otwiera', 'kopertę'], tone: 'net' }, { code: 'za proxy', lines: ['tu postaw', 'sensor'], tone: 'ok' }, { code: 'aplikacja', lines: ['jej log', 'też widzi'], tone: 'ok' }],
+      note: 'Przed proxy widać tylko kto, do kogo i ile.' }] },
+    { plik: 'fail', pytania: [10, 11, 12, 67, 68, 91, 92], svg: ['warstwy', {
+      title: 'Co się stanie, gdy sensor padnie?',
+      alt: 'Suricata na drodze.',
+      rows: [{ name: 'fail-closed', desc: 'ruch stoi, nic nie ucieknie', tag: 'sieć tajna', tone: 'host' }, { name: 'fail-open', desc: 'ruch idzie, nikt nie patrzy', tag: 'szpital, sklep', tone: 'host' }],
+      note: 'Wyłącz proces na próbę i zobacz.' }] },
+    { plik: 'skutek', pytania: [13, 14, 15, 37, 38, 39, 66, 93], svg: ['warstwy', {
+      title: 'Próba czy szkoda?',
+      alt: 'Co odpowiedział serwer?',
+      rows: [{ name: '404, 5000 razy', desc: 'szuka, ale nic nie znalazł', tag: 'obserwuj', tone: 'host' }, { name: '200, plik w treści', desc: 'plik wyszedł', tag: 'incydent', tone: 'no' }],
+      note: 'Krzycz przy pierwszym 200.' }] },
+    { plik: 'szum', pytania: [16, 17, 18, 31, 32, 33, 75], svg: ['warstwy', {
+      title: 'Jak uciszyć jeden skaner?',
+      alt: 'Od najwęższego.',
+      rows: [{ name: 'jedna reguła i adres', desc: 'reszta dalej pilnuje', tag: 'tak zacznij', tone: 'ok' }, { name: 'jedna reguła', desc: 'ten atak milczy zawsze', tag: 'ostrożnie', tone: 'host' }, { name: 'cała kategoria', desc: 'milczą też prawdziwe ataki', tag: 'nie', tone: 'no' }],
+      note: 'Potem wyślij próbny atak z innego adresu.' }] },
+    { plik: 'asym', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Czemu reguły milczą?',
+      alt: 'flow:established.',
+      steps: [{ code: 'SYN', lines: ['sensor', 'widzi'], tone: 'ok' }, { code: 'SYN-ACK', lines: ['wraca inną', 'drogą'], tone: 'no' }, { code: 'silnik', lines: ['„to nie', 'rozmowa”'], tone: 'host' }, { code: 'reguły', lines: ['nawet nie', 'zaczynają'], tone: 'no' }],
+      note: 'Doprowadź do sensora obie strony.' }] },
+    { plik: 'span', pytania: [22, 23, 24, 71], svg: ['przeplyw', {
+      title: 'Gdzie giną pakiety?',
+      alt: 'Port lustrzany.',
+      steps: [{ code: 'źródła', lines: ['2 × 8', '= 16 Gb/s'], tone: 'net' }, { code: 'SPAN', lines: ['ma', '10 Gb/s'], tone: 'no' }, { code: 'nadmiar', lines: ['znika', 'po cichu'], tone: 'no' }, { code: 'TAP', lines: ['pełna', 'kopia'], tone: 'ok' }],
+      note: 'Zwykły ruch przy tym nie cierpi.' }] },
+    { plik: 'xff', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Kto naprawdę dzwonił?',
+      alt: 'Load balancer 10.0.0.5.',
+      steps: [{ code: 'klient', lines: ['adres', '203.0.113.7'], tone: 'net' }, { code: 'LB', lines: ['zmienia', 'adres na swój'], tone: 'host' }, { code: 'nagłówek', lines: ['XFF:', '203.0.113.7'], tone: 'ok' }, { code: 'sensor', lines: ['czyta XFF', 'od LB'], tone: 'ok' }],
+      note: 'Od obcego XFF nie przyjmuj.' }] },
+    { plik: 'offload', pytania: [28, 29, 30, 78], svg: ['warstwy', {
+      title: 'Co robi karta sieciowa?',
+      alt: 'Sensor i offload.',
+      rows: [{ name: 'w sieci', desc: 'trzy pakiety po 1500 B', tag: 'prawda', tone: 'ok' }, { name: 'GRO włączone', desc: 'jeden duży, 4400 B', tag: 'sensor się myli', tone: 'no' }, { name: 'GRO wyłączone', desc: 'trzy pakiety po 1500 B', tag: 'prawda', tone: 'ok' }],
+      note: '-k none ukrywa tylko błędne sumy.' }] },
+    { plik: 'latka', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Pięć dni bez łatki',
+      alt: 'Reguła kupuje czas.',
+      steps: [{ code: 'próbki', lines: ['atak i', 'dobre żądanie'], tone: 'net' }, { code: 'test', lines: ['atak tak,', 'dobre nie'], tone: 'ok' }, { code: 'drop', lines: ['na', '5 dni'], tone: 'host' }, { code: 'łatka', lines: ['naprawia', 'kod'], tone: 'ok' }],
+      note: 'Bez daty reguła zostanie jedyną naprawą.' }] },
+    { plik: 'dwa', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'Ile razy odczytać adres?',
+      alt: '%252e%252e',
+      steps: [{ code: 'w pakiecie', lines: ['%252e', 'dwa razy kodowane'], tone: 'net' }, { code: 'sensor', lines: ['raz:', '%2e'], tone: 'host' }, { code: 'aplikacja', lines: ['drugi raz:', 'kropka'], tone: 'no' }, { code: 'naprawa', lines: ['czytaj raz', 'i odrzuć'], tone: 'ok' }],
+      note: 'Obaj mają ocenić to samo.' }] },
+    { plik: 'zeek', pytania: [43, 44, 45, 69, 70], svg: ['warstwy', {
+      title: 'Kto co powie?',
+      alt: 'Dwa narzędzia.',
+      rows: [{ name: 'Suricata', desc: '„to jest podejrzane”', tag: 'alarm, sid', tone: 'no' }, { name: 'Zeek', desc: '„a przedtem i potem było to”', tag: 'dziennik, uid', tone: 'ok' }],
+      note: 'Od alarmu idź po adresie i godzinie.' }] },
+    { plik: 'rst', pytania: [46, 47, 48, 61], svg: ['przeplyw', {
+      title: 'Dlaczego RST nie pomógł?',
+      alt: 'IDS stoi z boku.',
+      steps: [{ code: '0 ms', lines: ['serwer', 'wysyła plik'], tone: 'no' }, { code: '1 ms', lines: ['IDS dostaje', 'kopię'], tone: 'net' }, { code: '2 ms', lines: ['klient', 'ma plik'], tone: 'no' }, { code: '3 ms', lines: ['przychodzi', 'RST'], tone: 'host' }],
+      note: 'Kto ma zatrzymać, musi stać na drodze.' }] },
+    { plik: 'reguly', pytania: [49, 50, 51, 99, 100], svg: ['warstwy', {
+      title: 'Ile kosztuje reguła?',
+      alt: 'Suricata na drodze.',
+      rows: [{ name: '42 tysiące reguł', desc: 'każdy pakiet czeka', tag: '+40 ms', tone: 'no' }, { name: 'reguły dla Twoich usług', desc: 'reszta wyłączona', tag: 'poniżej 5 ms', tone: 'ok' }],
+      note: 'Patrz na p99, a nie na średnią.' }] },
+    { plik: 'regresja', pytania: [52, 53, 54, 73, 74], svg: ['przeplyw', {
+      title: 'Droga reguły do drop',
+      alt: 'Suricata.',
+      steps: [{ code: '-T', lines: ['czy się', 'wczyta'], tone: 'net' }, { code: '-r pcap', lines: ['czy', 'łapie'], tone: 'net' }, { code: 'alert', lines: ['tydzień na', 'żywym ruchu'], tone: 'host' }, { code: 'drop', lines: ['i nagrania', 'w CI'], tone: 'ok' }],
+      note: 'Cicha reguła wygląda tak samo jak spokój.' }] },
+    { plik: 'norma', pytania: [55, 56, 57, 76, 77], svg: ['warstwy', {
+      title: '4 GB w nocy',
+      alt: 'Znane i nieznane.',
+      rows: [{ name: 'sygnatura', desc: 'nie zna tego ataku', tag: 'milczy', tone: 'no' }, { name: 'norma', desc: 'nocą bywa 200 MB', tag: 'alarm', tone: 'ok' }, { name: 'serwer kopii', desc: 'co noc, zawsze tam', tag: 'dopisz rolę', tone: 'host' }],
+      note: 'Sygnatura jest dokładna, a norma czujna.' }] },
+    { plik: 'domena', pytania: [58, 59, 60, 83, 84], svg: ['warstwy', {
+      title: 'Czy ta nazwa pasuje?',
+      alt: 'Szukamy exfil-cdn.lab.',
+      rows: [{ name: 'a.exfil-cdn.lab', desc: 'subdomena', tag: 'pasuje', tone: 'no' }, { name: 'exfil-cdn.lab', desc: 'dotprefix dodał kropkę', tag: 'pasuje', tone: 'no' }, { name: 'notexfil-cdn.lab', desc: 'przed „exfil” nie ma kropki', tag: 'inna domena', tone: 'ok' }],
+      note: 'dotprefix pilnuje początku, endswith końca.' }] },
+    { plik: 'path', pytania: [79, 80, 95, 96], svg: ['warstwy', {
+      title: 'Czy plik jest w katalogu?',
+      alt: 'safe(name) w Javie.',
+      rows: [{ name: '../secret.txt', desc: 'normalize i startsWith', tag: 'odrzuci', tone: 'ok' }, { name: '/etc/passwd', desc: 'resolve gubi katalog', tag: 'startsWith', tone: 'ok' }, { name: 'link na zewnątrz', desc: 'tekst wygląda dobrze', tag: 'toRealPath', tone: 'ok' }],
+      note: 'Reguła w sieci daje czas, a naprawia kod.' }] },
+    { plik: 'miary', pytania: [81, 82], svg: ['warstwy', {
+      title: 'Jak dobra jest reguła?',
+      alt: 'Trzy ataki, dwa dobre żądania.',
+      rows: [{ name: 'reguła 1', desc: '2 alarmy, 1 słuszny', tag: 'prec. 50%', tone: 'no' }, { name: 'reguła 1', desc: '1 z 3 ataków', tag: 'recall 33%', tone: 'no' }, { name: 'reguła 2', desc: '2 alarmy, 2 słuszne', tag: 'prec. 100%', tone: 'ok' }, { name: 'reguła 2', desc: '2 z 3 ataków', tag: 'recall 67%', tone: 'host' }],
+      note: 'Trzeci atak był w TLS.' }] },
+    { plik: 'zespol', pytania: [85, 86], svg: ['przeplyw', {
+      title: 'Ile alarmów da się obejrzeć?',
+      alt: 'Trzy osoby.',
+      steps: [{ code: 'czas', lines: ['3 × 360', 'minut'], tone: 'net' }, { code: 'jeden', lines: ['4', 'minuty'], tone: 'net' }, { code: 'razem', lines: ['270', 'dziennie'], tone: 'ok' }, { code: 'przychodzi', lines: ['12 000,', 'czyli 44 razy tyle'], tone: 'no' }],
+      note: 'Resztę trzeba wyłączyć albo połączyć.' }] },
+    { plik: 'kto', pytania: [87, 88, 97, 98], svg: ['warstwy', {
+      title: 'Kto zobaczy to włamanie?',
+      alt: 'API uruchamia curl.',
+      rows: [{ name: 'Zeek', desc: 'serwer łączy się z kimś nowym', tag: 'ślad', tone: 'net' }, { name: 'WAF', desc: 'treść żądania po TLS', tag: 'próba', tone: 'net' }, { name: 'EDR', desc: 'java uruchomiła sh', tag: 'dowód', tone: 'ok' }],
+      note: 'EDR widzi też ruch w jednym VLAN-ie.' }] },
+    { plik: 'eve', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Jak policzyć alarmy w 20 GB?',
+      alt: 'eve.json w Javie.',
+      rows: [{ name: 'cały plik do pamięci', desc: '20 GB obiektów', tag: 'brak pamięci', tone: 'no' }, { name: 'wiersz po wierszu', desc: 'zostają tylko liczniki', tag: 'kilka MB', tone: 'ok' }],
+      note: 'Ostatni wiersz bywa niepełny, więc go pomiń.' }] },
+  ],
 };
