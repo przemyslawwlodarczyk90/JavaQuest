@@ -842,4 +842,101 @@ module.exports = {
       rows: [{ name: 'A na karcie bazy', desc: 'ACCEPT, potem REJECT', tag: 'ginie odpowiedź', tone: 'no' }, { name: 'D na karcie bazy', desc: 'sam REJECT', tag: 'ginie pytanie', tone: 'no' }, { name: 'tcpdump na kliencie', desc: 'SYN i cisza', tag: 'nie rozróżni', tone: 'host' }],
       note: 'Różnicę widać tylko po stronie bazy.' }] },
   ],
+  '10': [
+    { plik: 'kod', pytania: [1, 2, 3, 46, 47, 48, 55, 56, 57, 63, 64, 65, 66, 81, 82, 95, 96], svg: ['warstwy', {
+      title: 'Kto napisał ten błąd?',
+      alt: 'Kod ALB i kod celu.',
+      rows: [{ name: '500 / 500', desc: 'aplikacja', tag: 'czytaj jej logi', tone: 'net' }, { name: '502 / −', desc: 'rozmowa się urwała', tag: 'keep-alive', tone: 'no' }, { name: '503 / −', desc: 'w grupie nie ma celów', tag: 'target-health', tone: 'no' }, { name: '504 / −', desc: 'cel nie zdążył', tag: 'czas, zapora', tone: 'host' }],
+      note: 'Same niezdrowe cele: ALB i tak próbuje (fail open).' }] },
+    { plik: 'health', pytania: [4, 5, 6, 70, 85, 86], svg: ['warstwy', {
+      title: 'Co ALB uzna za zdrowe?',
+      alt: 'Matcher: 200.',
+      rows: [{ name: '/', desc: '302 na /login', tag: 'chory', tone: 'no' }, { name: '/actuator/…/readiness', desc: '200', tag: 'zdrowy', tone: 'ok' }, { name: '/, matcher 302', desc: 'zawsze 302', tag: 'fałszywe zdrowie', tone: 'host' }],
+      note: 'Pełna ścieżka: /actuator/health/readiness.' }] },
+    { plik: 'keepalive', pytania: [7, 8, 9, 68, 79, 83, 84], svg: ['przeplyw', {
+      title: 'Dlaczego co drugie to 502?',
+      alt: 'Cel zamyka po 1,5 s, żądania co 2 s.',
+      steps: [{ code: 'żądanie 1', lines: ['nowe połączenie', '200'], tone: 'ok' }, { code: 'cisza 2 s', lines: ['cel zamknął', 'ALB nie wie'], tone: 'host' }, { code: 'żądanie 2', lines: ['stare połączenie', '502'], tone: 'no' }, { code: 'żądanie 3', lines: ['nowe połączenie', '200'], tone: 'ok' }],
+      note: 'Cel ma czekać dłużej niż ALB: 75 s i 60 s.' }] },
+    { plik: 'kolejnosc', pytania: [10, 11, 12, 69, 87, 88, 100], svg: ['warstwy', {
+      title: 'Kto kończy pierwszy?',
+      alt: 'Zamykanie zadania.',
+      rows: [{ name: 'graceful', desc: '20 s', tag: 'kończy żądania', tone: 'ok' }, { name: 'stopTimeout', desc: '30 s', tag: 'potem SIGKILL', tone: 'host' }, { name: 'deregistration', desc: '35 s', tag: 'ALB czeka', tone: 'net' }],
+      note: 'Bez graceful żądania w toku dostają 502.' }] },
+    { plik: 'raport', pytania: [13, 14, 15, 93, 94], svg: ['warstwy', {
+      title: 'Raport trwa 90 s',
+      alt: 'Limit ciszy 60 s.',
+      rows: [{ name: 'czekaj na wynik', desc: '60 s i koniec', tag: '504', tone: 'no' }, { name: 'limit 120 s', desc: 'dziś wystarczy', tag: 'a jutro?', tone: 'host' }, { name: '202 i numer', desc: 'wynik później', tag: 'działa', tone: 'ok' }],
+      note: 'Klient odbiera raport osobnym żądaniem.' }] },
+    { plik: 'sg', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Czemu Target.Timeout?',
+      alt: 'Zapora celu.',
+      rows: [{ name: 'wpuszcza klientów', desc: 'a puka ALB', tag: 'cisza', tone: 'no' }, { name: 'wpuszcza adresy ALB', desc: 'te się zmieniają', tag: 'do czasu', tone: 'host' }, { name: 'wpuszcza SG ALB', desc: 'zawsze aktualna', tag: 'działa', tone: 'ok' }],
+      note: 'Port musi być portem aplikacji.' }] },
+    { plik: 'baza', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Baza padła. Co ze stroną?',
+      alt: 'Czy health check pyta o bazę?',
+      rows: [{ name: 'tak', desc: 'ECS wymienia zadania', tag: 'nic nie działa', tone: 'no' }, { name: 'nie', desc: 'część funkcji działa', tag: 'lepiej', tone: 'ok' }],
+      note: 'Nowe zadania też nie dostaną bazy.' }] },
+    { plik: 'wolne', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Dlaczego wdrożenie trwa 6 minut?',
+      alt: 'Żądania trwają 1 s.',
+      rows: [{ name: '300 s (domyślnie)', desc: 'ALB czeka 5 minut', tag: 'wolno', tone: 'no' }, { name: '30 s', desc: 'z zapasem', tag: 'dobrze', tone: 'ok' }, { name: '0 s', desc: 'urywa rozmowy', tag: '502', tone: 'no' }],
+      note: 'To deregistration delay.' }] },
+    { plik: 'adres', pytania: [25, 26, 27, 71, 72, 97], svg: ['warstwy', {
+      title: 'Czyj adres zobaczy aplikacja?',
+      alt: 'Klient 203.0.113.77.',
+      rows: [{ name: 'ALB', desc: 'adres ALB', tag: 'jest w nagłówku', tone: 'host' }, { name: 'NLB z zachowaniem', desc: 'adres klienta', tag: 'wprost', tone: 'ok' }, { name: 'NLB z PROXY v2', desc: 'adres NLB', tag: 'przed danymi', tone: 'host' }],
+      note: 'Nagłówek nazywa się X-Forwarded-For.' }] },
+    { plik: 'nlb', pytania: [28, 29, 30, 98], svg: ['warstwy', {
+      title: 'Kogo ma wpuścić zapora?',
+      alt: 'NLB zachowuje adres klienta.',
+      rows: [{ name: 'tylko adres NLB', desc: 'a widać klienta', tag: 'cisza', tone: 'no' }, { name: 'adresy klientów', desc: 'widać klienta', tag: 'działa', tone: 'ok' }, { name: 'SG samego NLB', desc: 'od 2023', tag: 'działa', tone: 'ok' }],
+      note: 'Pamiętaj też o health checkach NLB.' }] },
+    { plik: 'proxy', pytania: [31, 32, 33, 73, 74, 89, 90], svg: ['warstwy', {
+      title: '28 bajtów przed HTTP',
+      alt: 'PROXY v2 z laboratorium.',
+      rows: [{ name: '12 B', desc: 'podpis z QUIT', tag: 'stały', tone: 'net' }, { name: '4 B', desc: '21 11 000c', tag: 'v2, TCP/IPv4', tone: 'net' }, { name: '8 B', desc: '203.0.113.77, 10.0.11.10', tag: 'adresy', tone: 'ok' }, { name: '4 B', desc: 'c93a, 20fb', tag: '51514, 8443', tone: 'ok' }],
+      note: 'Kto tego nie zna, odpowie 400.' }] },
+    { plik: 'ws', pytania: [34, 35, 36, 67], svg: ['warstwy', {
+      title: 'Kiedy ALB zerwie WebSocket?',
+      alt: 'Limit ciszy 60 s.',
+      rows: [{ name: 'ping co 30 s', desc: 'cisza najwyżej 30 s', tag: 'działa', tone: 'ok' }, { name: 'ping co 90 s', desc: 'cisza 60 s', tag: 'zerwany', tone: 'no' }, { name: 'brak pingu', desc: 'cisza 60 s', tag: 'zerwany', tone: 'no' }],
+      note: 'Liczy się przerwa, nie długość rozmowy.' }] },
+    { plik: 'canary', pytania: [37, 38, 39, 76, 78, 80, 91, 92], svg: ['warstwy', {
+      title: '10% czego?',
+      alt: 'Wagi 90/10.',
+      rows: [{ name: 'Route 53', desc: 'odpowiedzi DNS', tag: 'zmiana po TTL', tone: 'host' }, { name: 'ALB', desc: 'żądania', tag: 'zmiana od razu', tone: 'ok' }],
+      note: 'Jedna odpowiedź DNS może obsłużyć całą firmę.' }] },
+    { plik: 'failover', pytania: [40, 41, 42, 77], svg: ['warstwy', {
+      title: 'Skąd Route 53 wie o awarii?',
+      alt: 'Główny adres nie działa.',
+      rows: [{ name: 'bez health checku', desc: 'uważa, że zdrowy', tag: 'stary adres', tone: 'no' }, { name: 'z health checkiem', desc: 'widzi awarię', tag: 'zapasowy', tone: 'ok' }],
+      note: 'Klienci przejdą dopiero po TTL.' }] },
+    { plik: 'apex', pytania: [43, 44, 45, 75], svg: ['warstwy', {
+      title: 'Co wpisać do DNS?',
+      alt: 'Nazwa ma prowadzić do ALB.',
+      rows: [{ name: 'example.com, CNAME', desc: 'zasady DNS', tag: 'nie wolno', tone: 'no' }, { name: 'www.…, CNAME', desc: 'inna nazwa', tag: 'wolno', tone: 'ok' }, { name: 'example.com, alias', desc: 'Route 53 wstawia adres', tag: 'wolno', tone: 'ok' }],
+      note: 'Na wierzchołku strefy są też NS i SOA.' }] },
+    { plik: 'gc', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Ile wybaczy próg?',
+      alt: 'Jedna pauza GC.',
+      rows: [{ name: 'próg 1', desc: 'jedna porażka', tag: 'wypada', tone: 'no' }, { name: 'próg 3', desc: 'jedna porażka', tag: 'zostaje', tone: 'ok' }, { name: 'próg 3', desc: 'trzy porażki', tag: 'wypada', tone: 'host' }],
+      note: 'Trzy z rzędu to już awaria.' }] },
+    { plik: 'lancuch', pytania: [52, 53, 54, 99], svg: ['warstwy', {
+      title: 'Kto zamknie ciche połączenie?',
+      alt: 'Zawsze ten, kto wysyła żądania.',
+      rows: [{ name: 'klient', desc: '50 s', tag: 'pierwszy', tone: 'ok' }, { name: 'ALB', desc: '60 s', tag: 'drugi', tone: 'net' }, { name: 'Tomcat', desc: '75 s', tag: 'ostatni', tone: 'host' }],
+      note: 'Odwrotna kolejność daje sporadyczne 502.' }] },
+    { plik: 'logi', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Co zostanie po 502?',
+      alt: 'Tydzień później.',
+      rows: [{ name: 'metryki', desc: 'ile było 502', tag: 'bez szczegółów', tone: 'host' }, { name: 'access logi', desc: 'które żądanie i cel', tag: 'w S3', tone: 'ok' }],
+      note: 'Access logi są domyślnie wyłączone.' }] },
+    { plik: 'albnlb', pytania: [61, 62], svg: ['warstwy', {
+      title: 'Co rozumie load balancer?',
+      alt: 'ALB i NLB.',
+      rows: [{ name: 'ALB', desc: 'host, ścieżka, nagłówki', tag: 'warstwa 7', tone: 'ok' }, { name: 'NLB', desc: 'adres i port', tag: 'warstwa 4', tone: 'net' }],
+      note: 'NLB ma stałe adresy, ALB je zmienia.' }] },
+  ],
 };
