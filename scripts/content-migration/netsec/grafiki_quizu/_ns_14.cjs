@@ -193,4 +193,96 @@ module.exports = {
       rows: [{ name: 'bez daty', desc: 'alert działa, nikt nie słyszy', tag: 'awaria po cichu', tone: 'no' }, { name: 'z datą końca', desc: 'kończy się razem z pracami', tag: 'słychać', tone: 'ok' }],
       note: 'Przejrzyj listę wyciszeń co jakiś czas.' }] },
   ],
+  '03': [
+    { plik: 'nakladanie', pytania: [1, 2, 3, 81], svg: ['warstwy', {
+      title: 'Dokąd idzie pakiet do serwera?',
+      alt: 'Router wybiera dokładniejszą trasę.',
+      rows: [{ name: '10.20.30.10', desc: 'pasuje tylko /24', tag: 'serwery', tone: 'ok' }, { name: '10.20.30.200', desc: 'pasuje /24 i /25', tag: 'Lab-stary', tone: 'no' }],
+      note: 'W arkuszu te podsieci wyglądają na różne.' }] },
+    { plik: 'konflikt', pytania: [4, 5, 6, 83], svg: ['przeplyw', {
+      title: 'Dlaczego drukarka znika?',
+      alt: 'Pula to .50–.250.',
+      steps: [{ code: 'drukarka', lines: ['ma .60', 'na stałe'], tone: 'net' }, { code: 'DHCP', lines: ['nie wie', 'o niej'], tone: 'host' }, { code: 'laptop', lines: ['dostaje', 'też .60'], tone: 'no' }, { code: 'konflikt', lines: ['drukarka', 'bez sieci'], tone: 'no' }],
+      note: 'Zarezerwuj adres albo wyjmij go z puli.' }] },
+    { plik: 'poza', pytania: [7, 8, 9, 82, 84], svg: ['warstwy', {
+      title: 'Czy .20 mieści się w podsieci?',
+      alt: '10.20.99.0 i maska.',
+      rows: [{ name: '/28', desc: 'od .0 do .15', tag: 'nie', tone: 'no' }, { name: '/27', desc: 'od .0 do .31', tag: 'tak', tone: 'ok' }],
+      note: 'Bez maski sam adres nic nie mówi.' }] },
+    { plik: 'ptr', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Dwa osobne wpisy',
+      alt: 'Serwer zmienił nazwę.',
+      rows: [{ name: 'nazwa → adres', desc: 'app01 → 10.20.30.10', tag: 'poprawiony', tone: 'ok' }, { name: 'adres → nazwa', desc: '10.20.30.10 → app-old', tag: 'zapomniany', tone: 'no' }],
+      note: 'Logi używają tego drugiego.' }] },
+    { plik: 'pula', pytania: [13, 14, 15, 75, 85, 86], svg: ['warstwy', {
+      title: 'Ile adresów zostało?',
+      alt: 'Próg alertu to 80%.',
+      rows: [{ name: 'użytkownicy', desc: '182 z 201', tag: '90,5%', tone: 'no' }, { name: 'głos', desc: '95 ze 101', tag: '94,1%', tone: 'no' }, { name: 'kamery', desc: '9 z 23', tag: '39,1%', tone: 'ok' }],
+      note: 'W poniedziałek rano wszyscy przychodzą naraz.' }] },
+    { plik: 'dryf', pytania: [16, 17, 18, 19, 20, 21, 71, 72, 89, 90], svg: ['warstwy', {
+      title: 'Co się zmieniło bez wniosku?',
+      alt: 'Porównanie ze wzorcem.',
+      rows: [{ name: 'nowe konto', desc: 'pełne prawa, jawne hasło', tag: 'krytyczne', tone: 'no' }, { name: 'community public', desc: 'SNMP bez ochrony', tag: 'krytyczne', tone: 'no' }, { name: 'Telnet', desc: 'hasła zwykłym tekstem', tag: 'krytyczne', tone: 'no' }, { name: 'opis portu', desc: 'nic nie robi', tag: 'niskie', tone: 'ok' }],
+      note: 'Pomoc serwisanta i włamanie wyglądają tak samo.' }] },
+    { plik: 'brak', pytania: [22, 23, 24, 25, 26, 27], svg: ['warstwy', {
+      title: 'Zniknęła jedna linia',
+      alt: 'Nie ma żadnego błędu.',
+      rows: [{ name: 'deny kamery → serwery', desc: 'kamery wchodzą', tag: 'cisza', tone: 'no' }, { name: 'logging host', desc: 'SIEM nic nie dostaje', tag: 'cisza', tone: 'no' }],
+      note: 'Diff pokaże to, czego nie widać na liście.' }] },
+    { plik: 'kolejnosc', pytania: [28, 29, 30, 91], svg: ['przeplyw', {
+      title: 'Co najpierw?',
+      alt: 'Przeprowadzka drukarek.',
+      steps: [{ code: '1', lines: ['adresy', 'DHCP'], tone: 'net' }, { code: '2', lines: ['brama', 'nowej sieci'], tone: 'net' }, { code: '3', lines: ['droga', 'VLAN i trunk'], tone: 'net' }, { code: '4', lines: ['drukarki', 'na końcu'], tone: 'ok' }],
+      note: 'Do ostatniego kroku nikt nic nie zauważy.' }] },
+    { plik: 'wycofanie', pytania: [31, 32, 33, 70, 92], svg: ['przeplyw', {
+      title: 'Jak wrócić?',
+      alt: 'Dokładnie odwrotnie.',
+      steps: [{ code: '4', lines: ['drukarki', 'do VLAN 30'], tone: 'ok' }, { code: '3', lines: ['usuń VLAN', 'z trunków'], tone: 'net' }, { code: '2', lines: ['usuń', 'bramę'], tone: 'net' }, { code: '1', lines: ['usuń', 'zakres DHCP'], tone: 'net' }],
+      note: 'Inaczej drukarki zostaną bez żadnej sieci.' }] },
+    { plik: 'okno', pytania: [34, 35, 36, 40, 41, 42], svg: ['warstwy', {
+      title: 'Czy zmieści się droga powrotna?',
+      alt: 'Zmiana i czas na wycofanie.',
+      rows: [{ name: 'środa 10:00', desc: '30 min, bez wycofania', tag: 'wszyscy drukują', tone: 'no' }, { name: 'sobota 07:00', desc: '60 + 25 min', tag: 'koniec 08:25', tone: 'ok' }],
+      note: 'Ustal z góry, o której decydujesz o powrocie.' }] },
+    { plik: 'ryzyko', pytania: [37, 38, 39, 67, 68, 93, 94], svg: ['warstwy', {
+      title: 'Jak ocenić ryzyko?',
+      alt: 'Skutek razy szansa.',
+      rows: [{ name: 'wszystkie drukarki', desc: '4 × 3 = 12', tag: 'CAB', tone: 'no' }, { name: 'po próbie na jednej', desc: '4 × 2 = 8', tag: 'kierownik', tone: 'host' }],
+      note: 'Prosta praca nie znaczy mały skutek.' }] },
+    { plik: 'typy', pytania: [43, 44, 45, 69, 78, 99, 100], svg: ['warstwy', {
+      title: 'Trzy rodzaje zmian',
+      alt: 'Kto i kiedy zatwierdza?',
+      rows: [{ name: 'standardowa', desc: 'zawsze taka sama', tag: 'raz, z góry', tone: 'ok' }, { name: 'normalna', desc: 'oceniana za każdym razem', tag: 'przed zmianą', tone: 'net' }, { name: 'awaryjna', desc: 'najpierw ratuj', tag: 'opisz po fakcie', tone: 'host' }],
+      note: 'Zapisać trzeba każdą.' }] },
+    { plik: 'diagramy', pytania: [46, 47, 48, 61, 62, 64], svg: ['warstwy', {
+      title: 'Który rysunek otworzyć?',
+      alt: 'Zależy od pytania.',
+      rows: [{ name: 'fizyczny', desc: 'gdzie wpiąć tester?', tag: 'port i szafa', tone: 'net' }, { name: 'logiczny', desc: 'którędy idzie pakiet?', tag: 'VLAN i routing', tone: 'net' }, { name: 'CMDB', desc: 'kogo zaboli zmiana?', tag: 'zależności', tone: 'net' }],
+      note: 'LLDP pokaże, czy rysunek mówi prawdę.' }] },
+    { plik: 'moc', pytania: [49, 50, 51, 66, 87, 88], svg: ['warstwy', {
+      title: 'Czy starczy prądu?',
+      alt: 'Szafa bierze do 2935 W.',
+      rows: [{ name: 'PDU 16 A', desc: '80% z 3680 W', tag: '2944 W', tone: 'host' }, { name: 'UPS 3 kVA', desc: '3000 × 0,9', tag: '2700 W', tone: 'no' }],
+      note: 'Listwa ma 9 W zapasu, a UPS jest za mały.' }] },
+    { plik: 'eol', pytania: [52, 53, 54, 76, 77, 95, 96], svg: ['warstwy', {
+      title: 'Sprzedaż a wsparcie',
+      alt: 'Stan na 3 grudnia 2026.',
+      rows: [{ name: 'router', desc: 'nie kupisz, łaty są', tag: 'do 2028', tone: 'ok' }, { name: 'punkty Wi-Fi', desc: 'zostało 148 dni', tag: 'zamów teraz', tone: 'host' }, { name: 'zapora', desc: 'łat już nie będzie', tag: 'po terminie', tone: 'no' }],
+      note: 'Data jest znana kilka lat wcześniej.' }] },
+    { plik: 'hasla', pytania: [55, 56, 57, 80], svg: ['warstwy', {
+      title: 'Gdzie leży hasło?',
+      alt: 'Kto je przeczyta?',
+      rows: [{ name: 'diagram na dysku', desc: 'cała firma', tag: 'bez śladu', tone: 'no' }, { name: 'sejf', desc: 'ci, którzy muszą', tag: 'zapisuje, kto', tone: 'ok' }],
+      note: 'Hasło z diagramu trzeba zmienić, nie skasować.' }] },
+    { plik: 'offline', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Sieć leży. Gdzie jest instrukcja?',
+      alt: 'Kopia czy wiki?',
+      rows: [{ name: 'wiki', desc: 'za zepsutą siecią', tag: 'nie otworzysz', tone: 'no' }, { name: 'wydruk lub laptop', desc: 'trzeba odświeżać', tag: 'masz pod ręką', tone: 'ok' }],
+      note: 'To jak klucz zapasowy w zamkniętym domu.' }] },
+    { plik: 'prawda', pytania: [63, 79, 97, 98], svg: ['warstwy', {
+      title: 'Arkusz czy IPAM?',
+      alt: 'Ktoś wpisuje zajętą podsieć.',
+      rows: [{ name: 'arkusz', desc: 'przyjmie wszystko', tag: 'awaria później', tone: 'no' }, { name: 'IPAM', desc: 'porówna z resztą', tag: 'odrzuci', tone: 'ok' }],
+      note: 'I codziennie porównuj zapis z siecią.' }] },
+  ],
 };
