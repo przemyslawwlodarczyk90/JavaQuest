@@ -534,4 +534,91 @@ module.exports = {
       rows: [{ name: 'czas', desc: 'od niego biorą inne DC', tag: 'Kerberos', tone: 'net' }, { name: 'nowe hasło', desc: 'wie o nim pierwszy', tag: 'logowanie', tone: 'net' }, { name: 'blokada konta', desc: 'liczy pomyłki', tag: 'bezpieczeństwo', tone: 'net' }],
       note: 'Gdy padnie, najpierw rozjeżdżają się hasła i czas.' }] },
   ],
+  '06': [
+    { plik: 'kerberoast', pytania: [1, 2, 3, 28, 34, 35, 83, 99, 100], svg: ['przeplyw', {
+      title: 'Bilet do ręki, hasło w domu',
+      alt: 'Kerberoasting.',
+      steps: [{ code: 'LDAP', lines: ['kto ma', 'SPN?'], tone: 'host' }, { code: '4769', lines: ['bilet z', 'kluczem usługi'], tone: 'no' }, { code: 'w domu', lines: ['zgadywanie', 'bez blokad'], tone: 'no' }, { code: 'logowanie', lines: ['z nowej', 'stacji'], tone: 'no' }],
+      note: 'Na środkowym kroku nic już nie widać.' }] },
+    { plik: 'asrep', pytania: [4, 5, 6, 43, 44, 45, 64, 89, 90], svg: ['warstwy', {
+      title: 'Czego trzeba, żeby zgadywać?',
+      alt: 'Dwa podobne ataki.',
+      rows: [{ name: 'Kerberoasting', desc: 'dowolne konto w domenie', tag: '4769, 0x17', tone: 'no' }, { name: 'AS-REP roasting', desc: 'sama nazwa konta', tag: '4768, typ 0', tone: 'no' }, { name: 'preauth włączone', desc: 'najpierw pokaż hasło', tag: 'odmowa', tone: 'ok' }],
+      note: 'Konta z tą flagą wypiszesz jednym zapytaniem.' }] },
+    { plik: 'spray', pytania: [7, 8, 9, 10, 11, 12, 46, 47, 48, 69, 70, 71, 85, 86], svg: ['warstwy', {
+      title: 'Co widzi blokada konta?',
+      alt: 'Próg: 5 pomyłek.',
+      rows: [{ name: 'jedno konto, 7 prób', desc: 't.kaminski', tag: 'zablokowane', tone: 'ok' }, { name: '8 kont po jednej próbie', desc: '8 pomyłek', tag: '0 blokad', tone: 'no' }, { name: 'licz konta na źródło', desc: '8 kont z jednego adresu', tag: 'alarm', tone: 'ok' }],
+      note: 'Niższy próg ukarze ludzi, a nie napastnika.' }] },
+    { plik: 'pth', pytania: [13, 14, 15, 72, 73, 80, 87], svg: ['warstwy', {
+      title: 'Hasło czy sam skrót?',
+      alt: 'Wpis w dzienniku.',
+      rows: [{ name: 'logowanie hasłem', desc: 'SMB2 / NTLMSSP / NTLMv2', tag: 'udane', tone: 'ok' }, { name: 'logowanie skrótem', desc: 'SMB2 / NTLMSSP / NTLMv2', tag: 'udane', tone: 'no' }],
+      note: 'Różnica jest tylko w tym, skąd, kto i kiedy.' }] },
+    { plik: 'lsass', pytania: [16, 17, 18, 88], svg: ['przeplyw', {
+      title: 'Jeden skrót, cztery stacje',
+      alt: 'Kradzież z LSASS.',
+      steps: [{ code: 'stacja 1', lines: ['czyta', 'LSASS'], tone: 'no' }, { code: 'skrót', lines: ['kopia', 'u napastnika'], tone: 'no' }, { code: '4 stacje', lines: ['to samo', 'konto naraz'], tone: 'no' }, { code: 'nowe hasło', lines: ['stary skrót', 'nie działa'], tone: 'ok' }],
+      note: 'Credential Guard utrudnia pierwszy krok.' }] },
+    { plik: 'bilety', pytania: [19, 20, 21, 22, 74, 75], svg: ['warstwy', {
+      title: 'Złoty i srebrny bilet',
+      alt: 'Kto zrobił bilet?',
+      rows: [{ name: 'zwykły', desc: 'kontroler, około 10 godzin', tag: '4768 i 4769', tone: 'ok' }, { name: 'złoty', desc: 'napastnik, klucz krbtgt', tag: 'cała domena', tone: 'no' }, { name: 'srebrny', desc: 'napastnik, klucz usługi', tag: 'jedna usługa', tone: 'no' }],
+      note: 'Przy srebrnym kontroler nie zapisze nic.' }] },
+    { plik: 'krbtgt', pytania: [23, 24, 55, 56, 57, 76, 93, 94], svg: ['przeplyw', {
+      title: 'Dlaczego dwa razy?',
+      alt: 'Klucze krbtgt w pamięci AD.',
+      steps: [{ code: 'włamanie', lines: ['skradziony', 'i starszy'], tone: 'no' }, { code: 'zmiana 1', lines: ['nowy i', 'skradziony'], tone: 'no' }, { code: 'odczekaj', lines: ['czas życia', 'biletu'], tone: 'host' }, { code: 'zmiana 2', lines: ['nowszy', 'i nowy'], tone: 'ok' }],
+      note: 'Zmiana haseł użytkowników tego nie rusza.' }] },
+    { plik: 'haslo', pytania: [25, 26, 27, 29, 30, 31, 32, 33, 65, 66, 67, 78, 84], svg: ['warstwy', {
+      title: 'Oba bilety zabrano, jeden otwarto',
+      alt: 'Lab, RC4.',
+      rows: [{ name: 'svc-sql', desc: 'Lato2024!', tag: 'zgadnięte', tone: 'no' }, { name: 'svc-web', desc: 'długie, losowe', tag: 'bez szans', tone: 'ok' }, { name: 'gMSA', desc: 'wymyśla i zmienia AD', tag: 'bez szans', tone: 'ok' }],
+      note: 'Napastnik wybierze najsłabsze konto w domenie.' }] },
+    { plik: 'honey', pytania: [36, 98], svg: ['warstwy', {
+      title: 'Usługa, której nie ma',
+      alt: 'honey-SPN.',
+      rows: [{ name: 'zwykła usługa', desc: 'tysiące biletów dziennie', tag: 'szum', tone: 'net' }, { name: 'przynęta', desc: 'nikt nie ma po co pytać', tag: 'każdy to alarm', tone: 'ok' }],
+      note: 'Napastnik prosi o wszystkie, więc weźmie i tę.' }] },
+    { plik: 'admin', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Gdzie zostają sekrety administratora?',
+      alt: 'Logowanie RDP.',
+      rows: [{ name: 'kontroler domeny', desc: 'tu jego miejsce', tag: 'dobrze', tone: 'ok' }, { name: 'stacja PAW', desc: 'tylko do zarządzania', tag: 'dobrze', tone: 'ok' }, { name: 'stacja użytkownika', desc: 'ktoś otwiera tu załączniki', tag: 'do ukradzenia', tone: 'no' }],
+      note: 'Zakaz w GPO działa też wtedy, gdy ktoś zapomni.' }] },
+    { plik: 'rc4', pytania: [40, 41, 42, 95, 96], svg: ['przeplyw', {
+      title: 'Jak wyłączyć RC4 i nie żałować?',
+      alt: 'Etapami.',
+      steps: [{ code: 'policz', lines: ['4769 z', '0x17'], tone: 'net' }, { code: 'napraw', lines: ['nowe hasła,', 'AES na koncie'], tone: 'host' }, { code: 'wyłącz', lines: ['grupa', 'po grupie'], tone: 'host' }, { code: 'koniec', lines: ['0x17 to', 'już alarm'], tone: 'ok' }],
+      note: 'Klucz AES powstaje przy zmianie hasła.' }] },
+    { plik: 'keytab', pytania: [49, 50, 51, 92], svg: ['warstwy', {
+      title: 'Plik zamiast hasła',
+      alt: 'app.keytab.',
+      rows: [{ name: 'w gicie', desc: 'także w starej historii', tag: 'ma go każdy', tone: 'no' }, { name: '-rw-rw-rw-', desc: 'każdy na serwerze', tag: 'ma go każdy', tone: 'no' }, { name: 'chmod 400, poza repo', desc: 'tylko konto usługi', tag: 'dobrze', tone: 'ok' }],
+      note: 'Ujawniony klucz trzeba zmienić, a nie tylko usunąć.' }] },
+    { plik: 'jvm', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Czy Java przyjmie RC4?',
+      alt: 'Sprawdzone na JDK 17 i 25.',
+      rows: [{ name: 'bez ustawień', desc: 'allow_weak_crypto nie ma', tag: 'nie', tone: 'ok' }, { name: 'allow_weak_crypto', desc: '= true i RC4 na liście', tag: 'tak', tone: 'no' }, { name: 'lista enctypes', desc: 'tylko AES', tag: 'nie', tone: 'ok' }],
+      note: 'Sprawdź, z którego krb5.conf korzysta JVM.' }] },
+    { plik: 'audyt', pytania: [58, 59, 60, 61, 62], svg: ['warstwy', {
+      title: 'Które zdarzenie włącza która zgoda?',
+      alt: 'Zasady audytu na DC.',
+      rows: [{ name: 'Authentication Service', desc: 'pierwszy bilet', tag: '4768', tone: 'ok' }, { name: 'Service Ticket Oper.', desc: 'bilet do usługi', tag: '4769', tone: 'ok' }, { name: 'nic', desc: 'bilety i tak wychodzą', tag: 'cisza', tone: 'no' }],
+      note: 'Sprawdź każdy kontroler osobno.' }] },
+    { plik: 'typy', pytania: [63, 68, 81, 82, 91, 97], svg: ['warstwy', {
+      title: 'Czym zamknięto bilet?',
+      alt: 'Ten sam typ w trzech zapisach.',
+      rows: [{ name: 'RC4', desc: '0x17, etype 23', tag: 'bit 4', tone: 'no' }, { name: 'AES-128', desc: '0x11, etype 17', tag: 'bit 8', tone: 'ok' }, { name: 'AES-256', desc: '0x12, etype 18', tag: 'bit 16', tone: 'ok' }],
+      note: '8 + 16 = 24, czyli tylko AES.' }] },
+    { plik: 'hashcat', pytania: [77], svg: ['warstwy', {
+      title: 'Co właściwie się łamie?',
+      alt: 'Tryby hashcat.',
+      rows: [{ name: '13100', desc: 'bilet usługi z RC4', tag: 'Kerberoasting', tone: 'no' }, { name: '18200', desc: 'odpowiedź bez preauth', tag: 'AS-REP', tone: 'no' }, { name: '1000', desc: 'skrót NTLM', tag: 'z LSASS, SAM', tone: 'no' }],
+      note: 'Z długim losowym hasłem żaden nie pomoże.' }] },
+    { plik: 'ntlm', pytania: [79], svg: ['warstwy', {
+      title: 'Czym się przedstawiasz?',
+      alt: 'NTLM i Kerberos.',
+      rows: [{ name: 'NTLM', desc: 'skrót hasła wystarczy', tag: 'ograniczać', tone: 'no' }, { name: 'Kerberos, RC4', desc: 'klucz ze słabego hasła', tag: 'poprawić', tone: 'host' }, { name: 'Kerberos, AES', desc: 'i mocne hasło', tag: 'zostaje', tone: 'ok' }],
+      note: 'Zanim wyłączysz NTLM, policz, kto go używa.' }] },
+  ],
 };
