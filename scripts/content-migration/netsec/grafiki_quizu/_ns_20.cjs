@@ -830,4 +830,106 @@ module.exports = {
       steps: [{ code: 'hasło', lines: ['nowe,', 'z innej sieci'], tone: 'ok' }, { code: 'sesje', lines: ['zamknij', 'wszystkie'], tone: 'ok' }, { code: 'logi', lines: ['kto wszedł', 'i skąd'], tone: 'net' }, { code: 'inni', lines: ['kto zniknął', 'z Wi-Fi?'], tone: 'net' }],
       note: 'Samo nowe hasło nie zamyka sesji.' }] },
   ],
+  '09': [
+    { plik: 'pary', pytania: [1, 2, 3, 61, 74, 81, 83, 84], svg: ['warstwy', {
+      title: 'Kto z kim powinien rozmawiać?',
+      alt: '200 komputerów, port 445.',
+      rows: [{ name: 'komputer, serwer', desc: 'wspólne pliki, wydruki', tag: 'zwykłe', tone: 'ok' }, { name: 'komputer, komputer', desc: '200 × 199 dróg, potrzebnych 0', tag: 'alarm', tone: 'no' }],
+      note: 'VLAN nie rozdzieli dwóch komputerów z tej samej grupy.' }] },
+    { plik: 'usluga', pytania: [4, 5, 6, 7, 8, 9, 63, 64, 71], svg: ['przeplyw', {
+      title: 'Jak uruchomić program u sąsiada?',
+      alt: 'Trzy kroki przez sieć.',
+      steps: [{ code: 'plik', lines: ['do', 'ADMIN$'], tone: 'no' }, { code: 'svcctl', lines: ['utwórz', 'usługę'], tone: 'no' }, { code: 'start', lines: ['program', 'działa'], tone: 'no' }, { code: 'ślad', lines: ['7045', 'na celu'], tone: 'ok' }],
+      note: 'Administrator robi tak samo, tylko od siebie.' }] },
+    { plik: 'smb3', pytania: [10, 11, 12, 65, 78, 82, 99], svg: ['warstwy', {
+      title: 'Co widać po zaszyfrowaniu?',
+      alt: 'SMB3.',
+      rows: [{ name: 'para komputerów', desc: 'kto z kim', tag: 'widać', tone: 'ok' }, { name: 'nazwa pliku w sieci', desc: 'zamknięty list', tag: 'nie widać', tone: 'no' }, { name: 'nazwa na komputerze', desc: 'zdarzenie 5145', tag: 'widać', tone: 'ok' }],
+      note: 'Szyfruj i czytaj zdarzenia z komputerów.' }] },
+    { plik: 'skad', pytania: [13, 14, 15, 16, 17, 18, 66, 69, 70], svg: ['warstwy', {
+      title: 'Skąd loguje się administrator?',
+      alt: 'Konto admin1.',
+      rows: [{ name: 'swój komputer, .5', desc: 'zawsze stąd', tag: 'zwykłe', tone: 'ok' }, { name: 'marketing, .11', desc: 'pierwszy raz w historii', tag: 'alarm', tone: 'no' }],
+      note: 'Konto jest prawdziwe, więc patrz na miejsce.' }] },
+    { plik: 'winrm', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Co powie który log?',
+      alt: 'Zdalny PowerShell.',
+      rows: [{ name: 'sieć', desc: 'POST /wsman, kto do kogo', tag: 'że był', tone: 'net' }, { name: '4104 na celu', desc: 'treść skryptu', tag: 'co zrobił', tone: 'ok' }],
+      note: 'Wpuszczaj tylko od administratorów.' }] },
+    { plik: 'kopia', pytania: [22, 23, 24, 88], svg: ['warstwy', {
+      title: 'Człowiek czy program?',
+      alt: 'Konto svc-backup.',
+      rows: [{ name: 'serwer kopii, noc', desc: 'wszystkie serwery, jak co noc', tag: 'zwykłe', tone: 'ok' }, { name: 'stacja, 14 w 20 min', desc: 'nowe komputery jeden po drugim', tag: 'alarm', tone: 'no' }],
+      note: 'Konto usługi ma działać tylko z jednego miejsca.' }] },
+    { plik: 'rola', pytania: [25, 26, 27, 97, 98], svg: ['warstwy', {
+      title: 'Jak opisać wyjątek?',
+      alt: 'Serwer wdrożeń i skaner.',
+      rows: [{ name: '300 wyjątków', desc: 'po jednym na parę', tag: 'nikt nie zadba', tone: 'no' }, { name: 'rola', desc: 'skąd, kiedy, jakim kontem', tag: 'jedna reguła', tone: 'ok' }],
+      note: 'Skaner z kontem dyrektora to już nie rola.' }] },
+    { plik: 'baza', pytania: [28, 29, 30, 87], svg: ['przeplyw', {
+      title: 'Kiedy włamywacz jest normą?',
+      alt: 'Baza zrobiona wczoraj.',
+      steps: [{ code: 'włamanie', lines: ['3 tygodnie', 'temu'], tone: 'no' }, { code: 'baza', lines: ['spisana', 'wczoraj'], tone: 'host' }, { code: 'reguła', lines: ['„to już', 'było”'], tone: 'no' }, { code: 'naprawa', lines: ['baza sprzed', 'włamania'], tone: 'ok' }],
+      note: 'Reguła „stacja ze stacją nigdy” historii nie potrzebuje.' }] },
+    { plik: 'sensor', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Dlaczego Zeek nic nie widział?',
+      alt: 'ws1 i ws2 na jednym przełączniku.',
+      steps: [{ code: 'ws1', lines: ['wysyła', 'do ws2'], tone: 'no' }, { code: 'przełącznik', lines: ['oddaje', 'od razu'], tone: 'host' }, { code: 'rdzeń', lines: ['nic nie', 'dostał'], tone: 'no' }, { code: 'Zeek', lines: ['stoi', 'przy rdzeniu'], tone: 'no' }],
+      note: 'Zbieraj też z komputerów albo z dostępu.' }] },
+    { plik: 'ssh', pytania: [34, 35, 36, 72], svg: ['warstwy', {
+      title: 'Komu wierzyć?',
+      alt: 'Czy logowanie się udało?',
+      rows: [{ name: 'Zeek', desc: 'zgaduje po rozmiarze', tag: 'podpowiedź', tone: 'host' }, { name: 'sshd', desc: 'sam wpuszczał', tag: 'dowód', tone: 'ok' }],
+      note: 'Długi komunikat potrafi zmylić Zeeka.' }] },
+    { plik: 'graf', pytania: [37, 38, 39, 76, 85, 86], svg: ['przeplyw', {
+      title: 'Kogo odizolować?',
+      alt: 'Idź za udanymi połączeniami.',
+      steps: [{ code: 'ws1', lines: ['wszedł na', 'ws2 i ws3'], tone: 'no' }, { code: 'ws2', lines: ['wszedł na', 'sql1'], tone: 'no' }, { code: 'sql1', lines: ['wszedł na', 'dc1'], tone: 'no' }, { code: 'ws4', lines: ['odmówił:', 'sprawdź logi'], tone: 'host' }],
+      note: 'Wszystkie przejęte w jednej chwili.' }] },
+    { plik: 'laps', pytania: [40, 41, 42, 73], svg: ['warstwy', {
+      title: 'Ile drzwi otwiera jeden klucz?',
+      alt: 'Lokalny administrator.',
+      rows: [{ name: 'jedno hasło', desc: 'skrót z ws1 pasuje wszędzie', tag: '400 drzwi', tone: 'no' }, { name: 'LAPS', desc: 'każdy komputer ma inne', tag: '1 drzwi', tone: 'ok' }],
+      note: 'Sprawdź na dwóch komputerach, a nie w raporcie.' }] },
+    { plik: 'k8s', pytania: [43, 44, 45, 75, 93, 94], svg: ['warstwy', {
+      title: 'Kto może wejść do poda?',
+      alt: 'Kubernetes.',
+      rows: [{ name: 'bez polityk', desc: 'każdy z każdym', tag: 'domyślnie', tone: 'no' }, { name: 'polityka bez CNI', desc: 'zapisana, ale nikt nie czyta', tag: 'dalej każdy', tone: 'no' }, { name: 'polityka i CNI', desc: 'tylko wymienieni', tag: 'działa', tone: 'ok' }],
+      note: 'Na wyjściu pamiętaj też o DNS.' }] },
+    { plik: 'java', pytania: [46, 47, 48, 80], svg: ['przeplyw', {
+      title: 'Dlaczego sklep puka do domeny?',
+      alt: 'Proces java, port 445.',
+      steps: [{ code: 'żądanie', lines: ['przez dziurę', 'w aplikacji'], tone: 'no' }, { code: 'java', lines: ['uruchamia', 'polecenie'], tone: 'no' }, { code: '445', lines: ['do kontrolera', 'domeny'], tone: 'no' }, { code: 'wyjście', lines: ['tylko baza', 'i API'], tone: 'ok' }],
+      note: 'Odrzucenie na 445 potraktuj jak alarm.' }] },
+    { plik: 'dhcp', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Czyj to był adres?',
+      alt: '10.70.0.11.',
+      rows: [{ name: 'wczoraj 14:00', desc: 'laptop Anny', tag: 'to był on', tone: 'no' }, { name: 'dziś 9:00', desc: 'laptop Piotra', tag: 'niewinny', tone: 'ok' }],
+      note: 'Dopisz nazwę komputera od razu.' }] },
+    { plik: 'druk', pytania: [52, 53, 54, 79, 90], svg: ['warstwy', {
+      title: 'Drukarka przestała działać',
+      alt: 'Po segmentacji.',
+      rows: [{ name: 'wyjątek', desc: 'otwarte też dla włamywacza', tag: 'nie', tone: 'no' }, { name: 'serwer wydruku', desc: 'nikt nie łączy się z biurkiem', tag: 'tak', tone: 'ok' }],
+      note: 'Najpierw tylko zapisuj, co by zablokowało.' }] },
+    { plik: 'strata', pytania: [55, 56, 57, 77], svg: ['warstwy', {
+      title: 'Czy brak wpisu coś znaczy?',
+      alt: 'capture_loss.log.',
+      rows: [{ name: '0,1%', desc: 'sensor widział prawie wszystko', tag: 'raczej nie było', tone: 'ok' }, { name: '18%', desc: 'zgubił prawie co piąty', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Alarmuj, gdy strata przekroczy 1%.' }] },
+    { plik: 'bastion', pytania: [58, 59, 60, 95, 96], svg: ['warstwy', {
+      title: 'Co da skradzione hasło?',
+      alt: 'Bastion.',
+      rows: [{ name: 'samo hasło', desc: 'wszystkie serwery', tag: 'całość', tone: 'no' }, { name: 'passkey', desc: 'hasła nie wystarczy', tag: 'nic', tone: 'ok' }, { name: 'osobne konta', desc: 'stacje osobno, serwery osobno', tag: 'jedna warstwa', tone: 'ok' }],
+      note: 'Remote Credential Guard nie zostawia hasła na stacji.' }] },
+    { plik: 'zapora', pytania: [67, 68, 89, 100], svg: ['warstwy', {
+      title: 'Czy blokada jest dobra?',
+      alt: 'Dwa pomiary z labu.',
+      rows: [{ name: 'atak', desc: '9 z 9 odrzucone', tag: 'ma stanąć', tone: 'ok' }, { name: 'zwykła praca', desc: '5 z 5 działa', tag: 'ma iść', tone: 'ok' }],
+      note: 'Blokadę, która przeszkadza, ktoś szybko wyłączy.' }] },
+    { plik: 'logon', pytania: [91, 92], svg: ['przeplyw', {
+      title: 'Jak złożyć historię?',
+      alt: 'Ten sam Logon ID.',
+      steps: [{ code: '4624', lines: ['kto', 'wszedł'], tone: 'net' }, { code: '4672', lines: ['ma prawa', 'administratora'], tone: 'host' }, { code: '5145', lines: ['jaki', 'plik'], tone: 'net' }, { code: '7045', lines: ['nowa', 'usługa'], tone: 'no' }],
+      note: '7045 numeru nie ma, więc dopasuj po czasie.' }] },
+  ],
 };
