@@ -656,4 +656,233 @@ module.exports = {
       steps: [{ code: 'piksele', lines: ['12', 'milionów'], tone: 'net' }, { code: 'razy 3', lines: ['36 mln', 'bitów'], tone: 'net' }, { code: 'przez 8', lines: ['4,5 mln', 'bajtów'], tone: 'host' }, { code: '4,5 MB', lines: ['w jednym', 'zdjęciu'], tone: 'no' }],
       note: 'Bity na bajty: podziel przez 8.' }] },
   ],
+  '07': [
+    { plik: 'gdzie', pytania: [1, 2, 3, 4, 5, 6, 91], svg: ['warstwy', {
+      title: 'Usunięty, a nadal jest',
+      alt: 'Klucz AES w dwóch miejscach.',
+      rows: [{ name: 'Git, dziś', desc: 'pliku już nie ma', tag: 'czysto', tone: 'ok' }, { name: 'Git, historia', desc: 'commit sprzed roku', tag: 'klucz', tone: 'no' }, { name: 'obraz, warstwa 4', desc: 'ENV AES_KEY=…', tag: 'klucz', tone: 'no' }, { name: 'obraz, warstwa 5', desc: 'przykrywa czwartą', tag: 'nadal w 4', tone: 'no' }, { name: 'uruchomienie', desc: 'z menedżera sekretów', tag: 'poza obrazem', tone: 'ok' }],
+      note: 'Klucz, który tam był, trzeba wymienić.' }] },
+    { plik: 'wersje', pytania: [7, 8, 9, 73, 74], svg: ['przeplyw', {
+      title: 'Dwa klucze obok siebie',
+      alt: 'Przy każdym rekordzie numer.',
+      steps: [{ code: 'rekord 1', lines: ['v1,', 'stary'], tone: 'net' }, { code: 'rekord 2', lines: ['v2,', 'nowy'], tone: 'ok' }, { code: 'zapis', lines: ['zawsze', 'v2'], tone: 'ok' }, { code: 'odczyt', lines: ['ten,', 'co przy danych'], tone: 'net' }],
+      note: 'Bez numeru trzeba by zmienić wszystko naraz.' }] },
+    { plik: 'kopie', pytania: [10, 11, 12, 95, 96], svg: ['warstwy', {
+      title: 'Kopia żyje 7 lat',
+      alt: 'A klucz?',
+      rows: [{ name: 'klucz usunięty po roku', desc: 'sześć lat kopii', tag: 'nie do otwarcia', tone: 'no' }, { name: 'klucz trzymany 7 lat', desc: 'każda kopia', tag: 'do otwarcia', tone: 'ok' }],
+      note: '30 dni to tylko czas na cofnięcie pomyłki.' }] },
+    { plik: 'shamir', pytania: [13, 14, 15, 69, 70, 71], svg: ['warstwy', {
+      title: 'Pięć części, trzy wystarczą',
+      alt: 'Klucz awaryjny, lab.',
+      rows: [{ name: '1', desc: 'jeden punkt', tag: 'nic', tone: 'no' }, { name: '1 + 2', desc: 'pasuje nieskończenie wiele krzywych', tag: 'nic', tone: 'no' }, { name: '1 + 2 + 3', desc: 'jedna parabola', tag: 'klucz', tone: 'ok' }, { name: '2 + 4 + 5', desc: 'ta sama parabola', tag: 'klucz', tone: 'ok' }],
+      note: 'Dwie osoby mogą odejść.' }] },
+    { plik: 'role', pytania: [16, 17, 18, 89], svg: ['warstwy', {
+      title: 'Kto ustala, kto używa?',
+      alt: 'Dwa prawa do klucza.',
+      rows: [{ name: 'ta sama osoba', desc: 'zmieni zasady i odczyta', tag: 'może wszystko', tone: 'no' }, { name: 'administrator', desc: 'tylko zasady', tag: 'nie odczyta', tone: 'ok' }, { name: 'aplikacja', desc: 'tylko odczyt', tag: 'nie zmieni zasad', tone: 'ok' }],
+      note: 'Zmiana zasad powinna budzić alarm.' }] },
+    { plik: 'hsm', pytania: [19, 20, 21, 61, 62, 66, 83], svg: ['warstwy', {
+      title: 'Pokaż mi klucz',
+      alt: 'Pytania do HSM.',
+      rows: [{ name: 'getEncoded()', desc: 'null', tag: 'nie powiem', tone: 'ok' }, { name: 'odczyt VALUE', desc: 'CKR_ATTRIBUTE_SENSITIVE', tag: 'nie wolno', tone: 'ok' }, { name: 'zaszyfruj to', desc: 'gotowy szyfrogram', tag: 'proszę', tone: 'net' }, { name: 'extractable=true', desc: 'klucz wychodzi', tag: 'błąd ustawień', tone: 'no' }],
+      note: 'Masz uchwyt, a nie klucz.' }] },
+    { plik: 'pin', pytania: [22, 23, 24, 63], svg: ['warstwy', {
+      title: 'Skarbiec i wycieraczka',
+      alt: 'PIN do HSM.',
+      rows: [{ name: 'pkcs11.pin=4711', desc: 'w pliku obok aplikacji', tag: 'pod wycieraczką', tone: 'no' }, { name: 'z sejfu', desc: 'tylko dla tej usługi', tag: 'przy starcie', tone: 'ok' }, { name: 'zły PIN', desc: 'CKR_PIN_INCORRECT', tag: 'po kilku blokada', tone: 'net' }],
+      note: 'Dłuższy PIN w tym samym pliku nic nie zmienia.' }] },
+    { plik: 'wydajnosc', pytania: [25, 26, 27, 75, 76, 85, 86], svg: ['warstwy', {
+      title: '5000 rekordów na sekundę',
+      alt: 'Sieciowy HSM: 2 ms na operację.',
+      rows: [{ name: 'każdy rekord', desc: '5000 · 2 ms', tag: '10 s na sekundę', tone: 'no' }, { name: 'jeden klucz danych', desc: '1 · 2 ms na wiele minut', tag: 'prawie nic', tone: 'ok' }],
+      note: 'HSM pilnuje, a procesor pracuje.' }] },
+    { plik: 'naduzycie', pytania: [28, 29, 30, 84], svg: ['przeplyw', {
+      title: 'Klucz bezpieczny, dane nie',
+      alt: 'Aplikacja została przejęta.',
+      steps: [{ code: 'napastnik', lines: ['siedzi', 'w aplikacji'], tone: 'no' }, { code: 'prosi', lines: ['odszyfruj', '40 000 razy'], tone: 'no' }, { code: 'KMS', lines: ['rola dobra,', 'odszyfrowuje'], tone: 'host' }, { code: 'limit', lines: ['za dużo:', 'stop i alarm'], tone: 'ok' }],
+      note: 'Każda prośba z osobna wygląda poprawnie.' }] },
+    { plik: 'usuniecie', pytania: [31, 32, 33, 72, 90], svg: ['przeplyw', {
+      title: 'Od pomyłki do straty',
+      alt: 'ScheduleKeyDeletion.',
+      steps: [{ code: 'dzień 0', lines: ['druga osoba:', 'czy na pewno?'], tone: 'ok' }, { code: 'dzień 1', lines: ['alarm', 'do zespołu'], tone: 'ok' }, { code: 'do dnia 30', lines: ['można', 'cofnąć'], tone: 'host' }, { code: 'dzień 30', lines: ['klucza i danych', 'nie ma'], tone: 'no' }],
+      note: 'Do pierwszego kroku potrzeba dwojga ludzi.' }] },
+    { plik: 'jwks', pytania: [34, 35, 36, 82, 92], svg: ['przeplyw', {
+      title: 'Zmiana bez wylogowania',
+      alt: 'Klucze w JWKS.',
+      steps: [{ code: 'A', lines: ['podpisuje', 'A'], tone: 'net' }, { code: 'A, B', lines: ['podpisuje', 'nadal A'], tone: 'host' }, { code: 'A, B', lines: ['podpisuje', 'już B'], tone: 'ok' }, { code: 'B', lines: ['A znika,', 'tokeny wygasły'], tone: 'ok' }],
+      note: 'Klucz robiony przy starcie psuje to przy każdym restarcie.' }] },
+    { plik: 'partner', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Partner zmieni klucz w środę',
+      alt: 'A my w poniedziałek.',
+      rows: [{ name: 'jedna data', desc: 'dwa dni błędów', tag: 'odrzucone', tone: 'no' }, { name: 'dwa klucze', desc: 'dobry jest stary i nowy', tag: 'przyjęte', tone: 'ok' }],
+      note: 'Wpisz też datę, kiedy stary znika.' }] },
+    { plik: 'cert', pytania: [40, 41, 42, 80], svg: ['warstwy', {
+      title: 'Ile razy w roku?',
+      alt: 'Najdłuższa ważność certyfikatu.',
+      rows: [{ name: '398 dni', desc: 'dawniej', tag: 'raz', tone: 'net' }, { name: '200 dni', desc: 'od marca 2026', tag: '2 razy', tone: 'host' }, { name: '100 dni', desc: 'od marca 2027', tag: '4 razy', tone: 'host' }, { name: '47 dni', desc: 'od marca 2029', tag: '8 razy', tone: 'no' }],
+      note: 'Ręcznie już się nie da. ACME odnawia samo.' }] },
+    { plik: 'etcd', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Sekret w kopii etcd',
+      alt: 'cGFzc3dvcmQ=',
+      rows: [{ name: 'Base64', desc: 'każdy odczyta: password', tag: 'jawnie', tone: 'no' }, { name: 'klucz z KMS', desc: 'bez KMS same krzaczki', tag: 'zamknięte', tone: 'ok' }, { name: 'stare sekrety', desc: 'trzeba zapisać jeszcze raz', tag: 'nadal jawne', tone: 'host' }],
+      note: 'Uprawnienia nie chronią pliku z kopią.' }] },
+    { plik: 'haslo', pytania: [46, 47, 48, 77], svg: ['warstwy', {
+      title: 'Jak długo działa skradzione hasło?',
+      alt: 'Hasło do bazy.',
+      rows: [{ name: 'stałe', desc: 'od wdrożenia, sześć lat', tag: 'aż ktoś zmieni', tone: 'no' }, { name: 'z Vault', desc: 'użytkownik na godzinę', tag: 'do 60 minut', tone: 'ok' }],
+      note: 'Data zmiany mówi więcej niż długość.' }] },
+    { plik: 'tpm', pytania: [49, 50, 51, 67, 97], svg: ['warstwy', {
+      title: 'Klucz mieszka na płycie głównej',
+      alt: 'BitLocker i TPM.',
+      rows: [{ name: 'dysk w innym laptopie', desc: 'nie ma tego układu', tag: 'nie otworzy', tone: 'ok' }, { name: 'nowa płyta główna', desc: 'też nie ma tego układu', tag: 'nie otworzy', tone: 'no' }, { name: 'klucz odzyskiwania', desc: 'kopia w katalogu firmy', tag: 'otworzy', tone: 'ok' }, { name: 'zalogowany', desc: 'dysk już otwarty', tag: 'nie chroni', tone: 'no' }],
+      note: 'Złodzieja i serwisanta TPM traktuje tak samo.' }] },
+    { plik: 'udzialy', pytania: [52, 53, 54, 87, 88], svg: ['warstwy', {
+      title: 'Komu dać pięć części?',
+      alt: 'Wystarczą trzy.',
+      rows: [{ name: 'IT, IT, IT, HR, zarząd', desc: 'IT złoży samo', tag: 'źle', tone: 'no' }, { name: 'pięć działów', desc: 'IT, HR, prawo, zarząd, bank', tag: 'dobrze', tone: 'ok' }],
+      note: 'Po złożeniu zrób nowy klucz i nowe części.' }] },
+    { plik: 'uzycie', pytania: [55, 56, 57], svg: ['przeplyw', {
+      title: 'Kto używa tego klucza?',
+      alt: 'Zanim go wyłączysz.',
+      steps: [{ code: 'logi KMS', lines: ['co najmniej', 'miesiąc'], tone: 'net' }, { code: 'lista', lines: ['trzy usługi', 'i raport'], tone: 'host' }, { code: 'wyłącz', lines: ['na próbę,', 'da się cofnąć'], tone: 'host' }, { code: 'usuń', lines: ['gdy nikt', 'nie zawoła'], tone: 'ok' }],
+      note: 'Raport miesięczny nie odezwie się wczoraj.' }] },
+    { plik: 'wyciek', pytania: [58, 59, 60, 99, 100], svg: ['przeplyw', {
+      title: 'Wyciekł klucz do danych',
+      alt: 'Lista, zanim się pali.',
+      steps: [{ code: 'odetnij', lines: ['role', 'i hasła'], tone: 'no' }, { code: 'nowy DEK', lines: ['nie tylko', 'ReEncrypt'], tone: 'host' }, { code: 'przeszyfruj', lines: ['wszystkie', 'dane'], tone: 'host' }, { code: '72 godziny', lines: ['zgłoszenie', 'do UODO'], tone: 'ok' }],
+      note: 'ReEncrypt zmienia zamek, a złodziej ma już zawartość.' }] },
+    { plik: 'okres', pytania: [68, 81, 93, 94], svg: ['warstwy', {
+      title: 'Co wypada pierwsze?',
+      alt: 'Klucz do kolumny PESEL.',
+      rows: [{ name: 'zasada', desc: '365 dni', tag: 'rok', tone: 'ok' }, { name: 'limit GCM', desc: '2³² : 500 mln na rok', tag: 'ok. 8,6 roku', tone: 'net' }],
+      note: 'Klucz starzeje się przez ludzi i kopie.' }] },
+    { plik: 'nazwy', pytania: [64, 65, 78, 79], svg: ['warstwy', {
+      title: 'Cztery nazwy, które się mylą',
+      alt: 'Co do czego?',
+      rows: [{ name: 'PKCS#11', desc: 'rozmowa programu z HSM', tag: 'interfejs', tone: 'net' }, { name: 'SunPKCS11', desc: 'ta rozmowa w Javie', tag: 'dostawca', tone: 'net' }, { name: 'FIPS 140-3', desc: 'czy moduł jest dobry', tag: 'certyfikat', tone: 'ok' }, { name: 'BYOK', desc: 'własny klucz do KMS', tag: 'import', tone: 'host' }],
+      note: 'Kod zostaje, a sprzęt da się zmienić.' }] },
+    { plik: 'ca', pytania: [98], svg: ['warstwy', {
+      title: 'HSM podpisze wszystko',
+      alt: 'Klucz urzędu certyfikacji.',
+      rows: [{ name: 'kradzież klucza', desc: 'klucz nie wychodzi', tag: 'zatrzyma', tone: 'ok' }, { name: 'zły certyfikat', desc: 'prosi operator z prawem', tag: 'podpisze', tone: 'no' }],
+      note: 'Dlatego przy urzędzie potrzeba kilku osób.' }] },
+  ],
+  '08': [
+    { plik: 'polnoc', pytania: [1, 2, 3, 68, 69, 84], svg: ['warstwy', {
+      title: 'Kto patrzy na datę?',
+      alt: 'notAfter minął o północy.',
+      rows: [{ name: 'serwer', desc: 'wysyła jak zwykle', tag: 'cisza w logu', tone: 'no' }, { name: 'klient', desc: 'certificate expired', tag: 'odrzuca', tone: 'no' }, { name: 'sonda', desc: '„zostało 15 dni”', tag: 'alarm przed', tone: 'ok' }],
+      note: 'Serwer sam niczego nie zgłosi.' }] },
+    { plik: 'pamiec', pytania: [4, 5, 6, 67, 70, 83, 96], svg: ['warstwy', {
+      title: 'Nowy na dysku, stary w pamięci',
+      alt: 'Numer certyfikatu i numer procesu.',
+      rows: [{ name: 'bez przeładowania', desc: 'numer f686…, PID 17124', tag: 'stary', tone: 'no' }, { name: 'reload-on-update', desc: 'numer 5e14…, PID 17124', tag: 'nowy', tone: 'ok' }, { name: 'restart', desc: 'numer 5e14…, PID 20418', tag: 'nowy, z przerwą', tone: 'host' }],
+      note: 'Patrz na to, co dostaje klient, a nie na plik.' }] },
+    { plik: 'lancuch', pytania: [7, 8, 9, 71, 78, 89, 90], svg: ['przeplyw', {
+      title: 'Brakuje jednego stopnia',
+      alt: 'PKIX path building failed.',
+      steps: [{ code: 'api.firma.pl', lines: ['wysyła', 'serwer'], tone: 'ok' }, { code: 'pośredni', lines: ['nikt go', 'nie wysłał'], tone: 'no' }, { code: 'główny', lines: ['jest w', 'truststore'], tone: 'ok' }, { code: 'skutek', lines: ['Java: brak', 'drogi'], tone: 'no' }],
+      note: 'fullchain.pem ma oba, cert.pem tylko pierwszy.' }] },
+    { plik: 'ct', pytania: [10, 11, 12, 65, 74, 85, 99], svg: ['warstwy', {
+      title: 'Skąd ten certyfikat?',
+      alt: 'Spis CT, vpn.firma.pl.',
+      rows: [{ name: 'api.firma.pl', desc: 'nasz urząd, nasz klucz', tag: 'znany', tone: 'ok' }, { name: 'vpn.firma.pl', desc: 'inny urząd, wczoraj', tag: 'kto to zrobił?', tone: 'no' }, { name: 'usługa w klastrze', desc: 'nasze prywatne CA', tag: 'nie ma w spisie', tone: 'host' }],
+      note: 'Kto dostał certyfikat, ten rządzi nazwą.' }] },
+    { plik: 'acme', pytania: [13, 14, 15, 63, 64], svg: ['warstwy', {
+      title: 'Udowodnij, że to Twoja domena',
+      alt: 'Dwa sposoby.',
+      rows: [{ name: 'HTTP-01', desc: 'plik na porcie 80', tag: 'jedna nazwa', tone: 'host' }, { name: 'DNS-01', desc: 'wpis TXT w DNS', tag: 'także *.firma.pl', tone: 'ok' }],
+      note: 'Zapora na porcie 80 zatrzyma tylko pierwszy.' }] },
+    { plik: 'petla', pytania: [16, 17, 18], svg: ['przeplyw', {
+      title: 'Prosi w kółko',
+      alt: 'Limit w urzędzie.',
+      steps: [{ code: 'start', lines: ['nie ma', 'certyfikatu'], tone: 'net' }, { code: 'zamów', lines: ['dostał', 'nowy'], tone: 'ok' }, { code: 'zapis', lines: ['nie udał', 'się'], tone: 'no' }, { code: 'restart', lines: ['i znowu', 'od początku'], tone: 'no' }],
+      note: 'Próby rób na serwerze testowym urzędu.' }] },
+    { plik: 'pin', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Co aplikacja zna na pamięć?',
+      alt: 'Po odnowieniu certyfikatu.',
+      rows: [{ name: 'certyfikat serwera', desc: 'zmienia się co miesiąc', tag: 'odrzuca', tone: 'no' }, { name: 'klucz urzędu', desc: 'zmienia się rzadko', tag: 'działa', tone: 'ok' }, { name: 'i klucz zapasowy', desc: 'gdy urząd się zmieni', tag: 'działa', tone: 'ok' }],
+      note: 'Poprawkę każdy użytkownik musi sam pobrać.' }] },
+    { plik: 'wildcard', pytania: [22, 23, 24, 31, 32, 33], svg: ['warstwy', {
+      title: 'Ile serwerów ma ten klucz?',
+      alt: 'Jeden z nich zhakowano.',
+      rows: [{ name: '*.firma.pl', desc: 'ten sam klucz wszędzie', tag: '40 z 40', tone: 'no' }, { name: 'osobne', desc: 'każda usługa ma swój', tag: '1 z 40', tone: 'ok' }],
+      note: 'Klucza, który gdzieś leżał, nie wystarczy usunąć.' }] },
+    { plik: 'stary', pytania: [25, 26, 27, 87], svg: ['przeplyw', {
+      title: 'Stare urządzenie zostaje',
+      alt: 'Nie zna ACME.',
+      steps: [{ code: 'klient', lines: ['łączy się', 'przez TLS'], tone: 'net' }, { code: 'nowe proxy', lines: ['ACME', 'odnawia samo'], tone: 'ok' }, { code: 'stary sprzęt', lines: ['stoi', 'z tyłu'], tone: 'host' }, { code: 'usługa', lines: ['działa', 'jak dotąd'], tone: 'ok' }],
+      note: 'Zabezpiecz też odcinek w środku.' }] },
+    { plik: 'wewnatrz', pytania: [28, 29, 30, 79, 88], svg: ['warstwy', {
+      title: 'Kto wystawi, kto przypilnuje?',
+      alt: 'Usługi w klastrze.',
+      rows: [{ name: 'api.firma.pl', desc: 'publiczny urząd', tag: 'widać z sieci', tone: 'ok' }, { name: 'orders.svc', desc: 'tylko własny urząd', tag: 'widać w środku', tone: 'host' }],
+      note: 'Druga sonda musi stać wewnątrz.' }] },
+    { plik: 'rekey', pytania: [34, 35, 36, 77], svg: ['warstwy', {
+      title: 'Nowa data, stary klucz',
+      alt: 'Klucz skopiowano w 2023.',
+      rows: [{ name: 'bez rekey', desc: 'klucz 04:a1… co roku ten sam', tag: 'działa do dziś', tone: 'no' }, { name: 'z rekey', desc: 'klucz inny za każdym razem', tag: 'do odnowienia', tone: 'ok' }],
+      note: 'Numer seryjny zmienia się zawsze i nic nie mówi.' }] },
+    { plik: 'zegar', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Jeszcze nieważny?',
+      alt: 'Certyfikat od 12:00.',
+      rows: [{ name: 'klient, 12:01', desc: 'dobry zegar', tag: 'ważny', tone: 'ok' }, { name: 'klient, 11:58', desc: 'spóźnia się 2 minuty', tag: 'jeszcze nie', tone: 'no' }, { name: 'początek od 11:55', desc: 'zapas wpisany przez urząd', tag: 'ważny', tone: 'ok' }],
+      note: 'Odrzuca część klientów? Sprawdź ich zegary.' }] },
+    { plik: 'caa', pytania: [40, 41, 42, 66, 86], svg: ['warstwy', {
+      title: 'Kto może wystawić?',
+      alt: 'firma.pl CAA.',
+      rows: [{ name: 'brak wpisu', desc: 'każdy urząd na świecie', tag: 'może', tone: 'no' }, { name: 'issue letsencrypt.org', desc: 'tylko ten jeden', tag: 'może', tone: 'ok' }, { name: 'iodef', desc: 'dokąd zgłosić próbę', tag: 'e-mail', tone: 'net' }],
+      note: 'Czyta to urząd, a nie przeglądarka.' }] },
+    { plik: 'restart', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Restart czy reload?',
+      alt: 'W środku dnia.',
+      rows: [{ name: 'restart', desc: 'trwające połączenia zerwane', tag: 'przerwa', tone: 'no' }, { name: 'reload', desc: 'stare kończą się spokojnie', tag: 'nic nie widać', tone: 'ok' }],
+      note: 'W skrypcie to jedno słowo.' }] },
+    { plik: 'jar', pytania: [46, 47, 48, 95], svg: ['warstwy', {
+      title: 'W środku czy obok?',
+      alt: 'Osiem odnowień w roku.',
+      rows: [{ name: 'classpath:keystore.p12', desc: 'w środku JAR-a', tag: 'osiem wydań', tone: 'no' }, { name: 'file:/tls/tls.crt', desc: 'obok programu', tag: 'zero wydań', tone: 'ok' }],
+      note: 'W repozytorium klucz widziałby każdy.' }] },
+    { plik: 'zaufaj', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Naprawa, która psuje',
+      alt: 'Partner zapomniał odnowić.',
+      rows: [{ name: 'ufaj wszystkim', desc: 'partner działa, oszust też', tag: 'otwarte', tone: 'no' }, { name: 'poczekaj na partnera', desc: 'godzina bez usługi', tag: 'zamknięte', tone: 'ok' }],
+      note: 'Test tego nie pokaże, bo wszystko działa.' }] },
+    { plik: 'ocsp', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Kto pyta o odwołanie?',
+      alt: 'OCSP.',
+      steps: [{ code: 'klient', lines: ['pyta', 'urząd'], tone: 'no' }, { code: 'urząd', lines: ['odpowiada', 'wolno'], tone: 'no' }, { code: 'stapling', lines: ['serwer pyta', 'raz'], tone: 'ok' }, { code: 'klient', lines: ['odpowiedź ma', 'od razu'], tone: 'ok' }],
+      note: 'Część urzędów porzuciła już OCSP.' }] },
+    { plik: 'spis', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Czego nie ma w arkuszu?',
+      alt: 'Skan i arkusz obok siebie.',
+      rows: [{ name: 'www.firma.pl', desc: 'arkusz: tak, sieć: tak', tag: 'w porządku', tone: 'ok' }, { name: 'test.firma.pl', desc: 'arkusz: nie, sieć: tak', tag: 'zapomniany', tone: 'no' }, { name: 'stary.firma.pl', desc: 'arkusz: tak, sieć: nie', tag: 'do usunięcia', tone: 'host' }],
+      note: 'Spis ma się robić sam.' }] },
+    { plik: 'alarm', pytania: [58, 59, 60, 75, 91, 92], svg: ['warstwy', {
+      title: 'Kiedy obudzić człowieka?',
+      alt: 'Certyfikat na 47 dni.',
+      rows: [{ name: 'zostało 15 dni', desc: 'automat odnawia', tag: 'spokój', tone: 'ok' }, { name: 'zostało 14 dni', desc: 'powinien był odnowić', tag: 'sprawdź dziś', tone: 'host' }, { name: 'zostało 7 dni', desc: 'coś jest nie tak', tag: 'sprawdź teraz', tone: 'no' }, { name: 'przy 24 godzinach', desc: 'pilnuj też samego urzędu', tag: 'awaria CA', tone: 'no' }],
+      note: 'Drugi alarm: odnowienie się nie udało.' }] },
+    { plik: 'harmonogram', pytania: [61, 62, 72, 81, 82], svg: ['warstwy', {
+      title: 'Ile pracy przy 300 certyfikatach?',
+      alt: 'Odnowienie po dwóch trzecich czasu, 30 minut każde.',
+      rows: [{ name: '398 dni', desc: '1,4 raza w roku', tag: '207 h', tone: 'ok' }, { name: '200 dni, 2026', desc: '2,7 raza', tag: '412 h', tone: 'host' }, { name: '100 dni, 2027', desc: '5,5 raza', tag: '821 h', tone: 'host' }, { name: '47 dni, 2029', desc: '11,7 raza', tag: '1750 h', tone: 'no' }],
+      note: '1750 godzin to cały etat.' }] },
+    { plik: 'kradziez', pytania: [73, 93, 94], svg: ['warstwy', {
+      title: 'Skradziono klucz. Kiedy koniec?',
+      alt: 'Klient nie sprawdza odwołań.',
+      rows: [{ name: 'odwołanie', desc: 'klient nie zapytał', tag: 'działa dalej', tone: 'no' }, { name: 'ważny 398 dni', desc: 'zostało 300', tag: '300 dni', tone: 'no' }, { name: 'ważny 7 dni', desc: 'zostały 4', tag: '4 dni', tone: 'ok' }],
+      note: 'Datę sprawdza każdy klient.' }] },
+    { plik: 'przedluza', pytania: [97, 98], svg: ['przeplyw', {
+      title: 'Złodziej też umie odnowić',
+      alt: 'step ca renew.',
+      steps: [{ code: 'skradziony', lines: ['klucz', 'i certyfikat'], tone: 'no' }, { code: 'odnów', lines: ['mam ważny', 'certyfikat'], tone: 'no' }, { code: 'i znowu', lines: ['bez', 'końca'], tone: 'no' }, { code: 'platforma', lines: ['to nie ten', 'serwer'], tone: 'ok' }],
+      note: 'Pytaj „kim jesteś”, a nie tylko „czy masz klucz”.' }] },
+    { plik: 'narzedzia', pytania: [76, 80, 100], svg: ['warstwy', {
+      title: 'Kto co robi?',
+      alt: 'Trzy pojęcia.',
+      rows: [{ name: 'cert-manager', desc: 'zamawia i odnawia w klastrze', tag: 'program', tone: 'net' }, { name: 'ARI', desc: 'urząd mówi, kiedy odnowić', tag: 'podpowiedź', tone: 'net' }, { name: 'CBOM', desc: 'jaki algorytm, jaki klucz', tag: 'spis pod PQC', tone: 'host' }],
+      note: 'ARI bywa ważne, gdy urząd coś masowo odwołuje.' }] },
+  ],
 };
