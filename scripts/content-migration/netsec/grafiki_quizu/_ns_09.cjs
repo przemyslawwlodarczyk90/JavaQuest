@@ -502,4 +502,126 @@ module.exports = {
       rows: [{ name: '0x1301', desc: 'AES-128-GCM', tag: 'TLS 1.3', tone: 'net' }, { name: '0x1302', desc: 'AES-256-GCM', tag: 'laboratorium', tone: 'ok' }, { name: '0x1303', desc: 'ChaCha20', tag: 'TLS 1.3', tone: 'net' }, { name: '0xc02f', desc: 'ECDHE-RSA-AES128', tag: 'TLS 1.2', tone: 'brak' }],
       note: 'Kod widać bez kluczy.' }] },
   ],
+  '05': [
+    { plik: 'lancuch', pytania: [1, 2, 3, 66, 86, 87, 88], svg: ['warstwy', {
+      title: 'Czego brakuje w łańcuchu?',
+      alt: 'Kod 21.',
+      rows: [{ name: 'api.atlas.test', desc: 'liść, przysłany', tag: 'jest', tone: 'ok' }, { name: 'Issuing CA', desc: 'pośredni, nie przysłany', tag: 'brak', tone: 'no' }, { name: 'Root CA', desc: 'w magazynie klienta', tag: 'jest', tone: 'ok' }],
+      note: 'Przeglądarka dociągnie brak, Java nie.' }] },
+    { plik: 'daty', pytania: [4, 5, 6, 52, 53, 54, 69, 93, 94], svg: ['warstwy', {
+      title: 'openssl x509 -checkend',
+      alt: 'Czy skończy się w podanym czasie?',
+      rows: [{ name: '2592000 (30 dni)', desc: 'zostało 90 dni', tag: 'kod 0', tone: 'ok' }, { name: '2592000 (30 dni)', desc: 'zostało 20 dni', tag: 'kod 1', tone: 'no' }, { name: '1209600 (14 dni)', desc: 'zostało 20 dni', tag: 'kod 0', tone: 'ok' }],
+      note: 'Dni razy 86400 daje sekundy.' }] },
+    { plik: 'san', pytania: [7, 8, 9, 67, 85], svg: ['warstwy', {
+      title: 'Czy nazwa jest na liście?',
+      alt: 'Certyfikat dla api.atlas.test.',
+      rows: [{ name: 'api.atlas.test', desc: 'jest w SAN', tag: 'kod 0', tone: 'ok' }, { name: 'admin.atlas.test', desc: 'brak w SAN', tag: 'kod 62', tone: 'no' }],
+      note: 'Bez -verify_hostname tego nie sprawdzisz.' }] },
+    { plik: 'self', pytania: [10, 11, 12, 65], svg: ['warstwy', {
+      title: 'Kto ręczy za serwer testowy?',
+      alt: 'Trzy sposoby.',
+      rows: [{ name: 'samopodpisany i -k', desc: 'nikt', tag: 'źle', tone: 'no' }, { name: 'samopodpisany', desc: 'nikt, błąd', tag: 'kod 18', tone: 'no' }, { name: 'własne CA testowe', desc: 'CA w truststore testów', tag: 'kod 0', tone: 'ok' }],
+      note: 'Jedno CA wystarczy na wszystkie serwery.' }] },
+    { plik: 'wersja', pytania: [13, 14, 15, 68], svg: ['warstwy', {
+      title: 'Czy mają wspólną wersję TLS?',
+      alt: 'Serwer zna tylko 1.3.',
+      rows: [{ name: 'klient 1.2 i 1.3', desc: 'wspólna: 1.3', tag: 'działa', tone: 'ok' }, { name: 'klient tylko 1.2', desc: 'brak wspólnej', tag: 'alert 70', tone: 'no' }],
+      note: '-tls1_2 udaje starego klienta.' }] },
+    { plik: 'sni', pytania: [16, 17, 18, 61], svg: ['warstwy', {
+      title: 'Który certyfikat poda serwer?',
+      alt: 'Jeden adres, wiele stron.',
+      rows: [{ name: 'z -servername api', desc: 'certyfikat api', tag: 'dobry', tone: 'ok' }, { name: 'bez -servername', desc: 'certyfikat domyślny', tag: 'obcy', tone: 'no' }],
+      note: 'Aplikacje podają nazwę same.' }] },
+    { plik: 'etapy', pytania: [19, 20, 21, 70, 71, 79, 81, 82], svg: ['przeplyw', {
+      title: 'Gdzie ucieka czas?',
+      alt: 'curl -w, pomiar z laboratorium.',
+      steps: [{ code: 'TCP', lines: ['40,2 ms', 'jedna podróż'], tone: 'net' }, { code: 'TLS', lines: ['46,1 ms', '86,3 − 40,2'], tone: 'host' }, { code: 'czekanie', lines: ['123,2 ms', '209,5 − 86,3'], tone: 'no' }, { code: 'reszta', lines: ['0,1 ms', 'do 209,6'], tone: 'ok' }],
+      note: 'curl liczy od zera, więc odejmuj.' }] },
+    { plik: 'dns', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Skąd 5 sekund na nazwę?',
+      alt: 'Dwa serwery DNS w resolv.conf.',
+      rows: [{ name: '10.0.0.2', desc: 'milczy, czekamy 5 s', tag: 'zepsuty', tone: 'no' }, { name: '10.0.0.3', desc: 'odpowiada w 2 ms', tag: 'działa', tone: 'ok' }],
+      note: 'Zapytaj każdy osobno: dig @adres.' }] },
+    { plik: 'wezly', pytania: [25, 26, 27, 31, 32, 33, 72, 91, 92], svg: ['warstwy', {
+      title: 'Trzy maszyny za jedną nazwą',
+      alt: 'curl --resolve do każdej.',
+      rows: [{ name: '10.0.8.21', desc: 'nowy certyfikat', tag: 'działa', tone: 'ok' }, { name: '10.0.8.22', desc: 'stary certyfikat', tag: 'kod 60', tone: 'no' }, { name: '10.0.8.23', desc: 'nowy certyfikat', tag: 'działa', tone: 'ok' }],
+      note: 'Bez --resolve trafiasz losowo.' }] },
+    { plik: 'kflag', pytania: [28, 29, 30, 73, 99, 100], svg: ['warstwy', {
+      title: 'Co zauważy healthcheck?',
+      alt: 'Certyfikat wygasł.',
+      rows: [{ name: 'curl -k', desc: 'nie sprawdza dokumentów', tag: 'UP', tone: 'no' }, { name: 'curl --cacert', desc: 'widzi datę', tag: 'kod 60', tone: 'ok' }, { name: '--cacert --fail', desc: 'widzi datę i błąd 500', tag: '60 albo 22', tone: 'ok' }],
+      note: '-k to strażnik z zamkniętymi oczami.' }] },
+    { plik: 'proxy', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Dlaczego serwer idzie inną drogą?',
+      alt: 'Ten sam curl.',
+      steps: [{ code: 'laptop', lines: ['prosto', 'do API'], tone: 'ok' }, { code: 'serwer', lines: ['HTTPS_PROXY', 'ustawione'], tone: 'host' }, { code: 'proxy', lines: ['nie zna', 'drogi'], tone: 'no' }, { code: 'NO_PROXY', lines: ['prosto', 'do API'], tone: 'ok' }],
+      note: 'curl -v pokaże, z kim się łączy.' }] },
+    { plik: 'trust', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Dwie listy zaufanych',
+      alt: 'CA firmy dodane do systemu.',
+      rows: [{ name: 'curl', desc: 'lista systemu', tag: 'działa', tone: 'ok' }, { name: 'Java', desc: 'własny cacerts', tag: 'PKIX', tone: 'no' }, { name: 'Java z truststore', desc: 'CA dopisane', tag: 'działa', tone: 'ok' }],
+      note: 'keytool -list pokaże listę Javy.' }] },
+    { plik: 'starttls', pytania: [40, 41, 42, 77], svg: ['przeplyw', {
+      title: 'TLS dopiero po słowie',
+      alt: 'PostgreSQL na 5432.',
+      steps: [{ code: 'klient', lines: ['SSLRequest,', 'po swojemu'], tone: 'net' }, { code: 'baza', lines: ['S:', 'zgoda'], tone: 'ok' }, { code: 'TLS', lines: ['zwykły', 'handshake'], tone: 'ok' }, { code: 'sprawdź', lines: ['datę', 'i nazwę'], tone: 'host' }],
+      note: '-starttls robi dwa pierwsze kroki.' }] },
+    { plik: 'mtls', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Kto kogo sprawdza?',
+      alt: 'mTLS.',
+      rows: [{ name: 'Ty serwer', desc: '--cacert', tag: 'komu ufam', tone: 'net' }, { name: 'serwer Ciebie', desc: '--cert', tag: 'kim jestem', tone: 'host' }, { name: 'serwer Ciebie', desc: '--key', tag: 'że to moje', tone: 'host' }],
+      note: '-k nie pomoże, gdy odmawia serwer.' }] },
+    { plik: 'alpn', pytania: [46, 47, 48, 80], svg: ['warstwy', {
+      title: 'Co wybrał serwer?',
+      alt: 'Klient: h2, http/1.1.',
+      rows: [{ name: 'serwer: http/1.1', desc: 'jedyny wspólny', tag: 'HTTP/1.1', tone: 'host' }, { name: 'serwer: h2, http/1.1', desc: 'woli h2', tag: 'HTTP/2', tone: 'ok' }],
+      note: 'Włącza się to tam, gdzie kończy się TLS.' }] },
+    { plik: 'token', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Token wklejony do zgłoszenia',
+      alt: 'curl -v pokazuje wszystko.',
+      steps: [{ code: 'curl -v', lines: ['Authorization:', 'Bearer …'], tone: 'no' }, { code: 'zgłoszenie', lines: ['czyta', 'wiele osób'], tone: 'no' }, { code: 'rotacja', lines: ['nowy', 'token'], tone: 'ok' }, { code: 'sed', lines: ['zamień', 'na ***'], tone: 'ok' }],
+      note: 'Najpierw nowy token, potem sprzątanie.' }] },
+    { plik: 'nonc', pytania: [55, 56, 57, 98], svg: ['warstwy', {
+      title: 'Czym zapukać do portu?',
+      alt: 'Od najwygodniejszego.',
+      rows: [{ name: 'nc -zv -w 3', desc: 'jeśli jest', tag: 'nc', tone: 'ok' }, { name: 'curl telnet://…', desc: 'jeśli jest curl', tag: 'curl', tone: 'ok' }, { name: '/dev/tcp/host/443', desc: 'wbudowane w powłokę', tag: 'bash', tone: 'host' }],
+      note: 'Zwykłe sh nie zna /dev/tcp.' }] },
+    { plik: 'podroze', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Ile podróży kosztuje TLS?',
+      alt: 'Jedna podróż: 40 ms.',
+      rows: [{ name: 'TLS 1.3', desc: '1 podróż', tag: '40 ms', tone: 'ok' }, { name: 'TLS 1.2', desc: '2 podróże', tag: '80 ms', tone: 'host' }, { name: '600 ms', desc: '15 podróży albo', tag: 'zajęty serwer', tone: 'no' }],
+      note: 'Samo liczenie szyfru to kilka ms.' }] },
+    { plik: 'kody', pytania: [62, 63, 64], svg: ['warstwy', {
+      title: 'Verify return code',
+      alt: 'Kody z openssl.',
+      rows: [{ name: '0', desc: 'w porządku', tag: 'ok', tone: 'ok' }, { name: '10', desc: 'data minęła', tag: 'expired', tone: 'no' }, { name: '18', desc: 'podpisał się sam', tag: 'self-signed', tone: 'no' }, { name: '21', desc: 'brak ogniwa', tag: 'łańcuch', tone: 'no' }, { name: '62', desc: 'inna nazwa', tag: 'hostname', tone: 'no' }],
+      note: '0 bez -verify_hostname nie mówi o nazwie.' }] },
+    { plik: 'exit', pytania: [74, 75, 76], svg: ['warstwy', {
+      title: 'Kody wyjścia curl',
+      alt: 'Warto znać te pięć.',
+      rows: [{ name: '6', desc: 'nieznana nazwa', tag: 'DNS', tone: 'host' }, { name: '7', desc: 'odmowa', tag: 'port', tone: 'no' }, { name: '28', desc: 'czas minął', tag: 'cisza', tone: 'no' }, { name: '60', desc: 'brak zaufania', tag: 'certyfikat', tone: 'no' }, { name: '22', desc: 'błąd HTTP', tag: 'z --fail', tone: 'host' }],
+      note: '0 to sukces, ale 500 bez --fail też.' }] },
+    { plik: 'nagle', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Skąd 127 ms różnicy?',
+      alt: 'Pomiar: ten sam kod serwera.',
+      rows: [{ name: 'handshake TLS', desc: 'jedna podróż', tag: '46 ms', tone: 'host' }, { name: 'bez TCP_NODELAY', desc: 'pierwszy bajt po 208 ms', tag: 'wolno', tone: 'no' }, { name: 'z TCP_NODELAY', desc: 'pierwszy bajt po 128 ms', tag: 'szybciej', tone: 'ok' }],
+      note: 'Potem użyj połączenia ponownie: 0 ms na TLS.' }] },
+    { plik: 'odmowa', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Kod 7 czy 28?',
+      alt: 'Limit czekania: 2 s.',
+      rows: [{ name: 'port zamknięty', desc: 'RST po 40 ms', tag: 'kod 7', tone: 'host' }, { name: 'zapora REJECT', desc: 'RST po 40 ms', tag: 'kod 7', tone: 'host' }, { name: 'zapora DROP', desc: 'cisza, 2002 ms', tag: 'kod 28', tone: 'no' }],
+      note: 'Dwa pierwsze odróżnisz tylko na serwerze.' }] },
+    { plik: 'pq', pytania: [78, 95, 96], svg: ['warstwy', {
+      title: 'Dlaczego powitanie jest duże?',
+      alt: 'X25519MLKEM768.',
+      rows: [{ name: 'X25519', desc: '32 bajty', tag: 'dziś', tone: 'net' }, { name: 'ML-KEM-768', desc: '1184 bajty', tag: 'na przyszłość', tone: 'host' }, { name: 'ClientHello', desc: 'wysłano 1627 bajtów', tag: 'razem', tone: 'ok' }],
+      note: 'Złamać trzeba obie metody naraz.' }] },
+    { plik: 'sciaga', pytania: [97], svg: ['warstwy', {
+      title: 'Jedno polecenie na warstwę',
+      alt: 'Od dołu do góry.',
+      rows: [{ name: 'DNS', desc: 'dig +short', tag: 'nazwa', tone: 'net' }, { name: 'TCP', desc: 'nc -zv', tag: 'port', tone: 'net' }, { name: 'TLS', desc: 'openssl s_client', tag: 'certyfikat', tone: 'host' }, { name: 'HTTP', desc: 'curl -I', tag: 'nagłówki', tone: 'ok' }],
+      note: 'Zacznij od pierwszej, która zawodzi.' }] },
+  ],
 };
