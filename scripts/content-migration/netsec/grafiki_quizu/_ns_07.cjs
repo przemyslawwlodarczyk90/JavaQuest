@@ -712,4 +712,116 @@ module.exports = {
       rows: [{ name: '-D…trustStore', desc: 'plik wskazany opcją', tag: 'cała Java', tone: 'host' }, { name: 'app-trust.p12 w kodzie', desc: 'plik wczytany w kodzie', tag: 'jeden klient', tone: 'ok' }, { name: 'merged', desc: 'cacerts + CA firmy w pamięci', tag: 'jeden klient', tone: 'ok' }, { name: 'sam liść', desc: 'jeden certyfikat', tag: 'do rotacji', tone: 'no' }],
       note: 'Opcja -D nie działa na klienta z własnym plikiem.' }] },
   ],
+  '08': [
+    { plik: 'slowo', pytania: [61, 81, 83, 85, 87, 89, 91, 93, 95], svg: ['warstwy', {
+      title: 'Kto przerwał rozmowę?',
+      alt: 'Szukaj słów „Received fatal alert”.',
+      rows: [{ name: 'nie ma ich', desc: 'Java odrzuciła certyfikat', tag: 'klient', tone: 'net' }, { name: 'są', desc: 'alert przyszedł z drugiej strony', tag: 'serwer', tone: 'host' }],
+      note: 'Kto zgłasza błąd, nie zawsze go popełnił.' }] },
+    { plik: 'komunikaty', pytania: [62, 69, 70, 71], svg: ['warstwy', {
+      title: 'Jedno słowo, jedna przyczyna',
+      alt: 'Certyfikat odrzuciła Java.',
+      rows: [{ name: 'path building', desc: 'brak drogi do zaufanego CA', tag: 'łańcuch', tone: 'no' }, { name: 'validity check', desc: 'minęła albo jeszcze nie nadeszła', tag: 'data', tone: 'no' }, { name: 'No subject alternative', desc: 'inna nazwa niż w adresie', tag: 'nazwa', tone: 'no' }, { name: 'Extended key usage', desc: 'wydany do czego innego', tag: 'cel', tone: 'no' }],
+      note: 'Szczegóły są niżej, pod „Caused by”.' }] },
+    { plik: 'alerty', pytania: [64, 65, 66, 67, 68, 78], svg: ['warstwy', {
+      title: 'Co mówi alert?',
+      alt: 'Druga strona widzi tylko to jedno słowo.',
+      rows: [{ name: 'protocol_version', desc: 'brak wspólnej wersji', tag: '70', tone: 'no' }, { name: 'handshake_failure', desc: 'brak wspólnych ustawień', tag: '40', tone: 'no' }, { name: 'certificate_required', desc: 'klient nic nie pokazał', tag: '116', tone: 'no' }, { name: 'unknown_ca', desc: 'nieznany urząd', tag: '48', tone: 'no' }, { name: 'unrecognized_name', desc: 'nieznana nazwa', tag: '112', tone: 'no' }, { name: 'certificate_unknown', desc: 'inny kłopot z certyfikatem', tag: '46', tone: 'no' }],
+      note: 'Numery pochodzą z listy alertów TLS.' }] },
+    { plik: 'pkix', pytania: [4, 5, 6, 7, 8, 9, 72, 97, 98], svg: ['warstwy', {
+      title: 'PKIX: ten sam komunikat, trzy przyczyny',
+      alt: 'Rozstrzyga openssl -showcerts.',
+      rows: [{ name: 'obcy issuer, 1 sztuka', desc: 'brak pośredniego', tag: 'napraw serwer', tone: 'no' }, { name: 'issuer = subject', desc: 'podpisał sam siebie', tag: 'inny certyfikat', tone: 'no' }, { name: 'pełny łańcuch', desc: 'klient nie zna roota', tag: 'truststore', tone: 'host' }],
+      note: 'Komunikat Javy jest za każdym razem taki sam.' }] },
+    { plik: 'droga', pytania: [1, 2, 3, 80], svg: ['warstwy', {
+      title: 'Ten sam adres, inna droga',
+      alt: 'Sprawdzaj z miejsca, gdzie działa aplikacja.',
+      rows: [{ name: 'laptop', desc: 'inne proxy, DNS i lista CA', tag: 'inny obraz', tone: 'host' }, { name: 'staging', desc: 'prosto do API', tag: 'działa', tone: 'ok' }, { name: 'produkcja', desc: 'przez proxy z innym certyfikatem', tag: 'PKIX', tone: 'no' }],
+      note: 'Użyj -showcerts i -servername.' }] },
+    { plik: 'data', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Gdzie sprawdzić datę?',
+      alt: 'Klient widzi tylko to, co podaje serwer.',
+      rows: [{ name: 'plik na dysku', desc: 'nowy: ważny', tag: 'uspokaja', tone: 'host' }, { name: 'serwer w pamięci', desc: 'stary: wygasł o 01:00', tag: 'prawda', tone: 'no' }],
+      note: 'openssl s_client … | openssl x509 -noout -dates' }] },
+    { plik: 'zegar', pytania: [13, 14, 15], svg: ['przeplyw', {
+      title: 'Certyfikat z przyszłości',
+      alt: 'Zegar klienta stoi w tyle.',
+      steps: [{ code: 'CA', lines: ['wydało', '22 grudnia'], tone: 'net' }, { code: 'serwer', lines: ['dziś jest', '23 grudnia'], tone: 'ok' }, { code: 'klient', lines: ['u niego jest', '21 grudnia'], tone: 'no' }, { code: 'NTP', lines: ['pilnuje', 'zegara'], tone: 'ok' }],
+      note: 'Porównuj czas w GMT.' }] },
+    { plik: 'nazwa', pytania: [16, 17, 18, 19, 20, 21], svg: ['warstwy', {
+      title: 'Czego szuka klient?',
+      alt: 'W SAN jest tylko DNS:api.atlas.test.',
+      rows: [{ name: 'api.atlas.test', desc: 'jest na liście', tag: 'działa', tone: 'ok' }, { name: 'old-api.atlas.test', desc: 'nie ma na liście', tag: 'błąd nazwy', tone: 'no' }, { name: '10.1.30.5', desc: 'brak wpisu IP', tag: 'błąd nazwy', tone: 'no' }],
+      note: 'Sam rekord DNS nie naprawi certyfikatu.' }] },
+    { plik: 'wersje', pytania: [25, 26, 27, 92], svg: ['warstwy', {
+      title: 'Czy mają wspólną wersję?',
+      alt: 'Serwer zna najwyżej TLS 1.2.',
+      rows: [{ name: 'klient: tylko 1.3', desc: 'nic wspólnego', tag: 'odmowa', tone: 'no' }, { name: 'klient: 1.2 i 1.3', desc: 'wspólne 1.2', tag: 'działa', tone: 'ok' }, { name: 'klient: 1.0', desc: 'nie rób tego', tag: 'słabe', tone: 'no' }],
+      note: 'Sprawdź: -tls1_3 i -tls1_2' }] },
+    { plik: 'szyfry', pytania: [28, 29, 30, 94], svg: ['warstwy', {
+      title: 'Szyfr i klucz muszą do siebie pasować',
+      alt: 'TLS 1.2, serwer ma klucz RSA.',
+      rows: [{ name: 'ECDHE_ECDSA_…', desc: 'wymaga klucza EC', tag: 'nie pasuje', tone: 'no' }, { name: 'ECDHE_RSA_…', desc: 'wymaga klucza RSA', tag: 'pasuje', tone: 'ok' }],
+      note: 'Klient powinien znać oba rodzaje.' }] },
+    { plik: 'mtls', pytania: [31, 32, 33, 76, 96], svg: ['przeplyw', {
+      title: 'Gdzie urywa się mTLS?',
+      alt: 'Klient też musi się przedstawić.',
+      steps: [{ code: 'serwer', lines: ['pokazuje', 'certyfikat'], tone: 'ok' }, { code: 'serwer', lines: ['prosi o', 'certyfikat klienta'], tone: 'net' }, { code: 'klient', lines: ['nie ma', 'keystore'], tone: 'no' }, { code: 'serwer', lines: ['certificate_', 'required'], tone: 'no' }],
+      note: 'Truststore nie zastąpi keystore.' }] },
+    { plik: 'obceca', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Co pokazał klient?',
+      alt: 'Dwa różne alerty.',
+      rows: [{ name: 'nic', desc: 'brak keystore', tag: 'cert. required', tone: 'no' }, { name: 'certyfikat z obcego CA', desc: 'serwer nie zna urzędu', tag: 'unknown_ca', tone: 'no' }, { name: 'certyfikat z listy', desc: 'serwer zna urząd', tag: 'działa', tone: 'ok' }],
+      note: 'Lista: Acceptable client certificate CA names.' }] },
+    { plik: 'instancje', pytania: [37, 38, 39, 100], svg: ['warstwy', {
+      title: 'Dlaczego błąd co trzeci raz?',
+      alt: 'Balancer rozdziela po kolei.',
+      rows: [{ name: 'instancja 1', desc: 'nowy certyfikat', tag: 'działa', tone: 'ok' }, { name: 'instancja 2', desc: 'nowy certyfikat', tag: 'działa', tone: 'ok' }, { name: 'instancja 3', desc: 'stary certyfikat', tag: 'expired', tone: 'no' }],
+      note: 'Sprawdź każdą osobno, z tą samą nazwą.' }] },
+    { plik: 'sni', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Co zrobi serwer z nieznaną nazwą?',
+      alt: 'Zależy od ustawień.',
+      rows: [{ name: 'odmówi', desc: 'alert unrecognized_name', tag: 'jasny błąd', tone: 'ok' }, { name: 'poda domyślny', desc: 'cudzy certyfikat', tag: 'błąd nazwy', tone: 'host' }],
+      note: 'Porównaj SNI z listą nazw na serwerze.' }] },
+    { plik: 'trustall', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Co daje „trust all”?',
+      alt: 'Błąd znika razem z ochroną.',
+      steps: [{ code: 'przed', lines: ['zły certyfikat:', 'odmowa'], tone: 'ok' }, { code: 'hotfix', lines: ['nikt nie', 'sprawdza'], tone: 'no' }, { code: 'napastnik', lines: ['podaje', 'własny'], tone: 'no' }, { code: 'Java', lines: ['łączy się', 'z napastnikiem'], tone: 'no' }],
+      note: 'Usuń, napraw przyczynę, dodaj regułę w CI.' }] },
+    { plik: 'plik', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Którą listę czyta Java?',
+      alt: 'CA dodano do innego pliku.',
+      rows: [{ name: '/app/trust.p12', desc: 'tu dodano CA', tag: 'nikt nie czyta', tone: 'host' }, { name: '/etc/ca/old.p12', desc: 'wskazany przez zmienną', tag: 'bez nowego CA', tone: 'no' }],
+      note: 'W logu szukaj „trustStore is:”.' }] },
+    { plik: 'proxy', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Kto podpisał certyfikat Google?',
+      alt: 'Proxy otwiera ruch i zamyka go własnym kluczem.',
+      rows: [{ name: 'w domu', desc: 'publiczne CA', tag: 'bez proxy', tone: 'ok' }, { name: 'w firmie', desc: 'CA firmy', tag: 'jest proxy', tone: 'no' }, { name: 'przeglądarka', desc: 'zna CA firmy z systemu', tag: 'działa', tone: 'ok' }, { name: 'Java', desc: 'ma własną listę', tag: 'PKIX', tone: 'no' }],
+      note: 'CA proxy dodaj tylko na laptopach.' }] },
+    { plik: 'ogniwo', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Które ogniwo wygasło?',
+      alt: 'Każde ma własną datę.',
+      rows: [{ name: 'liść', desc: 'do 2027-03-01', tag: 'ważny', tone: 'ok' }, { name: 'pośredni', desc: 'do 2026-12-20', tag: 'wygasł', tone: 'no' }, { name: 'root', desc: 'do 2036-11-01', tag: 'ważny', tone: 'ok' }],
+      note: 'openssl x509 czyta tylko pierwszy z pliku.' }] },
+    { plik: 'java8', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Java 8 to wiele wersji',
+      alt: 'Serwer zostawił tylko TLS 1.3.',
+      rows: [{ name: '8u202', desc: 'nie zna 1.3', tag: 'odmowa', tone: 'no' }, { name: '8u261', desc: 'zna, ale klient ma wyłączone', tag: 'trzeba włączyć', tone: 'host' }, { name: '8u341 i nowsze', desc: 'klient używa sam', tag: 'działa', tone: 'ok' }],
+      note: 'W zgłoszeniu podaj pełny numer.' }] },
+    { plik: 'zgloszenie', pytania: [58, 59, 60, 99], svg: ['warstwy', {
+      title: 'Co wpisać do zgłoszenia?',
+      alt: 'Te dane wystarczą na początek.',
+      rows: [{ name: 'wyjątek', desc: 'całość, razem z „Caused by”', tag: 'kto i co', tone: 'ok' }, { name: 's_client -showcerts', desc: 'z hosta aplikacji', tag: 'co wysłał serwer', tone: 'ok' }, { name: 'wersja Javy', desc: 'pełny numer', tag: 'co umie klient', tone: 'ok' }, { name: 'jak często', desc: 'zawsze czy co n-ty raz', tag: 'gdzie szukać', tone: 'ok' }],
+      note: 'Kluczy i haseł nie wysyłaj.' }] },
+    { plik: 'kto', pytania: [75, 82, 84, 86, 88, 90], svg: ['warstwy', {
+      title: 'Kto ma to naprawić?',
+      alt: 'Prawie zawsze właściciel serwera.',
+      rows: [{ name: 'brak pośredniego', desc: 'plik fullchain', tag: 'serwer', tone: 'no' }, { name: 'wygasł', desc: 'odnowienie', tag: 'serwer', tone: 'no' }, { name: 'zły cel', desc: 'certyfikat z serverAuth', tag: 'serwer', tone: 'no' }, { name: 'zła nazwa', desc: 'SAN albo adres', tag: 'serwer / klient', tone: 'host' }, { name: 'samopodpisany', desc: 'inny CA albo zaufanie', tag: 'serwer / klient', tone: 'host' }],
+      note: 'Klient nie naprawi cudzego łańcucha.' }] },
+    { plik: 'narzedzia', pytania: [63, 73, 74], svg: ['warstwy', {
+      title: 'Co pokaże narzędzie?',
+      alt: 'Każde patrzy z innego miejsca.',
+      rows: [{ name: 's_client -showcerts', desc: 'co wysłał serwer', tag: 'sieć', tone: 'ok' }, { name: 'javax.net.debug', desc: 'co zrobiła z tym Java', tag: 'klient', tone: 'ok' }, { name: 'keytool -list', desc: 'co jest w pliku', tag: 'dysk', tone: 'host' }],
+      note: 'W skryptach dodaj -verify_return_error.' }] },
+  ],
 };
