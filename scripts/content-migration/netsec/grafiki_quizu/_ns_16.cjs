@@ -823,4 +823,126 @@ module.exports = {
       rows: [{ name: '0', desc: 'udało się', tag: 'sukces', tone: 'ok' }, { name: '50126', desc: 'zła nazwa lub hasło', tag: 'pomyłka?', tone: 'host' }, { name: '50074, 50076', desc: 'potrzebne MFA', tag: 'wyzwanie', tone: 'net' }, { name: '53003', desc: 'polityka powiedziała nie', tag: 'blokada', tone: 'no' }, { name: '50053', desc: 'konto zablokowane', tag: 'blokada', tone: 'no' }],
       note: 'Wyzwanie to jeszcze nie blokada.' }] },
   ],
+  '08': [
+    { plik: 'trzy', pytania: [13, 14, 16, 61, 64, 74], svg: ['warstwy', {
+      title: 'Trzy sposoby zgadywania',
+      alt: 'Co widać w dzienniku?',
+      rows: [{ name: 'brute force', desc: '1 konto, 300 haseł', tag: 'konto pęka', tone: 'no' }, { name: 'spraying', desc: '36 kont, 1 hasło', tag: 'cisza na kontach', tone: 'host' }, { name: 'stuffing', desc: 'pary z wycieku, 85% kont nie istnieje', tag: '3000 adresów', tone: 'net' }],
+      note: 'Od tego zależy, co liczysz.' }] },
+    { plik: 'widok', pytania: [1, 2, 3, 76, 79], svg: ['warstwy', {
+      title: 'Kto to zauważy?',
+      alt: '36 prób z trzech adresów.',
+      rows: [{ name: 'user01', desc: '1 błąd', tag: 'nic', tone: 'net' }, { name: 'user02', desc: '1 błąd', tag: 'nic', tone: 'net' }, { name: '203.0.113.5', desc: '12 różnych kont', tag: 'alarm', tone: 'no' }, { name: '.6 i .7', desc: 'po 12 różnych kont', tag: 'alarm', tone: 'no' }],
+      note: 'Patrz z bramy osiedla, a nie spod jednych drzwi.' }] },
+    { plik: 'kody', pytania: [4, 5, 6, 62, 63, 77, 78], svg: ['warstwy', {
+      title: 'Nikt nie wszedł. Na pewno?',
+      alt: 'Wyniki z adresów kampanii.',
+      rows: [{ name: '50126', desc: 'złe hasło, 34 konta', tag: 'tylko próba', tone: 'net' }, { name: '50074: user23', desc: 'hasło dobre, MFA odrzucone', tag: 'zmień hasło', tone: 'host' }, { name: '50074, 0: user07', desc: 'hasło dobre, MFA kliknięte', tag: 'przejęte', tone: 'no' }],
+      note: '50074 jest gorsze niż 50126.' }] },
+    { plik: 'fatigue', pytania: [7, 8, 9, 65, 75], svg: ['przeplyw', {
+      title: 'Siedem razy nie',
+      alt: 'Napastnik zna już hasło.',
+      steps: [{ code: 'push 1', lines: ['Ala mówi', 'nie'], tone: 'ok' }, { code: 'push 2–7', lines: ['nie, nie,', 'nie…'], tone: 'ok' }, { code: 'push 8', lines: ['niech już', 'przestanie: tak'], tone: 'no' }, { code: 'z numerem', lines: ['trzeba przepisać', 'z ekranu'], tone: 'ok' }],
+      note: 'Napastnikowi wystarczy jedno „tak”.' }] },
+    { plik: 'aitm', pytania: [10, 11, 12, 66, 67], svg: ['przeplyw', {
+      title: 'Pośrednik na stronie',
+      alt: 'AiTM.',
+      steps: [{ code: 'ofiara', lines: ['hasło', 'i MFA'], tone: 'net' }, { code: 'pośrednik', lines: ['przekazuje', 'dalej'], tone: 'no' }, { code: 'prawdziwy IdP', lines: ['ciasteczko', 'sesji'], tone: 'ok' }, { code: 'pośrednik', lines: ['zabiera', 'ciasteczko'], tone: 'no' }],
+      note: 'Passkey na podrobionej stronie nie zadziała.' }] },
+    { plik: 'limity', pytania: [15, 18], svg: ['warstwy', {
+      title: '20 000 prób, co zostaje?',
+      alt: 'Każda warstwa odcina część.',
+      rows: [{ name: 'limit na adres', desc: '3000 adresów, po kilka prób', tag: 'mało daje', tone: 'host' }, { name: 'wykrywanie botów', desc: 'user-agent, tempo', tag: 'lepiej', tone: 'net' }, { name: 'hasła z wycieków', desc: 'odrzucone przy ustawianiu', tag: 'lista pusta', tone: 'ok' }],
+      note: 'Trwała blokada konta to prezent dla napastnika.' }] },
+    { plik: 'vpn', pytania: [19, 20, 21, 70], svg: ['przeplyw', {
+      title: 'Warszawa, a po 5 minutach Amsterdam',
+      alt: 'Pracownik nie wstał od biurka.',
+      steps: [{ code: 'Warszawa', lines: ['laptop', 'bez VPN'], tone: 'net' }, { code: 'VPN', lines: ['właśnie', 'włączony'], tone: 'host' }, { code: 'Amsterdam', lines: ['tu wychodzi', 'ruch'], tone: 'net' }, { code: 'lista wyjść', lines: ['to nasz', 'adres'], tone: 'ok' }],
+      note: 'Mapa pokazuje serwer, a nie człowieka.' }] },
+    { plik: 'metoda', pytania: [22, 23, 24], svg: ['przeplyw', {
+      title: 'Drugi telefon',
+      alt: 'Jak napastnik wraca?',
+      steps: [{ code: 'wejście', lines: ['konto', 'przejęte'], tone: 'no' }, { code: '+1 telefon', lines: ['jego', 'numer'], tone: 'no' }, { code: 'reset', lines: ['nowe hasło', 'Ali'], tone: 'ok' }, { code: 'powrót', lines: ['MFA potwierdza', 'sam sobie'], tone: 'no' }],
+      note: 'Usuń obcą metodę i zablokuj dodawanie.' }] },
+    { plik: 'faktura', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Reguła na słowo „faktura”',
+      alt: 'Po cichu, bez nowych logowań.',
+      steps: [{ code: 'faktura', lines: ['przychodzi', 'do Ali'], tone: 'net' }, { code: 'reguła', lines: ['kopia', 'na zewnątrz'], tone: 'no' }, { code: 'odpowiedź', lines: ['z nowym', 'kontem banku'], tone: 'no' }, { code: 'polityka', lines: ['bez wysyłania', 'na zewnątrz'], tone: 'ok' }],
+      note: 'Sprawdź, które wiadomości już wyszły.' }] },
+    { plik: 'zgoda', pytania: [28, 29, 30, 72, 73], svg: ['przeplyw', {
+      title: 'Prawdziwa strona, fałszywa aplikacja',
+      alt: 'Mail.Read i offline_access.',
+      steps: [{ code: 'link', lines: ['Atlas Docs', 'Viewer'], tone: 'no' }, { code: 'Zezwól', lines: ['na prawdziwej', 'stronie'], tone: 'host' }, { code: 'token', lines: ['czyta pocztę', 'bez Ciebie'], tone: 'no' }, { code: 'nowe hasło', lines: ['nic', 'nie zmienia'], tone: 'no' }],
+      note: 'Pomaga dopiero odwołanie zgody.' }] },
+    { plik: 'wyrzuc', pytania: [31, 32, 33, 71], svg: ['warstwy', {
+      title: 'Jak wyrzucić napastnika?',
+      alt: 'Każdy krok zamyka inne drzwi.',
+      rows: [{ name: 'nowe hasło', desc: 'nie zaloguje się od nowa', tag: 'drzwi 1', tone: 'ok' }, { name: 'odwołane sesje', desc: 'ciasteczka i tokeny', tag: 'drzwi 2', tone: 'ok' }, { name: 'metody MFA', desc: 'jego telefon', tag: 'drzwi 3', tone: 'ok' }, { name: 'zgody i reguły', desc: 'aplikacje, poczta', tag: 'drzwi 4', tone: 'ok' }],
+      note: 'Sam reset zamyka tylko pierwsze.' }] },
+    { plik: 'smtp', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Trafione hasło i co dalej?',
+      alt: 'To samo hasło, dwa protokoły.',
+      rows: [{ name: 'przeglądarka', desc: 'pytanie o MFA', tag: '50074', tone: 'ok' }, { name: 'SMTP AUTH', desc: 'nie umie zapytać', tag: 'wejście', tone: 'no' }, { name: 'po blokadzie', desc: 'stare protokoły zakazane', tag: 'odmowa', tone: 'ok' }],
+      note: 'Przy starym protokole trafienie to przejęcie.' }] },
+    { plik: 'okno', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Jedna próba co 2 minuty',
+      alt: 'Próg: 10 różnych kont. Kampania: 72 minuty.',
+      rows: [{ name: '5 minut', desc: '2 lub 3 konta', tag: 'cisza', tone: 'no' }, { name: '1 godzina', desc: '30 kont', tag: 'alarm', tone: 'ok' }, { name: '1 doba', desc: '36 kont', tag: 'alarm', tone: 'ok' }],
+      note: 'Policz najpierw na starych danych.' }] },
+    { plik: 'biuro', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Dużo kont z jednego adresu',
+      alt: 'Ile z tego to błędy? Przykład.',
+      rows: [{ name: 'biuro', desc: '200 kont, 6 błędów', tag: '3%', tone: 'ok' }, { name: 'kampania', desc: '12 kont, 12 błędów', tag: '100%', tone: 'no' }],
+      note: 'Licz udział błędów, a nie same konta.' }] },
+    { plik: 'agent', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Jak się przedstawia?',
+      alt: 'User-agent.',
+      rows: [{ name: 'Mozilla/5.0 …', desc: 'przeglądarka albo ktoś, kto udaje', tag: 'nic pewnego', tone: 'net' }, { name: 'python-requests', desc: 'skrypt', tag: 'dobry trop', tone: 'host' }],
+      note: 'Zmienia się go jedną linijką.' }] },
+    { plik: 'replay', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Telefon w serwerowni?',
+      alt: 'Ten sam token, dwa miejsca.',
+      rows: [{ name: 'sieć komórkowa', desc: 'telefon Ali', tag: 'normalne', tone: 'ok' }, { name: 'firma hostingowa', desc: 'serwer', tag: 'kradzież', tone: 'no' }, { name: 'token z kluczem', desc: 'kopia bez klucza urządzenia', tag: 'nie działa', tone: 'ok' }],
+      note: 'ASN mówi, czyj jest adres.' }] },
+    { plik: 'telefon', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Dzwoni „dział IT”',
+      alt: 'Zatwierdź, to tylko test.',
+      steps: [{ code: 'zna hasło', lines: ['potrzebuje', 'kliknięcia'], tone: 'no' }, { code: 'dzwoni', lines: ['i wysyła', 'push'], tone: 'no' }, { code: 'pracownik', lines: ['odkłada', 'i zgłasza'], tone: 'ok' }, { code: 'SOC', lines: ['sprawdza', 'tę minutę'], tone: 'ok' }],
+      note: 'IT nigdy nie prosi o zatwierdzenie.' }] },
+    { plik: 'istnieje', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Czy jest takie konto?',
+      alt: 'Formularz logowania. Czasy przykładowe.',
+      rows: [{ name: 'nie ma konta', desc: '„nie ma takiego konta”, 5 ms', tag: 'mówi za dużo', tone: 'no' }, { name: 'złe hasło', desc: '„złe hasło”, 100 ms', tag: 'mówi za dużo', tone: 'no' }, { name: 'po poprawce', desc: '„zły login lub hasło”, 100 ms', tag: 'zawsze to samo', tone: 'ok' }],
+      note: 'Czas też jest odpowiedzią.' }] },
+    { plik: 'kraj', pytania: [17, 55, 56, 57], svg: ['warstwy', {
+      title: 'Ile zablokować?',
+      alt: 'Atakowały trzy adresy.',
+      rows: [{ name: 'cały kraj', desc: 'odcięty partner', tag: 'za dużo', tone: 'no' }, { name: 'trzy adresy', desc: 'tylko kampania', tag: 'automat', tone: 'ok' }, { name: 'szerzej', desc: 'sprawdź, kogo to dotknie', tag: 'człowiek', tone: 'host' }],
+      note: 'Napastnik zmieni adres w minutę.' }] },
+    { plik: 'tabele', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Brak wyników czy brak danych?',
+      alt: 'Na ekranie wyglądają tak samo.',
+      rows: [{ name: 'SigninLogs', desc: 'ofiara: hasło i MFA', tag: 'jest', tone: 'ok' }, { name: '…NonInteractive…', desc: 'napastnik: skradziona sesja', tag: 'nie zbierano', tone: 'no' }],
+      note: 'Przeszłości nie da się dozbierać.' }] },
+    { plik: 'predkosc', pytania: [69, 82, 84, 86, 88, 90], svg: ['warstwy', {
+      title: 'Czy da się tak lecieć?',
+      alt: 'Próg: 900 km/h.',
+      rows: [{ name: 'Warszawa, Berlin', desc: '517 km : 0,75 h', tag: '690', tone: 'ok' }, { name: 'Gdańsk, Londyn', desc: '1293 km : 2,5 h', tag: '517', tone: 'ok' }, { name: 'Warszawa, Nowy Jork', desc: '6854 km : 2 h', tag: '3427', tone: 'no' }, { name: 'Kraków, Singapur', desc: '9455 km : 4 min', tag: '141 830', tone: 'no' }],
+      note: 'Dziel przez godziny, a nie przez minuty.' }] },
+    { plik: 'prog', pytania: [92, 94, 96, 98, 100], svg: ['warstwy', {
+      title: 'Ile brakuje do progu?',
+      alt: 'Im bliżej 900, tym słabszy dowód.',
+      rows: [{ name: 'Londyn, Nowy Jork', desc: '696 km/h', tag: 'rejs', tone: 'ok' }, { name: 'Tokio, Singapur', desc: '759 km/h', tag: 'rejs', tone: 'ok' }, { name: 'São Paulo, Londyn', desc: '950 km/h', tag: 'może wiatr', tone: 'host' }, { name: 'Berlin, Dubaj', desc: '1156 km/h', tag: 'sprawdź', tone: 'host' }, { name: 'Warszawa, Lagos', desc: '2962 km/h', tag: 'niemożliwe', tone: 'no' }],
+      note: 'Zawsze szukaj drugiego śladu.' }] },
+    { plik: 'odleglosc', pytania: [68, 81, 83, 85, 87, 89, 91, 93, 95, 97, 99], svg: ['warstwy', {
+      title: 'Czy ten wynik ma sens?',
+      alt: 'Obwód Ziemi: około 40 000 km.',
+      rows: [{ name: '252 km', desc: 'Warszawa, Kraków', tag: 'pociąg', tone: 'ok' }, { name: '1293 km', desc: 'Gdańsk, Londyn', tag: 'krótki lot', tone: 'ok' }, { name: '5570 km', desc: 'Londyn, Nowy Jork', tag: 'przez ocean', tone: 'net' }, { name: '9455 km', desc: 'Kraków, Singapur', tag: 'ćwierć obwodu', tone: 'net' }],
+      note: 'Minus przy długości: na zachód od Londynu.' }] },
+    { plik: 'log', pytania: [80], svg: ['warstwy', {
+      title: 'Co zapisać przy logowaniu?',
+      alt: 'Log czyta wiele osób.',
+      rows: [{ name: 'zapisz', desc: 'czas, konto, adres, wynik, powód', tag: 'potrzebne', tone: 'ok' }, { name: 'zapisz', desc: 'user-agent i numer korelacji', tag: 'potrzebne', tone: 'ok' }, { name: 'nigdy', desc: 'hasło, także błędne, i token', tag: 'wyciek', tone: 'no' }],
+      note: 'Błędne hasło to często dobre z literówką.' }] },
+  ],
 };
