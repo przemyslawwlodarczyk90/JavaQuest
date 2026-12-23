@@ -116,4 +116,116 @@ module.exports = {
       rows: [{ name: 'klucz', desc: 'wygeneruj nowy', tag: 'minuty', tone: 'ok' }, { name: 'tajny algorytm', desc: 'przepisz cały system', tag: 'miesiące', tone: 'no' }],
       note: 'Dlatego tajny ma być tylko klucz.' }] },
   ],
+  '02': [
+    { plik: 'mapa', pytania: [1, 2, 3, 31, 32, 33, 77, 85, 86], svg: ['warstwy', {
+      title: 'Gdzie nikt nie patrzy?',
+      alt: 'Etapy ataku na Atlas.',
+      rows: [{ name: 'wejście', desc: 'blokada i alarm', tag: 'widać', tone: 'ok' }, { name: 'wykonanie', desc: 'blokada i alarm', tag: 'widać', tone: 'ok' }, { name: 'ruch boczny', desc: 'tylko blokada', tag: 'nie widać', tone: 'no' }, { name: 'wyciek', desc: 'tylko blokada', tag: 'nie widać', tone: 'no' }, { name: 'wpływ', desc: 'kopie', tag: 'da się wrócić', tone: 'host' }],
+      note: 'Tu atak może trwać tygodniami.' }] },
+    { plik: 'kamera', pytania: [4, 5, 6, 64], svg: ['warstwy', {
+      title: 'Co zatrzyma intruza?',
+      alt: 'Drzwi serwerowni.',
+      rows: [{ name: 'tabliczka', desc: 'zniechęca', tag: 'nie zatrzyma', tone: 'host' }, { name: 'kamera', desc: 'nagrywa', tag: 'nie zatrzyma', tone: 'host' }, { name: 'zamek z czytnikiem', desc: 'nie otwiera się', tag: 'zatrzyma', tone: 'ok' }],
+      note: 'Nagranie pomaga dopiero po fakcie.' }] },
+    { plik: 'kompens', pytania: [7, 8, 9, 67, 97], svg: ['warstwy', {
+      title: 'Ktoś zna już hasło',
+      alt: 'Stary system bez MFA. Co go zatrzyma?',
+      rows: [{ name: 'szkolenie', desc: 'hasło i tak wyciekło', tag: 'wejdzie', tone: 'no' }, { name: 'hasło 16 znaków', desc: 'hasło i tak wyciekło', tag: 'wejdzie', tone: 'no' }, { name: 'host z MFA po drodze', desc: 'brakuje drugiego składnika', tag: 'nie wejdzie', tone: 'ok' }],
+      note: 'Zastępstwo musi chronić przed tym samym.' }] },
+    { plik: 'ransom', pytania: [10, 11, 12, 95, 96, 100], svg: ['warstwy', {
+      title: '40 minut na uratowanie plików',
+      alt: 'Wykrycie trwa 12 minut.',
+      rows: [{ name: 'człowiek', desc: '12 + 35 = 47 min', tag: 'brakuje 7', tone: 'no' }, { name: 'automat', desc: '12 + 3 = 15 min', tag: 'zapas 25', tone: 'ok' }],
+      note: 'Wykrycie jest to samo, zmieniła się tylko reakcja.' }] },
+    { plik: 'admin', pytania: [13, 14, 15, 78, 93, 94], svg: ['warstwy', {
+      title: 'Hasło wyciekło. Ile mamy czasu?',
+      alt: 'P = 20, D = 45, R = 30 minut.',
+      rows: [{ name: 'P: hasło trzyma', desc: 'MFA wydłuża', tag: '20 min', tone: 'host' }, { name: 'D: wykrycie', desc: 'szybki alert skraca', tag: '45 min', tone: 'no' }, { name: 'R: reakcja', desc: 'automat skraca', tag: '30 min', tone: 'no' }],
+      note: '45 + 30 − 20 = 55 minut dla napastnika.' }] },
+    { plik: 'usb', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Zakaz pendrive’ów',
+      alt: 'Co się stanie po podłączeniu?',
+      rows: [{ name: 'sama polityka', desc: 'komputer go otwiera', tag: 'działa', tone: 'no' }, { name: 'polityka i blokada', desc: 'komputer go odrzuca', tag: 'nie działa', tone: 'ok' }, { name: 'zgoda na wniosek', desc: 'ten jeden pendrive', tag: 'działa', tone: 'ok' }],
+      note: 'Daj ludziom drogę do wyjątku.' }] },
+    { plik: 'siem', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Alarm bez czytelnika',
+      alt: 'SIEM w jeden dzień.',
+      steps: [{ code: '3000', lines: ['alertów', 'wysłano'], tone: 'host' }, { code: '12', lines: ['ktoś', 'otworzył'], tone: 'no' }, { code: 'ważny', lines: ['był wśród', 'reszty'], tone: 'no' }, { code: '30', lines: ['po strojeniu', 'da się czytać'], tone: 'ok' }],
+      note: 'Najpierw mniej, potem dyżur.' }] },
+    { plik: 'kopie', pytania: [22, 23, 24, 66], svg: ['warstwy', {
+      title: 'Do czego sięga ransomware?',
+      alt: 'Ma konto administratora domeny.',
+      rows: [{ name: 'pliki', desc: 'może zmienić', tag: 'zaszyfrowane', tone: 'no' }, { name: 'kopia na udziale', desc: 'może zmienić', tag: 'zaszyfrowana', tone: 'no' }, { name: 'kopia niezmienialna', desc: 'nikt nie może zmienić', tag: 'cała', tone: 'ok' }],
+      note: 'I raz na jakiś czas ją odtwórz.' }] },
+    { plik: 'silnik', pytania: [25, 26, 27, 80], svg: ['warstwy', {
+      title: 'Nowy wirus, dwie warstwy',
+      alt: 'Czy druga złapie to, co minęło pierwszą?',
+      rows: [{ name: 'sygnatury i sygnatury', desc: 'ten sam silnik', tag: 'przejdzie obie', tone: 'no' }, { name: 'sygnatury i zachowanie', desc: 'patrzą na co innego', tag: 'druga złapie', tone: 'ok' }],
+      note: 'Licz sposoby, a nie nazwy produktów.' }] },
+    { plik: 'dlp', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: '40 GB wychodzi w nocy',
+      alt: 'Kto to zauważy?',
+      rows: [{ name: 'DLP, wzorce', desc: 'szuka numerów kart', tag: 'cisza', tone: 'no' }, { name: 'ilość', desc: 'zwykle 200 MB', tag: 'alarm', tone: 'ok' }, { name: 'adres', desc: 'nigdy tam nie wysyłano', tag: 'alarm', tone: 'ok' }],
+      note: 'Nie trzeba wiedzieć, co jest w środku.' }] },
+    { plik: 'papier', pytania: [37, 38, 39, 43, 44, 45], svg: ['warstwy', {
+      title: 'Napisane czy zrobione?',
+      alt: 'O co poprosić?',
+      rows: [{ name: 'polityka przeglądu', desc: 'dokument', tag: 'to za mało', tone: 'no' }, { name: 'protokół z marca', desc: 'data i nazwisko', tag: 'dowód', tone: 'ok' }, { name: 'procedura IR', desc: 'dokument', tag: 'to za mało', tone: 'no' }, { name: 'ćwiczenie', desc: 'kto odłącza system?', tag: 'dowód', tone: 'ok' }],
+      note: 'Papier mówi „trzeba”, dowód mówi „było”.' }] },
+    { plik: 'ekran', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Dwie drogi do serwera',
+      alt: 'Cel jest ten sam.',
+      rows: [{ name: 'drzwi serwerowni', desc: 'czytnik kart', tag: 'zamknięte', tone: 'ok' }, { name: 'biurko administratora', desc: 'ekran bez blokady', tag: 'otwarte', tone: 'no' }],
+      note: 'Napastnik wybierze drugą.' }] },
+    { plik: 'baner', pytania: [28, 29, 30, 46, 47, 48], svg: ['warstwy', {
+      title: '„Dostęp monitorowany”',
+      alt: 'Co robi ten napis?',
+      rows: [{ name: 'zatrzymuje?', desc: 'kliknij dalej i jesteś', tag: 'nie', tone: 'no' }, { name: 'zniechęca?', desc: 'część osób', tag: 'tak', tone: 'ok' }, { name: 'uprzedza?', desc: 'nikt nie powie „nie wiedziałem”', tag: 'tak', tone: 'ok' }],
+      note: 'To za mało, żeby nazwać go blokadą.' }] },
+    { plik: 'wyjatek', pytania: [49, 50, 51, 98], svg: ['warstwy', {
+      title: 'Cztery pola wyjątku',
+      alt: 'Stary system bez MFA.',
+      rows: [{ name: 'ryzyko', desc: 'ktoś użyje cudzego hasła', tag: 'po co', tone: 'net' }, { name: 'zamiast', desc: 'host z MFA', tag: 'co chroni', tone: 'ok' }, { name: 'właściciel', desc: 'jedna osoba', tag: 'kto', tone: 'net' }, { name: 'przegląd', desc: '30 czerwca', tag: 'do kiedy', tone: 'host' }],
+      note: 'Bez daty tymczasowe zostaje na zawsze.' }] },
+    { plik: 'tydzien', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Raport w poniedziałek',
+      alt: 'Wyciek trwa godzinę.',
+      steps: [{ code: 'środa', lines: ['14:00', 'start'], tone: 'no' }, { code: 'środa', lines: ['15:00', 'dane wyszły'], tone: 'no' }, { code: 'piątek', lines: ['nikt', 'nie wie'], tone: 'host' }, { code: 'poniedziałek', lines: ['raport:', 'był wyciek'], tone: 'host' }],
+      note: 'Alert ma wyjść o 14:05.' }] },
+    { plik: 'zysk', pytania: [55, 56, 57, 79, 88, 99], svg: ['warstwy', {
+      title: 'Ile daje kolejna warstwa?',
+      alt: 'Na 100 ataków.',
+      rows: [{ name: 'bez warstw', desc: 'przechodzi', tag: '100', tone: 'no' }, { name: 'filtr 90%', desc: 'przechodzi', tag: '10', tone: 'host' }, { name: '+ aplikacje 60%', desc: 'przechodzą', tag: '4', tone: 'host' }, { name: '+ EDR 50%', desc: 'przechodzą', tag: '2', tone: 'ok' }, { name: '+ czwarta 50%', desc: 'przechodzi', tag: '1', tone: 'ok' }],
+      note: 'Bez filtra poczty przeszłoby 20.' }] },
+    { plik: 'wlasciciel', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Kto pilnuje filtra?',
+      alt: 'Rok po wdrożeniu.',
+      rows: [{ name: 'nikt', desc: 'ustawienia sprzed roku', tag: 'przestał pasować', tone: 'no' }, { name: '„dział IT”', desc: 'kogo zapytać?', tag: 'nie wiadomo', tone: 'host' }, { name: 'jedna osoba', desc: 'dowód co kwartał', tag: 'działa', tone: 'ok' }],
+      note: 'Psuje się powoli i po cichu.' }] },
+    { plik: 'kategorie', pytania: [61, 62, 63, 70, 81, 82], svg: ['warstwy', {
+      title: 'Czym to działa?',
+      alt: 'Cztery kategorie.',
+      rows: [{ name: 'dokument', desc: 'polityka', tag: 'zarządcze', tone: 'net' }, { name: 'ludzie w pracy', desc: 'szkolenie, dyżur', tag: 'operacyjne', tone: 'host' }, { name: 'system', desc: 'zapora, MFA', tag: 'techniczne', tone: 'ok' }, { name: 'rzecz', desc: 'ogrodzenie, zamek', tag: 'fizyczne', tone: 'net' }],
+      note: 'Kategoria to czym, a typ to po co.' }] },
+    { plik: 'typy', pytania: [65, 68, 69], svg: ['warstwy', {
+      title: 'Jeden EDR, trzy typy',
+      alt: 'Co akurat robi?',
+      rows: [{ name: 'zgłasza', desc: 'proces działa dalej', tag: 'detekcyjny', tone: 'net' }, { name: 'blokuje', desc: 'proces nie ruszył', tag: 'prewencyjny', tone: 'ok' }, { name: 'odcina komputer', desc: 'atak już trwa', tag: 'korygujący', tone: 'host' }],
+      note: 'Nazwa narzędzia nie zdradza typu.' }] },
+    { plik: 'drzwi', pytania: [71, 72, 91, 92], svg: ['warstwy', {
+      title: 'Czy ochrona zdąży?',
+      alt: 'Drzwi trzymają 15 minut.',
+      rows: [{ name: 'alarm', desc: '2 min', tag: '2', tone: 'ok' }, { name: 'dojazd', desc: '10 min', tag: '12', tone: 'ok' }, { name: 'drzwi puszczają', desc: '15 min', tag: '15', tone: 'host' }],
+      note: 'Zostają 3 minuty, więc E = −3.' }] },
+    { plik: 'mnozenie', pytania: [73, 74, 87, 89, 90], svg: ['warstwy', {
+      title: 'Mnoż to, co się nie udało',
+      alt: 'Warstwy niezależne.',
+      rows: [{ name: 'przejdzie', desc: '0,1 x 0,4 x 0,5', tag: '2%', tone: 'no' }, { name: 'nikt nie zauważy', desc: '0,7 x 0,3 x 0,6', tag: '12,6%', tone: 'no' }, { name: 'ktoś zauważy', desc: '1 − 0,126', tag: '87,4%', tone: 'ok' }, { name: 'przejdzie po cichu', desc: '0,02 x 0,126', tag: '0,252%', tone: 'ok' }],
+      note: 'Dodawanie dałoby ponad 100%.' }] },
+    { plik: 'macierz', pytania: [75, 76, 83, 84], svg: ['warstwy', {
+      title: '16 zabezpieczeń Atlasu',
+      alt: 'Policz wierszami albo kolumnami.',
+      rows: [{ name: 'techniczne', desc: '6 blokad i 4 inne', tag: '10', tone: 'net' }, { name: 'fizyczne', desc: '1 blokada i 1 inne', tag: '2', tone: 'net' }, { name: 'operacyjne', desc: '0 blokad i 2 inne', tag: '2', tone: 'net' }, { name: 'zarządcze', desc: '0 blokad i 2 inne', tag: '2', tone: 'net' }],
+      note: 'Razem 7 blokad i tylko 3 wykrywające.' }] },
+  ],
 };
