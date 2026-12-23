@@ -1013,4 +1013,106 @@ module.exports = {
       rows: [{ name: 'człowiek', desc: 'ma urlop', tag: 'wygasa', tone: 'no' }, { name: 'automat bez alertu', desc: 'psuje się po cichu', tag: 'kiedyś wygaśnie', tone: 'host' }, { name: 'automat z alertem', desc: 'odnawia albo woła', tag: 'działa', tone: 'ok' }],
       note: 'Caddy robi to sam, od pierwszego dnia.' }] },
   ],
+  '11': [
+    { plik: 'macierz', pytania: [73, 74, 75, 77, 81, 83, 85, 87, 89], svg: ['warstwy', {
+      title: 'Ile rotacji przeżył pin?',
+      alt: 'v1: klucz A, I1. v2: klucz B, I1. v3: klucz C, I2.',
+      rows: [{ name: 'liść A', desc: 'v1 tak, v2 nie, v3 nie', tag: '1 z 3', tone: 'no' }, { name: 'liść A + B', desc: 'v1 tak, v2 tak, v3 nie', tag: '2 z 3', tone: 'host' }, { name: 'pośredni I1', desc: 'v1 tak, v2 tak, v3 nie', tag: '2 z 3', tone: 'host' }, { name: 'root partnera', desc: 'v1 tak, v2 tak, v3 tak', tag: '3 z 3', tone: 'ok' }],
+      note: 'Im wyżej w łańcuchu, tym trwalszy pin.' }] },
+    { plik: 'mitm', pytania: [7, 8, 9, 70, 76, 82, 84, 86, 88, 90], svg: ['warstwy', {
+      title: 'Certyfikat napastnika od innego zaufanego CA',
+      alt: 'Nazwa i data się zgadzają.',
+      rows: [{ name: 'bez pinningu', desc: 'CA jest zaufane', tag: 'przechodzi', tone: 'no' }, { name: 'z pinem', desc: 'klucza nie ma na liście', tag: 'odmowa', tone: 'ok' }, { name: 'truststore partnera', desc: 'obcego CA nie ma na liście', tag: 'odmowa', tone: 'ok' }],
+      note: 'Każdy z pinów w laboratorium go zatrzymał.' }] },
+    { plik: 'awaria', pytania: [1, 2, 3, 64, 80, 91], svg: ['przeplyw', {
+      title: 'Dzień zmiany klucza',
+      alt: 'Aplikacja jest już w telefonach.',
+      steps: [{ code: 'wczoraj', lines: ['serwer: A', 'pin: A'], tone: 'ok' }, { code: 'dziś', lines: ['serwer: B', 'pin: A'], tone: 'no' }, { code: 'z zapasem', lines: ['serwer: B', 'piny: A, B'], tone: 'ok' }, { code: 'potem', lines: ['usuń A,', 'dodaj nowy zapas'], tone: 'net' }],
+      note: 'Zapas musi być na liście przed zmianą.' }] },
+    { plik: 'posredni', pytania: [4, 5, 6, 37, 38, 39, 69, 92, 99], svg: ['warstwy', {
+      title: 'CA podpisało innym pośrednim',
+      alt: 'Klucz partnera się nie zmienił.',
+      rows: [{ name: 'pin R10', desc: 'teraz podpisuje R11', tag: 'pada', tone: 'no' }, { name: 'pin R11', desc: 'do następnej zmiany', tag: 'pada później', tone: 'host' }, { name: 'pin roota', desc: 'został ten sam', tag: 'działa', tone: 'ok' }, { name: 'truststore z rootem', desc: 'został ten sam', tag: 'działa', tone: 'ok' }],
+      note: 'Publiczne CA zmieniają pośrednie regularnie.' }] },
+    { plik: 'doklejony', pytania: [12, 51, 78], svg: ['przeplyw', {
+      title: 'Z czym porównać pin?',
+      alt: 'Łańcuch [Mitm, I1], JDK 25.',
+      steps: [{ code: 'napastnik', lines: ['dokleja jawny', 'certyfikat I1'], tone: 'no' }, { code: 'Java', lines: ['pomija zbędny:', 'walidacja ok'], tone: 'host' }, { code: 'lista z serwera', lines: ['I1 jest:', 'pin pasuje'], tone: 'no' }, { code: 'ścieżka Javy', lines: ['I1 nie ma:', 'odmowa'], tone: 'ok' }],
+      note: 'Serwer może przysłać, co chce.' }] },
+    { plik: 'kolejnosc', pytania: [10, 11, 65, 96], svg: ['warstwy', {
+      title: 'Wygasły certyfikat z dobrym kluczem',
+      alt: 'Dwa zamki, nie jeden.',
+      rows: [{ name: 'tylko pin', desc: 'klucz się zgadza', tag: 'przyjęty', tone: 'no' }, { name: 'walidacja, potem pin', desc: 'data minęła', tag: 'odrzucony', tone: 'ok' }],
+      note: 'Pin nie wie nic o dacie ani nazwie.' }] },
+    { plik: 'inspekcja', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Kto podpisał certyfikat serwera?',
+      alt: 'Ta sama aplikacja, dwie sieci.',
+      rows: [{ name: 'sieć domowa', desc: 'CA partnera', tag: 'działa', tone: 'ok' }, { name: 'sieć firmowa', desc: 'CA firmy, proxy otwiera szyfr', tag: 'odmowa', tone: 'no' }],
+      note: 'Dla pinningu inspekcja wygląda jak atak.' }] },
+    { plik: 'spki', pytania: [19, 20, 21, 61, 62, 63], svg: ['warstwy', {
+      title: 'Odnowienie z tym samym kluczem',
+      alt: 'Co się zmienia?',
+      rows: [{ name: 'daty i numer', desc: 'są w certyfikacie', tag: 'nowe', tone: 'host' }, { name: 'pin certyfikatu', desc: 'liczony z całości', tag: 'inny', tone: 'no' }, { name: 'pin klucza (SPKI)', desc: 'liczony z samego klucza', tag: 'ten sam', tone: 'ok' }],
+      note: 'Nowy klucz zmieni oba piny.' }] },
+    { plik: 'raport', pytania: [22, 23, 24, 79], svg: ['warstwy', {
+      title: 'Kto wie, że pin nie pasuje?',
+      alt: 'Odmawia klient.',
+      rows: [{ name: 'serwer', desc: 'widzi tylko rozłączenie', tag: 'nie wie', tone: 'no' }, { name: 'klient bez licznika', desc: 'odmówił po cichu', tag: 'nikt nie wie', tone: 'no' }, { name: 'klient z licznikiem', desc: 'tls.pin.mismatch', tag: 'alert', tone: 'ok' }],
+      note: 'Skok u wszystkich to zwykle rotacja.' }] },
+    { plik: 'hpkp', pytania: [25, 26, 27, 43, 44, 45, 66, 67, 68], svg: ['przeplyw', {
+      title: 'Dlaczego HPKP zniknął?',
+      alt: 'Przeglądarka pamiętała piny miesiącami.',
+      steps: [{ code: 'nagłówek', lines: ['piny', 'na 60 dni'], tone: 'net' }, { code: 'błąd', lines: ['zły pin lub', 'zgubiony klucz'], tone: 'no' }, { code: 'odwiedzający', lines: ['strona', 'zamknięta'], tone: 'no' }, { code: 'dziś', lines: ['CAA i CT:', 'błąd da się cofnąć'], tone: 'ok' }],
+      note: 'Napastnik mógł też podać własne piny.' }] },
+    { plik: 'zapas', pytania: [28, 29, 30, 98], svg: ['warstwy', {
+      title: 'Co musi istnieć przy zapasowym pinie?',
+      alt: 'Pin to tylko połowa zapasu.',
+      rows: [{ name: 'pin w aplikacji', desc: 'przyjmie klucz B', tag: 'jest', tone: 'ok' }, { name: 'klucz prywatny B', desc: 'serwer musi go mieć', tag: 'w sejfie', tone: 'ok' }, { name: 'procedura', desc: 'kto i jak go użyje', tag: 'spisana', tone: 'net' }],
+      note: 'Pin bez klucza nikogo nie uratuje.' }] },
+    { plik: 'opis', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Trzy skróty w kodzie, czyje?',
+      alt: 'Ze skrótu nie da się tego odczytać.',
+      rows: [{ name: 'oLIlMTVF…', desc: 'pasuje do I1', tag: 'pośredni', tone: 'ok' }, { name: 'hFTP9uDl…', desc: 'pasuje do roota', tag: 'zapas', tone: 'ok' }, { name: 'E662pWD/…', desc: 'pasuje do A', tag: 'stary liść', tone: 'host' }],
+      note: 'Policz odciski partnera i porównaj.' }] },
+    { plik: 'gdzie', pytania: [34, 35, 36, 46, 47, 48, 100], svg: ['warstwy', {
+      title: 'Gdzie pin ma sens?',
+      alt: 'Pytanie: kto wybiera listę zaufanych?',
+      rows: [{ name: 'backend', desc: 'truststore z CA partnera', tag: 'bez pinu', tone: 'ok' }, { name: 'mTLS z własnym CA', desc: 'truststore już jest wąski', tag: 'bez pinu', tone: 'ok' }, { name: 'aplikacja mobilna', desc: 'urządzenie nie jest Twoje', tag: 'pin z zapasem', tone: 'host' }, { name: 'przeglądarka', desc: 'CAA i CT', tag: 'bez pinu', tone: 'net' }],
+      note: 'Truststore nie wymaga kodu.' }] },
+    { plik: 'iot', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Co żyje dłużej: urządzenie czy pin?',
+      alt: 'Urządzenie bez aktualizacji.',
+      rows: [{ name: 'liść', desc: 'kilka tygodni lub miesięcy', tag: 'za krótko', tone: 'no' }, { name: 'pośredni', desc: 'kilka lat', tag: 'za krótko', tone: 'no' }, { name: 'root', desc: 'kilkanaście lat i więcej', tag: 'najdłużej', tone: 'ok' }],
+      note: 'Nawet root potrzebuje drogi aktualizacji.' }] },
+    { plik: 'testy', pytania: [16, 17, 18, 49, 50, 95], svg: ['warstwy', {
+      title: 'Który test dowodzi pinningu?',
+      alt: 'Testuj paczkę, którą dostają ludzie.',
+      rows: [{ name: 'dobry certyfikat', desc: 'przejdzie i bez pinningu', tag: 'nic nie mówi', tone: 'no' }, { name: 'obcy, CA nieznane', desc: 'odpada w walidacji', tag: 'nic nie mówi', tone: 'no' }, { name: 'obcy, CA zaufane', desc: 'zatrzyma go tylko pin', tag: 'dowód', tone: 'ok' }],
+      note: 'Oczekuj błędu „Pin mismatch”.' }] },
+    { plik: 'android', pytania: [52, 53, 54, 71], svg: ['warstwy', {
+      title: 'Stara wersja aplikacji za trzy lata',
+      alt: 'Klucze serwera dawno się zmieniły.',
+      rows: [{ name: 'bez expiration', desc: 'nadal pilnuje starych pinów', tag: 'nie działa', tone: 'no' }, { name: 'po expiration', desc: 'zwykła walidacja', tag: 'działa', tone: 'host' }, { name: 'nowa wersja', desc: 'nowe piny i nowa data', tag: 'działa', tone: 'ok' }],
+      note: 'Po dacie nie ma pinningu, to kompromis.' }] },
+    { plik: 'tlsa', pytania: [55, 56, 57, 72], svg: ['przeplyw', {
+      title: 'Zmiana klucza w poczcie z DANE',
+      alt: 'Kolejność jest ważna.',
+      steps: [{ code: '1. DNS', lines: ['dodaj TLSA', 'nowego klucza'], tone: 'ok' }, { code: '2. czekaj', lines: ['minie', 'TTL'], tone: 'net' }, { code: '3. serwer', lines: ['nowy', 'certyfikat'], tone: 'ok' }, { code: '4. DNS', lines: ['usuń', 'stary TLSA'], tone: 'ok' }],
+      note: 'Bez DNSSEC rekord TLSA jest pomijany.' }] },
+    { plik: 'uzytkownicy', pytania: [93, 94], svg: ['przeplyw', {
+      title: '2 mln instalacji i zmiana za 30 dni',
+      alt: 'Nowa wersja wychodzi dziś.',
+      steps: [{ code: '14. dzień', lines: ['ma ją', '80%'], tone: 'net' }, { code: '30. dzień', lines: ['zmiana klucza,', 'brak: do 20%'], tone: 'no' }, { code: '60. dzień', lines: ['ma ją', '95%'], tone: 'net' }, { code: 'wynik', lines: ['20% z 2 mln', '= 400 tys.'], tone: 'no' }],
+      note: 'Zapas wydaj wiele miesięcy wcześniej.' }] },
+    { plik: 'base64', pytania: [97], svg: ['przeplyw', {
+      title: 'Dlaczego 44 znaki?',
+      alt: 'Base64: 3 bajty dają 4 znaki.',
+      steps: [{ code: 'SHA-256', lines: ['32', 'bajty'], tone: 'net' }, { code: 'grupy', lines: ['32 / 3', '→ 11'], tone: 'net' }, { code: 'znaki', lines: ['11 × 4', '= 44'], tone: 'ok' }, { code: 'koniec', lines: ['ostatni', 'znak to ='], tone: 'host' }],
+      note: 'Szesnastkowo byłoby 64.' }] },
+    { plik: 'srodowiska', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Jedna aplikacja, dwa środowiska',
+      alt: 'Każde ma inne CA.',
+      rows: [{ name: 'piny na stałe', desc: 'test ma inne CA', tag: 'test nie działa', tone: 'no' }, { name: 'pinning wyłączony', desc: 'test działa', tag: 'brak ochrony', tone: 'no' }, { name: 'piny z konfiguracji', desc: 'osobna lista, podpisana', tag: 'działa', tone: 'ok' }],
+      note: 'Kto zmieni listę, ten decyduje o zaufaniu.' }] },
+  ],
 };
