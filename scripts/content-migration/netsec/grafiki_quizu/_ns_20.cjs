@@ -392,4 +392,111 @@ module.exports = {
       rows: [{ name: 'UDP 53', desc: 'większość pytań', tag: 'tak', tone: 'ok' }, { name: 'TCP 53', desc: 'gdy odpowiedź jest za duża', tag: 'tak', tone: 'ok' }, { name: '853 na zewnątrz', desc: 'DoT i DoQ do obcych', tag: 'nie', tone: 'no' }],
       note: 'Bez TCP psują się tylko niektóre nazwy.' }] },
   ],
+  '05': [
+    { plik: 'klasy', pytania: [1, 2, 3, 61, 62, 95], svg: ['warstwy', {
+      title: 'Co się skończyło?',
+      alt: 'Trzy klasy ataków.',
+      rows: [{ name: 'łącze', desc: 'bity na sekundę', tag: 'operator, CDN', tone: 'no' }, { name: 'połączenia', desc: 'pakiety na sekundę', tag: 'jądro, zapora', tone: 'host' }, { name: 'aplikacja', desc: 'żądania na sekundę', tag: 'limit, cache', tone: 'net' }],
+      note: 'Pełnego łącza nie naprawisz na serwerze.' }] },
+    { plik: 'syn', pytania: [4, 5, 6, 63, 64, 65, 87, 88], svg: ['przeplyw', {
+      title: 'Jak odpowiadać i nic nie pamiętać?',
+      alt: 'SYN cookies.',
+      steps: [{ code: 'SYN', lines: ['kolejka 128', 'pełna'], tone: 'no' }, { code: 'SYN-ACK', lines: ['dane ukryte', 'w numerze'], tone: 'host' }, { code: 'ACK', lines: ['numer wraca', 'razem z danymi'], tone: 'net' }, { code: 'połączenie', lines: ['powstaje', 'dopiero teraz'], tone: 'ok' }],
+      note: 'Wysłano 2375, wróciło 20.' }] },
+    { plik: 'raport', pytania: [7, 8, 9, 81, 82], svg: ['warstwy', {
+      title: 'Cztery miejsca po 100 ms',
+      alt: 'Najwyżej 40 żądań na sekundę.',
+      rows: [{ name: '60 klientów', desc: '60 : 40 = 1,5 s czekania', tag: '2 z 20', tone: 'no' }, { name: 'limit 10/s na adres', desc: 'reszta dostaje 429', tag: '20 z 20', tone: 'ok' }],
+      note: 'Klient czeka najwyżej 1 s.' }] },
+    { plik: 'wolne', pytania: [10, 11, 12, 66, 68], svg: ['przeplyw', {
+      title: 'Dlaczego limit żądań nie zadziałał?',
+      alt: 'Powolne nagłówki.',
+      steps: [{ code: 'połączenie', lines: ['jest', 'otwarte'], tone: 'host' }, { code: 'nagłówek', lines: ['nigdy się', 'nie kończy'], tone: 'no' }, { code: 'limit_req', lines: ['czeka na', 'nagłówek'], tone: 'no' }, { code: 'nftables', lines: ['liczy same', 'połączenia'], tone: 'ok' }],
+      note: 'Z limitem 20 na adres: 0, potem 20 z 20.' }] },
+    { plik: 'proxy', pytania: [13, 14, 15, 16, 17, 18], svg: ['warstwy', {
+      title: 'Kogo liczy limit?',
+      alt: 'Nginx za CDN.',
+      rows: [{ name: 'adres z TCP', desc: 'zawsze CDN', tag: 'wszyscy razem', tone: 'no' }, { name: 'nagłówek od każdego', desc: 'każdy wpisze, co chce', tag: 'bez limitu', tone: 'no' }, { name: 'nagłówek od CDN', desc: 'prawdziwy klient', tag: 'dobrze', tone: 'ok' }],
+      note: 'Podrób nagłówek sam i sprawdź, czy dostaniesz 429.' }] },
+    { plik: 'origin', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Jak ominąć CDN?',
+      alt: 'Wejście od podwórka.',
+      steps: [{ code: 'stary DNS', lines: ['zdradza adres', 'serwera'], tone: 'no' }, { code: 'obcy', lines: ['łączy się', 'wprost'], tone: 'no' }, { code: 'CDN', lines: ['nic o tym', 'nie wie'], tone: 'host' }, { code: 'zapora', lines: ['wpuszcza', 'tylko CDN'], tone: 'ok' }],
+      note: 'Nowy adres bez zapory ktoś znajdzie znowu.' }] },
+    { plik: 'koszt', pytania: [22, 23, 24, 97, 98], svg: ['warstwy', {
+      title: 'Kiedy dokładanie serwerów pomaga?',
+      alt: 'Trzy sytuacje.',
+      rows: [{ name: 'dużo klientów', desc: 'trwale większy ruch', tag: 'pomaga', tone: 'ok' }, { name: 'stoi baza', desc: 'więcej serwerów, więcej pytań', tag: 'szkodzi', tone: 'no' }, { name: 'atak', desc: '400 instancji i rachunek', tag: 'ustaw granicę', tone: 'no' }],
+      note: 'Od razu działa tylko odmowa.' }] },
+    { plik: 'conntrack', pytania: [25, 26, 27, 75, 93, 94], svg: ['warstwy', {
+      title: 'Jak szybko skończy się notes zapory?',
+      alt: '262 144 wpisy po 30 s.',
+      rows: [{ name: '8738 na sekundę', desc: '262 144 : 30', tag: 'pełny', tone: 'no' }, { name: 'dłuższe życie', desc: 'wpisy leżą dłużej', tag: 'gorzej', tone: 'no' }, { name: 'notrack dla DNS', desc: 'nic nie trzeba zapisywać', tag: 'dobrze', tone: 'ok' }],
+      note: 'Alarm ustaw od 80%.' }] },
+    { plik: 'burza', pytania: [28, 29, 30, 70], svg: ['warstwy', {
+      title: 'Kiedy ponowić?',
+      alt: 'Usługa właśnie wstaje.',
+      rows: [{ name: 'od razu', desc: 'wszyscy naraz', tag: 'pada znowu', tone: 'no' }, { name: 'po 1, 2, 4 s', desc: 'wszyscy naraz, tylko rzadziej', tag: 'fale', tone: 'host' }, { name: 'i trochę losowo', desc: 'każdy kiedy indziej', tag: 'wstaje', tone: 'ok' }],
+      note: 'Ludzi jest tyle samo, tylko prób pięć razy więcej.' }] },
+    { plik: 'reset', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Otwórz i anuluj',
+      alt: 'HTTP/2, szybkie resety.',
+      steps: [{ code: 'otwórz', lines: ['serwer', 'zaczyna pracę'], tone: 'host' }, { code: 'anuluj', lines: ['strumień się', 'nie liczy'], tone: 'no' }, { code: 'znowu', lines: ['tysiące', 'razy'], tone: 'no' }, { code: 'serwer', lines: ['za dużo?', 'Rozłącza'], tone: 'ok' }],
+      note: 'Połączenie jest jedno, więc limit na adres milczy.' }] },
+    { plik: 'redos', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Ile prób zrobi wyrażenie?',
+      alt: 'Każdy znak podwaja liczbę.',
+      rows: [{ name: '10 znaków', desc: 'około tysiąca', tag: 'chwila', tone: 'ok' }, { name: '20 znaków', desc: 'około miliona', tag: 'wolno', tone: 'host' }, { name: '40 znaków', desc: 'około biliona', tag: 'rdzeń stoi', tone: 'no' }],
+      note: 'Uprość wyrażenie i ogranicz długość.' }] },
+    { plik: 'health', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'O co pytać instancję?',
+      alt: 'Baza jest wolna.',
+      rows: [{ name: 'czy baza działa?', desc: 'wszystkie mówią „nie”', tag: 'wypadają razem', tone: 'no' }, { name: 'czy Ty żyjesz?', desc: 'wszystkie mówią „tak”', tag: 'działają dalej', tone: 'ok' }],
+      note: 'Wyłączenie aplikacji nie naprawi bazy.' }] },
+    { plik: 'rtbh', pytania: [40, 41, 42, 71], svg: ['warstwy', {
+      title: 'Co zrobi operator?',
+      alt: 'Atak na jeden adres.',
+      rows: [{ name: 'RTBH', desc: 'wyrzuca wszystko do tego adresu', tag: 'ratuje resztę', tone: 'no' }, { name: 'scrubbing', desc: 'wyrzuca atak, resztę przepuszcza', tag: 'ratuje i Ciebie', tone: 'ok' }],
+      note: 'Umów się przed atakiem, a nie w trakcie.' }] },
+    { plik: 'klucz', pytania: [43, 44, 45, 46, 47, 48, 74, 89], svg: ['warstwy', {
+      title: 'Kogo liczyć?',
+      alt: 'Klucz limitu.',
+      rows: [{ name: 'adres IPv4', desc: '300 osób w biurze to jeden', tag: 'za szeroko', tone: 'no' }, { name: 'pełny IPv6', desc: 'co żądanie nowy adres', tag: 'za wąsko', tone: 'no' }, { name: 'prefiks /64', desc: 'cały dom razem', tag: 'dla gości', tone: 'host' }, { name: 'konto', desc: 'każdy osobno', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Konta nie blokuj na stałe, bo zrobi to każdy obcy.' }] },
+    { plik: 'kolejka', pytania: [49, 50, 51, 76], svg: ['warstwy', {
+      title: 'Dla kogo ta praca?',
+      alt: 'Klient odchodzi po 10 s.',
+      rows: [{ name: 'kolejka 50 tysięcy', desc: 'gotowe po 90 s', tag: 'do kosza', tone: 'no' }, { name: 'krótka kolejka', desc: 'reszta dostaje 503 od razu', tag: 'do klienta', tone: 'ok' }],
+      note: 'Procesor jest zajęty w obu przypadkach.' }] },
+    { plik: 'pula', pytania: [52, 53, 54, 77, 78, 91, 92], svg: ['przeplyw', {
+      title: 'Gdzie jest najwęziej?',
+      alt: '100 żądań na sekundę.',
+      steps: [{ code: 'wątki', lines: ['200', 'miejsc'], tone: 'ok' }, { code: 'pula', lines: ['10 połączeń', 'po 200 ms'], tone: 'no' }, { code: 'przepustowość', lines: ['10 : 0,2 =', '50 na sekundę'], tone: 'no' }, { code: 'po 4 s', lines: ['wszystkie', 'wątki czekają'], tone: 'no' }],
+      note: 'Więcej wątków tylko przesuwa tłok.' }] },
+    { plik: 'zaslona', pytania: [55, 56, 57, 96], svg: ['warstwy', {
+      title: 'Na co nikt nie patrzy?',
+      alt: 'W czasie ataku.',
+      rows: [{ name: 'wykres ruchu', desc: 'cały zespół', tag: 'pilnowany', tone: 'ok' }, { name: 'logowania', desc: 'alarm czeka godzinę', tag: 'nikt', tone: 'no' }, { name: 'wynoszenie danych', desc: 'ginie w tłoku', tag: 'nikt', tone: 'no' }],
+      note: 'Jedna osoba ma patrzeć tylko tam.' }] },
+    { plik: 'plan', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Czy plan zadziała?',
+      alt: 'Telefon do operatora.',
+      rows: [{ name: 'spisany', desc: 'numer sprzed dwóch lat', tag: '70 minut', tone: 'no' }, { name: 'ćwiczony', desc: 'ktoś niedawno dzwonił', tag: '10 minut', tone: 'ok' }],
+      note: 'Ćwicz co pół roku i mierz czas.' }] },
+    { plik: 'odbicie', pytania: [72, 73, 83, 84], svg: ['przeplyw', {
+      title: 'Skąd 5 Gb/s?',
+      alt: 'Wzmocnienie DNS.',
+      steps: [{ code: 'obcy', lines: ['100 Mb/s', 'z cudzym adresem'], tone: 'no' }, { code: 'resolver', lines: ['60 bajtów,', 'oddaje 3000'], tone: 'host' }, { code: 'razy 50', lines: ['bo', '3000 : 60'], tone: 'no' }, { code: 'ofiara', lines: ['5 Gb/s', 'na łączu'], tone: 'no' }],
+      note: 'BCP 38 nie wypuszcza cudzych adresów.' }] },
+    { plik: 'wiadro', pytania: [67, 69, 85, 86], svg: ['warstwy', {
+      title: 'Co z 20 żądaniami naraz?',
+      alt: 'rate 10/s, burst 5, nodelay.',
+      rows: [{ name: '1', desc: 'mieści się w limicie', tag: '200', tone: 'ok' }, { name: '5', desc: 'zapas, od razu dzięki nodelay', tag: '200', tone: 'ok' }, { name: '14', desc: 'za dużo naraz', tag: '429', tone: 'no' }],
+      note: 'Bez nodelay zapas czeka po 100 ms.' }] },
+    { plik: 'ci', pytania: [80, 99, 100], svg: ['warstwy', {
+      title: 'Czy test coś mówi?',
+      alt: 'Dobry klient podczas ataku.',
+      rows: [{ name: 'bez ochrony 2 z 20', desc: 'atak naprawdę szkodzi', tag: 'dobry test', tone: 'ok' }, { name: 'z ochroną 20 z 20', desc: 'ochrona pomaga', tag: 'dobry wynik', tone: 'ok' }, { name: 'bez ochrony 20 z 20', desc: 'atak był za słaby', tag: 'nic nie mówi', tone: 'no' }],
+      note: 'Testuj u siebie albo z pisemną zgodą.' }] },
+  ],
 };
