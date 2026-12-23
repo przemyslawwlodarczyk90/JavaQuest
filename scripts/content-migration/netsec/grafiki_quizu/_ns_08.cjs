@@ -952,4 +952,126 @@ module.exports = {
       rows: [{ name: 'nowa linia', desc: 'wpis z dwiema liniami', tag: 'rozpadnie się', tone: 'host' }, { name: 'długość na początku', desc: 'np. 83 i spacja', tag: 'zawsze dobrze', tone: 'ok' }],
       note: 'To octet-counting z RFC 6587.' }] },
   ],
+  '10': [
+    { plik: 'port443', pytania: [1, 2, 3, 72, 81, 82, 95, 100], svg: ['warstwy', {
+      title: 'Co naprawdę idzie portem 443?',
+      alt: 'Zapora przepuszcza oba.',
+      rows: [{ name: '16 03 01 … 01', desc: 'TLS, ClientHello', tag: 'HTTPS', tone: 'ok' }, { name: 'SSH-2.0-OpenSSH_8.9', desc: 'zdalna powłoka', tag: 'PORT!', tone: 'no' }],
+      note: 'Port to naklejka, treść to zawartość.' }] },
+    { plik: 'bajty', pytania: [23, 59, 61, 62, 65, 66], svg: ['warstwy', {
+      title: 'Po czym poznać protokół?',
+      alt: 'Pierwsze bajty rozmowy.',
+      rows: [{ name: '16 03 01', desc: 'TLS', tag: 'szyfr', tone: 'ok' }, { name: 'SSH-2.0-', desc: 'SSH', tag: 'szyfr', tone: 'ok' }, { name: '10 … MQTT', desc: 'MQTT CONNECT', tag: 'jawne', tone: 'no' }, { name: 'GET / HTTP/1.1', desc: 'HTTP', tag: 'jawne', tone: 'no' }, { name: '*1 $4 PING', desc: 'Redis', tag: 'jawne', tone: 'no' }],
+      note: 'Działa na każdym porcie.' }] },
+    { plik: 'magic', pytania: [67, 68, 69], svg: ['warstwy', {
+      title: 'Stałe znaki rozpoznawcze',
+      alt: '„Magic” to umówiona liczba.',
+      rows: [{ name: '63 82 53 63', desc: 'przed opcjami', tag: 'DHCP', tone: 'net' }, { name: '21 12 A4 42', desc: 'w pakiecie', tag: 'STUN', tone: 'net' }, { name: 'A1 B2 C3 D4', desc: 'początek pliku', tag: 'pcap', tone: 'ok' }, { name: 'linktype 1', desc: 'w nagłówku pliku', tag: 'Ethernet', tone: 'ok' }],
+      note: 'D4 C3 B2 A1 to też pcap, w innej kolejności.' }] },
+    { plik: 'hasla', pytania: [71, 77, 83, 84, 99], svg: ['warstwy', {
+      title: 'Które hasło zmienić najpierw?',
+      alt: 'Sześć znalezionych w pliku.',
+      rows: [{ name: 'LDAP cn=admin', desc: 'konta całej firmy', tag: 'teraz', tone: 'no' }, { name: 'Telnet admin', desc: 'przełącznik, czyli sieć', tag: 'teraz', tone: 'no' }, { name: 'HTTP admin', desc: 'panel', tag: 'dziś', tone: 'host' }, { name: 'FTP, MQTT, SNMP', desc: 'partner, czujnik, odczyt', tag: 'zaraz potem', tone: 'net' }],
+      note: 'Zacznij od tego, co otwiera najwięcej drzwi.' }] },
+    { plik: 'basic', pytania: [4, 5, 6], svg: ['warstwy', {
+      title: 'Hasło do panelu',
+      alt: 'Authorization: Basic …',
+      rows: [{ name: 'HTTP i Basic', desc: 'admin:Lato2026!', tag: 'widać', tone: 'no' }, { name: 'HTTPS i Basic', desc: 'w szyfrze', tag: 'lepiej', tone: 'host' }, { name: 'HTTPS i OIDC', desc: 'panel nie zna hasła', tag: 'najlepiej', tone: 'ok' }],
+      note: 'base64 to nie szyfr.' }] },
+    { plik: 'zamiana', pytania: [7, 8, 9, 10, 11, 12, 89, 90], svg: ['warstwy', {
+      title: 'Co zamiast czego?',
+      alt: 'Potem wyłącz stare.',
+      rows: [{ name: 'FTP', desc: 'SFTP lub FTPS z PROT P', tag: 'hasła i pliki', tone: 'ok' }, { name: 'Telnet', desc: 'SSH', tag: 'każdy klawisz', tone: 'ok' }, { name: 'SNMP v2c', desc: 'SNMPv3 authPriv', tag: 'community', tone: 'ok' }, { name: 'LDAP 389', desc: 'LDAPS lub StartTLS', tag: 'hasło', tone: 'ok' }],
+      note: 'Zmień też hasła, które już leciały jawnie.' }] },
+    { plik: 'mqttsnmp', pytania: [13, 14, 15, 16, 17, 18], svg: ['warstwy', {
+      title: 'Jaki filtr pokaże hasło?',
+      alt: 'Wireshark, urządzenia.',
+      rows: [{ name: 'mqtt.passwd', desc: 'czujnik-9:Hala#999', tag: '8883 i mTLS', tone: 'no' }, { name: 'snmp.community', desc: 'public', tag: 'SNMPv3', tone: 'no' }, { name: 'telnet', desc: 'po jednej literze', tag: 'SSH', tone: 'no' }],
+      note: 'Pusty wynik po migracji to dobry znak.' }] },
+    { plik: 'admin', pytania: [19, 20, 21, 96], svg: ['warstwy', {
+      title: 'Kim loguje się aplikacja?',
+      alt: 'BindRequest na porcie 389.',
+      rows: [{ name: 'cn=admin, jawnie', desc: 'każdy może zostać adminem', tag: 'najgorsze', tone: 'no' }, { name: 'svc-app, LDAPS', desc: 'tylko czyta, w szyfrze', tag: 'dobrze', tone: 'ok' }],
+      note: 'Port pasuje, więc wykryje to tylko reguła o hasłach.' }] },
+    { plik: 'redis', pytania: [22, 24, 79, 92], svg: ['warstwy', {
+      title: 'KEYS * bez hasła',
+      alt: 'Redis na 6379.',
+      rows: [{ name: 'bez hasła', desc: 'każdy czyta i kasuje', tag: 'źle', tone: 'no' }, { name: 'hasło bez TLS', desc: 'hasło w podsłuchu', tag: 'słabo', tone: 'host' }, { name: 'TLS, ACL i sieć', desc: 'tylko aplikacja', tag: 'dobrze', tone: 'ok' }],
+      note: 'Leżą tam często sesje użytkowników.' }] },
+    { plik: 'smtp', pytania: [25, 26, 27, 87, 88], svg: ['przeplyw', {
+      title: 'Czy poczta naprawdę jest w szyfrze?',
+      alt: 'Czytaj polecenia po kolei.',
+      steps: [{ code: 'EHLO', lines: ['powitanie,', 'jawne'], tone: 'net' }, { code: 'STARTTLS', lines: ['prośba', 'o szyfr'], tone: 'host' }, { code: '220 i 16 03', lines: ['zgoda', 'i bajty TLS'], tone: 'ok' }, { code: 'AUTH', lines: ['hasło', 'już w szyfrze'], tone: 'ok' }],
+      note: 'AUTH zaraz po EHLO to hasło na wierzchu.' }] },
+    { plik: 'pri38', pytania: [28, 29, 30, 97, 98], svg: ['przeplyw', {
+      title: '<38> Accepted password for root',
+      alt: 'Jedna linia, dwa błędy.',
+      steps: [{ code: '38', lines: ['4 × 8 + 6:', 'auth, info'], tone: 'net' }, { code: 'treść', lines: ['root wszedł', 'na hasło'], tone: 'no' }, { code: 'droga', lines: ['UDP,', 'jawnie'], tone: 'no' }, { code: 'naprawa', lines: ['bez roota,', 'TLS 6514'], tone: 'ok' }],
+      note: 'Ważność info nie znaczy, że nic się nie stało.' }] },
+    { plik: 'meta', pytania: [63, 64, 74, 75, 85, 86], svg: ['warstwy', {
+      title: 'Co widać mimo szyfru?',
+      alt: 'ClientHello z pliku.',
+      rows: [{ name: 'SNI', desc: 'api.atlas.test', tag: 'ECH ukryje', tone: 'host' }, { name: '0x0304', desc: 'tylko TLS 1.3', tag: 'widać', tone: 'net' }, { name: 'JA4', desc: 'jak klient się wita', tag: 'widać', tone: 'net' }, { name: 'adres IP i rozmiar', desc: 'dokąd i ile', tag: 'widać', tone: 'net' }],
+      note: 'Treści i haseł nie widać.' }] },
+    { plik: 'ja4', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Obcy „akcent” na porcie 443',
+      alt: 'JA4 nie pasuje do przeglądarek.',
+      steps: [{ code: 'porównaj', lines: ['z listą', 'znanych'], tone: 'net' }, { code: 'odłącz', lines: ['od sieci,', 'nie wyłączaj'], tone: 'host' }, { code: 'sprawdź', lines: ['który', 'program'], tone: 'ok' }, { code: 'wynik', lines: ['skrypt', 'albo malware'], tone: 'net' }],
+      note: 'Wyłączenie skasuje ślady z pamięci.' }] },
+    { plik: 'tunel', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Dane schowane w nazwach',
+      alt: 'Pytania DNS co sekundę.',
+      rows: [{ name: 'www.atlas.test', desc: 'krótka, powtarza się', tag: 'zwykła', tone: 'ok' }, { name: 'k3j9x0q…zly.test', desc: '60 losowych znaków', tag: 'tunel', tone: 'no' }, { name: 'resolwer firmowy', desc: 'widzi i filtruje', tag: 'obrona', tone: 'ok' }],
+      note: 'Pojedyncze pytanie wygląda poprawnie.' }] },
+    { plik: 'obcy', pytania: [37, 38, 39, 40, 41, 42], svg: ['warstwy', {
+      title: 'Kto tu nie powinien mówić?',
+      alt: 'Dwa obce głosy w sieci.',
+      rows: [{ name: 'INVITE z zagranicy', desc: 'szuka darmowych rozmów', tag: 'SBC', tone: 'no' }, { name: 'OFFER od obcego', desc: 'podaje siebie jako bramę', tag: 'DHCP snooping', tone: 'no' }],
+      note: 'Opcja 54 zdradza obcy serwer DHCP.' }] },
+    { plik: 'ntp', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Kto pyta świat o godzinę?',
+      alt: 'Serwery produkcyjne.',
+      rows: [{ name: 'każdy sam', desc: 'zapora otwarta dla wszystkich', tag: 'źle', tone: 'no' }, { name: '2 lub 3 własne', desc: 'reszta pyta je', tag: 'dobrze', tone: 'ok' }, { name: 'NTS', desc: 'odpowiedź potwierdzona', tag: 'dobrze', tone: 'ok' }],
+      note: 'Samo zablokowanie rozjedzie zegary.' }] },
+    { plik: 'suma', pytania: [46, 47, 48, 76, 93, 94], svg: ['przeplyw', {
+      title: 'Skąd „złe” sumy kontrolne?',
+      alt: 'Nagranie na nadawcy.',
+      steps: [{ code: 'system', lines: ['suma', 'niegotowa'], tone: 'net' }, { code: 'Wireshark', lines: ['nagrywa,', '„zła suma”'], tone: 'host' }, { code: 'karta', lines: ['liczy', 'sumę'], tone: 'ok' }, { code: 'odbiorca', lines: ['suma', 'dobra'], tone: 'ok' }],
+      note: 'Potwierdzi to ethtool -k.' }] },
+    { plik: 'snap', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Gdzie podziała się treść?',
+      alt: 'Pakiet miał 1514 bajtów.',
+      rows: [{ name: '-s 96', desc: 'zapisano 96', tag: 'ucięte', tone: 'no' }, { name: '-s 0', desc: 'zapisano 1514', tag: 'całość', tone: 'ok' }],
+      note: 'Uciętych bajtów nie da się odzyskać.' }] },
+    { plik: 'mail', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Zrzut z hasłami w mailu',
+      alt: 'Usunięcie nie wystarczy.',
+      steps: [{ code: 'kto dostał?', lines: ['lista', 'i przekazania'], tone: 'net' }, { code: 'hasła', lines: ['zmień', 'wszystkie'], tone: 'ok' }, { code: 'kopie', lines: ['usuń,', 'gdzie się da'], tone: 'host' }, { code: 'potem', lines: ['zamknięte', 'miejsce'], tone: 'ok' }],
+      note: 'Nikt nie sprawdzi, czy wszyscy usunęli.' }] },
+    { plik: 'cert', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Czy widać certyfikat serwera?',
+      alt: 'Dwie wersje TLS.',
+      rows: [{ name: 'TLS 1.2', desc: 'certyfikat i wszystkie nazwy', tag: 'widać', tone: 'host' }, { name: 'TLS 1.3', desc: 'certyfikat w szyfrze', tag: 'nie widać', tone: 'ok' }, { name: 'SNI w obu', desc: 'jedna nazwa', tag: 'widać', tone: 'host' }],
+      note: 'Klucz prywatny nigdy nie jest wysyłany.' }] },
+    { plik: 'p8443', pytania: [58, 60], svg: ['warstwy', {
+      title: 'Port 8443, a w środku tekst',
+      alt: 'Numer niczego nie włącza.',
+      rows: [{ name: '8443 bez TLS', desc: 'wygląda bezpiecznie', tag: 'jawne', tone: 'no' }, { name: '8080 bez TLS', desc: 'uczciwiej', tag: 'jawne', tone: 'no' }, { name: '8443 z TLS', desc: 'zgodne z nazwą', tag: 'szyfr', tone: 'ok' }],
+      note: 'Sprawdź usługi z tego samego szablonu.' }] },
+    { plik: 'licz', pytania: [70, 80, 91], svg: ['warstwy', {
+      title: 'Ile przepływów czego?',
+      alt: 'Razem 16 ramek.',
+      rows: [{ name: 'szyfrowane', desc: 'TLS, SSH, SSH na 443, SMTP', tag: '4', tone: 'ok' }, { name: 'jawne z hasłem', desc: 'HTTP FTP Telnet MQTT SNMP LDAP', tag: '6', tone: 'no' }, { name: 'jawne bez hasła', desc: 'DNS syslog NTP DHCP SIP Redis', tag: '6', tone: 'host' }],
+      note: '4 + 6 + 6 = 16.' }] },
+    { plik: 'baner', pytania: [73], svg: ['warstwy', {
+      title: 'Co zdradza jedna linia?',
+      alt: 'SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.10',
+      rows: [{ name: '8.9p1', desc: 'wersja programu', tag: 'widać', tone: 'host' }, { name: 'Ubuntu', desc: 'system', tag: 'widać', tone: 'host' }, { name: '3ubuntu0.10', desc: 'dokładna łatka', tag: 'widać', tone: 'host' }],
+      note: 'Hasło i klucz idą dopiero później.' }] },
+    { plik: 'ftpf', pytania: [78], svg: ['warstwy', {
+      title: 'Który filtr do czego?',
+      alt: 'Trzy podobne pytania.',
+      rows: [{ name: 'ftp … == "PASS"', desc: 'hasło FTP', tag: 'jest', tone: 'ok' }, { name: 'tcp.port == 22', desc: 'SSH, wszystko w szyfrze', tag: 'hasła brak', tone: 'net' }, { name: 'dns.qry.name', desc: 'pytane nazwy', tag: 'hasła brak', tone: 'net' }],
+      note: 'Filtruj po polu, nie po porcie.' }] },
+  ],
 };
