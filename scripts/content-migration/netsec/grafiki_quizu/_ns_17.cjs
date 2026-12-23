@@ -1007,4 +1007,116 @@ module.exports = {
       rows: [{ name: 'id 77, 12:00', desc: 'nowy', tag: 'przyjęty', tone: 'ok' }, { name: 'id 77, 12:01', desc: 'numer już był', tag: 'odrzucony', tone: 'no' }, { name: 'id 77, 18:00', desc: 'za stary', tag: 'odrzucony', tone: 'no' }],
       note: 'Czas i numer muszą być w podpisanej treści.' }] },
   ],
+  '10': [
+    { plik: 'rowne', pytania: [1, 2, 3, 61, 62, 77, 88, 97, 98], svg: ['warstwy', {
+      title: 'Kto ma ten sam PESEL?',
+      alt: 'Kolumna w bazie, dwa rekordy.',
+      rows: [{ name: 'AES, czyli ECB', desc: '2b9f… i 2b9f…', tag: 'widać', tone: 'no' }, { name: 'GCM, losowy nonce', desc: '81c0… i f37a…', tag: 'nie widać', tone: 'ok' }, { name: 'HMAC do szukania', desc: '5d2e… i 5d2e…', tag: 'widać, że równe', tone: 'host' }],
+      note: 'Do szukania osobna kolumna i osobny klucz.' }] },
+    { plik: 'flip', pytania: [4, 5, 6, 63, 83, 84], svg: ['przeplyw', {
+      title: 'Z user na root bez klucza',
+      alt: 'AES-CBC bez MAC.',
+      steps: [{ code: 'IV', lines: ['zmień', '4 bajty'], tone: 'no' }, { code: 'blok 1', lines: ['odszyfruj', 'jak zwykle'], tone: 'host' }, { code: 'XOR', lines: ['user staje się', 'root'], tone: 'no' }, { code: 'GCM', lines: ['tag się', 'nie zgadza'], tone: 'ok' }],
+      note: 'Losowy IV ukrywa treść, ale nie pilnuje zmian.' }] },
+    { plik: 'oracle', pytania: [7, 8, 9, 46, 47, 48, 64, 66, 78, 85, 86, 99, 100], svg: ['przeplyw', {
+      title: 'Serwer, który podpowiada',
+      alt: 'Padding oracle, 8 911 pytań.',
+      steps: [{ code: 'zmień bajt', lines: ['wyślij', 'ciasteczko'], tone: 'no' }, { code: '500', lines: ['końcówka', 'zła'], tone: 'host' }, { code: '403', lines: ['końcówka', 'dobra: 1 bajt'], tone: 'no' }, { code: 'powtórz', lines: ['cały tekst', 'w 6 minut'], tone: 'no' }],
+      note: 'Zawsze ta sama odpowiedź i nie ma czego słuchać.' }] },
+    { plik: 'klucz', pytania: [10, 11, 12, 95], svg: ['warstwy', {
+      title: 'Kto widzi klucz?',
+      alt: 'KEY = „Lab17-SekretKey!”',
+      rows: [{ name: 'repozytorium', desc: 'także stare commity', tag: 'każdy w zespole', tone: 'no' }, { name: 'app.jar', desc: 'dekompilacja, minuta', tag: 'kto ma JAR', tone: 'no' }, { name: 'KMS', desc: 'rola tej usługi', tag: 'tylko usługa', tone: 'ok' }],
+      note: 'Znaleziony klucz trzeba wymienić, a nie tylko usunąć.' }] },
+    { plik: 'token', pytania: [13, 14, 15, 70, 87], svg: ['warstwy', {
+      title: 'Jaki będzie następny token?',
+      alt: 'Reset hasła.',
+      rows: [{ name: 'new Random()', desc: '48 bitów stanu', tag: 'da się policzyć', tone: 'no' }, { name: 'Math.random()', desc: 'pod spodem Random', tag: 'da się policzyć', tone: 'no' }, { name: 'SecureRandom', desc: '32 bajty', tag: 'nie da się', tone: 'ok' }],
+      note: 'Napastnik prosi o reset cudzego hasła i sam zna link.' }] },
+    { plik: 'ufaj', pytania: [16, 17, 18, 93, 94], svg: ['warstwy', {
+      title: 'Komu wierzy klient?',
+      alt: 'Partner i ktoś po drodze.',
+      rows: [{ name: 'trust-all', desc: 'partner: tak, obcy: tak', tag: 'podsłuch', tone: 'no' }, { name: 'zwykły truststore', desc: 'partner: nie, obcy: nie', tag: 'nie działa', tone: 'host' }, { name: 'plus CA partnera', desc: 'partner: tak, obcy: nie', tag: 'dobrze', tone: 'ok' }],
+      note: 'Sprawdzaj z obcym certyfikatem: ma się nie udać.' }] },
+    { plik: 'hasla', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Co widać po wycieku?',
+      alt: 'Dwie osoby, jedno hasło.',
+      rows: [{ name: 'MD5 bez soli', desc: '5f4d… i 5f4d…', tag: 'równe i szybkie', tone: 'no' }, { name: 'Argon2id', desc: '$argon2id$… różne', tag: 'różne i wolne', tone: 'ok' }],
+      note: 'Nowy hash da się policzyć tylko przy logowaniu.' }] },
+    { plik: 'ecbrsa', pytania: [22, 23, 24, 68, 89, 90], svg: ['warstwy', {
+      title: 'Trzy razy ECB w nazwie',
+      alt: 'Co jest naprawdę źle?',
+      rows: [{ name: 'AES/ECB/PKCS5Padding', desc: 'ECB znaczy ECB', tag: 'źle', tone: 'no' }, { name: 'RSA/ECB/PKCS1Padding', desc: 'zły jest PKCS1', tag: 'źle', tone: 'no' }, { name: 'RSA/ECB/OAEPPadding', desc: 'ECB nic nie znaczy', tag: 'dobrze', tone: 'ok' }],
+      note: 'Reguła ma mieć w teście także dobry kod.' }] },
+    { plik: 'sast', pytania: [25, 26, 67, 79, 81, 82], svg: ['warstwy', {
+      title: 'Zielono, czyli dobrze?',
+      alt: '14 błędów, lab.',
+      rows: [{ name: 'gotowy zestaw', desc: 'trafił w 8 metod', tag: '6 pominął', tone: 'no' }, { name: 'własne reguły', desc: 'pisane pod te błędy', tag: '14 z 14', tone: 'ok' }],
+      note: 'Zielone znaczy: nic z tej listy.' }] },
+    { plik: 'regula', pytania: [27, 80], svg: ['przeplyw', {
+      title: 'Błąd, który nie wraca',
+      alt: 'Od znaleziska do reguły.',
+      steps: [{ code: 'przegląd', lines: ['znaleziono', 'stały IV'], tone: 'no' }, { code: 'poprawka', lines: ['w tym', 'miejscu'], tone: 'host' }, { code: 'reguła', lines: ['szuka', 'wszędzie'], tone: 'ok' }, { code: 'test', lines: ['pilnuje', 'reguły'], tone: 'ok' }],
+      note: 'Za rok nikt nie będzie pamiętał przeglądu.' }] },
+    { plik: 'nosem', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Kto zgasił alarm?',
+      alt: 'Dwa komentarze w kodzie.',
+      rows: [{ name: '// nosemgrep', desc: 'bez powodu, bez zgody', tag: 'sprawdź', tone: 'no' }, { name: '// nosemgrep: OAEP', desc: 'powód i druga osoba', tag: 'w porządku', tone: 'ok' }],
+      note: 'Zakaz wyjątków skończy się wyłączeniem narzędzia.' }] },
+    { plik: 'testowy', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Co jedzie do wydania?',
+      alt: 'setHostnameVerifier(… → true)',
+      rows: [{ name: 'src/main', desc: 'razem z programem', tag: 'w produkcji', tone: 'no' }, { name: 'src/test', desc: 'reguły też tu patrzą', tag: 'zostaje', tone: 'ok' }],
+      note: 'Przeszukaj całość, a nie tylko ostatnią zmianę.' }] },
+    { plik: 'stare', pytania: [34, 35, 36, 37, 38, 39], svg: ['warstwy', {
+      title: 'Za krótkie, żeby chronić',
+      alt: 'Długość klucza.',
+      rows: [{ name: 'DES', desc: '56 bitów', tag: 'da się zgadnąć', tone: 'no' }, { name: 'RSA 1024', desc: 'duży budżet', tag: 'da się rozłożyć', tone: 'no' }, { name: 'AES-256, RSA 3072', desc: 'nikt nie umie', tag: 'dobrze', tone: 'ok' }],
+      note: 'Klucza się nie wydłuża. Robi się nowy.' }] },
+    { plik: 'czas', pytania: [40, 41, 42, 69], svg: ['warstwy', {
+      title: 'Ile trwa „nie”?',
+      alt: 'Pierwszy zły znak na miejscu…',
+      rows: [{ name: 'equals, pierwszym', desc: 'kończy od razu', tag: 'krótko', tone: 'no' }, { name: 'equals, trzydziestym', desc: 'sprawdza 30 znaków', tag: 'dłużej', tone: 'no' }, { name: 'isEqual', desc: 'zawsze wszystkie', tag: 'tyle samo', tone: 'ok' }],
+      note: 'Testy tego nie pokażą, bo wynik jest poprawny.' }] },
+    { plik: 'pbkdf2', pytania: [43, 44, 45, 71], svg: ['warstwy', {
+      title: 'Ile kosztuje jedna próba?',
+      alt: 'PBEKeySpec(…, …, iteracje, …)',
+      rows: [{ name: '1 000', desc: '600 razy taniej', tag: 'za mało', tone: 'no' }, { name: '600 000', desc: 'PBKDF2 z SHA-256', tag: 'dobrze', tone: 'ok' }],
+      note: 'Zapisz tę liczbę obok pliku.' }] },
+    { plik: 'pozorna', pytania: [49, 50, 51, 91, 92], svg: ['warstwy', {
+      title: 'Alarm zniknął. A problem?',
+      alt: 'Po trzech poprawkach.',
+      rows: [{ name: 'ECB', desc: 'równe widać, zmian nie', tag: 'alarm', tone: 'no' }, { name: 'CBC, IV z zer', desc: 'równe widać, zmian nie', tag: 'cisza', tone: 'no' }, { name: 'CBC, losowy IV', desc: 'równych nie, zmian nie', tag: 'połowa', tone: 'host' }, { name: 'GCM, losowy nonce', desc: 'równych nie, zmiany tak', tag: 'dobrze', tone: 'ok' }],
+      note: 'Zaszyfruj to samo dwa razy i zmień jeden bajt.' }] },
+    { plik: 'sha1', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Jak rozstać się z SHA-1?',
+      alt: 'Podpisy z partnerem.',
+      steps: [{ code: 'zapytaj', lines: ['czy naprawdę', 'wymaga?'], tone: 'net' }, { code: 'oba', lines: ['SHA-1', 'i SHA-256'], tone: 'host' }, { code: 'data', lines: ['uzgodniona', 'na piśmie'], tone: 'host' }, { code: 'koniec', lines: ['tylko', 'SHA-256'], tone: 'ok' }],
+      note: 'Bez daty SHA-1 zostanie na zawsze.' }] },
+    { plik: 'testy', pytania: [55, 56, 57, 65, 96], svg: ['warstwy', {
+      title: 'Który test coś mówi?',
+      alt: 'Szyfrowanie ciasteczka.',
+      rows: [{ name: 'zaszyfruj, odszyfruj', desc: 'ECB, CBC i GCM przejdą', tag: 'nic nie mówi', tone: 'no' }, { name: 'zmień jeden bajt', desc: 'przejdzie tylko GCM', tag: 'mówi wszystko', tone: 'ok' }],
+      note: 'Oczekuj AEADBadTagException.' }] },
+    { plik: 'rsa', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Czy końcówka jest dobra?',
+      alt: 'RSA, które szyfruje klucz.',
+      rows: [{ name: 'PKCS1Padding', desc: 'serwer mówi tak albo nie', tag: 'klucz wycieka', tone: 'no' }, { name: 'OAEP', desc: 'psuje się cały', tag: 'nic nie mówi', tone: 'ok' }],
+      note: 'Dłuższy klucz tego nie zmieni.' }] },
+    { plik: 'narzedzia', pytania: [74, 75], svg: ['warstwy', {
+      title: 'Skąd wziął się IV?',
+      alt: 'Stała w innej klasie.',
+      rows: [{ name: 'wzorzec', desc: 'widzi jedną linię', tag: 'nie wie', tone: 'no' }, { name: 'CodeQL', desc: 'idzie za wartością', tag: '„z tej stałej”', tone: 'ok' }, { name: 'SpotBugs', desc: 'czyta skompilowane klasy', tag: 'ma swoje reguły', tone: 'net' }, { name: 'gitleaks', desc: 'szuka tylko sekretów', tag: 'inne zadanie', tone: 'host' }],
+      note: 'Każde widzi co innego, więc używa się kilku.' }] },
+    { plik: 'numery', pytania: [72, 73], svg: ['warstwy', {
+      title: 'Dwa rodzaje numerów',
+      alt: 'Do raportu.',
+      rows: [{ name: 'CWE-295', desc: 'zły certyfikat przyjęty', tag: 'konkretny błąd', tone: 'net' }, { name: 'A02, rok 2021', desc: 'błędy w kryptografii', tag: 'cała grupa', tone: 'net' }, { name: 'A04, rok 2025', desc: 'ta sama grupa', tag: 'nowy numer', tone: 'host' }],
+      note: 'Przy numerze OWASP podawaj rok.' }] },
+    { plik: 'cbc', pytania: [76], svg: ['warstwy', {
+      title: 'CBC w TLS',
+      alt: 'Łatano, aż usunięto.',
+      rows: [{ name: 'Lucky13', desc: 'wystarczył czas odpowiedzi', tag: 'łatka', tone: 'no' }, { name: 'POODLE', desc: 'wystarczyło SSL 3.0', tag: 'łatka', tone: 'no' }, { name: 'TLS 1.3', desc: 'CBC nie ma', tag: 'spokój', tone: 'ok' }],
+      note: 'Został tylko AEAD.' }] },
+  ],
 };
