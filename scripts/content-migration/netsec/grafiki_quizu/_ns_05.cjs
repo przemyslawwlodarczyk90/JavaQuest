@@ -425,4 +425,101 @@ module.exports = {
       rows: [{ name: 'Alpine, stary musl', desc: 'nie pyta ponownie przez TCP', tag: 'musl 1.2.4+', tone: 'host' }, { name: 'kropka w nazwie', desc: 'nie pasuje do certyfikatu', tag: 'ndots:2', tone: 'host' }, { name: 'adres IPv6', desc: 'jest w DNS, ale brak trasy', tag: 'napraw trasę', tone: 'no' }, { name: 'distroless', desc: 'nie ma dig ani powłoki', tag: 'kubectl debug', tone: 'net' }],
       note: 'Mierz z tego samego poda, w którym działa aplikacja.' }] },
   ],
+  '08': [
+    { plik: 'os1', pytania: [41, 42, 43, 44], svg: ['skala', {
+      title: 'Oś 1: do kiedy żyje stara kopia?',
+      alt: 'Kopia pobrana w chwili 0 z TTL 300 jest ważna do chwili 300.',
+      parts: [{ label: '60 s', sub: 'stary adres, zgodny', tone: 'ok' }, { label: '30 s', sub: 'już nieaktualny', tone: 'host' }, { label: '210 s', sub: 'zostało', tone: 'no' }, { label: '30 s', sub: 'nowa kopia', tone: 'ok' }],
+      marks: [{ part: 0, at: 0, label: 'pobranie 0', tone: 'net' }, { part: 1, at: 0, label: 'zmiana 60', tone: 'host' }, { part: 2, at: 0, label: 'sprawdzenie 90', tone: 'net' }, { part: 3, at: 0, label: 'koniec 300', tone: 'no' }],
+      note: '0 + 300 = 300. Od zmiany do końca: 240 s. Nowa kopia do 330.' }] },
+    { plik: 'os2', pytania: [45, 46, 47, 48], svg: ['skala', {
+      title: 'Oś 2: do kiedy żyje stara kopia?',
+      alt: 'Kopia pobrana w chwili 10 z TTL 180 jest ważna do chwili 190.',
+      parts: [{ label: '70 s', sub: 'stary adres, zgodny', tone: 'ok' }, { label: '20 s', sub: 'już nieaktualny', tone: 'host' }, { label: '90 s', sub: 'zostało', tone: 'no' }, { label: '30 s', sub: 'nowa kopia', tone: 'ok' }],
+      marks: [{ part: 0, at: 0, label: 'pobranie 10', tone: 'net' }, { part: 1, at: 0, label: 'zmiana 80', tone: 'host' }, { part: 2, at: 0, label: 'sprawdzenie 100', tone: 'net' }, { part: 3, at: 0, label: 'koniec 190', tone: 'no' }],
+      note: '10 + 180 = 190. Od zmiany do końca: 110 s. Nowa kopia do 220.' }] },
+    { plik: 'os3', pytania: [49, 50, 51, 52], svg: ['skala', {
+      title: 'Oś 3: do kiedy żyje stara kopia?',
+      alt: 'Kopia pobrana w chwili 20 z TTL 600 jest ważna do chwili 620.',
+      parts: [{ label: '180 s', sub: 'stary adres, zgodny', tone: 'ok' }, { label: '40 s', sub: 'już nieaktualny', tone: 'host' }, { label: '380 s', sub: 'zostało', tone: 'no' }, { label: '30 s', sub: 'nowa kopia', tone: 'ok' }],
+      marks: [{ part: 0, at: 0, label: 'pobranie 20', tone: 'net' }, { part: 1, at: 0, label: 'zmiana 200', tone: 'host' }, { part: 2, at: 0, label: 'sprawdzenie 240', tone: 'net' }, { part: 3, at: 0, label: 'koniec 620', tone: 'no' }],
+      note: '20 + 600 = 620. Od zmiany do końca: 420 s. Nowa kopia do 650.' }] },
+    { plik: 'os4', pytania: [53, 54, 55, 56], svg: ['skala', {
+      title: 'Oś 4: do kiedy żyje stara kopia?',
+      alt: 'Kopia pobrana w chwili 45 z TTL 120 jest ważna do chwili 165.',
+      parts: [{ label: '25 s', sub: 'stary adres, zgodny', tone: 'ok' }, { label: '20 s', sub: 'już nieaktualny', tone: 'host' }, { label: '75 s', sub: 'zostało', tone: 'no' }, { label: '30 s', sub: 'nowa kopia', tone: 'ok' }],
+      marks: [{ part: 0, at: 0, label: 'pobranie 45', tone: 'net' }, { part: 1, at: 0, label: 'zmiana 70', tone: 'host' }, { part: 2, at: 0, label: 'sprawdzenie 90', tone: 'net' }, { part: 3, at: 0, label: 'koniec 165', tone: 'no' }],
+      note: '45 + 120 = 165. Od zmiany do końca: 95 s. Nowa kopia do 195.' }] },
+    { plik: 'os5', pytania: [57, 58, 59, 60], svg: ['skala', {
+      title: 'Oś 5: do kiedy żyje stara kopia?',
+      alt: 'Kopia pobrana w chwili 100 z TTL 3600 jest ważna do chwili 3700.',
+      parts: [{ label: '500 s', sub: 'stary adres, zgodny', tone: 'ok' }, { label: '100 s', sub: 'już nieaktualny', tone: 'host' }, { label: '3000 s', sub: 'zostało', tone: 'no' }, { label: '30 s', sub: 'nowa kopia', tone: 'ok' }],
+      marks: [{ part: 0, at: 0, label: 'pobranie 100', tone: 'net' }, { part: 1, at: 0, label: 'zmiana 600', tone: 'host' }, { part: 2, at: 0, label: 'sprawdzenie 700', tone: 'net' }, { part: 3, at: 0, label: 'koniec 3700', tone: 'no' }],
+      note: '100 + 3600 = 3700. Od zmiany do końca: 3100 s. Nowa kopia do 3730.' }] },
+    { plik: 'os6', pytania: [61, 62, 63, 64], svg: ['skala', {
+      title: 'Oś 6: do kiedy żyje stara kopia?',
+      alt: 'Kopia pobrana w chwili 180 z TTL 600 jest ważna do chwili 780.',
+      parts: [{ label: '120 s', sub: 'stary adres, zgodny', tone: 'ok' }, { label: '150 s', sub: 'już nieaktualny', tone: 'host' }, { label: '330 s', sub: 'zostało', tone: 'no' }, { label: '30 s', sub: 'nowa kopia', tone: 'ok' }],
+      marks: [{ part: 0, at: 0, label: 'pobranie 180', tone: 'net' }, { part: 1, at: 0, label: 'zmiana 300', tone: 'host' }, { part: 2, at: 0, label: 'sprawdzenie 450', tone: 'net' }, { part: 3, at: 0, label: 'koniec 780', tone: 'no' }],
+      note: '180 + 600 = 780. Od zmiany do końca: 480 s. Nowa kopia do 810.' }] },
+    { plik: 'os7', pytania: [65, 66, 67, 68], svg: ['skala', {
+      title: 'Oś 7: do kiedy żyje stara kopia?',
+      alt: 'Kopia pobrana w chwili 200 z TTL 90 jest ważna do chwili 290.',
+      parts: [{ label: '20 s', sub: 'stary adres, zgodny', tone: 'ok' }, { label: '30 s', sub: 'już nieaktualny', tone: 'host' }, { label: '40 s', sub: 'zostało', tone: 'no' }, { label: '30 s', sub: 'nowa kopia', tone: 'ok' }],
+      marks: [{ part: 0, at: 0, label: 'pobranie 200', tone: 'net' }, { part: 1, at: 0, label: 'zmiana 220', tone: 'host' }, { part: 2, at: 0, label: 'sprawdzenie 250', tone: 'net' }, { part: 3, at: 0, label: 'koniec 290', tone: 'no' }],
+      note: '200 + 90 = 290. Od zmiany do końca: 70 s. Nowa kopia do 320.' }] },
+    { plik: 'os8', pytania: [69, 70, 71, 72], svg: ['skala', {
+      title: 'Oś 8: do kiedy żyje stara kopia?',
+      alt: 'Kopia pobrana w chwili 240 z TTL 240 jest ważna do chwili 480.',
+      parts: [{ label: '60 s', sub: 'stary adres, zgodny', tone: 'ok' }, { label: '120 s', sub: 'już nieaktualny', tone: 'host' }, { label: '60 s', sub: 'zostało', tone: 'no' }, { label: '30 s', sub: 'nowa kopia', tone: 'ok' }],
+      marks: [{ part: 0, at: 0, label: 'pobranie 240', tone: 'net' }, { part: 1, at: 0, label: 'zmiana 300', tone: 'host' }, { part: 2, at: 0, label: 'sprawdzenie 420', tone: 'net' }, { part: 3, at: 0, label: 'koniec 480', tone: 'no' }],
+      note: '240 + 240 = 480. Od zmiany do końca: 180 s. Nowa kopia do 510.' }] },
+    { plik: 'os9', pytania: [73, 74, 75, 76], svg: ['skala', {
+      title: 'Oś 9: do kiedy żyje stara kopia?',
+      alt: 'Kopia pobrana w chwili 300 z TTL 180 jest ważna do chwili 480.',
+      parts: [{ label: '50 s', sub: 'stary adres, zgodny', tone: 'ok' }, { label: '50 s', sub: 'już nieaktualny', tone: 'host' }, { label: '80 s', sub: 'zostało', tone: 'no' }, { label: '30 s', sub: 'nowa kopia', tone: 'ok' }],
+      marks: [{ part: 0, at: 0, label: 'pobranie 300', tone: 'net' }, { part: 1, at: 0, label: 'zmiana 350', tone: 'host' }, { part: 2, at: 0, label: 'sprawdzenie 400', tone: 'net' }, { part: 3, at: 0, label: 'koniec 480', tone: 'no' }],
+      note: '300 + 180 = 480. Od zmiany do końca: 130 s. Nowa kopia do 510.' }] },
+    { plik: 'os10', pytania: [77, 78, 79, 80], svg: ['skala', {
+      title: 'Oś 10: do kiedy żyje stara kopia?',
+      alt: 'Kopia pobrana w chwili 360 z TTL 720 jest ważna do chwili 1080.',
+      parts: [{ label: '140 s', sub: 'stary adres, zgodny', tone: 'ok' }, { label: '120 s', sub: 'już nieaktualny', tone: 'host' }, { label: '460 s', sub: 'zostało', tone: 'no' }, { label: '30 s', sub: 'nowa kopia', tone: 'ok' }],
+      marks: [{ part: 0, at: 0, label: 'pobranie 360', tone: 'net' }, { part: 1, at: 0, label: 'zmiana 500', tone: 'host' }, { part: 2, at: 0, label: 'sprawdzenie 620', tone: 'net' }, { part: 3, at: 0, label: 'koniec 1080', tone: 'no' }],
+      note: '360 + 720 = 1080. Od zmiany do końca: 580 s. Nowa kopia do 1110.' }] },
+    { plik: 'gdzie', pytania: [1, 2, 3, 5, 6, 7, 9, 10, 11, 12, 83, 89], svg: ['warstwy', {
+      title: 'Kto jeszcze pamięta stary adres?',
+      alt: 'Każda warstwa ma własną pamięć i własny sposób sprawdzenia.',
+      rows: [{ name: 'strefa', desc: 'źródło, ma już .20', tag: 'pytaj wprost', tone: 'ok' }, { name: 'resolver', desc: 'kopia .10, zostało 40 s', tag: 'poczekaj', tone: 'host' }, { name: 'stary proces JVM', desc: 'zapamiętał .10, nowy ma .20', tag: 'porównaj', tone: 'host' }, { name: 'sesja z puli', desc: 'otwarta wcześniej do .10', tag: 'otwórz nową', tone: 'no' }],
+      note: 'Zmiana w DNS nie przenosi otwartych połączeń.' }] },
+    { plik: 'kody', pytania: [13, 14, 15, 16, 17, 18, 20, 24, 82, 86, 98], svg: ['warstwy', {
+      title: 'Co mówi odpowiedź DNS?',
+      alt: 'Cisza, brak nazwy, brak typu i błąd to cztery różne sytuacje.',
+      rows: [{ name: 'NXDOMAIN', desc: 'nazwy nie ma, także z pamięci', tag: 'sprawdź nazwę', tone: 'no' }, { name: 'NOERROR, pusto', desc: 'nazwa jest, brak tego typu', tag: 'brak AAAA', tone: 'brak' }, { name: 'SERVFAIL', desc: 'resolver nie zdołał ustalić', tag: 'szukaj dowodów', tone: 'host' }, { name: 'timeout', desc: 'nikt nie odpowiedział', tag: 'sprawdź sieć', tone: 'net' }],
+      note: 'Wynik SERVFAIL też może pochodzić z pamięci.' }] },
+    { plik: 'podpis', pytania: [21, 22, 23, 84, 85], svg: ['przeplyw', {
+      title: 'Gdzie urwał się łańcuch?',
+      alt: 'Rodzic i dziecko muszą wskazywać ten sam klucz.',
+      steps: [{ code: 'rodzic', lines: ['DS wskazuje', 'klucz dziecka'], tone: 'net' }, { code: 'dziecko', lines: ['DNSKEY to', 'ten sam klucz?'], tone: 'host' }, { code: 'RRSIG', lines: ['podpis pasuje', 'i jest ważny?'], tone: 'host' }, { code: 'zegar', lines: ['czas resolvera', 'jest dobry?'], tone: 'ok' }],
+      note: 'Sprawdzaj od góry: pierwsze „nie” wskazuje przyczynę.' }] },
+    { plik: 'przestrzen', pytania: [29, 30, 31, 32, 81], svg: ['przeplyw', {
+      title: 'Czemu krótka nazwa nie działa?',
+      alt: 'System dokleja przestrzeń poda, a usługa jest w innej.',
+      steps: [{ code: 'pod w app', lines: ['pyta o', 'cache'], tone: 'net' }, { code: 'system', lines: ['dokleja app:', 'cache.app.svc…'], tone: 'host' }, { code: 'CoreDNS', lines: ['działa, ale', 'takiej nazwy brak'], tone: 'no' }, { code: 'pełna nazwa', lines: ['cache.data.svc…', 'znaleziona'], tone: 'ok' }],
+      note: 'Jedna działająca nazwa dowodzi, że serwer odpowiada.' }] },
+    { plik: 'transport', pytania: [33, 34, 35, 36], svg: ['przeplyw', {
+      title: 'Dlaczego pełna odpowiedź nie dociera?',
+      alt: 'Odpowiedź jest za duża na UDP, a TCP jest zablokowane.',
+      steps: [{ code: 'UDP', lines: ['pytanie', 'przechodzi'], tone: 'ok' }, { code: 'TC', lines: ['odpowiedź', 'obcięta'], tone: 'host' }, { code: 'TCP', lines: ['zapora', 'nie wpuszcza'], tone: 'no' }, { code: 'naprawa', lines: ['otwórz 53', 'dla TCP'], tone: 'ok' }],
+      note: 'Kolejne próby przez UDP dadzą ten sam wynik.' }] },
+    { plik: 'odbior', pytania: [37, 38, 39, 40, 90], svg: ['przeplyw', {
+      title: 'Adres jest dobry. Co dalej?',
+      alt: 'Trzy dowody po kolei: nazwa, połączenie i operacja.',
+      steps: [{ code: '1. nazwa', lines: ['oczekiwany', 'adres'], tone: 'ok' }, { code: '2. port', lines: ['odpowiedź RST:', 'tu szukaj'], tone: 'no' }, { code: '3. operacja', lines: ['sprawdź', 'po naprawie'], tone: 'host' }, { code: 'koniec', lines: ['wszystko działa', 'u zgłaszającego'], tone: 'ok' }],
+      note: 'RST nie świadczy o błędzie w DNS.' }] },
+    { plik: 'widoki', pytania: [25, 26, 27, 28, 92, 95, 96], svg: ['warstwy', {
+      title: 'Który wynik jest prawdziwy?',
+      alt: 'Dwie różne odpowiedzi mogą być jednocześnie poprawne.',
+      rows: [{ name: 'biuro', desc: 'resolver firmowy, widok wewnętrzny', tag: 'adres prywatny', tone: 'ok' }, { name: 'Internet', desc: 'resolver publiczny', tag: 'adres publiczny', tone: 'net' }, { name: 'dig +trace', desc: 'pomija resolver firmowy', tag: 'jak Internet', tone: 'host' }],
+      note: 'O tym, co jest poprawne, decyduje plan, a nie zgodność wyników.' }] },
+  ],
 };
