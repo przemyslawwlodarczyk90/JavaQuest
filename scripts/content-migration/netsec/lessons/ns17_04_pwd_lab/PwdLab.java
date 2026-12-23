@@ -86,7 +86,7 @@ public class PwdLab {
         algs.put("PBKDF2-SHA256 310 000 it.", Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8());
         algs.put("bcrypt koszt 10", new BCryptPasswordEncoder(10));
         algs.put("bcrypt koszt 12", new BCryptPasswordEncoder(12));
-        algs.put("scrypt N=2^14 r=8", SCryptPasswordEncoder.defaultsForSpringSecurity_v5_8());
+        algs.put("scrypt N=2^16 r=8", SCryptPasswordEncoder.defaultsForSpringSecurity_v5_8());
         algs.put("Argon2id m=16 MB t=2", argon);
         StringBuilder cost = new StringBuilder();
         for (var e : algs.entrySet()) {
