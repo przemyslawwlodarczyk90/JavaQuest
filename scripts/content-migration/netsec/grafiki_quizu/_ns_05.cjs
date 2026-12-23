@@ -366,4 +366,63 @@ module.exports = {
       rows: [{ name: 'db.atlas.internal', desc: 'publiczny urząd odmówi', tag: 'własny urząd', tone: 'host' }, { name: 'db.corp.atlas.example', desc: 'dowód przez rekord DNS', tag: 'publiczny', tone: 'ok' }],
       note: 'Nazwy z publicznych certyfikatów widać w rejestrach CT.' }] },
   ],
+  '07': [
+    { plik: 'proby', pytania: [1, 2, 3, 4, 5, 6, 67, 77, 78, 81, 82, 83, 84, 85, 86, 99], svg: ['warstwy', {
+      title: 'O co naprawdę pyta pod?',
+      alt: 'Nazwa z małą liczbą kropek jest najpierw sprawdzana z każdą końcówką.',
+      rows: [{ name: 'cache', desc: '4 końcówki i sama nazwa, nic nie pasuje', tag: '10 pytań', tone: 'no' }, { name: 'cache.data', desc: 'trafia druga końcówka', tag: '4 pytania', tone: 'ok' }, { name: 'api.github.example', desc: 'trafia dopiero sama nazwa', tag: '10 pytań', tone: 'host' }, { name: 'api.github.example.', desc: 'kropka: jedna próba', tag: '2 pytania', tone: 'ok' }],
+      note: 'Każda próba to dwa pytania: A i AAAA.' }] },
+    { plik: 'ndots', pytania: [63, 68, 69, 79, 87, 88, 89, 90], svg: ['warstwy', {
+      title: 'Czy nazwa jest już pełna?',
+      alt: 'Decyduje liczba kropek w porównaniu z ndots albo kropka na końcu.',
+      rows: [{ name: '2 kropki, ndots:5', desc: '2 < 5, najpierw końcówki', tag: '10 pytań', tone: 'no' }, { name: '4 kropki, ndots:5', desc: '4 < 5, też najpierw końcówki', tag: '10 pytań', tone: 'no' }, { name: '2 kropki, ndots:2', desc: 'wystarczy, od razu nazwa', tag: '2 pytania', tone: 'ok' }, { name: 'kropka na końcu', desc: 'zawsze pełna', tag: '2 pytania', tone: 'ok' }],
+      note: 'kafka.data.svc.cluster.local ma cztery kropki.' }] },
+    { plik: 'piec', pytania: [7, 8, 9, 73], svg: ['skala', {
+      title: 'Skąd równe 5 sekund?',
+      alt: 'Jedno z dwóch pytań ginie, a system czeka do końca limitu.',
+      parts: [{ label: 'kilka ms', sub: 'jest A, brak AAAA', tone: 'ok' }, { label: '5 s', sub: 'czekanie na zgubione', tone: 'no' }, { label: 'ponowienie', sub: 'odpowiedź w kilka ms', tone: 'ok' }],
+      marks: [{ part: 0, at: 0, label: 'A i AAAA razem', tone: 'net' }, { part: 2, at: 0, label: 'limit minął', tone: 'no' }],
+      note: 'Pomaga single-request-reopen albo pamięć DNS na węźle.' }] },
+    { plik: 'uslugi', pytania: [10, 11, 12, 46, 47, 48, 65, 91, 92], svg: ['warstwy', {
+      title: 'Co DNS mówi o usłudze?',
+      alt: 'Zwykła usługa ma jeden stały adres, a headless podaje adresy podów.',
+      rows: [{ name: 'cache.data', desc: 'zwykła usługa, adres stały', tag: '10.96.40.12', tone: 'ok' }, { name: 'kafka.data', desc: 'headless, gotowe pody', tag: '3 adresy', tone: 'net' }, { name: 'kafka-1.kafka.data', desc: 'jeden pod, po restarcie inny', tag: '10.244.2.17', tone: 'host' }, { name: 'brak gotowych', desc: 'headless bez podów', tag: 'brak adresu', tone: 'no' }],
+      note: 'Po błędzie klient powinien zapytać o nazwę ponownie.' }] },
+    { plik: 'polityka', pytania: [13, 14, 15, 43, 44, 45, 62, 70], svg: ['warstwy', {
+      title: 'Kogo pyta pod?',
+      alt: 'Pod z siecią węzła potrzebuje osobnej polityki, żeby znać nazwy klastra.',
+      rows: [{ name: 'ClusterFirst', desc: 'domyślna, zwykły pod', tag: 'DNS klastra', tone: 'ok' }, { name: '… + hostNetwork', desc: 'ta sama polityka, sieć węzła', tag: 'DNS węzła', tone: 'no' }, { name: '…WithHostNet', desc: 'sieć węzła, nazwy klastra', tag: 'DNS klastra', tone: 'ok' }, { name: 'Default', desc: 'wcale nie jest domyślna', tag: 'DNS węzła', tone: 'host' }],
+      note: 'Końcówki z węzła trafiają też na listę search w podzie.' }] },
+    { plik: 'petla', pytania: [19, 20, 21, 75], svg: ['przeplyw', {
+      title: 'Skąd pętla w CoreDNS?',
+      alt: 'Pytanie wraca do serwera, który je wysłał.',
+      steps: [{ code: 'pod', lines: ['pyta o nazwę', 'z Internetu'], tone: 'net' }, { code: 'CoreDNS', lines: ['czyta adres', 'z pliku węzła'], tone: 'host' }, { code: '127.0.0.53', lines: ['to adres lokalny:', 'znowu CoreDNS'], tone: 'no' }, { code: 'loop', lines: ['wykrywa powrót', 'i zatrzymuje'], tone: 'no' }],
+      note: 'Podaj w forward adres prawdziwego serwera.' }] },
+    { plik: 'docker', pytania: [22, 23, 24, 25, 26, 27, 61], svg: ['warstwy', {
+      title: 'Kiedy kontenery widzą się po nazwach?',
+      alt: 'Wbudowany DNS działa tylko w sieciach utworzonych przez użytkownika.',
+      rows: [{ name: 'sieć domyślna', desc: 'kopia ustawień komputera', tag: 'brak nazw', tone: 'no' }, { name: 'własna sieć', desc: '127.0.0.11 zna kontenery', tag: 'są nazwy', tone: 'ok' }, { name: 'Compose', desc: 'tworzy własną sieć sam', tag: 'są nazwy', tone: 'ok' }],
+      note: 'Po restarcie kontener może dostać nowy adres.' }] },
+    { plik: 'koszt', pytania: [28, 29, 30, 55, 56, 57, 71, 72, 80, 95, 96, 97, 98], svg: ['warstwy', {
+      title: 'Ile pytań na sekundę dostaje CoreDNS?',
+      alt: 'Najwięcej daje pamiętanie odpowiedzi po stronie klienta.',
+      rows: [{ name: 'ndots:5, bez pamięci', desc: '60 × 50 × 10', tag: '30 000/s', tone: 'no' }, { name: 'kropka, bez pamięci', desc: '60 × 50 × 2', tag: '6000/s', tone: 'host' }, { name: 'pamięć JVM 30 s', desc: '60 × 10 / 30', tag: '20/s', tone: 'ok' }],
+      note: '60 podów, każdy otwiera 50 połączeń na sekundę.' }] },
+    { plik: 'droga', pytania: [34, 35, 36, 37, 38, 39, 49, 50, 51, 76, 100], svg: ['przeplyw', {
+      title: 'Którędy idzie pytanie o db.atlas.internal?',
+      alt: 'Zapora musi przepuścić port 53, a CoreDNS musi znać właściwy serwer.',
+      steps: [{ code: 'pod', lines: ['pyta o', 'db.atlas.internal'], tone: 'net' }, { code: 'NetworkPolicy', lines: ['port 53', 'UDP i TCP'], tone: 'host' }, { code: 'CoreDNS', lines: ['reguła dla', 'atlas.internal'], tone: 'ok' }, { code: '10.1.0.53', lines: ['serwer firmowy', 'zna adres'], tone: 'ok' }],
+      note: 'Tysiące losowych nazw na tej drodze mogą oznaczać wyciek danych.' }] },
+    { plik: 'srv', pytania: [40, 41, 42, 64, 66, 93, 94], svg: ['skala', {
+      title: 'Z czego składa się nazwa SRV?',
+      alt: 'Bez nazwy portu nie da się zbudować rekordu SRV.',
+      parts: [{ label: '_broker', sub: 'nazwa portu', tone: 'host' }, { label: '_tcp', sub: 'protokół', tone: 'net' }, { label: 'kafka', sub: 'usługa', tone: 'ok' }, { label: 'data', sub: 'przestrzeń', tone: 'ok' }, { label: 'svc', sub: 'stałe', tone: 'brak' }, { label: 'cluster.local', sub: 'klaster', tone: 'brak' }],
+      marks: [{ part: 0, at: 0, label: 'pole name w usłudze', tone: 'host' }],
+      note: 'Odpowiedź 0 33 9092: priorytet, waga i port.' }] },
+    { plik: 'roznice', pytania: [16, 17, 18, 31, 32, 33, 52, 53, 54, 58, 59, 60, 74], svg: ['warstwy', {
+      title: 'Dobra nazwa, a klient zawodzi. Czemu?',
+      alt: 'Ta sama odpowiedź DNS może działać inaczej w różnych programach.',
+      rows: [{ name: 'Alpine, stary musl', desc: 'nie pyta ponownie przez TCP', tag: 'musl 1.2.4+', tone: 'host' }, { name: 'kropka w nazwie', desc: 'nie pasuje do certyfikatu', tag: 'ndots:2', tone: 'host' }, { name: 'adres IPv6', desc: 'jest w DNS, ale brak trasy', tag: 'napraw trasę', tone: 'no' }, { name: 'distroless', desc: 'nie ma dig ani powłoki', tag: 'kubectl debug', tone: 'net' }],
+      note: 'Mierz z tego samego poda, w którym działa aplikacja.' }] },
+  ],
 };
