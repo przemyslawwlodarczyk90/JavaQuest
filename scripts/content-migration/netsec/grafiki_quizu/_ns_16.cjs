@@ -223,4 +223,116 @@ module.exports = {
       rows: [{ name: 'restart', desc: 'lab zapomina klucz', tag: 'baza', tone: 'host' }, { name: 'konta', desc: 'lab ma jedno', tag: 'wiele', tone: 'host' }, { name: 'attestation', desc: 'lab pomija', tag: 'biblioteka', tone: 'host' }, { name: 'sprawdzenie podpisu', desc: 'lab robi naprawdę', tag: 'tak samo', tone: 'ok' }],
       note: 'Sesję twórz dopiero po wszystkich sprawdzeniach.' }] },
   ],
+  '03': [
+    { plik: 'aud', pytania: [1, 2, 3, 63, 72, 83], svg: ['warstwy', {
+      title: 'Prawdziwy, ale nie dla Was',
+      alt: 'Ten sam dostawca podpisał oba.',
+      rows: [{ name: 'aud: atlas-web', desc: 'wydany dla Atlasu', tag: 'wchodzi', tone: 'ok' }, { name: 'aud: other-app', desc: 'wydany dla gry w telefonie', tag: 'odmowa', tone: 'no' }],
+      note: 'Podpis mówi, kto wydał. aud mówi, dla kogo.' }] },
+    { plik: 'iss', pytania: [4, 5, 6, 70, 85], svg: ['warstwy', {
+      title: 'Kto to wystawił?',
+      alt: 'W konfiguracji: https://idp.atlas.example',
+      rows: [{ name: 'idp.atlas.example', desc: 'dokładnie ten', tag: 'ufamy', tone: 'ok' }, { name: 'idp.atlas.example.zly', desc: 'tylko początek się zgadza', tag: 'odmowa', tone: 'no' }, { name: 'idp.obcy.example', desc: 'podpisuje poprawnie', tag: 'odmowa', tone: 'no' }],
+      note: 'Dostawcę może postawić każdy.' }] },
+    { plik: 'trzy', pytania: [7, 8, 9, 10, 11, 12, 87], svg: ['przeplyw', {
+      title: 'Trzy liczby, trzy pytania',
+      alt: 'state, nonce, PKCE.',
+      steps: [{ code: 'state', lines: ['ten powrót', 'jest mój?'], tone: 'net' }, { code: 'PKCE', lines: ['ten kod', 'jest mój?'], tone: 'ok' }, { code: 'nonce', lines: ['ten token', 'jest mój?'], tone: 'host' }, { code: 'podpis', lines: ['i tak', 'sprawdź'], tone: 'no' }],
+      note: 'Każda pilnuje innego miejsca.' }] },
+    { plik: 'csrf', pytania: [74], svg: ['przeplyw', {
+      title: 'Powrót z logowania',
+      alt: 'Co sprawdzić po kolei?',
+      steps: [{ code: 'state', lines: ['zły?', 'koniec'], tone: 'no' }, { code: 'error', lines: ['jest?', 'pokaż powód'], tone: 'host' }, { code: 'code', lines: ['wymień', 'raz'], tone: 'net' }, { code: 'ID Token', lines: ['sprawdź', 'i dopiero sesja'], tone: 'ok' }],
+      note: 'access_denied to też poprawna odpowiedź.' }] },
+    { plik: 'pkce', pytania: [13, 14, 15, 67, 69], svg: ['przeplyw', {
+      title: 'Skrót na początku, sekret na końcu',
+      alt: 'Kod wyciekł. I co?',
+      steps: [{ code: 'start', lines: ['SHA-256(v)', 'do dostawcy'], tone: 'net' }, { code: 'powrót', lines: ['kod', 'w adresie'], tone: 'host' }, { code: 'złodziej', lines: ['ma kod,', 'nie ma v'], tone: 'no' }, { code: 'aplikacja', lines: ['kod i v', 'token'], tone: 'ok' }],
+      note: 'PKCE nie zastępuje sekretu backendu.' }] },
+    { plik: 'kod', pytania: [16, 17, 18], svg: ['przeplyw', {
+      title: 'Kod działa raz',
+      alt: 'Ten sam kod dwa razy.',
+      steps: [{ code: 'kod', lines: ['pierwszy raz', 'tokeny'], tone: 'ok' }, { code: 'serwer', lines: ['skreśla', 'kod'], tone: 'net' }, { code: 'kod', lines: ['drugi raz', 'odmowa'], tone: 'no' }, { code: 'tokeny', lines: ['z pierwszego', 'też anulowane'], tone: 'host' }],
+      note: 'Powtórka znaczy, że ktoś ma kopię.' }] },
+    { plik: 'redirect', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Dokąd wraca kod?',
+      alt: 'Adres podany dwa razy ma być ten sam.',
+      rows: [{ name: '/login/callback', desc: 'na początku i na końcu', tag: 'tokeny', tone: 'ok' }, { name: '/login/callback', desc: 'a na końcu /inny', tag: 'odmowa', tone: 'no' }, { name: 'https://zly.example', desc: 'nie ma go na liście', tag: 'odmowa', tone: 'no' }],
+      note: 'Porównanie dokładne, bez gwiazdek.' }] },
+    { plik: 'dwa', pytania: [22, 23, 24, 61, 62], svg: ['warstwy', {
+      title: 'Dwa tokeny',
+      alt: 'Który dokąd?',
+      rows: [{ name: 'ID Token', desc: 'kto się zalogował', tag: 'do aplikacji', tone: 'net' }, { name: 'access token', desc: 'co wolno zrobić', tag: 'do API', tone: 'ok' }, { name: 'ID Token w API', desc: 'pomyłka', tag: '401', tone: 'no' }],
+      note: 'Oba mogą być JWT, a znaczą co innego.' }] },
+    { plik: 'opaque', pytania: [25, 26, 27, 75], svg: ['warstwy', {
+      title: 'Token bez kropek',
+      alt: 'Jak go sprawdzić?',
+      rows: [{ name: 'eyJ….eyJ….Sg4', desc: 'JWT', tag: 'sprawdź podpis', tone: 'net' }, { name: 'k8Zq3VtX0p', desc: 'losowy napis', tag: 'zapytaj wydawcę', tone: 'ok' }],
+      note: 'Oba są poprawnym access tokenem.' }] },
+    { plik: 'dekoduj', pytania: [28, 29, 30, 68, 95], svg: ['przeplyw', {
+      title: 'Kto to napisał?',
+      alt: 'Token bez sprawdzenia podpisu.',
+      steps: [{ code: 'napastnik', lines: ['email:', 'szef@atlas'], tone: 'no' }, { code: 'Base64URL', lines: ['to zapis,', 'nie szyfr'], tone: 'host' }, { code: 'aplikacja', lines: ['czyta', 'i wierzy'], tone: 'no' }, { code: 'podpis', lines: ['nie pasuje,', 'odmowa'], tone: 'ok' }],
+      note: 'Najpierw podpis, potem cała reszta.' }] },
+    { plik: 'exp', pytania: [31, 32, 33, 82, 89, 90, 91, 92, 93, 94, 97, 98, 99, 100], svg: ['warstwy', {
+      title: 'Teraz jest 1000',
+      alt: 'Reguła: teraz < exp.',
+      rows: [{ name: 'exp 999', desc: '1000 < 999', tag: 'nie, 0 s', tone: 'no' }, { name: 'exp 1000', desc: '1000 < 1000', tag: 'nie, 0 s', tone: 'no' }, { name: 'exp 1001', desc: '1000 < 1001', tag: 'tak, 1 s', tone: 'ok' }, { name: 'exp 1100', desc: '1000 < 1100', tag: 'tak, 100 s', tone: 'ok' }],
+      note: 'Równo to już za późno.' }] },
+    { plik: 'konto', pytania: [34, 35, 36, 64, 71], svg: ['warstwy', {
+      title: 'Dwie Anny',
+      alt: 'Ten sam email, dwie firmy.',
+      rows: [{ name: 'firma A, sub 17', desc: 'anna@poczta.example', tag: 'konto 1', tone: 'ok' }, { name: 'firma B, sub 90', desc: 'anna@poczta.example', tag: 'konto 2', tone: 'net' }, { name: 'szukanie po emailu', desc: 'B wchodzi na konto A', tag: 'jedno konto', tone: 'no' }],
+      note: 'Kluczem jest para: iss i sub.' }] },
+    { plik: 'spa', pytania: [37, 38, 39, 76], svg: ['warstwy', {
+      title: 'Sekret w przeglądarce',
+      alt: 'Kto go widzi?',
+      rows: [{ name: 'client_secret w bundlu', desc: 'F12, zakładka Sources', tag: 'każdy', tone: 'no' }, { name: 'SPA z PKCE', desc: 'sekretu nie ma', tag: 'nikt', tone: 'ok' }, { name: 'sekret w backendzie', desc: 'nie opuszcza serwera', tag: 'nikt', tone: 'ok' }],
+      note: 'Minifikacja niczego nie ukrywa.' }] },
+    { plik: 'logout', pytania: [40, 41, 42, 65, 78], svg: ['warstwy', {
+      title: 'Kliknięto „Wyloguj”',
+      alt: 'Co się naprawdę skończyło?',
+      rows: [{ name: 'sesja Atlasu', desc: 'ciasteczko usunięte', tag: 'koniec', tone: 'ok' }, { name: 'sesja u dostawcy', desc: 'inne aplikacje działają', tag: 'trwa', tone: 'host' }, { name: 'access token', desc: 'do swojego exp', tag: 'trwa', tone: 'host' }, { name: 'refresh token', desc: 'aż ktoś go unieważni', tag: 'trwa', tone: 'no' }],
+      note: 'Ustal, co ma robić ten przycisk.' }] },
+    { plik: 'scope', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'reports.read',
+      alt: 'Firma A pyta o raporty.',
+      rows: [{ name: 'raport firmy A', desc: 'zakres i właściciel pasują', tag: '200', tone: 'ok' }, { name: 'raport firmy B', desc: 'pasuje tylko zakres', tag: '404', tone: 'no' }],
+      note: 'Czyj to raport, wie tylko aplikacja.' }] },
+    { plik: 'saml', pytania: [46, 47, 48, 66, 73], svg: ['warstwy', {
+      title: 'To samo dwoma językami',
+      alt: 'OIDC i SAML.',
+      rows: [{ name: 'kto wystawił', desc: 'iss', tag: 'Issuer', tone: 'net' }, { name: 'dla kogo', desc: 'aud', tag: 'Audience', tone: 'ok' }, { name: 'na które pytanie', desc: 'nonce i state', tag: 'InResponseTo', tone: 'host' }, { name: 'zapis', desc: 'JSON', tag: 'XML', tone: 'net' }],
+      note: 'Podpis nie zastępuje żadnego z tych pytań.' }] },
+    { plik: 'inresp', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Odpowiedź na cudze pytanie',
+      alt: 'InResponseTo w SAML.',
+      steps: [{ code: 'SP', lines: ['pyta:', 'numer 51'], tone: 'net' }, { code: 'odpowiedź', lines: ['na numer 51', 'przyjęta'], tone: 'ok' }, { code: 'SP', lines: ['skreśla', '51'], tone: 'net' }, { code: 'odpowiedź', lines: ['na numer 38', 'odmowa'], tone: 'no' }],
+      note: 'Gdy zaczyna IdP, numeru nie ma.' }] },
+    { plik: 'xsw', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Dwie kartki w kopercie',
+      alt: 'XML Signature Wrapping.',
+      rows: [{ name: 'asercja 1: Jan', desc: 'podpisana', tag: 'sprawdzona', tone: 'ok' }, { name: 'asercja 2: szef', desc: 'bez podpisu', tag: 'przeczytana', tone: 'no' }, { name: 'dobra biblioteka', desc: 'czyta tylko to, co sprawdziła', tag: 'Jan', tone: 'ok' }],
+      note: 'Podpis jest prawdziwy, tylko nie pod tym.' }] },
+    { plik: 'refresh', pytania: [55, 56, 57], svg: ['przeplyw', {
+      title: 'Skradziony refresh token',
+      alt: 'Rotacja go zdradza.',
+      steps: [{ code: 'Ty', lines: ['R1', 'dostajesz R2'], tone: 'ok' }, { code: 'złodziej', lines: ['R1', 'już zużyty'], tone: 'no' }, { code: 'serwer', lines: ['ktoś ma', 'kopię!'], tone: 'host' }, { code: 'R1, R2…', lines: ['wszystkie', 'unieważnione'], tone: 'ok' }],
+      note: 'Bez rotacji nikt by nie zauważył.' }] },
+    { plik: 'role', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Zalogowany to nie administrator',
+      alt: 'Kto o czym decyduje?',
+      steps: [{ code: 'dostawca', lines: ['to jest', 'Jan'], tone: 'net' }, { code: 'Atlas', lines: ['Jan nie ma', 'roli admin'], tone: 'host' }, { code: 'Jan', lines: ['DELETE', 'wprost do API'], tone: 'no' }, { code: 'Atlas', lines: ['403', 'odmowa'], tone: 'ok' }],
+      note: 'Brak przycisku niczego nie zabezpiecza.' }] },
+    { plik: 'log', pytania: [77, 79, 80], svg: ['warstwy', {
+      title: 'Co wpisać do logu?',
+      alt: 'Logowanie się nie udało.',
+      rows: [{ name: 'zły aud, id 8f21', desc: 'wiadomo, czego szukać', tag: 'tak', tone: 'ok' }, { name: 'cały token', desc: 'da się nim zalogować', tag: 'nigdy', tone: 'no' }, { name: 'client_secret', desc: 'trzeba by go wymienić', tag: 'nigdy', tone: 'no' }],
+      note: 'Przy kilku odbiorcach zapisz też azp.' }] },
+    { plik: 'kolejnosc', pytania: [81, 84, 86, 88, 96], svg: ['przeplyw', {
+      title: 'Pięć pytań po kolei',
+      alt: 'Pierwsze „nie” kończy.',
+      steps: [{ code: 'podpis', lines: ['kto', 'to napisał'], tone: 'ok' }, { code: 'iss, aud', lines: ['od kogo', 'i dla kogo'], tone: 'ok' }, { code: 'nonce', lines: ['na moje', 'pytanie?'], tone: 'ok' }, { code: 'exp', lines: ['czy jeszcze', 'ważny?'], tone: 'ok' }],
+      note: '100 sekund zapasu nie naprawi złego aud.' }] },
+  ],
 };
