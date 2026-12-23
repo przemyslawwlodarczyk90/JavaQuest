@@ -1087,4 +1087,101 @@ module.exports = {
       rows: [{ name: 'brak wpisu', desc: 'zatrzymane wcześniej', tag: 'DNS, zapora', tone: 'no' }, { name: 'wpis: odrzucone', desc: 'reguła WAF', tag: 'popraw regułę', tone: 'host' }, { name: 'wpis: przyjęte', desc: 'szukaj w aplikacji', tag: 'logi', tone: 'ok' }],
       note: 'Jedno pytanie dzieli sprawę na pół.' }] },
   ],
+  '10': [
+    { plik: 'etapy', pytania: [61, 73, 80, 97, 98], svg: ['warstwy', {
+      title: 'Sześć awarii, co widzi Java?',
+      alt: 'Etapy maratonu.',
+      rows: [{ name: '1. zły adres', desc: 'Connection refused', tag: 'od razu', tone: 'host' }, { name: '2. zła trasa', desc: 'Connect timed out', tag: 'cisza', tone: 'no' }, { name: '3. zapora', desc: 'Connect timed out', tag: 'cisza', tone: 'no' }, { name: '4. brak pośredniego', desc: 'SSLHandshake, PKIX', tag: 'od razu', tone: 'host' }, { name: '5. MTU', desc: 'Read timed out', tag: 'duże wiszą', tone: 'no' }, { name: '6. martwy DNS', desc: 'działa, ale późno', tag: 'plus 2 s', tone: 'net' }],
+      note: 'Etapy 2 i 3 wyglądają tak samo.' }] },
+    { plik: 'strona', pytania: [21, 62, 76, 82, 95, 96], svg: ['warstwy', {
+      title: 'Gdzie leży dowód?',
+      alt: 'Które polecenie i na którym komputerze.',
+      rows: [{ name: 'serwer: 1, 2, 3', desc: 'ss, ip route get, tcpdump', tag: 'połowa', tone: 'ok' }, { name: 'klient: 4, 6', desc: 's_client, dig', tag: 'dwa', tone: 'net' }, { name: 'droga: 5', desc: 'ping -M do, licznik ICMP', tag: 'jeden', tone: 'host' }],
+      note: 'Patrząc tylko od klienta, nie rozwiążesz połowy.' }] },
+    { plik: 'adres', pytania: [1, 2, 3, 81], svg: ['warstwy', {
+      title: 'Kto dostanie się do usługi?',
+      alt: 'Pod o adresie 10.2.2.2.',
+      rows: [{ name: 'słucha na 127.0.0.1', desc: 'z tego samego poda', tag: 'działa', tone: 'ok' }, { name: 'słucha na 127.0.0.1', desc: 'z innego poda', tag: 'refused', tone: 'no' }, { name: 'słucha na 0.0.0.0', desc: 'z innego poda', tag: 'działa', tone: 'ok' }],
+      note: 'System odmawia, bo pod tym adresem nikogo nie ma.' }] },
+    { plik: 'powrot', pytania: [4, 5, 6, 19, 20, 63, 64, 83, 84], svg: ['przeplyw', {
+      title: 'Dokąd poszła odpowiedź?',
+      alt: 'Etap 2.',
+      steps: [{ code: 'klient', lines: ['SYN', '10.1.1.2'], tone: 'net' }, { code: 'serwer', lines: ['dostał,', 'odpowiada'], tone: 'ok' }, { code: '10.2.2.254', lines: ['kto to?', 'cisza'], tone: 'no' }, { code: 'klient', lines: ['czeka 4 s', 'timeout'], tone: 'no' }],
+      note: 'Naprawa: brama 10.2.2.1.' }] },
+    { plik: 'dwa', pytania: [7, 8, 65, 75, 85, 86], svg: ['przeplyw', {
+      title: 'Dowód na zaporę',
+      alt: 'Etap 3.',
+      steps: [{ code: 'SYN', lines: ['dochodzi', 'do serwera'], tone: 'ok' }, { code: 'SYN znowu', lines: ['ten sam', 'numer'], tone: 'host' }, { code: 'odpowiedź', lines: ['nie ma', 'SYN-ACK'], tone: 'no' }, { code: 'licznik', lines: ['reguła drop', 'rośnie'], tone: 'no' }],
+      note: 'Dopiero wszystko razem wskazuje regułę.' }] },
+    { plik: 'lancuch', pytania: [10, 11, 12, 25, 26, 27, 66, 67, 87, 88], svg: ['warstwy', {
+      title: 'Co wysyła serwer?',
+      alt: 'Klient ufa tylko urzędowi głównemu.',
+      rows: [{ name: 'sam liść', desc: 'brakuje ogniwa', tag: 'kod 21', tone: 'no' }, { name: 'liść i pośredni', desc: 'droga jest cała', tag: 'kod 0', tone: 'ok' }, { name: 'curl -k', desc: 'nikt nie sprawdza', tag: 'ukryty błąd', tone: 'no' }],
+      note: 'fullchain.pem zawiera oba.' }] },
+    { plik: 'dziura', pytania: [13, 22, 68, 71, 77, 91, 92], svg: ['przeplyw', {
+      title: 'Czarna dziura MTU',
+      alt: 'Etap 5.',
+      steps: [{ code: 'serwer', lines: ['pakiet', '1500 B'], tone: 'net' }, { code: 'router', lines: ['łącze 1400,', 'wyrzuca'], tone: 'no' }, { code: 'ICMP', lines: ['„za duży”', 'też wyrzucone'], tone: 'no' }, { code: 'serwer', lines: ['nie wie,', 'wysyła znowu'], tone: 'host' }],
+      note: 'Mała odpowiedź mieści się i przechodzi.' }] },
+    { plik: 'rozmiar', pytania: [14, 23, 69, 70, 72, 89, 90], svg: ['warstwy', {
+      title: 'Skąd 1372 i 1360?',
+      alt: 'Łącze o MTU 1400.',
+      rows: [{ name: 'ping 1372', desc: '1372 + 8 + 20 = 1400', tag: 'przechodzi', tone: 'ok' }, { name: 'ping 1400', desc: '1400 + 8 + 20 = 1428', tag: 'ginie', tone: 'no' }, { name: 'MSS', desc: '1400 − 20 − 20', tag: '1360', tone: 'host' }],
+      note: 'ping dolicza ICMP i IP, a MSS odejmuje IP i TCP.' }] },
+    { plik: 'mss', pytania: [15, 24], svg: ['warstwy', {
+      title: 'Jak naprawić drogę?',
+      alt: 'Dwa sposoby, najlepiej oba.',
+      rows: [{ name: 'MSS clamping', desc: 'router poprawia SYN', tag: '1360', tone: 'ok' }, { name: 'ICMP typ 3 kod 4', desc: 'serwer sam zmniejszy', tag: 'przepuść', tone: 'ok' }, { name: 'restart aplikacji', desc: 'te same pakiety', tag: 'bez zmian', tone: 'no' }],
+      note: 'MSS działa tylko dla TCP.' }] },
+    { plik: 'dns', pytania: [16, 17, 18, 58, 59, 60, 74, 93, 94], svg: ['warstwy', {
+      title: 'Ile trwa pytanie o nazwę?',
+      alt: 'Dwa serwery DNS na liście.',
+      rows: [{ name: 'oba żyją', desc: 'pierwszy odpowiada', tag: 'ok. 1 ms', tone: 'ok' }, { name: 'pierwszy martwy', desc: 'timeout:2, potem drugi', tag: '2 s', tone: 'host' }, { name: 'oba martwe', desc: '2 s × 2 serwery', tag: '4 s', tone: 'no' }, { name: 'oba, domyślnie', desc: '5 s × 2 serwery × 2', tag: '20 s', tone: 'no' }],
+      note: 'Równe sekundy w opóźnieniach to znak DNS.' }] },
+    { plik: 'trwale', pytania: [9, 40, 41, 42], svg: ['warstwy', {
+      title: 'Dlaczego problem wrócił?',
+      alt: 'Po restarcie serwera.',
+      rows: [{ name: 'nft add rule', desc: 'tylko pamięć', tag: 'znika', tone: 'no' }, { name: '/etc/nftables.conf', desc: 'zapora', tag: 'zostaje', tone: 'ok' }, { name: 'ip route replace', desc: 'tylko pamięć', tag: 'znika', tone: 'no' }, { name: 'netplan', desc: 'adresy i trasy', tag: 'zostaje', tone: 'ok' }],
+      note: 'Czego nie ma w pliku, tego nie będzie.' }] },
+    { plik: 'zapora', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Naprawa czy otwarcie drzwi?',
+      alt: 'Przeszkadzała jedna reguła.',
+      rows: [{ name: 'wyjątek dla sieci', desc: 'jeden adres i port', tag: 'działa', tone: 'ok' }, { name: 'zapora wyłączona', desc: 'wszystko otwarte', tag: 'też działa', tone: 'no' }],
+      note: 'Test wyjdzie tak samo, bezpieczeństwo nie.' }] },
+    { plik: 'icmp', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Które ICMP wpuścić?',
+      alt: 'Z Internetu.',
+      rows: [{ name: 'typ 3 kod 4', desc: '„pakiet za duży”', tag: 'wpuść', tone: 'ok' }, { name: 'echo', desc: 'ping', tag: 'z limitem', tone: 'host' }, { name: 'redirect', desc: 'zmiana trasy', tag: 'odrzuć', tone: 'no' }, { name: 'wszystko', desc: 'bez wyboru', tag: 'za dużo', tone: 'no' }],
+      note: 'IPv6 potrzebuje jeszcze szukania sąsiadów.' }] },
+    { plik: 'publiczny', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Kto zna nazwy firmowe?',
+      alt: 'db.corp.example',
+      rows: [{ name: 'DNS firmowy', desc: 'zna', tag: '10.0.8.21', tone: 'ok' }, { name: '8.8.8.8', desc: 'nie zna', tag: 'NXDOMAIN', tone: 'no' }, { name: 'oba na liście', desc: 'zależy, kto odpowie', tag: 'losowo', tone: 'no' }],
+      note: 'Zapasowy też musi być firmowy.' }] },
+    { plik: 'raport', pytania: [37, 38, 39, 43, 44, 45, 78, 79, 99, 100], svg: ['przeplyw', {
+      title: 'Jeden etap w raporcie',
+      alt: 'Etap 1.',
+      steps: [{ code: 'objaw', lines: ['curl: refused', 'po 0 ms'], tone: 'no' }, { code: 'dowód', lines: ['ss: słucha na', '127.0.0.1'], tone: 'host' }, { code: 'naprawa', lines: ['server.address', '0.0.0.0'], tone: 'net' }, { code: 'ten sam curl', lines: ['kod', '200'], tone: 'ok' }],
+      note: 'Początek i koniec to to samo polecenie.' }] },
+    { plik: 'vxlan', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Dlaczego tylko między węzłami?',
+      alt: 'VXLAN dokłada 50 bajtów.',
+      rows: [{ name: 'ten sam węzeł', desc: '1500, bez tunelu', tag: 'działa', tone: 'ok' }, { name: 'inny węzeł', desc: '1500 + 50 = 1550', tag: 'ginie', tone: 'no' }, { name: 'inny, MTU 1450', desc: '1450 + 50 = 1500', tag: 'działa', tone: 'ok' }],
+      note: 'Testuj między różnymi węzłami.' }] },
+    { plik: 'vpn', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Połowa drogi przez VPN',
+      alt: 'Brakuje trasy w oddziale.',
+      steps: [{ code: 'centrala', lines: ['przez tunel', 'do oddziału'], tone: 'ok' }, { code: 'oddział', lines: ['odebrał,', 'odpowiada'], tone: 'ok' }, { code: 'trasa?', lines: ['nie ma: idzie', 'do Internetu'], tone: 'no' }, { code: 'centrala', lines: ['czeka', 'timeout'], tone: 'no' }],
+      note: 'Sprawdź ip route get po obu stronach.' }] },
+    { plik: 'ca', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Nowy wystawca certyfikatu',
+      alt: 'Kto się połączy?',
+      rows: [{ name: 'ma nowe CA', desc: 'serwer wysyła całość', tag: 'działa', tone: 'ok' }, { name: 'nie ma nowego CA', desc: 'serwer wysyła całość', tag: 'PKIX', tone: 'no' }, { name: 'ma nowe CA', desc: 'serwer wysyła sam liść', tag: 'PKIX', tone: 'no' }],
+      note: 'Najpierw dodaj CA klientom, potem zmień certyfikat.' }] },
+    { plik: 'strefa', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Co zmieniła aktualizacja?',
+      alt: 'firewall-cmd --list-all',
+      rows: [{ name: 'przed', desc: 'porty: 22, 8080', tag: 'działa', tone: 'ok' }, { name: 'po', desc: 'porty: 22', tag: '8080 zamknięty', tone: 'no' }, { name: 'naprawa', desc: '--permanent, --reload', tag: 'działa', tone: 'ok' }],
+      note: 'Aplikacji nikt nie ruszał.' }] },
+  ],
 };
