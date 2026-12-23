@@ -621,4 +621,101 @@ module.exports = {
       rows: [{ name: 'GEO, 35 786 km', desc: 'samo światło', tag: '239 ms', tone: 'no' }, { name: 'LEO, 550 km', desc: 'samo światło', tag: '4 ms', tone: 'ok' }],
       note: 'Lepszy kodek nie skróci drogi.' }] },
   ],
+  '07': [
+    { plik: 'kabel', pytania: [1, 2, 3, 66, 81, 82], svg: ['warstwy', {
+      title: 'Co widać na kablu?',
+      alt: 'To samo żądanie.',
+      rows: [{ name: 'bez tunelu', desc: 'login, hasło, rachunek', tag: 'wszystko', tone: 'no' }, { name: 'GRE', desc: 'zapakowane, nie ukryte', tag: 'wszystko', tone: 'no' }, { name: 'WireGuard', desc: 'UDP między końcami', tag: 'nic', tone: 'ok' }],
+      note: 'Base64 to zapis, a nie szyfr.' }] },
+    { plik: 'mtu', pytania: [4, 5, 6, 7, 8, 9, 80], svg: ['przeplyw', {
+      title: 'Małe działa, duże wisi',
+      alt: 'Tunel zabiera 80 bajtów.',
+      steps: [{ code: 'pytanie', lines: ['małe,', 'przechodzi'], tone: 'ok' }, { code: 'odpowiedź', lines: ['1500,', 'nie mieści się'], tone: 'no' }, { code: 'komunikat ICMP', lines: ['firewall', 'go wycina'], tone: 'no' }, { code: 'MSS 1380', lines: ['obie strony', 'wiedzą'], tone: 'ok' }],
+      note: 'Strona ucina się zawsze w tym samym miejscu.' }] },
+    { plik: 'petla', pytania: [10, 11, 12, 79, 95], svg: ['przeplyw', {
+      title: 'Tunel, który wysyła sam siebie',
+      alt: 'Full tunnel bez wyjątku.',
+      steps: [{ code: 'pakiet', lines: ['wchodzi', 'do wg0'], tone: 'net' }, { code: 'zaszyfrowany', lines: ['do centrali', 'przez wg0?'], tone: 'no' }, { code: 'znowu', lines: ['do', 'wg0'], tone: 'no' }, { code: 'trasa /32', lines: ['zwykłym', 'łączem'], tone: 'ok' }],
+      note: 'Bardziej szczegółowa trasa wygrywa.' }] },
+    { plik: 'allowed', pytania: [13, 14, 15, 74, 75, 93, 94], svg: ['warstwy', {
+      title: 'Klucz się zgadza, a adres?',
+      alt: 'AllowedIPs.',
+      rows: [{ name: '10.99.0.2', desc: 'jest na liście', tag: 'przyjęty', tone: 'ok' }, { name: '10.99.0.50', desc: 'nie ma na liście', tag: 'odrzucony', tone: 'no' }, { name: 'lista 0.0.0.0/0', desc: 'może udawać każdego', tag: 'wszystko', tone: 'no' }],
+      note: 'Przy wysyłaniu ta sama lista to trasy.' }] },
+    { plik: 'natt', pytania: [16, 17, 18, 55, 56, 57, 62, 63, 64], svg: ['warstwy', {
+      title: 'Co przejdzie przez NAT?',
+      alt: 'NAT zmienia adresy i szuka portów.',
+      rows: [{ name: 'AH', desc: 'podpisuje także adresy', tag: 'nie', tone: 'no' }, { name: 'samo ESP', desc: 'nie ma portów', tag: 'raczej nie', tone: 'host' }, { name: 'ESP w UDP 4500', desc: 'ma port', tag: 'tak', tone: 'ok' }],
+      note: 'Uzgadnianie na UDP 500 udaje się mimo to.' }] },
+    { plik: 'krypto', pytania: [19, 20, 21, 22, 23, 24, 97, 98], svg: ['warstwy', {
+      title: 'Co zostawić w propozycjach?',
+      alt: 'IPsec.',
+      rows: [{ name: '3DES, grupa 2', desc: 'za słabe', tag: 'usuń', tone: 'no' }, { name: 'IKEv1 aggressive', desc: 'wysyła skrót hasła', tag: 'usuń', tone: 'no' }, { name: 'IKEv2, AES-GCM, PFS', desc: 'nowy klucz dla sesji', tag: 'zostaw', tone: 'ok' }],
+      note: 'Jedna stara pozycja może kiedyś wygrać.' }] },
+    { plik: 'dns', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Kto odpowie na nazwę firmową?',
+      alt: 'Laptop w domu, split tunnel.',
+      rows: [{ name: 'publiczny serwer', desc: 'poznaje nazwy z firmy', tag: 'wyciek', tone: 'no' }, { name: 'split DNS', desc: 'firmowe nazwy przez VPN', tag: 'w firmie', tone: 'ok' }],
+      note: 'Sama nazwa też dużo mówi.' }] },
+    { plik: 'split', pytania: [28, 29, 30, 77, 78, 96], svg: ['warstwy', {
+      title: 'Laptop w dwóch sieciach',
+      alt: 'Dokąd idzie ruch?',
+      rows: [{ name: 'split', desc: 'internet prosto', tag: 'bez wglądu', tone: 'host' }, { name: 'full', desc: 'wszystko przez firmę', tag: 'wolniej', tone: 'host' }, { name: 'split z ochroną', desc: 'EDR i mały dostęp', tag: 'rozsądnie', tone: 'ok' }],
+      note: 'Tunel jest szyfrowany w obu trybach.' }] },
+    { plik: 'brama', pytania: [31, 32, 33, 49, 50, 51, 99], svg: ['warstwy', {
+      title: 'Brama VPN w internecie',
+      alt: 'Co ją otwiera?',
+      rows: [{ name: 'dziura bez łatki', desc: 'omija logowanie', tag: 'łatka w dniach', tone: 'no' }, { name: 'samo hasło', desc: 'hasła wyciekają', tag: 'drugi składnik', tone: 'no' }, { name: 'klucz sprzętowy', desc: 'nie działa na podróbce', tag: 'chroni', tone: 'ok' }],
+      note: 'Panel zarządzania schowaj przed internetem.' }] },
+    { plik: 'klucze', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Jeden klucz na 20 laptopów',
+      alt: 'Zginął jeden.',
+      rows: [{ name: 'wspólny klucz', desc: 'wymiana na wszystkich', tag: '20', tone: 'no' }, { name: 'klucz na laptop', desc: 'skreślasz jeden', tag: '1', tone: 'ok' }],
+      note: 'Przy wspólnym nie wiesz też, który to był.' }] },
+    { plik: 'cisza', pytania: [37, 38, 39, 58, 59, 60], svg: ['przeplyw', {
+      title: 'Tunel za NAT-em operatora',
+      alt: 'Kilka minut ciszy.',
+      steps: [{ code: 'oddział', lines: ['długo', 'milczy'], tone: 'host' }, { code: 'operator', lines: ['usuwa', 'wpis'], tone: 'no' }, { code: 'centrala', lines: ['nie może', 'się odezwać'], tone: 'no' }, { code: 'co 25 s', lines: ['mały', 'pakiet'], tone: 'ok' }],
+      note: 'Interfejs jest „up” nawet bez drugiej strony.' }] },
+    { plik: 'adresy', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Ten sam numer po obu stronach',
+      alt: 'Gdzie jest 192.168.1.5?',
+      rows: [{ name: 'w domu', desc: 'własna sieć jest bliżej', tag: 'tu trafi', tone: 'host' }, { name: 'w firmie', desc: 'pytanie nie wejdzie do tunelu', tag: 'nie trafi', tone: 'no' }, { name: 'osobne numery', desc: 'nie ma wątpliwości', tag: 'działa', tone: 'ok' }],
+      note: 'Gdy nie da się zmienić: NAT na granicy.' }] },
+    { plik: 'koperty', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Koperta w kopercie',
+      alt: 'Ile zostaje dla poda?',
+      rows: [{ name: 'łącze', desc: 'cały pakiet', tag: '1500', tone: 'net' }, { name: 'po WireGuard', desc: 'minus 80', tag: '1420', tone: 'net' }, { name: 'po VXLAN', desc: 'minus 50', tag: '1370', tone: 'ok' }],
+      note: 'Każdy zespół liczy tylko swoją kopertę.' }] },
+    { plik: 'zapas', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Padła brama w centrali',
+      alt: 'Co z oddziałem?',
+      rows: [{ name: 'jeden tunel', desc: 'nie ma drugiej drogi', tag: 'odcięty', tone: 'no' }, { name: 'dwa tunele i BGP', desc: 'drugi przejmuje sam', tag: 'działa', tone: 'ok' }],
+      note: 'Zapas włączany ręcznie czeka na człowieka.' }] },
+    { plik: 'dostep', pytania: [52, 53, 54, 100], svg: ['warstwy', {
+      title: 'Zalogowany programista',
+      alt: 'Dokąd wolno?',
+      rows: [{ name: 'cała sieć', desc: 'także produkcja', tag: 'za dużo', tone: 'no' }, { name: 'podsieci testowe', desc: 'tyle, ile trzeba', tag: 'dobrze', tone: 'ok' }],
+      note: 'Kto przejmie laptop, dostanie to samo.' }] },
+    { plik: 'handshake', pytania: [61, 67, 68, 76, 83, 84], svg: ['przeplyw', {
+      title: 'WireGuard: jedna runda',
+      alt: 'UDP 51820.',
+      steps: [{ code: '148 B', lines: ['„to ja”', 'z oddziału'], tone: 'net' }, { code: '92 B', lines: ['„zgoda”', 'z centrali'], tone: 'net' }, { code: 'dane', lines: ['od razu', 'szyfrowane'], tone: 'ok' }, { code: 'co 2 min', lines: ['nowe', 'klucze'], tone: 'ok' }],
+      note: 'Same 148 bez 92: druga strona milczy.' }] },
+    { plik: 'rozmiary', pytania: [69, 72, 85, 86, 87, 88], svg: ['warstwy', {
+      title: 'Ping 100 bajtów w tunelu',
+      alt: 'Co się dokłada?',
+      rows: [{ name: 'ping z nagłówkami', desc: '100 + 8 + 20', tag: '128 B', tone: 'net' }, { name: 'WireGuard', desc: '16 + 16', tag: '160 B', tone: 'net' }, { name: 'na kablu', desc: 'UDP 8, IP 20', tag: '188 B', tone: 'ok' }],
+      note: 'Krótsze pakiety są dopełniane do 16.' }] },
+    { plik: 'liczby', pytania: [70, 71, 89, 90], svg: ['warstwy', {
+      title: 'Skąd te liczby?',
+      alt: 'Łącze 1500.',
+      rows: [{ name: 'MTU wg0', desc: '1500 − 80', tag: '1420', tone: 'ok' }, { name: 'największy ping', desc: '1420 − 28', tag: '1392', tone: 'net' }, { name: 'największy MSS', desc: '1420 − 40', tag: '1380', tone: 'net' }],
+      note: '80, bo koperta może być z IPv6.' }] },
+    { plik: 'esp', pytania: [65, 73, 91, 92], svg: ['warstwy', {
+      title: 'Pakiet 1400 bajtów w ESP',
+      alt: 'Tryb tunelowy.',
+      rows: [{ name: 'nowy nagłówek IP', desc: 'koperta', tag: '20', tone: 'net' }, { name: 'SPI, numer, IV', desc: '8 + 8', tag: '16', tone: 'net' }, { name: 'wyrównanie i podpis', desc: '4 + 16', tag: '20', tone: 'net' }, { name: 'razem', desc: 'z NAT-T jeszcze 8', tag: '1456 B', tone: 'ok' }],
+      note: 'Stary pakiet jest w środku w całości.' }] },
+  ],
 };
