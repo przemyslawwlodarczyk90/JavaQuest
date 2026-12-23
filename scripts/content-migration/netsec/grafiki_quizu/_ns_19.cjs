@@ -300,4 +300,106 @@ module.exports = {
       rows: [{ name: 'większy dysk', desc: 'root usunie', tag: 'nic', tone: 'no' }, { name: 'rotacja', desc: 'root usunie', tag: 'nic', tone: 'no' }, { name: 'SIEM', desc: 'poza serwerem', tag: 'wszystko', tone: 'ok' }],
       note: 'Wysyłaj od razu, a nie raz dziennie.' }] },
   ],
+  '04': [
+    { plik: 'rce', pytania: [1, 2, 3, 71, 85, 100], svg: ['przeplyw', {
+      title: 'Co się dzieje przy /debug?cmd=id?',
+      alt: 'Bez ochrony.',
+      steps: [{ code: 'java', lines: ['dostaje', 'żądanie'], tone: 'net' }, { code: 'jspawnhelper', lines: ['pomocnik', 'Javy'], tone: 'net' }, { code: '/bin/sh', lines: ['tego nie', 'powinno być'], tone: 'no' }, { code: 'id', lines: ['wynik wraca', 'do obcego'], tone: 'no' }],
+      note: 'Najłatwiej przerwać to w drugim kroku.' }] },
+    { plik: 'kroki', pytania: [4, 7, 10, 13, 67, 68, 81, 82, 98], svg: ['warstwy', {
+      title: 'Kto zauważył?',
+      alt: 'Pięć kroków ataku.',
+      rows: [{ name: 'id; uname', desc: 'tylko własna reguła', tag: 'gotowe: nie', tone: 'no' }, { name: 'cat /etc/shadow', desc: 'własna i gotowa', tag: 'gotowe: tak', tone: 'ok' }, { name: 'wget', desc: 'tylko własna reguła', tag: 'gotowe: nie', tone: 'no' }, { name: 'program w /tmp', desc: 'własna i gotowa', tag: 'gotowe: tak', tone: 'ok' }, { name: 'zapis w /etc', desc: 'tylko własna reguła', tag: 'gotowe: nie', tone: 'no' }],
+      note: 'Gotowe reguły nie znają Twojej aplikacji.' }] },
+    { plik: 'obrona', pytania: [6, 9, 12, 15, 48], svg: ['warstwy', {
+      title: 'Co zatrzyma który krok?',
+      alt: 'Ustawienia poda.',
+      rows: [{ name: 'nie-root', desc: 'odczyt /etc/shadow', tag: 'odmowa', tone: 'ok' }, { name: 'NetworkPolicy', desc: 'wget do obcego adresu', tag: 'bez odpowiedzi', tone: 'ok' }, { name: 'system read-only', desc: 'zapis w /etc i program w /tmp', tag: 'odmowa', tone: 'ok' }, { name: 'bez tokenu', desc: 'wejście do API klastra', tag: 'nie ma czym', tone: 'ok' }],
+      note: 'Każde to jedna linia, a razem zatrzymają prawie wszystko.' }] },
+    { plik: 'kto', pytania: [5, 8, 11, 14, 16, 17, 18, 76], svg: ['warstwy', {
+      title: 'Włamywacz czy administrator?',
+      alt: 'Powłoka w kontenerze.',
+      rows: [{ name: 'rodzic to java', desc: 'bez terminala', tag: 'włamanie', tone: 'no' }, { name: 'docker exec -t', desc: 'jest terminal', tag: 'zapytaj', tone: 'host' }, { name: 'audyt API', desc: 'podaje, kto wszedł', tag: 'nazwisko', tone: 'ok' }],
+      note: 'Sam alarm nie powie, kto pisał.' }] },
+    { plik: 'pname', pytania: [19, 20, 21, 72, 73, 83], svg: ['warstwy', {
+      title: 'Kto jest rodzicem sh?',
+      alt: 'Dwa pola Falco.',
+      rows: [{ name: 'proc.pname', desc: 'HTTP-Dispatcher, nazwa wątku', tag: 'myli', tone: 'no' }, { name: 'proc.pexepath', desc: '/opt/java/openjdk/bin/java', tag: 'pewne', tone: 'ok' }],
+      note: 'Reguła z pname = java nigdy nie zadziała.' }] },
+    { plik: 'start', pytania: [22, 23, 24, 89], svg: ['przeplyw', {
+      title: 'Kto przyszedł pierwszy?',
+      alt: 'Falco i Java.',
+      steps: [{ code: 'java', lines: ['rusza', 'pierwsza'], tone: 'host' }, { code: 'Falco', lines: ['rusza', 'za późno'], tone: 'host' }, { code: 'sh', lines: ['rodzic:', '<NA>'], tone: 'no' }, { code: 'na odwrót', lines: ['najpierw', 'Falco'], tone: 'ok' }],
+      note: 'DaemonSet ma stać na węźle przed aplikacją.' }] },
+    { plik: 'zakres', pytania: [25, 26, 27, 75, 91], svg: ['warstwy', {
+      title: 'Kogo zabije ta polityka?',
+      alt: 'Sigkill przy /etc/shadow.',
+      rows: [{ name: 'bez selektora', desc: 'każdy kontener na węźle', tag: 'wszystkich', tone: 'no' }, { name: 'numer mnt ns', desc: 'zmienia się z każdym podem', tag: 'do labu', tone: 'host' }, { name: 'podSelector', desc: 'app=orders', tag: 'tylko tę', tone: 'ok' }],
+      note: 'Zawsze zacznij od samego patrzenia.' }] },
+    { plik: 'match', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Skąd Tetragon wie, co to za program?',
+      alt: 'Dwa sposoby.',
+      rows: [{ name: 'matchBinaries', desc: 'z tego, co sam zapamiętał', tag: 'bywa puste', tone: 'no' }, { name: 'linux_binprm', desc: 'z pliku, który właśnie startuje', tag: 'zawsze jest', tone: 'ok' }],
+      note: 'flags unknown: nie widział początku procesu.' }] },
+    { plik: 'blok', pytania: [31, 32, 33, 64, 69, 70, 86], svg: ['przeplyw', {
+      title: 'Co zobaczy użytkownik?',
+      alt: 'Z polityką Tetragona.',
+      steps: [{ code: '/debug', lines: ['Java woła', 'pomocnika'], tone: 'host' }, { code: 'Sigkill', lines: ['pomocnik', 'zabity'], tone: 'no' }, { code: '500', lines: ['to żądanie', 'nieudane'], tone: 'host' }, { code: '/hello', lines: ['dalej', '200'], tone: 'ok' }],
+      note: '137 = 128 + 9, czyli zabity sygnałem 9.' }] },
+    { plik: 'szum', pytania: [34, 35, 36, 66, 84, 90, 97], svg: ['warstwy', {
+      title: 'Jak uciszyć ps z monitoringu?',
+      alt: 'Setki alarmów dziennie.',
+      rows: [{ name: 'wyłącz regułę', desc: 'atak też będzie cicho', tag: 'źle', tone: 'no' }, { name: 'wyjątek na ps', desc: 'każdy może uruchomić ps', tag: 'za szeroko', tone: 'host' }, { name: 'ps od agenta', desc: 'program i jego rodzic', tag: 'dobrze', tone: 'ok' }],
+      note: 'Zwykły ruch ma dawać 0 alarmów.' }] },
+    { plik: 'sonda', pytania: [37, 38, 39, 62, 65, 74], svg: ['warstwy', {
+      title: 'Która sonda zadziała?',
+      alt: 'Falco na węźle.',
+      rows: [{ name: 'jądro 5.8+ z BTF', desc: 'plik /sys/kernel/btf/vmlinux', tag: 'modern_ebpf', tone: 'ok' }, { name: 'starsze', desc: 'moduł budowany pod wersję', tag: 'kmod', tone: 'host' }],
+      note: 'BTF to mapa jądra.' }] },
+    { plik: 'cisza', pytania: [40, 41, 42, 95, 96], svg: ['warstwy', {
+      title: 'Dlaczego węzeł milczy?',
+      alt: 'Brak alarmów od godziny.',
+      rows: [{ name: 'nic się nie dzieje', desc: 'znak życia nadal przychodzi', tag: 'spokój', tone: 'ok' }, { name: 'Falco padł', desc: 'brak znaku życia', tag: 'sprawdź', tone: 'host' }, { name: 'ktoś go wyłączył', desc: 'brak znaku życia', tag: 'włamanie?', tone: 'no' }],
+      note: 'Bez znaku życia trzy powody wyglądają tak samo.' }] },
+    { plik: 'koparka', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Koparka to tylko objaw',
+      alt: 'Port 3333, procesor 100%.',
+      steps: [{ code: 'dziura', lines: ['ktoś', 'wszedł'], tone: 'no' }, { code: 'koparka', lines: ['widać', 'ją'], tone: 'host' }, { code: 'co jeszcze?', lines: ['tokeny,', 'hasła'], tone: 'no' }, { code: 'działaj', lines: ['odetnij,', 'sprawdź'], tone: 'ok' }],
+      note: 'Samo zabicie koparki nie zamyka dziury.' }] },
+    { plik: 'token', pytania: [46, 47], svg: ['przeplyw', {
+      title: 'Co otworzy skradziony token?',
+      alt: 'Konto usługi poda.',
+      steps: [{ code: 'sh', lines: ['czyta', 'token'], tone: 'no' }, { code: 'API', lines: ['to samo', 'konto'], tone: 'host' }, { code: 'RBAC', lines: ['co temu', 'kontu wolno'], tone: 'net' }, { code: 'mało', lines: ['wolno mu', 'niewiele'], tone: 'ok' }],
+      note: 'RBAC decyduje, ile naprawdę skradziono.' }] },
+    { plik: 'sock', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Z kontenera na hosta',
+      alt: 'docker.sock.',
+      steps: [{ code: 'kontener', lines: ['ma gniazdo', 'Dockera'], tone: 'host' }, { code: 'prosi', lines: ['nowy kontener', 'z dyskiem /'], tone: 'no' }, { code: 'host', lines: ['czyta', 'i zapisuje'], tone: 'no' }, { code: 'obrona', lines: ['klaster', 'odrzuca pod'], tone: 'ok' }],
+      note: 'Gniazdo Dockera to tyle, co root na hoście.' }] },
+    { plik: 'obraz', pytania: [52, 53, 54, 80, 93, 94], svg: ['warstwy', {
+      title: 'Co zastanie włamywacz?',
+      alt: 'Obraz aplikacji.',
+      rows: [{ name: 'pełny', desc: 'sh, wget, cat, menedżer pakietów', tag: 'wygoda', tone: 'no' }, { name: 'distroless, jlink', desc: 'Java i aplikacja', tag: 'prawie nic', tone: 'ok' }, { name: 'gdy coś zbadać', desc: 'kubectl debug', tag: 'na chwilę', tone: 'net' }],
+      note: 'Dziura w aplikacji zostaje, ale mniej da.' }] },
+    { plik: 'meta', pytania: [55, 56, 57, 77], svg: ['warstwy', {
+      title: 'Co da się zrobić z tym alarmem?',
+      alt: 'Wpis w SIEM.',
+      rows: [{ name: 'PID 4425', desc: 'poda może już nie być', tag: 'nic', tone: 'no' }, { name: 'orders-7f9c', desc: 'przestrzeń, pod, obraz', tag: 'dzwoń', tone: 'ok' }],
+      note: 'Falco dopisuje nazwy, a Falcosidekick je roznosi.' }] },
+    { plik: 'etapy', pytania: [58, 59, 60, 92], svg: ['przeplyw', {
+      title: 'Jak włączyć zabijanie?',
+      alt: 'Polityka Tetragona.',
+      steps: [{ code: 'patrz', lines: ['tylko', 'zapisuje'], tone: 'net' }, { code: 'sprawdź', lines: ['kogo by', 'zabiła'], tone: 'host' }, { code: 'jedna', lines: ['usługa', 'na próbę'], tone: 'host' }, { code: 'reszta', lines: ['po', 'kolei'], tone: 'ok' }],
+      note: 'Pomyłkę lepiej zobaczyć w zapisie niż w awarii.' }] },
+    { plik: 'trzy', pytania: [63, 87, 88, 61, 78], svg: ['warstwy', {
+      title: 'Kto co umie?',
+      alt: 'Trzy narzędzia.',
+      rows: [{ name: 'auditd', desc: 'bez nazw kontenerów', tag: 'normy', tone: 'host' }, { name: 'Falco', desc: 'zna pody, tylko mówi', tag: 'wykrywa', tone: 'net' }, { name: 'Tetragon', desc: 'działa w jądrze', tag: 'zatrzymuje', tone: 'ok' }],
+      note: 'Falco i Tetragon potrzebują dużych uprawnień.' }] },
+    { plik: 'pod', pytania: [99], svg: ['przeplyw', {
+      title: 'Najpierw dowody',
+      alt: 'Pod po włamaniu.',
+      steps: [{ code: 'odetnij', lines: ['sieć', 'poda'], tone: 'ok' }, { code: 'zapisz', lines: ['pliki', 'i logi'], tone: 'ok' }, { code: 'nowy pod', lines: ['z załatanego', 'obrazu'], tone: 'ok' }, { code: 'usuń', lines: ['dopiero', 'teraz'], tone: 'host' }],
+      note: 'Usunięty pod zabiera wszystko ze sobą.' }] },
+  ],
 };
