@@ -584,4 +584,121 @@ module.exports = {
       steps: [{ code: 'rola', lines: ['ADMIN', 'tak'], tone: 'ok' }, { code: 'tenant', lines: ['t2 a t1', 'nie!'], tone: 'no' }, { code: 'relacja', lines: ['nikt już', 'nie pyta'], tone: 'net' }, { code: 'wynik', lines: ['DENY:', 'inny tenant'], tone: 'no' }],
       note: 'Piotr odpada krok później: nie jest editorem.' }] },
   ],
+  '06': [
+    { plik: 'gwiazdka', pytania: [1, 2, 3, 69, 83, 85, 93], svg: ['warstwy', {
+      title: 'Ile osób pasuje?',
+      alt: 'Cztery konta: ala, adam, bartek, svc-reports.',
+      rows: [{ name: '(uid=ala)', desc: 'dokładnie ala', tag: '1', tone: 'ok' }, { name: '(uid=a*)', desc: 'ala, adam', tag: '2', tone: 'host' }, { name: '(uid=svc*)', desc: 'svc-reports', tag: '1', tone: 'host' }, { name: '(uid=*)', desc: 'wszyscy', tag: '4', tone: 'no' }],
+      note: 'Gwiazdka znaczy „cokolwiek”.' }] },
+    { plik: 'nawias', pytania: [4, 5, 6, 99], svg: ['warstwy', {
+      title: 'Login dopisuje warunek',
+      alt: 'Wpisano: *)(|(cn=Adam*)',
+      rows: [{ name: 'miało być', desc: '(uid=LOGIN)', tag: 'po loginie', tone: 'ok' }, { name: 'jest', desc: '(uid=*)(|(cn=Adam*))', tag: 'po imieniu', tone: 'no' }, { name: 'po zakodowaniu', desc: '(uid=\\2a\\29\\28|\\28cn=Adam\\2a\\29)', tag: '0 osób', tone: 'ok' }],
+      note: 'Katalog nie wie, że połowę napisał użytkownik.' }] },
+    { plik: 'kody', pytania: [67, 68, 84, 88, 90, 92, 94, 98, 100], svg: ['warstwy', {
+      title: 'Cztery znaki do zamiany',
+      alt: 'Reszta zostaje, także = i |.',
+      rows: [{ name: '*', desc: 'cokolwiek', tag: '\\2a', tone: 'no' }, { name: '(', desc: 'otwiera warunek', tag: '\\28', tone: 'no' }, { name: ')', desc: 'zamyka warunek', tag: '\\29', tone: 'no' }, { name: '\\', desc: 'początek kodu', tag: '\\5c', tone: 'host' }],
+      note: '%2A to zapis z adresów WWW, tu nie działa.' }] },
+    { plik: 'policz', pytania: [87, 89, 91, 97], svg: ['warstwy', {
+      title: 'Czy atak się udał?',
+      alt: 'Policz nawiasy.',
+      rows: [{ name: 'ala)(uid=*', desc: 'oba warunki naraz', tag: '1: tylko ala', tone: 'host' }, { name: '*)(objectClass=*', desc: 'oba prawdziwe dla każdego', tag: '4', tone: 'no' }, { name: 'adam)(|(uid=*', desc: 'zabrakło nawiasu', tag: 'błąd', tone: 'net' }, { name: '(', desc: 'zabrakło nawiasu', tag: 'błąd', tone: 'net' }],
+      note: 'Błąd składni w logu: ktoś próbuje.' }] },
+    { plik: 'zwykle', pytania: [81, 82, 86, 95, 96], svg: ['warstwy', {
+      title: 'Dlaczego nikt nie zauważył?',
+      alt: 'Ten sam login w dwóch wersjach kodu.',
+      rows: [{ name: 'ala', desc: 'sklejane: 1, kodowane: 1', tag: 'bez różnicy', tone: 'ok' }, { name: 'bartek', desc: 'sklejane: 1, kodowane: 1', tag: 'bez różnicy', tone: 'ok' }, { name: 'a*', desc: 'sklejane: 2, kodowane: 0', tag: 'widać błąd', tone: 'no' }],
+      note: 'Zwykłe testy tego nie wykryją.' }] },
+    { plik: 'puste', pytania: [7, 8, 9, 64, 70], svg: ['przeplyw', {
+      title: 'Puste hasło',
+      alt: 'Bind bez dowodu.',
+      steps: [{ code: 'formularz', lines: ['ala', 'i puste hasło'], tone: 'no' }, { code: 'serwer A', lines: ['0,', 'sukces'], tone: 'no' }, { code: 'serwer B', lines: ['53,', 'nie chcę'], tone: 'ok' }, { code: 'aplikacja', lines: ['puste?', 'stop'], tone: 'ok' }],
+      note: 'Sprawdź w aplikacji, bo serwery są różne.' }] },
+    { plik: 'porty', pytania: [10, 11, 12, 61, 80], svg: ['warstwy', {
+      title: 'Hasło na pocztówce',
+      alt: 'Co widzi podsłuchujący?',
+      rows: [{ name: '389', desc: 'zwykły LDAP', tag: 'hasło', tone: 'no' }, { name: '389 i StartTLS', desc: 'szyfrowane po chwili', tag: 'nic', tone: 'ok' }, { name: '636', desc: 'szyfrowane od początku', tag: 'nic', tone: 'ok' }, { name: '3268 i 3269', desc: 'katalog globalny', tag: '3269 z TLS', tone: 'net' }],
+      note: 'Kontroler ma odmawiać tym bez szyfrowania.' }] },
+    { plik: 'cert', pytania: [13, 14, 15, 16, 17, 18], svg: ['warstwy', {
+      title: 'ldaps:// i co dalej?',
+      alt: 'Certyfikat na ldap.atlas.example.',
+      rows: [{ name: 'ldap.atlas.example', desc: 'nazwa się zgadza', tag: 'łączy', tone: 'ok' }, { name: '10.2.0.9', desc: 'innej nazwy na liście nie ma', tag: 'odmowa', tone: 'ok' }, { name: 'pusty TrustManager', desc: 'przyjmie każdego', tag: 'podsłuch', tone: 'no' }],
+      note: 'Testowy CA dodaj do truststore.' }] },
+    { plik: 'techniczne', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Konto do szukania nazwisk',
+      alt: 'Wyciekło jego hasło. Co teraz?',
+      rows: [{ name: 'Domain Admins', desc: 'cała domena', tag: 'katastrofa', tone: 'no' }, { name: 'odczyt ou=people', desc: 'lista nazwisk', tag: 'kłopot', tone: 'ok' }],
+      note: 'Grupy w grupach też się liczą.' }] },
+    { plik: 'git', pytania: [22, 23, 24], svg: ['przeplyw', {
+      title: 'Hasło w historii gita',
+      alt: 'Co zrobić najpierw?',
+      steps: [{ code: '1', lines: ['zmień', 'hasło'], tone: 'no' }, { code: '2', lines: ['menedżer', 'sekretów'], tone: 'ok' }, { code: '3', lines: ['skaner', 'w CI'], tone: 'ok' }, { code: '4', lines: ['historia,', 'jeśli warto'], tone: 'net' }],
+      note: 'Usunięcie linijki niczego nie cofa.' }] },
+    { plik: 'blokada', pytania: [25, 26, 27, 74], svg: ['przeplyw', {
+      title: 'Kto zablokował Alę?',
+      alt: 'Próg w domenie: 5.',
+      steps: [{ code: 'Internet', lines: ['zgaduje', 'hasło Ali'], tone: 'no' }, { code: 'aplikacja', lines: ['pyta domenę', '5 razy'], tone: 'host' }, { code: '4740', lines: ['konto Ali', 'zablokowane'], tone: 'no' }, { code: 'limit 3', lines: ['aplikacja', 'mówi: dość'], tone: 'ok' }],
+      note: '4625 to próba, 4740 to skutek.' }] },
+    { plik: 'grupy', pytania: [28, 29, 30, 66], svg: ['warstwy', {
+      title: 'Z grupy do roli',
+      alt: 'Wyniki labu.',
+      rows: [{ name: 'ala', desc: 'cn=mentors', tag: 'ROLE_MENTORS', tone: 'ok' }, { name: 'adam', desc: 'cn=admins', tag: 'ROLE_ADMINS', tone: 'ok' }, { name: 'bartek', desc: 'bez grup', tag: '[ ]', tone: 'net' }],
+      note: 'Brak grup nie może znaczyć „mentor”.' }] },
+    { plik: 'zagniezdzone', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Grupa w grupie',
+      alt: 'Pytanie: kto jest w mentors?',
+      steps: [{ code: 'mentors', lines: ['ola', 'juniorzy'], tone: 'net' }, { code: 'juniorzy', lines: ['jan', 'ewa'], tone: 'net' }, { code: 'zwykły filtr', lines: ['ola', 'i „juniorzy”'], tone: 'no' }, { code: 'w głąb', lines: ['ola,', 'jan, ewa'], tone: 'ok' }],
+      note: 'Zdecydujcie, czy to się liczy.' }] },
+    { plik: 'zegar', pytania: [34, 35, 36, 71], svg: ['warstwy', {
+      title: 'Na kontrolerze jest 12:00',
+      alt: 'Tolerancja: 5 minut.',
+      rows: [{ name: 'serwer: 12:03', desc: 'różnica 3 minuty', tag: 'działa', tone: 'ok' }, { name: 'serwer: 11:58', desc: 'różnica 2 minuty', tag: 'działa', tone: 'ok' }, { name: 'serwer: 12:07', desc: 'różnica 7 minut', tag: 'KRB…SKEW', tone: 'no' }],
+      note: 'Napraw NTP, a nie hasła.' }] },
+    { plik: 'bilety', pytania: [62, 72, 73, 78], svg: ['przeplyw', {
+      title: 'Trzy kroki Kerberos',
+      alt: 'Hasło nigdzie nie jedzie.',
+      steps: [{ code: '4768', lines: ['proszę o TGT', 'klucz krbtgt'], tone: 'net' }, { code: '4769', lines: ['bilet do', 'raportów'], tone: 'net' }, { code: 'usługa', lines: ['okazuję', 'bilet'], tone: 'ok' }, { code: '4771', lines: ['złe hasło', 'w kroku 1'], tone: 'no' }],
+      note: 'Klient nie umie przeczytać TGT.' }] },
+    { plik: 'roast', pytania: [37, 38, 39, 43, 44, 45, 76, 77], svg: ['przeplyw', {
+      title: 'Zgadywanie w domu',
+      alt: 'Kerberoasting.',
+      steps: [{ code: 'konto Jana', lines: ['300 usług', 'w minutę'], tone: 'no' }, { code: 'bilety', lines: ['zaszyfrowane', 'hasłem usługi'], tone: 'host' }, { code: 'w domu', lines: ['miliony prób', 'na sekundę'], tone: 'no' }, { code: 'gMSA', lines: ['120 znaków,', 'bez szans'], tone: 'ok' }],
+      note: '0x17 to RC4: zgaduje się najszybciej.' }] },
+    { plik: 'asrep', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Bez sprawdzenia na wejściu',
+      alt: 'AS-REP roasting.',
+      rows: [{ name: 'z pre-autentykacją', desc: 'najpierw udowodnij, że znasz hasło', tag: 'nic nie dostanie', tone: 'ok' }, { name: 'bez niej', desc: 'proszę, oto zaszyfrowane hasłem Ali', tag: 'zgaduje w domu', tone: 'no' }],
+      note: 'Zwykle winny jest program, którego już nie ma.' }] },
+    { plik: 'golden', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Dwa razy krbtgt',
+      alt: 'Domena pamięta dwa klucze.',
+      steps: [{ code: 'wyciek', lines: ['K1', 'ma go napastnik'], tone: 'no' }, { code: '1. zmiana', lines: ['K2 i K1', 'K1 działa'], tone: 'host' }, { code: 'czekaj', lines: ['replikacja', 'DC'], tone: 'net' }, { code: '2. zmiana', lines: ['K3 i K2', 'K1 nie działa'], tone: 'ok' }],
+      note: 'Hasła administratorów tego nie naprawią.' }] },
+    { plik: 'porownanie', pytania: [49, 50, 51, 65], svg: ['warstwy', {
+      title: 'Kto sprawdza hasło?',
+      alt: 'Dwa sposoby w Spring Security.',
+      rows: [{ name: 'BindAuthenticator', desc: 'pyta katalog: pasuje?', tag: 'tak lub nie', tone: 'ok' }, { name: 'PasswordComparison…', desc: 'ściąga skrót i porównuje', tag: 'ma wszystkie', tone: 'no' }],
+      note: 'Żeby porównać, trzeba mieć.' }] },
+    { plik: '2889', pytania: [52, 53, 54, 75], svg: ['przeplyw', {
+      title: 'Kto łączy się bez podpisu?',
+      alt: 'Zdarzenie 2889.',
+      steps: [{ code: '2889', lines: ['adres', 'i port'], tone: 'net' }, { code: 'host', lines: ['netstat:', 'stary skaner'], tone: 'host' }, { code: 'skaner', lines: ['LDAPS', 'włączony'], tone: 'ok' }, { code: 'DC', lines: ['wymaga', 'podpisu'], tone: 'ok' }],
+      note: 'Najpierw napraw klientów, potem wymagaj.' }] },
+    { plik: 'admins', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: '3:12, nowy Domain Admin',
+      alt: 'Zdarzenie 4728.',
+      rows: [{ name: 'jest zgłoszenie', desc: 'zmiana planowana', tag: 'zamknij', tone: 'ok' }, { name: 'nie ma zgłoszenia', desc: 'zadzwoń do osoby, która to zrobiła', tag: 'budź zespół', tone: 'no' }],
+      note: 'Raport za miesiąc przyszedłby za późno.' }] },
+    { plik: 'anonim', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Pytanie bez logowania',
+      alt: 'Co odpowie katalog?',
+      rows: [{ name: 'dziś', desc: 'wszyscy pracownicy', tag: 'lista loginów', tone: 'no' }, { name: 'po poprawce', desc: 'tylko dane o serwerze', tag: '0 osób', tone: 'ok' }],
+      note: 'Loginy to połowa zgadywania haseł.' }] },
+    { plik: 'nazwy', pytania: [63, 79], svg: ['warstwy', {
+      title: 'Jedna Ala, trzy nazwy',
+      alt: 'Każdy system woli inną.',
+      rows: [{ name: 'DN', desc: 'uid=ala,ou=people,dc=atlas,dc=example', tag: 'LDAP', tone: 'net' }, { name: 'UPN', desc: 'ala@atlas.example', tag: 'nowsze Windows', tone: 'ok' }, { name: 'sAMAccountName', desc: 'ATLAS\\ala', tag: 'starsze Windows', tone: 'host' }],
+      note: 'UPN wygląda jak e-mail, ale nim nie jest.' }] },
+  ],
 };
