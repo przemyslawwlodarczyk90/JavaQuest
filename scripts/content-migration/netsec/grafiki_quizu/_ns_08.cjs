@@ -845,4 +845,111 @@ module.exports = {
       rows: [{ name: 'Kafka', desc: 'wiele zespołów i historia', tag: 'dziennik', tone: 'ok' }, { name: 'RabbitMQ', desc: 'zadania, ponowienia, DLQ', tag: 'kolejka', tone: 'ok' }, { name: 'MQTT', desc: 'tysiące czujników, GSM', tag: 'tablica', tone: 'ok' }, { name: 'CoAP', desc: 'bateria, małe pakiety', tag: 'UDP', tone: 'ok' }],
       note: 'RabbitMQ usuwa wiadomość po odebraniu.' }] },
   ],
+  '09': [
+    { plik: 'dora', pytania: [61, 62, 63, 64], svg: ['przeplyw', {
+      title: 'Jak komputer dostaje adres?',
+      alt: 'DORA, cztery wiadomości.',
+      steps: [{ code: 'DISCOVER', lines: ['„kto da', 'mi adres?”'], tone: 'net' }, { code: 'OFFER', lines: ['„mam', '10.20.0.101”'], tone: 'net' }, { code: 'REQUEST', lines: ['„biorę', 'od 10.20.0.1”'], tone: 'net' }, { code: 'ACK', lines: ['„jest', 'Twój”'], tone: 'ok' }],
+      note: 'Opcje: 1 maska, 3 brama, 6 DNS, 54 serwer.' }] },
+    { plik: 'apipa', pytania: [1, 2, 3, 66, 93], svg: ['warstwy', {
+      title: 'Co mówi adres komputera?',
+      alt: 'Pierwsze polecenie: ipconfig lub ip addr.',
+      rows: [{ name: '10.20.0.101', desc: 'dostał od DHCP', tag: 'dobrze', tone: 'ok' }, { name: '169.254.x.x', desc: 'wymyślił go sam', tag: 'DHCP milczy', tone: 'no' }, { name: '127.0.0.1', desc: 'to zawsze on sam', tag: 'nie dotyczy', tone: 'host' }],
+      note: 'Bez adresu nie sprawdzaj DNS.' }] },
+    { plik: 'falszywy', pytania: [4, 5, 6, 79, 81, 82, 100], svg: ['warstwy', {
+      title: 'Dwie oferty, jedna fałszywa',
+      alt: 'Wyniki z laboratorium.',
+      rows: [{ name: '10.20.0.66', desc: 'brama i DNS to on sam', tag: '0 ms, wybrana', tone: 'no' }, { name: '10.20.0.1', desc: 'brama 10.20.0.1, DNS .53', tag: '51 ms', tone: 'ok' }],
+      note: 'Różne numery w opcji 54 to alarm.' }] },
+    { plik: 'snoop', pytania: [31, 32, 33, 67], svg: ['warstwy', {
+      title: 'Z którego portu wolno rozdawać adresy?',
+      alt: 'DHCP snooping na przełączniku.',
+      rows: [{ name: 'port serwera', desc: 'OFFER i ACK', tag: 'przepuść', tone: 'ok' }, { name: 'gniazdko w biurze', desc: 'OFFER od routera', tag: 'odrzuć', tone: 'no' }, { name: 'gniazdko w biurze', desc: 'DISCOVER od laptopa', tag: 'przepuść', tone: 'ok' }],
+      note: '802.1X nie wpuści obcego sprzętu wcale.' }] },
+    { plik: 'starv', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Kto zabrał wszystkie adresy?',
+      alt: 'Pula ma 200 adresów.',
+      rows: [{ name: 'zwykły port', desc: '1 lub 2 adresy MAC', tag: 'dobrze', tone: 'ok' }, { name: 'port atakującego', desc: 'setki losowych MAC', tag: 'atak', tone: 'no' }, { name: 'limit na porcie', desc: 'po kilku stop', tag: 'pula zostaje', tone: 'ok' }],
+      note: 'Większa pula też się wyczerpie.' }] },
+    { plik: 'dzierz', pytania: [22, 23, 24, 65, 91, 92], svg: ['przeplyw', {
+      title: 'Dzierżawa na 8 godzin',
+      alt: 'Serwer padł o 9:00.',
+      steps: [{ code: '8:00', lines: ['adres', 'dostany'], tone: 'ok' }, { code: '12:00', lines: ['T1: pyta', 'swój serwer'], tone: 'host' }, { code: '15:00', lines: ['T2: pyta', 'każdego'], tone: 'host' }, { code: '16:00', lines: ['koniec,', 'brak adresu'], tone: 'no' }],
+      note: 'Awaria z rana wychodzi po południu.' }] },
+    { plik: 'dns', pytania: [7, 8, 9, 97, 98], svg: ['warstwy', {
+      title: 'Co odpowiedział DNS?',
+      alt: 'Trzy nazwy z laboratorium.',
+      rows: [{ name: 'api.partner.test', desc: '198.51.100.20', tag: 'łącz się', tone: 'ok' }, { name: 'db.atlas.test', desc: 'SERVFAIL, serwer zawiódł', tag: 'spróbuj później', tone: 'host' }, { name: 'nie-ma.atlas.test', desc: 'NXDOMAIN, nie ma nazwy', tag: 'sprawdź pisownię', tone: 'no' }],
+      note: 'Java w obu błędach pokaże UnknownHostException.' }] },
+    { plik: 'piec', pytania: [19, 20, 21, 89, 90], svg: ['przeplyw', {
+      title: 'Skąd równe 5 sekund?',
+      alt: 'Na liście są dwa serwery DNS.',
+      steps: [{ code: '10.20.0.250', lines: ['pytanie,', 'cisza'], tone: 'no' }, { code: '5 s', lines: ['system', 'czeka'], tone: 'host' }, { code: '10.20.0.53', lines: ['odpowiada', 'od razu'], tone: 'ok' }, { code: 'baza', lines: ['połączenie', 'działa'], tone: 'ok' }],
+      note: 'Popraw listę w DHCP, w opcji 6.' }] },
+    { plik: 'zegar', pytania: [10, 11, 12, 25, 26, 27], svg: ['warstwy', {
+      title: 'Kiedy winny jest zegar?',
+      alt: 'Trzy objawy, jedna przyczyna.',
+      rows: [{ name: 'not yet valid', desc: 'zegar w tyle', tag: 'sprawdź NTP', tone: 'host' }, { name: 'expired na jednym', desc: 'zegar do przodu', tag: 'sprawdź NTP', tone: 'host' }, { name: 'KRB_AP_ERR_SKEW', desc: 'ponad 5 minut', tag: 'sprawdź NTP', tone: 'host' }],
+      note: 'Pada jeden serwer? Zacznij od zegara.' }] },
+    { plik: 'snmp', pytania: [13, 14, 15, 28, 29, 30, 68, 69], svg: ['warstwy', {
+      title: 'Kto kogo pyta?',
+      alt: 'Dwa kierunki, dwa porty.',
+      rows: [{ name: 'GET na 161', desc: 'monitoring pyta', tag: 'co minutę', tone: 'net' }, { name: 'TRAP na 162', desc: 'urządzenie zgłasza samo', tag: 'może zginąć', tone: 'host' }, { name: 'INFORM na 162', desc: 'zgłasza i czeka na odpowiedź', tag: 'pewniej', tone: 'ok' }],
+      note: 'Brak danych to też alarm.' }] },
+    { plik: 'v3', pytania: [37, 38, 39, 70, 71, 95, 96], svg: ['warstwy', {
+      title: 'Jak chroniony jest SNMP?',
+      alt: 'Dostęp do przełącznika.',
+      rows: [{ name: 'v2c, private RW', desc: 'jawne i może zmieniać', tag: 'usuń dziś', tone: 'no' }, { name: 'v2c, public RO', desc: 'jawne, tylko czyta', tag: 'usuń', tone: 'no' }, { name: 'v3 authNoPriv', desc: 'sprawdza, kto pyta', tag: 'treść jawna', tone: 'host' }, { name: 'v3 authPriv', desc: 'sprawdza i szyfruje', tag: 'używaj', tone: 'ok' }],
+      note: 'Port 161 zamknij od strony Internetu.' }] },
+    { plik: 'repo', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'Hasło do przełączników w git',
+      alt: 'Usunięcie z pliku nie wystarczy.',
+      steps: [{ code: 'skan', lines: ['z całą', 'historią'], tone: 'net' }, { code: 'zmiana', lines: ['nowe hasło', 'od razu'], tone: 'ok' }, { code: 'sejf', lines: ['hasło poza', 'repozytorium'], tone: 'ok' }, { code: 'commit', lines: ['sprawdzany', 'automatycznie'], tone: 'ok' }],
+      note: 'Community RW pozwala zmienić konfigurację.' }] },
+    { plik: 'ber', pytania: [72, 80, 83, 84], svg: ['przeplyw', {
+      title: 'Jak czytać 30 49 02 01 01 04 0d …?',
+      alt: 'Początek pakietu SNMP.',
+      steps: [{ code: '30 49', lines: ['całość,', '73 bajty'], tone: 'net' }, { code: '02 01 01', lines: ['wersja: 1,', 'czyli v2c'], tone: 'host' }, { code: '04 0d', lines: ['community:', 'Atlas-RO-7731'], tone: 'no' }, { code: 'a0', lines: ['pytanie', 'GET'], tone: 'ok' }],
+      note: 'Na złe community agent po prostu milczy.' }] },
+    { plik: 'cisza', pytania: [16, 17, 18, 94, 99], svg: ['warstwy', {
+      title: 'SIEM milczy od 3 godzin',
+      alt: 'Gdzie urwały się logi?',
+      rows: [{ name: 'zapora', desc: 'pisze dalej', tag: 'działa', tone: 'ok' }, { name: 'agent', desc: 'kolejka rośnie', tag: 'tu szukaj', tone: 'host' }, { name: 'SIEM', desc: 'licznik stoi', tag: 'brak logów', tone: 'no' }],
+      note: 'Cisza wygląda jak spokojny dzień.' }] },
+    { plik: 'udp', pytania: [49, 50, 51, 52, 53, 54, 76, 78, 87, 88], svg: ['warstwy', {
+      title: 'Ile logów dotarło?',
+      alt: 'Wysłano 4000, odbiorca był wolny.',
+      rows: [{ name: 'UDP 514', desc: '200, strata 3800', tag: 'bez błędu', tone: 'no' }, { name: 'TCP', desc: '4000', tag: 'poczeka', tone: 'ok' }, { name: 'TLS 6514 i kolejka', desc: '4000, także po awarii', tag: 'i w szyfrze', tone: 'ok' }],
+      note: 'Logi giną wtedy, gdy są najbardziej potrzebne.' }] },
+    { plik: 'token', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Co trafia do logu?',
+      alt: 'Żądanie z nagłówkiem Authorization.',
+      rows: [{ name: 'wszystkie nagłówki', desc: 'Bearer eyJhbGci…', tag: 'token wyciekł', tone: 'no' }, { name: 'wybrane pola', desc: 'użytkownik, adres, wynik', tag: 'dobrze', tone: 'ok' }],
+      note: 'Token z logu unieważnij, nie tylko skasuj.' }] },
+    { plik: 'inj', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Login z nową linią w środku',
+      alt: 'Wpisano: jan CR LF login ok user=admin',
+      rows: [{ name: 'zwykły tekst', desc: 'powstają dwa wpisy', tag: 'oszustwo', tone: 'no' }, { name: 'JSON', desc: 'jeden wpis, \\r\\n jako tekst', tag: 'widać próbę', tone: 'ok' }],
+      note: 'Admin wcale się nie logował.' }] },
+    { plik: 'strefa', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Która to godzina?',
+      alt: 'To samo zdarzenie w trzech zapisach.',
+      rows: [{ name: '11:15:30', desc: 'bez strefy', tag: 'nie wiadomo', tone: 'no' }, { name: '11:15:30+01:00', desc: 'czas polski zimą', tag: 'jasne', tone: 'ok' }, { name: '10:15:30.123Z', desc: 'UTC z milisekundami', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Równa godzina różnicy to strefa, nie zegar.' }] },
+    { plik: 'vpc', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Nazwa z biura w chmurze',
+      alt: 'Kto zna srv.biuro.local?',
+      steps: [{ code: 'instancja', lines: ['pyta DNS', 'w chmurze'], tone: 'net' }, { code: 'bez reguły', lines: ['chmura:', '„nie znam”'], tone: 'no' }, { code: 'z regułą', lines: ['pytanie idzie', 'do biura'], tone: 'ok' }, { code: 'biuro', lines: ['zna', 'adres'], tone: 'ok' }],
+      note: 'Zacznij od resolv.conf instancji.' }] },
+    { plik: 'pri', pytania: [73, 74, 75, 85, 86], svg: ['przeplyw', {
+      title: 'Jak policzyć PRI?',
+      alt: 'Źródło razy 8 plus ważność.',
+      steps: [{ code: 'auth.warning', lines: ['4 × 8 + 4', '= 36'], tone: 'ok' }, { code: 'local0.err', lines: ['16 × 8 + 3', '= 131'], tone: 'ok' }, { code: 'user.info', lines: ['1 × 8 + 6', '= 14'], tone: 'ok' }, { code: '<190>', lines: ['23 × 8 + 6', 'local7.info'], tone: 'net' }],
+      note: 'Ważność ma 8 stopni, od 0 do 7.' }] },
+    { plik: 'ramka', pytania: [77], svg: ['warstwy', {
+      title: 'Gdzie kończy się wpis w TCP?',
+      alt: 'TCP to jeden ciąg bajtów.',
+      rows: [{ name: 'nowa linia', desc: 'wpis z dwiema liniami', tag: 'rozpadnie się', tone: 'host' }, { name: 'długość na początku', desc: 'np. 83 i spacja', tag: 'zawsze dobrze', tone: 'ok' }],
+      note: 'To octet-counting z RFC 6587.' }] },
+  ],
 };
