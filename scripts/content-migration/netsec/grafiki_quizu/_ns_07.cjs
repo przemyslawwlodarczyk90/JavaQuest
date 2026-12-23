@@ -513,4 +513,101 @@ module.exports = {
       rows: [{ name: 'ogólny limit', desc: '2026: 200, 2027: 100', tag: '2029: 47 dni', tone: 'host' }, { name: 'Let’s Encrypt', desc: 'od lutego 2027: 64', tag: '2028: 45 dni', tone: 'host' }, { name: 'na życzenie', desc: 'Let’s Encrypt', tag: '6 dni', tone: 'ok' }],
       note: 'Bez automatu się nie da.' }] },
   ],
+  '06': [
+    { plik: 'wybor', pytania: [1, 2, 3, 4, 5, 6, 64, 81, 83, 85, 87], svg: ['warstwy', {
+      title: 'Jaki certyfikat poda serwer?',
+      alt: 'Decyduje nazwa z SNI.',
+      rows: [{ name: 'api.atlas.test', desc: 'znana nazwa', tag: 'api', tone: 'ok' }, { name: 'admin.atlas.test', desc: 'znana nazwa', tag: 'admin', tone: 'ok' }, { name: 'reports.atlas.test', desc: 'nazwa bez certyfikatu', tag: 'default', tone: 'no' }, { name: '198.51.100.20', desc: 'numer IP, więc bez SNI', tag: 'default', tone: 'no' }],
+      note: 'Certyfikat default nie pasuje do szukanej nazwy.' }] },
+    { plik: 'obcy', pytania: [7, 8, 9], svg: ['warstwy', {
+      title: 'Co zobaczy skaner bez nazwy?',
+      alt: 'Certyfikat dostaje każdy, przed logowaniem.',
+      rows: [{ name: 'certyfikat zbiorczy', desc: '40 wewnętrznych nazw', tag: 'mapa firmy', tone: 'no' }, { name: 'odmowa', desc: 'ssl_reject_handshake on', tag: 'nic', tone: 'ok' }],
+      note: 'Klient z właściwą nazwą nie zauważy zmiany.' }] },
+    { plik: 'grpc', pytania: [10, 11, 12, 58, 59, 60], svg: ['przeplyw', {
+      title: 'Kto naprawdę ustala h2?',
+      alt: 'Ten, kto kończy TLS.',
+      steps: [{ code: 'gRPC', lines: ['oferuje', 'tylko h2'], tone: 'net' }, { code: 'pośrednik', lines: ['nie zna', 'h2'], tone: 'no' }, { code: 'aplikacja', lines: ['zna h2, ale', 'nikt nie pyta'], tone: 'host' }, { code: 'naprawa', lines: ['h2 w pośredniku', 'albo passthrough'], tone: 'ok' }],
+      note: 'Pytaj adres, z którym łączy się klient.' }] },
+    { plik: 'alpn', pytania: [13, 14, 15, 40, 41, 42, 67, 69, 79, 89, 90, 91, 92, 93, 94], svg: ['warstwy', {
+      title: 'Serwer zna h2 i http/1.1',
+      alt: 'Wybiera serwer, ale tylko z listy klienta.',
+      rows: [{ name: '[h2, http/1.1]', desc: 'oba wspólne, serwer woli h2', tag: 'h2', tone: 'ok' }, { name: '[http/1.1]', desc: 'jeden wspólny', tag: 'http/1.1', tone: 'ok' }, { name: '[spdy/3]', desc: 'nic wspólnego', tag: 'brak ALPN', tone: 'no' }],
+      note: 'W laboratorium brak ALPN nie zerwał połączenia.' }] },
+    { plik: 'farma', pytania: [16, 17, 18, 95, 96], svg: ['warstwy', {
+      title: 'Kto otworzy bilet z serwera 1?',
+      alt: 'Każda instancja ma własny klucz.',
+      rows: [{ name: 'serwer 1', desc: 'to jego klucz', tag: 'wznowienie', tone: 'ok' }, { name: 'serwer 2', desc: 'inny klucz', tag: 'od zera', tone: 'no' }, { name: 'serwer 3', desc: 'inny klucz', tag: 'od zera', tone: 'no' }, { name: 'serwer 4', desc: 'inny klucz', tag: 'od zera', tone: 'no' }],
+      note: '8 połączeń: średnio 2 wznowienia.' }] },
+    { plik: 'stek', pytania: [19, 73], svg: ['warstwy', {
+      title: 'Co otworzy skradziony klucz biletów?',
+      alt: 'Zależy od wersji TLS.',
+      rows: [{ name: 'TLS 1.2 z biletem', desc: 'sekret rozmowy jest w bilecie', tag: 'odczyta', tone: 'no' }, { name: 'TLS 1.3: dane 0-RTT', desc: 'chroni je tylko bilet', tag: 'odczyta', tone: 'no' }, { name: 'TLS 1.3: reszta', desc: 'chroni ją nowe ECDHE', tag: 'nie odczyta', tone: 'ok' }],
+      note: 'Dlatego klucz trzeba często zmieniać.' }] },
+    { plik: 'rotacja', pytania: [20, 21], svg: ['przeplyw', {
+      title: 'Jak wymieniać klucz biletów?',
+      alt: 'Dwa klucze naraz, stary tylko do otwierania.',
+      steps: [{ code: 'klucz A', lines: ['zamyka', 'i otwiera'], tone: 'ok' }, { code: 'nowy klucz B', lines: ['B zamyka,', 'A tylko otwiera'], tone: 'net' }, { code: 'po chwili', lines: ['A', 'skasowany'], tone: 'no' }, { code: 'dalej', lines: ['B zamyka', 'i otwiera'], tone: 'ok' }],
+      note: 'Zostawiony stary klucz nadal otworzy nagrania.' }] },
+    { plik: 'zerortt', pytania: [22, 23, 24, 74, 75, 76, 100], svg: ['przeplyw', {
+      title: 'Skąd druga płatność?',
+      alt: 'Napastnik nie musi rozumieć danych.',
+      steps: [{ code: 'klient', lines: ['POST /payments', 'w 0-RTT'], tone: 'net' }, { code: 'napastnik', lines: ['nagrywa i wysyła', 'drugi raz'], tone: 'no' }, { code: 'serwer', lines: ['płaci', 'dwa razy'], tone: 'no' }, { code: 'z ochroną', lines: ['425:', 'powtórz później'], tone: 'ok' }],
+      note: 'Nagłówek Early-Data: 1 trzeba odczytać.' }] },
+    { plik: 'metody', pytania: [46, 47, 48, 99], svg: ['warstwy', {
+      title: 'Co wolno wysłać w 0-RTT?',
+      alt: 'Liczy się skutek, a nie nazwa metody.',
+      rows: [{ name: 'GET /reports', desc: 'tylko czyta', tag: 'wolno', tone: 'ok' }, { name: 'GET /export?generate', desc: 'uruchamia zadanie', tag: '425', tone: 'no' }, { name: 'PUT /profile', desc: 'zmienia dane', tag: '425', tone: 'no' }, { name: 'POST /payments', desc: 'płaci', tag: '425', tone: 'no' }],
+      note: 'Sprawdź w kodzie, co robi GET.' }] },
+    { plik: 'opcja', pytania: [25, 26, 27, 82, 84, 86, 88], svg: ['warstwy', {
+      title: 'Czy serwer dostał nazwę?',
+      alt: 'Certyfikat domyślny ma dwie różne przyczyny.',
+      rows: [{ name: 'łączenie po nazwie', desc: 'SNI wysyła się samo', tag: 'tak', tone: 'ok' }, { name: 'łączenie po IP', desc: 'numeru nie ma w SNI', tag: 'nie', tone: 'no' }, { name: 'enableSNI…=false', desc: 'Java milczy', tag: 'nie', tone: 'no' }, { name: 'nieznana nazwa', desc: 'doszła, ale brak certyfikatu', tag: 'tak', tone: 'host' }],
+      note: 'Opcję JVM pokaże jcmd <pid> VM.command_line.' }] },
+    { plik: 'ech', pytania: [28, 29, 30, 31, 32, 33, 65, 66], svg: ['warstwy', {
+      title: 'Co widzi zapora?',
+      alt: 'Z ECH zostaje tylko nazwa dostawcy.',
+      rows: [{ name: 'zwykłe SNI', desc: 'api.atlas.test', tag: 'pełna nazwa', tone: 'no' }, { name: 'ECH: na zewnątrz', desc: 'nazwa wspólna dostawcy', tag: 'ogólna nazwa', tone: 'host' }, { name: 'ECH: w środku', desc: 'api.atlas.test', tag: 'ukryta', tone: 'ok' }],
+      note: 'Klucz do ECH leży w DNS, w rekordzie HTTPS.' }] },
+    { plik: 'l4l7', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Co widzi balancer?',
+      alt: 'L4 przepuszcza, L7 otwiera.',
+      rows: [{ name: 'L4: adres i port', desc: 'widać', tag: 'może wybierać', tone: 'ok' }, { name: 'L4: nazwa z SNI', desc: 'widać', tag: 'może wybierać', tone: 'ok' }, { name: 'L4: ścieżka /api', desc: 'zaszyfrowana', tag: 'nie widzi', tone: 'no' }, { name: 'L7: ścieżka /api', desc: 'balancer otwiera TLS', tag: 'może wybierać', tone: 'ok' }],
+      note: 'Za L7 trzeba zaszyfrować ruch jeszcze raz.' }] },
+    { plik: 'srodek', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Gdzie kończy się kłódka?',
+      alt: 'Klient nie wie, co jest dalej.',
+      steps: [{ code: 'klient', lines: ['TLS', 'do balancera'], tone: 'ok' }, { code: 'balancer', lines: ['otwiera', 'i czyta'], tone: 'host' }, { code: 'dalej HTTP', lines: ['hasła', 'widać'], tone: 'no' }, { code: 'dalej TLS', lines: ['znów', 'zaszyfrowane'], tone: 'ok' }],
+      note: 'Test od strony klienta tego nie pokaże.' }] },
+    { plik: 'nowycert', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Dlaczego klient nie widzi nowego certyfikatu?',
+      alt: 'Przy wznowieniu certyfikatu się nie wysyła.',
+      steps: [{ code: '10:00', lines: ['klient dostaje', 'bilet na 1 h'], tone: 'net' }, { code: '10:10', lines: ['serwer ma', 'nowy certyfikat'], tone: 'host' }, { code: 'do 11:00', lines: ['wznowienie:', 'bez certyfikatu'], tone: 'no' }, { code: 'po 11:00', lines: ['pełne powitanie:', 'widzi nowy'], tone: 'ok' }],
+      note: 'Nowy klucz biletów wymusi to od razu.' }] },
+    { plik: 'dwie', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Dwie domeny, jedna aplikacja',
+      alt: 'Ktoś musi wybrać certyfikat po nazwie.',
+      rows: [{ name: 'proxy z SNI', desc: 'wybiera od ręki', tag: 'zwykle najlepiej', tone: 'ok' }, { name: 'dwa porty', desc: 'każdy ma swój certyfikat', tag: 'trzeba znać port', tone: 'host' }, { name: 'jeden certyfikat', desc: 'obie nazwy w SAN', tag: 'nazwy są jawne', tone: 'host' }],
+      note: 'Ruch za proxy też zabezpiecz.' }] },
+    { plik: 'telefon', pytania: [52, 53, 54, 70, 71, 72, 98], svg: ['warstwy', {
+      title: 'Ile pracy przy każdym połączeniu?',
+      alt: 'Bilet to przepustka na następny raz.',
+      rows: [{ name: 'pełne powitanie', desc: 'certyfikat, podpis, ECDHE', tag: 'najwięcej', tone: 'no' }, { name: 'wznowienie', desc: 'bez certyfikatu i podpisu', tag: 'mniej', tone: 'host' }, { name: 'gotowe połączenie', desc: 'bez powitania', tag: 'najmniej', tone: 'ok' }],
+      note: 'Bilet w TLS 1.3 żyje najwyżej 7 dni.' }] },
+    { plik: 'curl', pytania: [55, 56, 57, 80], svg: ['warstwy', {
+      title: 'Jak sprawdzić jeden adres IP?',
+      alt: 'Nazwa musi zostać w SNI.',
+      rows: [{ name: 'curl https://IP', desc: 'bez nazwy', tag: 'zły certyfikat', tone: 'no' }, { name: 'curl -k https://IP', desc: 'nie sprawdza niczego', tag: 'nic nie dowodzi', tone: 'no' }, { name: '-H Host: api', desc: 'nazwa dopiero po TLS', tag: 'za późno', tone: 'no' }, { name: '--resolve', desc: 'nazwa i wybrany adres', tag: 'jak u klienta', tone: 'ok' }],
+      note: 'curl --resolve api.atlas.test:443:IP' }] },
+    { plik: 'bajty', pytania: [77, 78, 97], svg: ['warstwy', {
+      title: 'Ile wysłał serwer?',
+      alt: 'Pomiar z laboratorium.',
+      rows: [{ name: 'pełne powitanie', desc: 'z certyfikatem i podpisem', tag: '1430 B', tone: 'no' }, { name: 'wznowienie', desc: 'bez nich', tag: '592 B', tone: 'ok' }, { name: 'różnica', desc: '838 / 1430', tag: '58,6%', tone: 'net' }],
+      note: '592 / 1430 = 41,4%: tyle zostało.' }] },
+    { plik: 'gdzie', pytania: [61, 68], svg: ['warstwy', {
+      title: 'Kto widzi SNI i ALPN w TLS 1.3?',
+      alt: 'Klucze powstają po ServerHello.',
+      rows: [{ name: 'ClientHello', desc: 'SNI i lista ALPN', tag: 'jawne', tone: 'no' }, { name: 'ServerHello', desc: 'połowa klucza', tag: 'jawne', tone: 'no' }, { name: 'EncryptedExtensions', desc: 'wybrany ALPN', tag: 'ukryte', tone: 'ok' }, { name: 'Certificate', desc: 'certyfikat', tag: 'ukryte', tone: 'ok' }],
+      note: 'W TLS 1.2 wybór ALPN i certyfikat są jawne.' }] },
+  ],
 };
