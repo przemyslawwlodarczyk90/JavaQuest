@@ -554,7 +554,7 @@ module.exports = {
       title: 'Ile wyciśnie jedno połączenie TCP?',
       alt: 'Łącza mają ponad 100 Mb/s.',
       rows: [{ name: 'światłowód', desc: '16 ms, 0,01% strat', tag: '88 Mb/s', tone: 'ok' }, { name: 'LTE', desc: '45 ms, 0,5% strat', tag: '4,4 Mb/s', tone: 'host' }, { name: 'satelita GEO', desc: '600 ms, 0,1% strat', tag: '0,7 Mb/s', tone: 'no' }],
-      note: 'Większy pakiet nic nie da, kilka strumieni tak.' }] },
+      note: 'Szybsze łącze nic nie da, kilka strumieni tak.' }] },
     { plik: 'histereza', pytania: [16, 17, 18, 67, 96], svg: ['warstwy', {
       title: 'Kiedy zmienić łącze?',
       alt: 'Jak w termostacie.',
