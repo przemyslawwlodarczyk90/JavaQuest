@@ -65,26 +65,26 @@
     {
       "type": "PITFALL",
       "heading": "Pułapki UDP w Javie",
-      "body": "Bufor DatagramPacket mniejszy niż datagram — obcięcie bez błędu (laboratorium: 100 B z 1200). Ponowne użycie tego samego DatagramPacket bez resetu długości (setLength(buf.length)) — po małym datagramie bufor „kurczy się”. Zakładanie dostarczenia, kolejności i unikalności. Duże datagramy (fragmentacja, odrzucanie przez firewalle). Brak SO_TIMEOUT w receive — wątek wisi na zawsze. Oczekiwanie PortUnreachableException bez connect().\n\nBezpieczeństwo: adres źródłowy UDP łatwo podrobić — nie ufaj mu jako tożsamości; serwer odpowiadający dużą odpowiedzią na małe zapytanie (DNS, NTP monlist, memcached) staje się narzędziem amplifikacji DDoS; brak szyfrowania (używaj DTLS lub QUIC). Wydajność: jeden datagram na wywołanie systemowe — przy dużym ruchu wąskie gardło (pomaga NIO, batching, GSO w nowszych jądrach).",
+      "body": "Bufor DatagramPacket mniejszy niż datagram — obcięcie bez błędu (laboratorium: 100 B z 1200). Odsyłanie odpowiedzi tym samym DatagramPacket: setLength lub setData z krótką treścią skraca też miejsce na następny odbiór i kolejne datagramy są obcinane. Samo receive() miejsca nie zmienia (pomiar na JDK 21 i 25: po datagramie 10 B następny 1200 B przyszedł cały). Zakładanie dostarczenia, kolejności i unikalności. Duże datagramy (fragmentacja, odrzucanie przez firewalle). Brak SO_TIMEOUT w receive — wątek wisi na zawsze. Oczekiwanie PortUnreachableException bez connect().\n\nBezpieczeństwo: adres źródłowy UDP łatwo podrobić — nie ufaj mu jako tożsamości; serwer odpowiadający dużą odpowiedzią na małe zapytanie (DNS, NTP monlist, memcached) staje się narzędziem amplifikacji DDoS; brak szyfrowania (używaj DTLS lub QUIC). Wydajność: jeden datagram na wywołanie systemowe — przy dużym ruchu wąskie gardło (pomaga NIO, batching, GSO w nowszych jądrach).",
       "code": null
     },
     {
       "type": "NOTE",
       "heading": "UDP, QUIC i Java",
-      "body": "HTTP/3 i QUIC (04/11) budują nad UDP wszystko, czego UDP nie ma: szyfrowanie TLS 1.3, potwierdzenia, retransmisje, kontrolę przeciążenia i strumienie bez blokowania czoła kolejki. JDK 26 dodaje HTTP/3 do java.net.http.HttpClient (JEP 517), Netty ma netty-incubator-codec-quic. Pisanie własnej niezawodności nad UDP ma sens w niszach (gry, telemetria, protokoły czasu rzeczywistego); w pozostałych przypadkach wybierz TCP lub QUIC.\n\nW codziennej pracy: klienty StatsD/Micrometer statsd wysyłają metryki po UDP (straty akceptowalne), syslog UDP gubi logi przy przeciążeniu (lepiej TCP/TLS lub agent), JVM rozwiązuje DNS po UDP (z przejściem na TCP dla dużych odpowiedzi), a przy problemach ze stratami sprawdź nstat UdpRcvbufErrors na odbiorcy i tcpdump po obu stronach (09/03).",
+      "body": "HTTP/3 i QUIC (04/11) budują nad UDP wszystko, czego UDP nie ma: szyfrowanie TLS 1.3, potwierdzenia, retransmisje, kontrolę przeciążenia i strumienie bez blokowania czoła kolejki. JDK 26 dodaje HTTP/3 do java.net.http.HttpClient (JEP 517), Netty ma netty-codec-native-quic (od 4.2.1 w głównym Netty, wcześniej w inkubatorze). Pisanie własnej niezawodności nad UDP ma sens w niszach (gry, telemetria, protokoły czasu rzeczywistego); w pozostałych przypadkach wybierz TCP lub QUIC.\n\nW codziennej pracy: klienty StatsD/Micrometer statsd wysyłają metryki po UDP (straty akceptowalne), syslog UDP gubi logi przy przeciążeniu (lepiej TCP/TLS lub agent), JVM rozwiązuje DNS po UDP (z przejściem na TCP dla dużych odpowiedzi), a przy problemach ze stratami sprawdź nstat UdpRcvbufErrors na odbiorcy i tcpdump po obu stronach (09/03).",
       "code": null
     },
     {
       "type": "CODE_WRONG",
       "heading": "Odbiorca, który gubi dane i wisi",
       "body": "Za mały bufor, brak timeoutu, ponowne użycie pakietu, ufanie adresowi źródłowemu, duże datagramy.",
-      "code": "DatagramSocket rx = new DatagramSocket(9999);           // brak SO_TIMEOUT — receive blokuje na zawsze\nbyte[] buf = new byte[100];                              // datagramy mają do 1200 B → obcięte bez błędu\nDatagramPacket p = new DatagramPacket(buf, buf.length);\nwhile (true) {\n  rx.receive(p);                                         // p.getLength() maleje po małym datagramie\n  process(p);                                            // ciężka praca w pętli odbioru → przepełnienie SO_RCVBUF\n  if (p.getAddress().equals(ADMIN)) runCommand(p);       // adres źródłowy da się podrobić\n}\n// nadawca: datagram 60 KB przez internet → fragmentacja, częste straty\n// oczekiwanie PortUnreachableException bez connect()"
+      "code": "DatagramSocket rx = new DatagramSocket(9999);           // brak SO_TIMEOUT — receive blokuje na zawsze\nbyte[] buf = new byte[100];                              // datagramy mają do 1200 B → obcięte bez błędu\nDatagramPacket p = new DatagramPacket(buf, buf.length);\nwhile (true) {\n  rx.receive(p);                                         // kto odeśle nim krótką odpowiedź (setLength), skróci następny odbiór\n  process(p);                                            // ciężka praca w pętli odbioru → przepełnienie SO_RCVBUF\n  if (p.getAddress().equals(ADMIN)) runCommand(p);       // adres źródłowy da się podrobić\n}\n// nadawca: datagram 60 KB przez internet → fragmentacja, częste straty\n// oczekiwanie PortUnreachableException bez connect()"
     },
     {
       "type": "CODE_RIGHT",
       "heading": "Odbiorca odporny",
       "body": "Bufor na największy datagram, timeout, reset długości, szybka pętla z kolejką, uwierzytelnianie treści.",
-      "code": "try (DatagramSocket rx = new DatagramSocket(9999)) {\n  rx.setReceiveBufferSize(4 << 20);\n  rx.setSoTimeout(1_000);\n  byte[] buf = new byte[1500];\n  DatagramPacket p = new DatagramPacket(buf, buf.length);\n  while (running) {\n    p.setLength(buf.length);                               // reset przed każdym receive\n    try { rx.receive(p); } catch (SocketTimeoutException e) { continue; }\n    byte[] copy = Arrays.copyOf(p.getData(), p.getLength());\n    if (!hmacValid(copy)) { badAuth.increment(); continue; }   // tożsamość z treści, nie z adresu\n    queue.offer(copy);                                     // praca w innych wątkach\n  }\n}\n// nadawca: ≤ 1200 B, numer sekwencyjny + znacznik czasu, pacing\n// niezawodność: ACK + retransmisja z limitem + deduplikacja po numerze (jak stop-and-wait w laboratorium)"
+      "code": "try (DatagramSocket rx = new DatagramSocket(9999)) {\n  rx.setReceiveBufferSize(4 << 20);\n  rx.setSoTimeout(1_000);\n  byte[] buf = new byte[1500];\n  DatagramPacket p = new DatagramPacket(buf, buf.length);\n  while (running) {\n    p.setLength(buf.length);                               // przywraca pełny bufor, jeśli pakiet służył też do wysyłki\n    try { rx.receive(p); } catch (SocketTimeoutException e) { continue; }\n    byte[] copy = Arrays.copyOf(p.getData(), p.getLength());\n    if (!hmacValid(copy)) { badAuth.increment(); continue; }   // tożsamość z treści, nie z adresu\n    queue.offer(copy);                                     // praca w innych wątkach\n  }\n}\n// nadawca: ≤ 1200 B, numer sekwencyjny + znacznik czasu, pacing\n// niezawodność: ACK + retransmisja z limitem + deduplikacja po numerze (jak stop-and-wait w laboratorium)"
     },
     {
       "type": "SUMMARY",
@@ -105,7 +105,7 @@
       "solution": "Wniosek: Bufor DatagramPacket mniejszy niż datagram.\nSprawdzenie: getLength vs oczekiwany rozmiar.\nOdbiór: Bufor ≥ maks. datagram.\nNie zastępuj dowodu samym brakiem błędu w logu."
     },
     {
-      "prompt": "Kurczący się bufor — przygotuj analizę i test poprawki.\nPo małej wiadomości kolejne są obcinane.",
+      "prompt": "Kurczący się bufor — przygotuj analizę i test poprawki.\nSerwer odsyła odpowiedź tym samym pakietem, a po krótkiej odpowiedzi kolejne wiadomości są obcinane.",
       "hint": "Pułapka. Zacznij od tego: Przegląd kodu. Jaki wynik potwierdzi Twoje przypuszczenie, a jaki je obali?",
       "solution": "Wniosek: Ponowne użycie DatagramPacket bez setLength.\nSprawdzenie: Przegląd kodu.\nOdbiór: setLength(buf.length) przed receive.\nNie zastępuj dowodu samym brakiem błędu w logu."
     },
@@ -255,8 +255,10 @@
         "D": "Ponowne użycie DatagramPacket bez setLength"
       },
       "correct": "C",
-      "explanation": "Wniosek potwierdza to sprawdzenie: nstat UdpRcvbufErrors. Inne odpowiedzi pasują do innych sytuacji: A — „Obcięte wiadomości”; B — „Brak błędu przy złym porcie”; D — „Kurczący się bufor”.",
-      "code": "Dashboard pokazuje dziury w metrykach StatsD przy szczycie."
+      "explanation": "Metryki przychodzą szybciej, niż agent je odbiera. Bufor w jądrze się zapełnia i reszta przepada. Nikt nie dostaje błędu, więc widać to tylko jako dziury na wykresie.",
+      "code": "Dashboard pokazuje dziury w metrykach StatsD przy szczycie.",
+      "image": "netsec/ns12-02-q-bufor.svg",
+      "imageAlt": "Odbiorca stoi 200 ms."
     },
     {
       "question": "Brakujące metryki — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -267,8 +269,10 @@
         "D": "Przegląd protokołu"
       },
       "correct": "B",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: Przepełnienie bufora odbiorczego agenta. Inne odpowiedzi pasują do innych sytuacji: A — „Syslog gubi logi”; C — „Straty w internecie”; D — „Podszyty adres”.",
-      "code": "Dashboard pokazuje dziury w metrykach StatsD przy szczycie."
+      "explanation": "Ten licznik rośnie właśnie wtedy, gdy brakło miejsca w buforze. Jeśli stoi w miejscu, straty są gdzieś po drodze, a nie u odbiorcy.",
+      "code": "Dashboard pokazuje dziury w metrykach StatsD przy szczycie.",
+      "image": "netsec/ns12-02-q-bufor.svg",
+      "imageAlt": "Odbiorca stoi 200 ms."
     },
     {
       "question": "Brakujące metryki — jakie kryterium odbioru odpowiada problemowi?",
@@ -279,8 +283,10 @@
         "D": "setSoTimeout lub close() z innego wątku"
       },
       "correct": "A",
-      "explanation": "Problem, który ma zniknąć: Przepełnienie bufora odbiorczego agenta. Inne odpowiedzi pasują do innych sytuacji: B — „Amplifikacja”; C — „Multicast w chmurze”; D — „Wątek wisi”.",
-      "code": "Dashboard pokazuje dziury w metrykach StatsD przy szczycie."
+      "explanation": "Większy bufor przeczeka krótki skok. Agregacja działa jeszcze lepiej, bo zamiast tysiąca małych pakietów idzie jeden. Samo zwiększenie bufora nie pomoże, gdy odbiorca stale nie nadąża.",
+      "code": "Dashboard pokazuje dziury w metrykach StatsD przy szczycie.",
+      "image": "netsec/ns12-02-q-bufor.svg",
+      "imageAlt": "Odbiorca stoi 200 ms."
     },
     {
       "question": "Obcięte wiadomości — jaki wniosek wynika z obserwacji?",
@@ -291,8 +297,10 @@
         "D": "Bufor DatagramPacket mniejszy niż datagram"
       },
       "correct": "D",
-      "explanation": "Laboratorium: 100 B. Wniosek potwierdza to sprawdzenie: getLength vs oczekiwany rozmiar. W teorii („Pułapki UDP w Javie”): Bufor DatagramPacket mniejszy niż datagram — obcięcie bez błędu (laboratorium: 100 B z 1200). Inne odpowiedzi pasują do innych sytuacji: A — „Brakujące metryki”; B — „Podszyty adres”; C — „GC a straty”.",
-      "code": "JSON z UDP jest ucięty w połowie."
+      "explanation": "Datagram był większy niż przygotowana tablica. UDP oddaje tyle, ile się zmieści, a resztę wyrzuca i nic nie mówi. Druga połowa już nie przyjdzie.",
+      "code": "JSON z UDP jest ucięty w połowie.",
+      "image": "netsec/ns12-02-q-obciecie.svg",
+      "imageAlt": "Co odda receive()?"
     },
     {
       "question": "Obcięte wiadomości — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -303,8 +311,10 @@
         "D": "Logi GC + UdpRcvbufErrors"
       },
       "correct": "A",
-      "explanation": "Laboratorium: 100 B. Przypuszczenie do potwierdzenia lub odrzucenia: Bufor DatagramPacket mniejszy niż datagram. Inne odpowiedzi pasują do innych sytuacji: B — „Brak błędu przy złym porcie”; C — „Multicast tylko w jednym segmencie”; D — „GC a straty”.",
-      "code": "JSON z UDP jest ucięty w połowie."
+      "explanation": "Jeśli getLength() równa się dokładnie rozmiarowi tablicy, najpewniej coś obcięto. Krótsza liczba znaczyłaby, że wszystko się zmieściło.",
+      "code": "JSON z UDP jest ucięty w połowie.",
+      "image": "netsec/ns12-02-q-obciecie.svg",
+      "imageAlt": "Co odda receive()?"
     },
     {
       "question": "Obcięte wiadomości — jakie kryterium odbioru odpowiada problemowi?",
@@ -315,8 +325,10 @@
         "D": "Bufor ≥ maks. datagram"
       },
       "correct": "D",
-      "explanation": "Laboratorium: 100 B. Problem, który ma zniknąć: Bufor DatagramPacket mniejszy niż datagram. Inne odpowiedzi pasują do innych sytuacji: A — „Multicast tylko w jednym segmencie”; B — „Duplikaty po retransmisji”; C — „Retransmisja bez limitu”.",
-      "code": "JSON z UDP jest ucięty w połowie."
+      "explanation": "Tablica ma pomieścić największy datagram, jaki może przyjść. Ponowne receive() nie doczyta końcówki, tylko weźmie następny datagram.",
+      "code": "JSON z UDP jest ucięty w połowie.",
+      "image": "netsec/ns12-02-q-obciecie.svg",
+      "imageAlt": "Co odda receive()?"
     },
     {
       "question": "Kurczący się bufor — jaki wniosek wynika z obserwacji?",
@@ -327,8 +339,10 @@
         "D": "Syslog po UDP przy przeciążeniu"
       },
       "correct": "B",
-      "explanation": "Pułapka. Wniosek potwierdza to sprawdzenie: Przegląd kodu. W teorii („Pułapki UDP w Javie”): Ponowne użycie tego samego DatagramPacket bez resetu długości (setLength(buf.length)) — po małym datagramie bufor „kurczy się”. Inne odpowiedzi pasują do innych sytuacji: A — „Amplifikacja”; C — „Multicast tylko w jednym segmencie”; D — „Syslog gubi logi”.",
-      "code": "Po małej wiadomości kolejne są obcinane."
+      "explanation": "setLength(4) przed odesłaniem odpowiedzi skraca też miejsce na odbiór. Samo receive() niczego nie zmniejsza, choć tak się często mówi. Sprawdzone na JDK 21 i 25.",
+      "code": "Serwer odsyła odpowiedź tym samym pakietem, a po krótkiej odpowiedzi kolejne wiadomości są obcinane.",
+      "image": "netsec/ns12-02-q-pakiet.svg",
+      "imageAlt": "Pomiar na JDK 21 i 25."
     },
     {
       "question": "Kurczący się bufor — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -339,8 +353,10 @@
         "D": "Ruch wychodzący"
       },
       "correct": "C",
-      "explanation": "Pułapka. Przypuszczenie do potwierdzenia lub odrzucenia: Ponowne użycie DatagramPacket bez setLength. Inne odpowiedzi pasują do innych sytuacji: A — „Multicast w chmurze”; B — „Duplikaty po retransmisji”; D — „Amplifikacja”.",
-      "code": "Po małej wiadomości kolejne są obcinane."
+      "explanation": "Poszukaj w kodzie pakietu, który służy i do odbioru, i do wysyłki. W logach sieci nic nie będzie, bo datagram przyszedł cały.",
+      "code": "Serwer odsyła odpowiedź tym samym pakietem, a po krótkiej odpowiedzi kolejne wiadomości są obcinane.",
+      "image": "netsec/ns12-02-q-pakiet.svg",
+      "imageAlt": "Pomiar na JDK 21 i 25."
     },
     {
       "question": "Kurczący się bufor — jakie kryterium odbioru odpowiada problemowi?",
@@ -351,8 +367,10 @@
         "D": "connect() lub potwierdzenia aplikacyjne"
       },
       "correct": "A",
-      "explanation": "Pułapka. Problem, który ma zniknąć: Ponowne użycie DatagramPacket bez setLength. Inne odpowiedzi pasują do innych sytuacji: B — „Syslog gubi logi”; C — „Firewall blokuje UDP”; D — „Brak błędu przy złym porcie”.",
-      "code": "Po małej wiadomości kolejne są obcinane."
+      "explanation": "Przywróć pełną długość przed odbiorem albo użyj osobnego pakietu do odpowiedzi. Nowa większa tablica nic nie da, jeśli długość zostanie krótka.",
+      "code": "Serwer odsyła odpowiedź tym samym pakietem, a po krótkiej odpowiedzi kolejne wiadomości są obcinane.",
+      "image": "netsec/ns12-02-q-pakiet.svg",
+      "imageAlt": "Pomiar na JDK 21 i 25."
     },
     {
       "question": "Wątek wisi — jaki wniosek wynika z obserwacji?",
@@ -363,8 +381,10 @@
         "D": "receive bez SO_TIMEOUT"
       },
       "correct": "D",
-      "explanation": "Wniosek potwierdza to sprawdzenie: jstack. W teorii („Pułapki UDP w Javie”): Brak SO_TIMEOUT w receive — wątek wisi na zawsze. Inne odpowiedzi pasują do innych sytuacji: A — „Multicast w chmurze”; B — „Message too large”; C — „Firewall blokuje UDP”.",
-      "code": "Odbiornik nie kończy pracy przy zamykaniu aplikacji."
+      "explanation": "receive() czeka na datagram, a żaden już nie przyjdzie. Ustawienie flagi running na false niczego nie zmieni, bo wątek nie ma kiedy jej sprawdzić.",
+      "code": "Odbiornik nie kończy pracy przy zamykaniu aplikacji.",
+      "image": "netsec/ns12-02-q-wisi.svg",
+      "imageAlt": "Aplikacja się zamyka."
     },
     {
       "question": "Wątek wisi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -375,8 +395,10 @@
         "D": "Logi"
       },
       "correct": "C",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: receive bez SO_TIMEOUT. Inne odpowiedzi pasują do innych sytuacji: A — „Message too large”; B — „Firewall blokuje UDP”; D — „Retransmisja bez limitu”.",
-      "code": "Odbiornik nie kończy pracy przy zamykaniu aplikacji."
+      "explanation": "Zrzut wątków pokaże, że stoi w receive(). Wtedy wiadomo, że to czekanie, a nie długa praca przy zamykaniu.",
+      "code": "Odbiornik nie kończy pracy przy zamykaniu aplikacji.",
+      "image": "netsec/ns12-02-q-wisi.svg",
+      "imageAlt": "Aplikacja się zamyka."
     },
     {
       "question": "Wątek wisi — jakie kryterium odbioru odpowiada problemowi?",
@@ -387,8 +409,10 @@
         "D": "Większy bufor, krótsze pauzy"
       },
       "correct": "B",
-      "explanation": "Problem, który ma zniknąć: receive bez SO_TIMEOUT. Inne odpowiedzi pasują do innych sytuacji: A — „Kurczący się bufor”; C — „Brakujące metryki”; D — „GC a straty”.",
-      "code": "Odbiornik nie kończy pracy przy zamykaniu aplikacji."
+      "explanation": "Z limitem wątek co sekundę wraca i sprawdza, czy ma kończyć. Zamknięcie gniazda też go obudzi, tylko wyjątkiem, który trzeba spokojnie obsłużyć.",
+      "code": "Odbiornik nie kończy pracy przy zamykaniu aplikacji.",
+      "image": "netsec/ns12-02-q-wisi.svg",
+      "imageAlt": "Aplikacja się zamyka."
     },
     {
       "question": "Straty w internecie — jaki wniosek wynika z obserwacji?",
@@ -399,8 +423,10 @@
         "D": "Fragmentacja IP"
       },
       "correct": "D",
-      "explanation": "Wniosek potwierdza to sprawdzenie: tcpdump: fragmenty. W teorii („Pułapki UDP w Javie”): Duże datagramy (fragmentacja, odrzucanie przez firewalle). Inne odpowiedzi pasują do innych sytuacji: A — „Retransmisja bez limitu”; B — „Wątek wisi”; C — „NAT i UDP”.",
-      "code": "Duże datagramy (8 KB) giną częściej niż małe."
+      "explanation": "8 KB nie mieści się w jednym pakiecie, więc IP dzieli je na sześć. Wystarczy zgubić jeden, by przepadło wszystko. Mały datagram ryzykuje tylko raz.",
+      "code": "Duże datagramy (8 KB) giną częściej niż małe.",
+      "image": "netsec/ns12-02-q-fragmenty.svg",
+      "imageAlt": "Każdy kawałek ginie w 1% przypadków."
     },
     {
       "question": "Straty w internecie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -411,8 +437,10 @@
         "D": "Straty vs tempo"
       },
       "correct": "A",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: Fragmentacja IP. Inne odpowiedzi pasują do innych sytuacji: B — „NAT i UDP”; C — „Brakujące metryki”; D — „Zbyt szybki nadawca”.",
-      "code": "Duże datagramy (8 KB) giną częściej niż małe."
+      "explanation": "Zobaczysz kawałki z tym samym numerem i różnym przesunięciem. Jeśli dochodzą nie wszystkie, masz przyczynę, a program i tak nie dostanie nic.",
+      "code": "Duże datagramy (8 KB) giną częściej niż małe.",
+      "image": "netsec/ns12-02-q-fragmenty.svg",
+      "imageAlt": "Każdy kawałek ginie w 1% przypadków."
     },
     {
       "question": "Straty w internecie — jakie kryterium odbioru odpowiada problemowi?",
@@ -420,11 +448,13 @@
         "A": "HMAC/DTLS",
         "B": "≤ 1200 B",
         "C": "Keepalive co <30 s",
-        "D": "Podział na mniejsze"
+        "D": "Deduplikacja po numerze"
       },
       "correct": "B",
-      "explanation": "Problem, który ma zniknąć: Fragmentacja IP. Inne odpowiedzi pasują do innych sytuacji: A — „Podszyty adres”; C — „NAT i UDP”; D — „Message too large”.",
-      "code": "Duże datagramy (8 KB) giną częściej niż małe."
+      "explanation": "Tyle przejdzie prawie wszędzie w jednym kawałku. 1472 B wystarczy w zwykłej sieci, ale VPN i tunele zabierają część miejsca.",
+      "code": "Duże datagramy (8 KB) giną częściej niż małe.",
+      "image": "netsec/ns12-02-q-fragmenty.svg",
+      "imageAlt": "Każdy kawałek ginie w 1% przypadków."
     },
     {
       "question": "Brak błędu przy złym porcie — jaki wniosek wynika z obserwacji?",
@@ -435,8 +465,10 @@
         "D": "Brak kontroli przeciążenia"
       },
       "correct": "C",
-      "explanation": "Wniosek potwierdza to sprawdzenie: tcpdump: ICMP port unreachable. Inne odpowiedzi pasują do innych sytuacji: A — „Duplikaty po retransmisji”; B — „Kolejność zdarzeń”; D — „Zbyt szybki nadawca”.",
-      "code": "Wysyłka do złego portu „działa”."
+      "explanation": "send() mówi tylko „oddałem systemowi”. Czy ktoś słucha po drugiej stronie, UDP nie sprawdza. Brak wyjątku nic więc nie dowodzi.",
+      "code": "Wysyłka do złego portu „działa”.",
+      "image": "netsec/ns12-02-q-port.svg",
+      "imageAlt": "Druga strona odsyła ICMP."
     },
     {
       "question": "Brak błędu przy złym porcie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -447,8 +479,10 @@
         "D": "Numeracja"
       },
       "correct": "B",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: UDP nie zgłasza błędów bez connect(). Inne odpowiedzi pasują do innych sytuacji: A — „Obcięte wiadomości”; C — „Kurczący się bufor”; D — „Kolejność zdarzeń”.",
-      "code": "Wysyłka do złego portu „działa”."
+      "explanation": "Druga strona odsyła ICMP z informacją, że nikt nie słucha. Odpowiedź przychodzi do komputera, tylko nie do Twojego programu.",
+      "code": "Wysyłka do złego portu „działa”.",
+      "image": "netsec/ns12-02-q-port.svg",
+      "imageAlt": "Druga strona odsyła ICMP."
     },
     {
       "question": "Brak błędu przy złym porcie — jakie kryterium odbioru odpowiada problemowi?",
@@ -459,8 +493,10 @@
         "D": "Bufor ≥ maks. datagram"
       },
       "correct": "A",
-      "explanation": "Problem, który ma zniknąć: UDP nie zgłasza błędów bez connect(). Inne odpowiedzi pasują do innych sytuacji: B — „Kolejność zdarzeń”; C — „Zbyt szybki nadawca”; D — „Obcięte wiadomości”.",
-      "code": "Wysyłka do złego portu „działa”."
+      "explanation": "Po connect() system wie, komu przekazać ten błąd. Pewność daje jednak tylko odpowiedź programu, bo ICMP często zatrzymuje zapora.",
+      "code": "Wysyłka do złego portu „działa”.",
+      "image": "netsec/ns12-02-q-port.svg",
+      "imageAlt": "Druga strona odsyła ICMP."
     },
     {
       "question": "Multicast w chmurze — jaki wniosek wynika z obserwacji?",
@@ -471,8 +507,10 @@
         "D": "Brak multicastu w VPC"
       },
       "correct": "D",
-      "explanation": "Wniosek potwierdza to sprawdzenie: Logi odkrywania. W teorii („Multicast i DatagramChannel”): Multicast zwykle nie działa w chmurze publicznej (VPC AWS bez Transit Gateway multicast) i w wielu sieciach Kubernetes — dlatego Hazelcast czy JGroups w chmurze przełącza się na odkrywanie przez API/DNS. Inne odpowiedzi pasują do innych sytuacji: A — „DNS po TCP”; B — „Straty w internecie”; C — „Wątek wisi”.",
-      "code": "Klaster Hazelcast nie odnajduje członków w AWS."
+      "explanation": "Węzły szukają się przez multicast, a sieć AWS domyślnie go nie przenosi. Każdy widzi więc tylko siebie i tworzy własny klaster.",
+      "code": "Klaster Hazelcast nie odnajduje członków w AWS.",
+      "image": "netsec/ns12-02-q-multicast.svg",
+      "imageAlt": "Grupa 239.1.2.3."
     },
     {
       "question": "Multicast w chmurze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -483,8 +521,10 @@
         "D": "Ruch wychodzący"
       },
       "correct": "C",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: Brak multicastu w VPC. Inne odpowiedzi pasują do innych sytuacji: A — „DNS po TCP”; B — „Wątek wisi”; D — „Amplifikacja”.",
-      "code": "Klaster Hazelcast nie odnajduje członków w AWS."
+      "explanation": "W logu będzie „Members {size:1}” na każdym węźle. Port i zapora mogą być otwarte, a i tak nie pomoże to, czego sieć nie przenosi.",
+      "code": "Klaster Hazelcast nie odnajduje członków w AWS.",
+      "image": "netsec/ns12-02-q-multicast.svg",
+      "imageAlt": "Grupa 239.1.2.3."
     },
     {
       "question": "Multicast w chmurze — jakie kryterium odbioru odpowiada problemowi?",
@@ -495,8 +535,10 @@
         "D": "Odpowiedź ≤ żądanie, limit, uwierzytelnienie"
       },
       "correct": "C",
-      "explanation": "Problem, który ma zniknąć: Brak multicastu w VPC. Inne odpowiedzi pasują do innych sytuacji: A — „DNS po TCP”; B — „Straty w internecie”; D — „Amplifikacja”.",
-      "code": "Klaster Hazelcast nie odnajduje członków w AWS."
+      "explanation": "Niech węzły zapytają API albo DNS, kto należy do klastra. Dłuższe czekanie na multicast nic nie da, bo te pakiety nigdy nie dojdą.",
+      "code": "Klaster Hazelcast nie odnajduje członków w AWS.",
+      "image": "netsec/ns12-02-q-multicast.svg",
+      "imageAlt": "Grupa 239.1.2.3."
     },
     {
       "question": "Multicast tylko w jednym segmencie — jaki wniosek wynika z obserwacji?",
@@ -507,8 +549,10 @@
         "D": "UDP nie gwarantuje kolejności"
       },
       "correct": "B",
-      "explanation": "Zasięg. Wniosek potwierdza to sprawdzenie: Konfiguracja TTL i routerów. Inne odpowiedzi pasują do innych sytuacji: A — „Syslog gubi logi”; C — „Duplikaty po retransmisji”; D — „Kolejność zdarzeń”.",
-      "code": "Odbiorcy w innej podsieci nic nie dostają."
+      "explanation": "TTL 1 kończy się na pierwszym routerze, a to wartość domyślna. Nawet większy nie wystarczy, jeśli router nie umie przekazywać multicastu.",
+      "code": "Odbiorcy w innej podsieci nic nie dostają.",
+      "image": "netsec/ns12-02-q-multicast.svg",
+      "imageAlt": "Grupa 239.1.2.3."
     },
     {
       "question": "Multicast tylko w jednym segmencie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -519,8 +563,10 @@
         "D": "Konfiguracja TTL i routerów"
       },
       "correct": "D",
-      "explanation": "Zasięg. Przypuszczenie do potwierdzenia lub odrzucenia: TTL 1 / brak routingu multicast. Inne odpowiedzi pasują do innych sytuacji: A — „GC a straty”; B — „Brak błędu przy złym porcie”; C — „Obcięte wiadomości”.",
-      "code": "Odbiorcy w innej podsieci nic nie dostają."
+      "explanation": "Sprawdź po kolei: z jakim TTL wychodzi pakiet i czy router ma routing multicast. Na samym odbiorcy wszystko wygląda dobrze.",
+      "code": "Odbiorcy w innej podsieci nic nie dostają.",
+      "image": "netsec/ns12-02-q-multicast.svg",
+      "imageAlt": "Grupa 239.1.2.3."
     },
     {
       "question": "Multicast tylko w jednym segmencie — jakie kryterium odbioru odpowiada problemowi?",
@@ -531,8 +577,10 @@
         "D": "Zezwolenie na TCP/53"
       },
       "correct": "A",
-      "explanation": "Zasięg. Problem, który ma zniknąć: TTL 1 / brak routingu multicast. Inne odpowiedzi pasują do innych sytuacji: B — „Obcięte wiadomości”; C — „Retransmisja bez limitu”; D — „DNS po TCP”.",
-      "code": "Odbiorcy w innej podsieci nic nie dostają."
+      "explanation": "Podnieś TTL i włącz PIM na routerach, a jeśli to niemożliwe, wysyłaj do każdego osobno. Przy kilku odbiorcach unicast jest prostszy.",
+      "code": "Odbiorcy w innej podsieci nic nie dostają.",
+      "image": "netsec/ns12-02-q-multicast.svg",
+      "imageAlt": "Grupa 239.1.2.3."
     },
     {
       "question": "Duplikaty po retransmisji — jaki wniosek wynika z obserwacji?",
@@ -543,8 +591,10 @@
         "D": "Flaga TC w odpowiedzi UDP"
       },
       "correct": "B",
-      "explanation": "Laboratorium: duplikaty. Wniosek potwierdza to sprawdzenie: Logi z numerami. W teorii („Straty pod netem 10%”): Stop-and-wait z własnymi ACK i retransmisją po 50 ms: 200 wiadomości, dostarczono 200, retransmisji 46, duplikatów u odbiorcy 18 (zgubił się ACK, nadawca wysłał ponownie wiadomość, która już dotarła), czas 3387 ms. Inne odpowiedzi pasują do innych sytuacji: A — „Multicast tylko w jednym segmencie”; C — „Zbyt szybki nadawca”; D — „DNS po TCP”.",
-      "code": "Operacja wykonana dwa razy."
+      "explanation": "Wiadomość doszła, tylko potwierdzenie zginęło. Nadawca nie wie, więc wysyła znowu. Obie strony zrobiły to, co trzeba, a skutek jest podwójny.",
+      "code": "Operacja wykonana dwa razy.",
+      "image": "netsec/ns12-02-q-duplikat.svg",
+      "imageAlt": "Skąd druga kopia?"
     },
     {
       "question": "Duplikaty po retransmisji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -555,8 +605,10 @@
         "D": "Logi z numerami"
       },
       "correct": "D",
-      "explanation": "Laboratorium: duplikaty. Przypuszczenie do potwierdzenia lub odrzucenia: Zgubiony ACK, nadawca ponowił. Inne odpowiedzi pasują do innych sytuacji: A — „Zbyt szybki nadawca”; B — „NAT i UDP”; C — „Kurczący się bufor”.",
-      "code": "Operacja wykonana dwa razy."
+      "explanation": "Dwa razy ten sam numer w logu to powtórka, a dwa różne to dwie osobne prośby. Bez numerów nie da się tego odróżnić.",
+      "code": "Operacja wykonana dwa razy.",
+      "image": "netsec/ns12-02-q-duplikat.svg",
+      "imageAlt": "Skąd druga kopia?"
     },
     {
       "question": "Duplikaty po retransmisji — jakie kryterium odbioru odpowiada problemowi?",
@@ -567,8 +619,10 @@
         "D": "Bufor porządkujący lub TCP"
       },
       "correct": "A",
-      "explanation": "Laboratorium: duplikaty. Problem, który ma zniknąć: Zgubiony ACK, nadawca ponowił. Inne odpowiedzi pasują do innych sytuacji: B — „Multicast tylko w jednym segmencie”; C — „Zbyt szybki nadawca”; D — „Kolejność zdarzeń”.",
-      "code": "Operacja wykonana dwa razy."
+      "explanation": "Odbiorca pamięta numery i drugi raz nic nie robi. Potwierdzenie musi jednak wysłać ponownie, bo inaczej nadawca nie przestanie.",
+      "code": "Operacja wykonana dwa razy.",
+      "image": "netsec/ns12-02-q-duplikat.svg",
+      "imageAlt": "Skąd druga kopia?"
     },
     {
       "question": "Kolejność zdarzeń — jaki wniosek wynika z obserwacji?",
@@ -579,8 +633,10 @@
         "D": "Krótki timeout UDP w NAT"
       },
       "correct": "C",
-      "explanation": "Kolejność. Wniosek potwierdza to sprawdzenie: Numeracja. Inne odpowiedzi pasują do innych sytuacji: A — „Podszyty adres”; B — „GC a straty”; D — „NAT i UDP”.",
-      "code": "Zdarzenia przetwarzane w złej kolejności."
+      "explanation": "Każdy datagram idzie sam i może trafić na inną drogę lub kolejkę. Późniejszy bywa pierwszy, a UDP nie próbuje tego naprawić.",
+      "code": "Zdarzenia przetwarzane w złej kolejności.",
+      "image": "netsec/ns12-02-q-kolejnosc.svg",
+      "imageAlt": "Co zrobić z numerem?"
     },
     {
       "question": "Kolejność zdarzeń — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -591,8 +647,10 @@
         "D": "Numeracja"
       },
       "correct": "D",
-      "explanation": "Kolejność. Przypuszczenie do potwierdzenia lub odrzucenia: UDP nie gwarantuje kolejności. Inne odpowiedzi pasują do innych sytuacji: A — „Firewall blokuje UDP”; B — „DNS po TCP”; C — „Message too large”.",
-      "code": "Zdarzenia przetwarzane w złej kolejności."
+      "explanation": "Dopisz numer do każdej wiadomości. Czas odebrania nic nie powie, bo pokazuje kolejność przyjścia, a nie wysłania.",
+      "code": "Zdarzenia przetwarzane w złej kolejności.",
+      "image": "netsec/ns12-02-q-kolejnosc.svg",
+      "imageAlt": "Co zrobić z numerem?"
     },
     {
       "question": "Kolejność zdarzeń — jakie kryterium odbioru odpowiada problemowi?",
@@ -603,8 +661,10 @@
         "D": "Podział na mniejsze"
       },
       "correct": "B",
-      "explanation": "Kolejność. Problem, który ma zniknąć: UDP nie gwarantuje kolejności. Inne odpowiedzi pasują do innych sytuacji: A — „GC a straty”; C — „Duplikaty po retransmisji”; D — „Message too large”.",
-      "code": "Zdarzenia przetwarzane w złej kolejności."
+      "explanation": "Poczekaj chwilę na brakujący numer i dopiero wtedy przetwarzaj. Jeśli kolejność jest potrzebna zawsze, TCP zrobi to za Ciebie.",
+      "code": "Zdarzenia przetwarzane w złej kolejności.",
+      "image": "netsec/ns12-02-q-kolejnosc.svg",
+      "imageAlt": "Co zrobić z numerem?"
     },
     {
       "question": "Podszyty adres — jaki wniosek wynika z obserwacji?",
@@ -615,8 +675,10 @@
         "D": "Bufor DatagramPacket mniejszy niż datagram"
       },
       "correct": "A",
-      "explanation": "Wniosek potwierdza to sprawdzenie: Przegląd protokołu. Inne odpowiedzi pasują do innych sytuacji: B — „Brak błędu przy złym porcie”; C — „Brakujące metryki”; D — „Obcięte wiadomości”.",
-      "code": "Komenda administracyjna z „zaufanego” adresu wykonana przez atakującego."
+      "explanation": "Adres nadawcy wpisuje sam nadawca i może wpisać cudzy. W TCP trudniej kłamać, bo trzeba jeszcze odebrać odpowiedź.",
+      "code": "Komenda administracyjna z „zaufanego” adresu wykonana przez atakującego.",
+      "image": "netsec/ns12-02-q-amplif.svg",
+      "imageAlt": "Pytanie 40 B, odpowiedź 4000 B."
     },
     {
       "question": "Podszyty adres — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -627,8 +689,10 @@
         "D": "nstat UdpRcvbufErrors"
       },
       "correct": "C",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: Tożsamość po adresie źródłowym UDP. Inne odpowiedzi pasują do innych sytuacji: A — „Straty w internecie”; B — „Syslog gubi logi”; D — „Brakujące metryki”.",
-      "code": "Komenda administracyjna z „zaufanego” adresu wykonana przez atakującego."
+      "explanation": "Zobacz, co przekonuje serwer, że to administrator. Jeśli tylko adres, każdy może nim być. Zapora na brzegu osłabi atak, ale go nie usunie.",
+      "code": "Komenda administracyjna z „zaufanego” adresu wykonana przez atakującego.",
+      "image": "netsec/ns12-02-q-amplif.svg",
+      "imageAlt": "Pytanie 40 B, odpowiedź 4000 B."
     },
     {
       "question": "Podszyty adres — jakie kryterium odbioru odpowiada problemowi?",
@@ -639,8 +703,10 @@
         "D": "setLength(buf.length) przed receive"
       },
       "correct": "A",
-      "explanation": "Problem, który ma zniknąć: Tożsamość po adresie źródłowym UDP. Inne odpowiedzi pasują do innych sytuacji: B — „Straty w internecie”; C — „NAT i UDP”; D — „Kurczący się bufor”.",
-      "code": "Komenda administracyjna z „zaufanego” adresu wykonana przez atakującego."
+      "explanation": "HMAC pokaże, że nadawca zna tajny klucz. Dodaj numer lub czas, bo inaczej ktoś nagra dobrą komendę i wyśle ją jeszcze raz.",
+      "code": "Komenda administracyjna z „zaufanego” adresu wykonana przez atakującego.",
+      "image": "netsec/ns12-02-q-amplif.svg",
+      "imageAlt": "Pytanie 40 B, odpowiedź 4000 B."
     },
     {
       "question": "Amplifikacja — jaki wniosek wynika z obserwacji?",
@@ -651,8 +717,10 @@
         "D": "Duża odpowiedź na małe zapytanie bez uwierzytelnienia"
       },
       "correct": "D",
-      "explanation": "Wniosek potwierdza to sprawdzenie: Ruch wychodzący. W teorii („Pułapki UDP w Javie”): Bezpieczeństwo: adres źródłowy UDP łatwo podrobić — nie ufaj mu jako tożsamości; serwer odpowiadający dużą odpowiedzią na małe zapytanie (DNS, NTP monlist, memcached) staje się narzędziem amplifikacji DDoS; brak szyfrowania (używaj DTLS lub QUIC). Inne odpowiedzi pasują do innych sytuacji: A — „Kurczący się bufor”; B — „Multicast w chmurze”; C — „Message too large”.",
-      "code": "Serwer UDP uczestniczy w DDoS."
+      "explanation": "Atakujący podpisuje się adresem ofiary, a Twój serwer wysyła jej duże odpowiedzi. Sam wydaje mało, a ofiara dostaje sto razy więcej.",
+      "code": "Serwer UDP uczestniczy w DDoS.",
+      "image": "netsec/ns12-02-q-amplif.svg",
+      "imageAlt": "Pytanie 40 B, odpowiedź 4000 B."
     },
     {
       "question": "Amplifikacja — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -663,8 +731,10 @@
         "D": "Przegląd protokołu"
       },
       "correct": "C",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: Duża odpowiedź na małe zapytanie bez uwierzytelnienia. Inne odpowiedzi pasują do innych sytuacji: A — „Multicast w chmurze”; B — „Duplikaty po retransmisji”; D — „Podszyty adres”.",
-      "code": "Serwer UDP uczestniczy w DDoS."
+      "explanation": "Dużo wychodzi, a mało przychodzi, i to do ludzi, którzy o nic nie prosili. Ruch przychodzący wygląda całkiem niewinnie.",
+      "code": "Serwer UDP uczestniczy w DDoS.",
+      "image": "netsec/ns12-02-q-amplif.svg",
+      "imageAlt": "Pytanie 40 B, odpowiedź 4000 B."
     },
     {
       "question": "Amplifikacja — jakie kryterium odbioru odpowiada problemowi?",
@@ -675,8 +745,10 @@
         "D": "setSoTimeout lub close() z innego wątku"
       },
       "correct": "B",
-      "explanation": "Problem, który ma zniknąć: Duża odpowiedź na małe zapytanie bez uwierzytelnienia. Inne odpowiedzi pasują do innych sytuacji: A — „Brakujące metryki”; C — „Multicast w chmurze”; D — „Wątek wisi”.",
-      "code": "Serwer UDP uczestniczy w DDoS."
+      "explanation": "Zanim sprawdzisz nadawcę, nie wysyłaj więcej, niż dostałeś. Wtedy atak przestaje się opłacać, bo niczego nie powiększa.",
+      "code": "Serwer UDP uczestniczy w DDoS.",
+      "image": "netsec/ns12-02-q-amplif.svg",
+      "imageAlt": "Pytanie 40 B, odpowiedź 4000 B."
     },
     {
       "question": "Syslog gubi logi — jaki wniosek wynika z obserwacji?",
@@ -687,8 +759,10 @@
         "D": "Fragmentacja IP"
       },
       "correct": "B",
-      "explanation": "Wniosek potwierdza to sprawdzenie: Porównanie liczników. Inne odpowiedzi pasują do innych sytuacji: A — „Firewall blokuje UDP”; C — „Retransmisja bez limitu”; D — „Straty w internecie”.",
-      "code": "Przy incydencie brakuje logów z najważniejszych minut."
+      "explanation": "Przy awarii logów jest najwięcej, a UDP wyrzuca je właśnie wtedy. Giną więc te, dla których w ogóle zbiera się logi.",
+      "code": "Przy incydencie brakuje logów z najważniejszych minut.",
+      "image": "netsec/ns12-02-q-syslog.svg",
+      "imageAlt": "Dziesięć razy więcej niż zwykle."
     },
     {
       "question": "Syslog gubi logi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -699,8 +773,10 @@
         "D": "Porównanie liczników"
       },
       "correct": "D",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: Syslog po UDP przy przeciążeniu. Inne odpowiedzi pasują do innych sytuacji: A — „Multicast tylko w jednym segmencie”; B — „Kolejność zdarzeń”; C — „Wątek wisi”.",
-      "code": "Przy incydencie brakuje logów z najważniejszych minut."
+      "explanation": "Porównaj, ile wysłano i ile zapisano. Sam odbiorca nie powie, że czegoś brakuje, bo o zgubionych nie wie.",
+      "code": "Przy incydencie brakuje logów z najważniejszych minut.",
+      "image": "netsec/ns12-02-q-syslog.svg",
+      "imageAlt": "Dziesięć razy więcej niż zwykle."
     },
     {
       "question": "Syslog gubi logi — jakie kryterium odbioru odpowiada problemowi?",
@@ -711,8 +787,10 @@
         "D": "HMAC/DTLS"
       },
       "correct": "A",
-      "explanation": "Problem, który ma zniknąć: Syslog po UDP przy przeciążeniu. Inne odpowiedzi pasują do innych sytuacji: B — „Firewall blokuje UDP”; C — „Brak błędu przy złym porcie”; D — „Podszyty adres”.",
-      "code": "Przy incydencie brakuje logów z najważniejszych minut."
+      "explanation": "TCP poczeka, zamiast wyrzucić, a agent zapisze na dysku, gdy serwer nie nadąża. Uwaga: samo TCP bez bufora może wstrzymać aplikację.",
+      "code": "Przy incydencie brakuje logów z najważniejszych minut.",
+      "image": "netsec/ns12-02-q-syslog.svg",
+      "imageAlt": "Dziesięć razy więcej niż zwykle."
     },
     {
       "question": "GC a straty — jaki wniosek wynika z obserwacji?",
@@ -723,8 +801,10 @@
         "D": "UDP nie zgłasza błędów bez connect()"
       },
       "correct": "C",
-      "explanation": "Wniosek potwierdza to sprawdzenie: Logi GC + UdpRcvbufErrors. W teorii („Błędy, których nie widać”): Druga ukryta strata to przepełnienie bufora odbiorczego jądra (SO_RCVBUF): gdy aplikacja czyta wolniej niż przychodzą datagramy, nadmiar jest odrzucany i licznik UdpRcvbufErrors rośnie. Inne odpowiedzi pasują do innych sytuacji: A — „Amplifikacja”; B — „Podszyty adres”; D — „Brak błędu przy złym porcie”.",
-      "code": "Straty pakietów korelują z pauzami GC odbiorcy."
+      "explanation": "Podczas pauzy nikt nie odbiera, a datagramy dalej przychodzą. Bufor mieści ich kilka milisekund, reszta przepada. Sieć jest tu niewinna.",
+      "code": "Straty pakietów korelują z pauzami GC odbiorcy.",
+      "image": "netsec/ns12-02-q-bufor.svg",
+      "imageAlt": "Odbiorca stoi 200 ms."
     },
     {
       "question": "GC a straty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -735,8 +815,10 @@
         "D": "Porównanie liczników"
       },
       "correct": "C",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: Pauza → bufor jądra się przepełnia. Inne odpowiedzi pasują do innych sytuacji: A — „Multicast tylko w jednym segmencie”; B — „Brak błędu przy złym porcie”; D — „Syslog gubi logi”.",
-      "code": "Straty pakietów korelują z pauzami GC odbiorcy."
+      "explanation": "Połóż obok siebie godziny pauz i wzrost licznika. Jeśli idą razem, masz dowód. Każde z osobna to tylko podejrzenie.",
+      "code": "Straty pakietów korelują z pauzami GC odbiorcy.",
+      "image": "netsec/ns12-02-q-bufor.svg",
+      "imageAlt": "Odbiorca stoi 200 ms."
     },
     {
       "question": "GC a straty — jakie kryterium odbioru odpowiada problemowi?",
@@ -744,11 +826,13 @@
         "A": "Większy bufor, krótsze pauzy",
         "B": "TCP/TLS lub lokalny agent z buforem",
         "C": "Bufor porządkujący lub TCP",
-        "D": "Pacing, reakcja na straty"
+        "D": "HMAC/DTLS"
       },
       "correct": "A",
-      "explanation": "Problem, który ma zniknąć: Pauza → bufor jądra się przepełnia. Inne odpowiedzi pasują do innych sytuacji: B — „Syslog gubi logi”; C — „Kolejność zdarzeń”; D — „Zbyt szybki nadawca”.",
-      "code": "Straty pakietów korelują z pauzami GC odbiorcy."
+      "explanation": "Bufor ma pomieścić to, co przyjdzie w czasie najdłuższej pauzy. Przy 10 MB/s i 200 ms to 2 MB. Pamiętaj o limicie rmem_max w systemie.",
+      "code": "Straty pakietów korelują z pauzami GC odbiorcy.",
+      "image": "netsec/ns12-02-q-bufor.svg",
+      "imageAlt": "Odbiorca stoi 200 ms."
     },
     {
       "question": "Zbyt szybki nadawca — jaki wniosek wynika z obserwacji?",
@@ -759,8 +843,10 @@
         "D": "Zgubiony ACK, nadawca ponowił"
       },
       "correct": "B",
-      "explanation": "RFC 8085. Wniosek potwierdza to sprawdzenie: Straty vs tempo. Inne odpowiedzi pasują do innych sytuacji: A — „DNS po TCP”; C — „NAT i UDP”; D — „Duplikaty po retransmisji”.",
-      "code": "Straty rosną przy zwiększaniu tempa."
+      "explanation": "UDP wysyła tak szybko, jak każesz, nawet gdy sieć już nie nadąża. TCP samo by zwolniło. Tu musisz zrobić to sam.",
+      "code": "Straty rosną przy zwiększaniu tempa.",
+      "image": "netsec/ns12-02-q-tempo.svg",
+      "imageAlt": "Łącze 10 Mb/s."
     },
     {
       "question": "Zbyt szybki nadawca — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -771,8 +857,10 @@
         "D": "Straty vs tempo"
       },
       "correct": "D",
-      "explanation": "RFC 8085. Przypuszczenie do potwierdzenia lub odrzucenia: Brak kontroli przeciążenia. Inne odpowiedzi pasują do innych sytuacji: A — „Retransmisja bez limitu”; B — „Multicast w chmurze”; C — „Duplikaty po retransmisji”.",
-      "code": "Straty rosną przy zwiększaniu tempa."
+      "explanation": "Zmierz straty przy kilku prędkościach. Jeśli rosną razem z tempem, brakuje miejsca. Stałe 1% niezależnie od tempa wskazałoby na zły kabel lub Wi-Fi.",
+      "code": "Straty rosną przy zwiększaniu tempa.",
+      "image": "netsec/ns12-02-q-tempo.svg",
+      "imageAlt": "Łącze 10 Mb/s."
     },
     {
       "question": "Zbyt szybki nadawca — jakie kryterium odbioru odpowiada problemowi?",
@@ -783,8 +871,10 @@
         "D": "Większy bufor, krótsze pauzy"
       },
       "correct": "C",
-      "explanation": "RFC 8085. Problem, który ma zniknąć: Brak kontroli przeciążenia. Inne odpowiedzi pasują do innych sytuacji: A — „Duplikaty po retransmisji”; B — „Obcięte wiadomości”; D — „GC a straty”.",
-      "code": "Straty rosną przy zwiększaniu tempa."
+      "explanation": "Wysyłaj równo zamiast seriami i zwolnij, gdy zaczyna ginąć. Samo ponawianie dołoży ruchu do sieci, która już ma za dużo.",
+      "code": "Straty rosną przy zwiększaniu tempa.",
+      "image": "netsec/ns12-02-q-tempo.svg",
+      "imageAlt": "Łącze 10 Mb/s."
     },
     {
       "question": "Message too large — jaki wniosek wynika z obserwacji?",
@@ -795,8 +885,10 @@
         "D": "receive bez SO_TIMEOUT"
       },
       "correct": "B",
-      "explanation": "Wniosek potwierdza to sprawdzenie: Rozmiar. W teorii („DatagramSocket i DatagramPacket”): Maksymalny ładunek UDP po IPv4 to 65 507 B (65 535 − 20 IP − 8 UDP): w laboratorium 65 507 B — „ok”, odebrano 65507 B; 65 508 B — „SocketException: Message too large”. Inne odpowiedzi pasują do innych sytuacji: A — „Firewall blokuje UDP”; C — „Multicast w chmurze”; D — „Wątek wisi”.",
-      "code": "send rzuca SocketException."
+      "explanation": "Długość w nagłówku ma 16 bitów, więc większego datagramu nie da się nawet zapisać. Błąd przychodzi od razu, bo zgłasza go własny system.",
+      "code": "send rzuca SocketException.",
+      "image": "netsec/ns12-02-q-rozmiar.svg",
+      "imageAlt": "Największy datagram po IPv4."
     },
     {
       "question": "Message too large — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -807,8 +899,10 @@
         "D": "Rozmiar"
       },
       "correct": "D",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: Datagram > 65 507 B. Inne odpowiedzi pasują do innych sytuacji: A — „Wątek wisi”; B — „Firewall blokuje UDP”; C — „DNS po TCP”.",
-      "code": "send rzuca SocketException."
+      "explanation": "Wypisz długość tablicy przed wysłaniem. To jeden z nielicznych błędów UDP, które widać od razu, bez patrzenia w sieć.",
+      "code": "send rzuca SocketException.",
+      "image": "netsec/ns12-02-q-rozmiar.svg",
+      "imageAlt": "Największy datagram po IPv4."
     },
     {
       "question": "Message too large — jakie kryterium odbioru odpowiada problemowi?",
@@ -819,8 +913,10 @@
         "D": "Zezwolenie na TCP/53"
       },
       "correct": "A",
-      "explanation": "Problem, który ma zniknąć: Datagram > 65 507 B. Inne odpowiedzi pasują do innych sytuacji: B — „Retransmisja bez limitu”; C — „NAT i UDP”; D — „DNS po TCP”.",
-      "code": "send rzuca SocketException."
+      "explanation": "Podziel dane i ponumeruj części, a najlepiej zostań przy 1200 B. Kawałek tuż pod 65 507 B wyjdzie, lecz po drodze i tak będzie cięty.",
+      "code": "send rzuca SocketException.",
+      "image": "netsec/ns12-02-q-rozmiar.svg",
+      "imageAlt": "Największy datagram po IPv4."
     },
     {
       "question": "Firewall blokuje UDP — jaki wniosek wynika z obserwacji?",
@@ -831,8 +927,10 @@
         "D": "UDP/443 zablokowany"
       },
       "correct": "D",
-      "explanation": "04/11. Wniosek potwierdza to sprawdzenie: Test UDP. Inne odpowiedzi pasują do innych sytuacji: A — „Message too large”; B — „Retransmisja bez limitu”; C — „Straty w internecie”.",
-      "code": "Klient QUIC wraca do TCP."
+      "explanation": "Zapora przepuszcza TCP 443, a UDP 443 już nie. Klient chwilę próbuje i wraca do HTTP/2, więc strona działa, tylko wolniej startuje.",
+      "code": "Klient QUIC wraca do TCP.",
+      "image": "netsec/ns12-02-q-quic.svg",
+      "imageAlt": "UDP 443 zablokowany."
     },
     {
       "question": "Firewall blokuje UDP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -843,8 +941,10 @@
         "D": "Logi"
       },
       "correct": "A",
-      "explanation": "04/11. Przypuszczenie do potwierdzenia lub odrzucenia: UDP/443 zablokowany. Inne odpowiedzi pasują do innych sytuacji: B — „Kolejność zdarzeń”; C — „Message too large”; D — „Retransmisja bez limitu”.",
-      "code": "Klient QUIC wraca do TCP."
+      "explanation": "Wymuś HTTP/3, na przykład przez curl --http3-only. Zwykłe otwarcie strony się uda i ukryje problem, bo przeglądarka sama zmieni sposób.",
+      "code": "Klient QUIC wraca do TCP.",
+      "image": "netsec/ns12-02-q-quic.svg",
+      "imageAlt": "UDP 443 zablokowany."
     },
     {
       "question": "Firewall blokuje UDP — jakie kryterium odbioru odpowiada problemowi?",
@@ -855,8 +955,10 @@
         "D": "connect() lub potwierdzenia aplikacyjne"
       },
       "correct": "C",
-      "explanation": "04/11. Problem, który ma zniknąć: UDP/443 zablokowany. Inne odpowiedzi pasują do innych sytuacji: A — „Kurczący się bufor”; B — „Wątek wisi”; D — „Brak błędu przy złym porcie”.",
-      "code": "Klient QUIC wraca do TCP."
+      "explanation": "Otwórz UDP 443 albo pogódź się z powrotem do TCP. Obie decyzje są w porządku, byle ktoś je naprawdę podjął.",
+      "code": "Klient QUIC wraca do TCP.",
+      "image": "netsec/ns12-02-q-quic.svg",
+      "imageAlt": "UDP 443 zablokowany."
     },
     {
       "question": "Retransmisja bez limitu — jaki wniosek wynika z obserwacji?",
@@ -867,8 +969,10 @@
         "D": "TTL 1 / brak routingu multicast"
       },
       "correct": "B",
-      "explanation": "Niezawodność. Wniosek potwierdza to sprawdzenie: Logi. W teorii („Kiedy i jak używać UDP”): Niezawodność tylko tam, gdzie potrzebna: ACK/NACK, retransmisja z timeoutem i limitem prób, deduplikacja po numerze u odbiorcy. Inne odpowiedzi pasują do innych sytuacji: A — „Zbyt szybki nadawca”; C — „Kolejność zdarzeń”; D — „Multicast tylko w jednym segmencie”.",
-      "code": "Nadawca w pętli przy martwym odbiorcy."
+      "explanation": "Odbiorca nie żyje, więc potwierdzenie nigdy nie przyjdzie, a nadawca próbuje dalej. Sto takich nadawców zrobi z tego prawdziwy zalew.",
+      "code": "Nadawca w pętli przy martwym odbiorcy.",
+      "image": "netsec/ns12-02-q-limit.svg",
+      "imageAlt": "Powtórka co 50 ms."
     },
     {
       "question": "Retransmisja bez limitu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -879,8 +983,10 @@
         "D": "Straty vs tempo"
       },
       "correct": "C",
-      "explanation": "Niezawodność. Przypuszczenie do potwierdzenia lub odrzucenia: Brak limitu prób. Inne odpowiedzi pasują do innych sytuacji: A — „Kurczący się bufor”; B — „Amplifikacja”; D — „Zbyt szybki nadawca”.",
-      "code": "Nadawca w pętli przy martwym odbiorcy."
+      "explanation": "W logu zobaczysz ten sam numer dziesiątki razy, co 50 ms. Zwykła strata kończy się po jednej albo dwóch próbach.",
+      "code": "Nadawca w pętli przy martwym odbiorcy.",
+      "image": "netsec/ns12-02-q-limit.svg",
+      "imageAlt": "Powtórka co 50 ms."
     },
     {
       "question": "Retransmisja bez limitu — jakie kryterium odbioru odpowiada problemowi?",
@@ -891,8 +997,10 @@
         "D": "HMAC/DTLS"
       },
       "correct": "A",
-      "explanation": "Niezawodność. Problem, który ma zniknąć: Brak limitu prób. Inne odpowiedzi pasują do innych sytuacji: B — „Multicast tylko w jednym segmencie”; C — „Message too large”; D — „Podszyty adres”.",
-      "code": "Nadawca w pętli przy martwym odbiorcy."
+      "explanation": "Kilka prób, za każdym razem dłuższa przerwa, a potem jasny błąd. Program wyżej powinien wiedzieć, że się nie udało.",
+      "code": "Nadawca w pętli przy martwym odbiorcy.",
+      "image": "netsec/ns12-02-q-limit.svg",
+      "imageAlt": "Powtórka co 50 ms."
     },
     {
       "question": "NAT i UDP — jaki wniosek wynika z obserwacji?",
@@ -903,8 +1011,10 @@
         "D": "Krótki timeout UDP w NAT"
       },
       "correct": "D",
-      "explanation": "Wniosek potwierdza to sprawdzenie: Czas do zerwania. Inne odpowiedzi pasują do innych sytuacji: A — „Syslog gubi logi”; B — „GC a straty”; C — „Brakujące metryki”.",
-      "code": "Odpowiedzi UDP przestają docierać po minucie ciszy."
+      "explanation": "NAT pamięta rozmowę UDP krótko, bo nie widzi jej końca. Po minucie ciszy zapomina i odpowiedź nie ma jak wrócić.",
+      "code": "Odpowiedzi UDP przestają docierać po minucie ciszy.",
+      "image": "netsec/ns12-02-q-nat.svg",
+      "imageAlt": "Cisza w rozmowie UDP."
     },
     {
       "question": "NAT i UDP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -915,8 +1025,10 @@
         "D": "nstat UdpRcvbufErrors"
       },
       "correct": "B",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: Krótki timeout UDP w NAT. Inne odpowiedzi pasują do innych sytuacji: A — „Straty w internecie”; C — „Podszyty adres”; D — „Brakujące metryki”.",
-      "code": "Odpowiedzi UDP przestają docierać po minucie ciszy."
+      "explanation": "Wydłużaj ciszę o 10 s i sprawdź, kiedy odpowiedź przestaje przychodzić. Dostaniesz limit tego konkretnego NAT, a nie liczbę z internetu.",
+      "code": "Odpowiedzi UDP przestają docierać po minucie ciszy.",
+      "image": "netsec/ns12-02-q-nat.svg",
+      "imageAlt": "Cisza w rozmowie UDP."
     },
     {
       "question": "NAT i UDP — jakie kryterium odbioru odpowiada problemowi?",
@@ -927,8 +1039,10 @@
         "D": "Odblokowanie lub akceptacja fallbacku"
       },
       "correct": "C",
-      "explanation": "Problem, który ma zniknąć: Krótki timeout UDP w NAT. Inne odpowiedzi pasują do innych sytuacji: A — „Straty w internecie”; B — „Syslog gubi logi”; D — „Firewall blokuje UDP”.",
-      "code": "Odpowiedzi UDP przestają docierać po minucie ciszy."
+      "explanation": "Mały pakiet co 25 s przypomina NAT, że rozmowa trwa. Musi wyjść od środka, bo z zewnątrz już nikt nie wejdzie.",
+      "code": "Odpowiedzi UDP przestają docierać po minucie ciszy.",
+      "image": "netsec/ns12-02-q-nat.svg",
+      "imageAlt": "Cisza w rozmowie UDP."
     },
     {
       "question": "DNS po TCP — jaki wniosek wynika z obserwacji?",
@@ -939,8 +1053,10 @@
         "D": "Flaga TC w odpowiedzi UDP"
       },
       "correct": "D",
-      "explanation": "05. Wniosek potwierdza to sprawdzenie: dig +tcp. Inne odpowiedzi pasują do innych sytuacji: A — „Obcięte wiadomości”; B — „Kurczący się bufor”; C — „Amplifikacja”.",
-      "code": "Duże odpowiedzi DNS (DNSSEC) wymagają TCP."
+      "explanation": "Odpowiedź nie zmieściła się w datagramie, więc serwer ustawił znacznik „obcięte”. To prośba, by zapytać jeszcze raz, ale przez TCP.",
+      "code": "Duże odpowiedzi DNS (DNSSEC) wymagają TCP.",
+      "image": "netsec/ns12-02-q-dns.svg",
+      "imageAlt": "Znacznik TC."
     },
     {
       "question": "DNS po TCP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -951,8 +1067,10 @@
         "D": "getLength vs oczekiwany rozmiar"
       },
       "correct": "A",
-      "explanation": "05. Przypuszczenie do potwierdzenia lub odrzucenia: Flaga TC w odpowiedzi UDP. Inne odpowiedzi pasują do innych sytuacji: B — „NAT i UDP”; C — „GC a straty”; D — „Obcięte wiadomości”.",
-      "code": "Duże odpowiedzi DNS (DNSSEC) wymagają TCP."
+      "explanation": "Wymuś TCP i zobacz, czy odpowiedź przyjdzie. Jeśli zwykłe dig działa tylko dla małych rekordów, a +tcp wcale, winna jest zapora.",
+      "code": "Duże odpowiedzi DNS (DNSSEC) wymagają TCP.",
+      "image": "netsec/ns12-02-q-dns.svg",
+      "imageAlt": "Znacznik TC."
     },
     {
       "question": "DNS po TCP — jakie kryterium odbioru odpowiada problemowi?",
@@ -963,8 +1081,10 @@
         "D": "Większy SO_RCVBUF, agregacja, więcej odbiorców"
       },
       "correct": "B",
-      "explanation": "05. Problem, który ma zniknąć: Flaga TC w odpowiedzi UDP. Inne odpowiedzi pasują do innych sytuacji: A — „Multicast w chmurze”; C — „Amplifikacja”; D — „Brakujące metryki”.",
-      "code": "Duże odpowiedzi DNS (DNSSEC) wymagają TCP."
+      "explanation": "DNS używa portu 53 także przez TCP, o czym łatwo zapomnieć. Mniejsza strefa pomoże na jakiś czas, do następnego dużego rekordu.",
+      "code": "Duże odpowiedzi DNS (DNSSEC) wymagają TCP.",
+      "image": "netsec/ns12-02-q-dns.svg",
+      "imageAlt": "Znacznik TC."
     },
     {
       "question": "Czy UDP zachowuje granice wiadomości?",
@@ -975,7 +1095,9 @@
         "D": "Tylko w IPv6"
       },
       "correct": "C",
-      "explanation": "Inaczej niż TCP. W teorii („DatagramSocket i DatagramPacket”): DatagramSocket(port) wiąże gniazdo; send(DatagramPacket z adresem) wysyła jeden datagram, receive(DatagramPacket z buforem) blokuje do odebrania jednego datagramu (granice wiadomości są zachowane — inaczej niż w TCP)."
+      "explanation": "Ile razy wyślesz, tyle razy odbierzesz, i nic się nie sklei. To główna różnica wobec TCP, które widzi tylko ciąg bajtów.",
+      "image": "netsec/ns12-02-q-rozmiar.svg",
+      "imageAlt": "Największy datagram po IPv4."
     },
     {
       "question": "Jaki jest maksymalny ładunek UDP po IPv4?",
@@ -986,7 +1108,9 @@
         "D": "1500 B"
       },
       "correct": "A",
-      "explanation": "65 535 − 20 − 8. W teorii („DatagramSocket i DatagramPacket”): Maksymalny ładunek UDP po IPv4 to 65 507 B (65 535 − 20 IP − 8 UDP): w laboratorium 65 507 B — „ok”, odebrano 65507 B; 65 508 B — „SocketException: Message too large”."
+      "explanation": "65 535 − 20 − 8 = 65 507. Pierwsza liczba to cały pakiet, a 28 bajtów zabierają nagłówki IP i UDP. 1472 to wygodny rozmiar, a nie granica.",
+      "image": "netsec/ns12-02-q-rozmiar.svg",
+      "imageAlt": "Największy datagram po IPv4."
     },
     {
       "question": "Co zgłosiła Java przy datagramie 65 508 B?",
@@ -997,7 +1121,9 @@
         "D": "SocketTimeoutException"
       },
       "correct": "B",
-      "explanation": "W teorii („DatagramSocket i DatagramPacket”): Maksymalny ładunek UDP po IPv4 to 65 507 B (65 535 − 20 IP − 8 UDP): w laboratorium 65 507 B — „ok”, odebrano 65507 B; 65 508 B — „SocketException: Message too large”."
+      "explanation": "Jeden bajt za dużo i system odmawia od razu. PortUnreachable dotyczy zamkniętego portu, a timeout braku odpowiedzi.",
+      "image": "netsec/ns12-02-q-rozmiar.svg",
+      "imageAlt": "Największy datagram po IPv4."
     },
     {
       "question": "Jaki jest bezpieczny rozmiar datagramu w internecie?",
@@ -1008,7 +1134,9 @@
         "D": "Około 1200 B"
       },
       "correct": "D",
-      "explanation": "QUIC, DNS. Powtórz w teorii: „DatagramSocket i DatagramPacket”."
+      "explanation": "Zmieści się w jednym pakiecie prawie na każdej drodze. 9000 B działa tylko w sieciach z powiększonym MTU, a 64 KB zawsze będzie cięte.",
+      "image": "netsec/ns12-02-q-fragmenty.svg",
+      "imageAlt": "Każdy kawałek ginie w 1% przypadków."
     },
     {
       "question": "Co się dzieje z datagramem większym niż bufor DatagramPacket?",
@@ -1019,7 +1147,9 @@
         "D": "Jest odrzucany z ICMP"
       },
       "correct": "C",
-      "explanation": "receive() kopiuje tyle, ile się mieści, a reszta przepada bez wyjątku. Bufor większy o 1 bajt niż oczekiwane maksimum pozwala wykryć obcięcie."
+      "explanation": "Dostajesz początek, a koniec znika. Następne receive() odda już nowy datagram. Wyjątku nie ma, więc łatwo to przegapić.",
+      "image": "netsec/ns12-02-q-obciecie.svg",
+      "imageAlt": "Co odda receive()?"
     },
     {
       "question": "Ile datagramów zgubiono przy netem loss 10% w laboratorium?",
@@ -1030,7 +1160,9 @@
         "D": "94"
       },
       "correct": "D",
-      "explanation": "Na 1000. Powtórz w teorii: „Straty pod netem 10%”."
+      "explanation": "1000 − 906 = 94, czyli 9,4%. Ustawiono 10%, ale to losowanie, a nie odliczanie co dziesiątego.",
+      "image": "netsec/ns12-02-q-arq.svg",
+      "imageAlt": "Strata 10% w każdą stronę."
     },
     {
       "question": "Czy nadawca dostał wyjątek przy stratach?",
@@ -1041,7 +1173,9 @@
         "D": "Tak, PortUnreachable"
       },
       "correct": "A",
-      "explanation": "W teorii („Najważniejsze fakty”): Straty są ciche: pod netem 10% zgubiono 94/1000 bez żadnego wyjątku — wykrywa je tylko numeracja."
+      "explanation": "Dla nadawcy wszystko się udało, bo oddał dane systemowi. IOException pojawi się tylko przy kłopocie na jego własnej maszynie.",
+      "image": "netsec/ns12-02-q-arq.svg",
+      "imageAlt": "Strata 10% w każdą stronę."
     },
     {
       "question": "Kiedy Java zgłasza PortUnreachableException?",
@@ -1052,7 +1186,9 @@
         "D": "Tylko w multicast"
       },
       "correct": "B",
-      "explanation": "Powtórz w teorii: „Błędy, których nie widać”."
+      "explanation": "connect() mówi systemowi, z kim rozmawiasz, więc umie on przekazać błąd właściwemu gniazdu. Nic się przy tym nie wysyła i nikt się nie łączy.",
+      "image": "netsec/ns12-02-q-port.svg",
+      "imageAlt": "Druga strona odsyła ICMP."
     },
     {
       "question": "Co zwrócił receive bez connect() przy zamkniętym porcie?",
@@ -1063,7 +1199,9 @@
         "D": "0 B"
       },
       "correct": "B",
-      "explanation": "Host odesłał ICMP, ale jądro nie wie, że dotyczy on tego gniazda, więc aplikacja tylko czeka. Po connect() ten sam błąd zgłosi od razu."
+      "explanation": "Program nie dowiedział się o zamkniętym porcie, tylko czekał, aż minie czas. PortUnreachable dostało drugie gniazdo, to po connect().",
+      "image": "netsec/ns12-02-q-port.svg",
+      "imageAlt": "Druga strona odsyła ICMP."
     },
     {
       "question": "Skąd biorą się duplikaty w stop-and-wait?",
@@ -1074,7 +1212,9 @@
         "D": "Błąd jądra"
       },
       "correct": "C",
-      "explanation": "W teorii („Straty pod netem 10%”): Stop-and-wait z własnymi ACK i retransmisją po 50 ms: 200 wiadomości, dostarczono 200, retransmisji 46, duplikatów u odbiorcy 18 (zgubił się ACK, nadawca wysłał ponownie wiadomość, która już dotarła), czas 3387 ms."
+      "explanation": "Nadawca widzi tylko brak potwierdzenia i nie wie, co zginęło. Woli więc wysłać dwa razy niż wcale.",
+      "image": "netsec/ns12-02-q-duplikat.svg",
+      "imageAlt": "Skąd druga kopia?"
     },
     {
       "question": "Ile retransmisji wykonał stop-and-wait dla 200 wiadomości?",
@@ -1085,7 +1225,9 @@
         "D": "46"
       },
       "correct": "D",
-      "explanation": "W teorii („Straty pod netem 10%”): Stop-and-wait z własnymi ACK i retransmisją po 50 ms: 200 wiadomości, dostarczono 200, retransmisji 46, duplikatów u odbiorcy 18 (zgubił się ACK, nadawca wysłał ponownie wiadomość, która już dotarła), czas 3387 ms."
+      "explanation": "Wiadomość i potwierdzenie muszą dojść oba, a to udaje się w 81% prób. Na 200 wiadomości wychodzi około 47 powtórek.",
+      "image": "netsec/ns12-02-q-arq.svg",
+      "imageAlt": "Strata 10% w każdą stronę."
     },
     {
       "question": "Która metoda zapisuje gniazdo do grupy multicast?",
@@ -1096,7 +1238,9 @@
         "D": "setTimeToLive"
       },
       "correct": "A",
-      "explanation": "W teorii („Multicast i DatagramChannel”): MulticastSocket.joinGroup(grupa, interfejs) zapisuje gniazdo do grupy (adresy 224.0.0.0/4, lokalne organizacyjnie 239.0.0.0/8); jądro wysyła IGMP membership report, a przełączniki z IGMP snooping dostarczają ruch tylko do zainteresowanych portów."
+      "explanation": "Zapisuje do grupy, a system ogłasza to w sieci. Samo bind na port nie wystarczy: trzecie gniazdo w laboratorium nic nie dostało.",
+      "image": "netsec/ns12-02-q-multicast.svg",
+      "imageAlt": "Grupa 239.1.2.3."
     },
     {
       "question": "Jaki zakres to multicast organizacyjnie lokalny?",
@@ -1107,7 +1251,7 @@
         "D": "169.254.0.0/16"
       },
       "correct": "C",
-      "explanation": "RFC 2365. W teorii („Multicast i DatagramChannel”): MulticastSocket.joinGroup(grupa, interfejs) zapisuje gniazdo do grupy (adresy 224.0.0.0/4, lokalne organizacyjnie 239.0.0.0/8); jądro wysyła IGMP membership report, a przełączniki z IGMP snooping dostarczają ruch tylko do zainteresowanych portów."
+      "explanation": "To adresy grup do użytku we własnej sieci, trochę jak 10.x dla zwykłych adresów. 169.254 to adresy, które komputer nadaje sobie sam."
     },
     {
       "question": "Co ogranicza zasięg multicastu?",
@@ -1118,7 +1262,9 @@
         "D": "TTL"
       },
       "correct": "D",
-      "explanation": "W teorii („Multicast i DatagramChannel”): TTL multicastu (setTimeToLive) ogranicza zasięg — 1 = tylko sieć lokalna."
+      "explanation": "Każdy router odejmuje jeden i przy zerze wyrzuca pakiet. TTL 1 zostaje więc w sieci lokalnej. Port mówi tylko, do którego programu trafi.",
+      "image": "netsec/ns12-02-q-multicast.svg",
+      "imageAlt": "Grupa 239.1.2.3."
     },
     {
       "question": "Który protokół zgłasza członkostwo w grupie?",
@@ -1129,7 +1275,9 @@
         "D": "ARP"
       },
       "correct": "B",
-      "explanation": "Host ogłasza przez IGMP, że chce odbierać daną grupę, a przełączniki i routery kierują do niego jej ruch. W IPv6 tę rolę pełni MLD. ip maddr pokazuje grupy, do których należy interfejs."
+      "explanation": "Komputer mówi przez IGMP: „ja też słucham tej grupy”. Przełącznik wie wtedy, gdzie wysyłać. ARP tylko zamienia adres IP na MAC.",
+      "image": "netsec/ns12-02-q-multicast.svg",
+      "imageAlt": "Grupa 239.1.2.3."
     },
     {
       "question": "Czy gniazdo bez joinGroup dostało wiadomość multicast w laboratorium?",
@@ -1140,7 +1288,9 @@
         "D": "Tak"
       },
       "correct": "A",
-      "explanation": "JDK wyłącza IP_MULTICAST_ALL. Powtórz w teorii: „Multicast i DatagramChannel”."
+      "explanation": "Nie zapisało się, więc system mu nic nie przekazał, choć pakiet był na tej maszynie. Pozostałe dwa dostały po jednej kopii.",
+      "image": "netsec/ns12-02-q-multicast.svg",
+      "imageAlt": "Grupa 239.1.2.3."
     },
     {
       "question": "Co zwraca receive nieblokującego DatagramChannel bez danych?",
@@ -1151,7 +1301,9 @@
         "D": "Wyjątek"
       },
       "correct": "C",
-      "explanation": "W teorii („Multicast i DatagramChannel”): DatagramChannel (NIO) obsługuje UDP w trybie nieblokującym i z Selectorem (12/03): receive na pustym kanale zwraca null zamiast blokować, po nadejściu danych — „od 127.0.0.1, 4 B”."
+      "explanation": "null znaczy „nic teraz nie ma, wróć później”. Zwykły DatagramSocket czekałby w tym miejscu. Brak danych nie jest tu błędem.",
+      "image": "netsec/ns12-02-q-selector.svg",
+      "imageAlt": "Trzy różne wyniki."
     },
     {
       "question": "Który licznik jądra pokazuje przepełnienie bufora UDP?",
@@ -1162,7 +1314,9 @@
         "D": "UdpRcvbufErrors"
       },
       "correct": "D",
-      "explanation": "W teorii („Błędy, których nie widać”): Druga ukryta strata to przepełnienie bufora odbiorczego jądra (SO_RCVBUF): gdy aplikacja czyta wolniej niż przychodzą datagramy, nadmiar jest odrzucany i licznik UdpRcvbufErrors rośnie."
+      "explanation": "Rośnie, gdy datagram doszedł, a zabrakło dla niego miejsca. ListenOverflows to podobny licznik, tylko dla kolejki połączeń TCP.",
+      "image": "netsec/ns12-02-q-bufor.svg",
+      "imageAlt": "Odbiorca stoi 200 ms."
     },
     {
       "question": "Dlaczego adres źródłowy UDP nie jest tożsamością?",
@@ -1173,7 +1327,9 @@
         "D": "Jest szyfrowany"
       },
       "correct": "A",
-      "explanation": "W teorii („Pułapki UDP w Javie”): Bezpieczeństwo: adres źródłowy UDP łatwo podrobić — nie ufaj mu jako tożsamości; serwer odpowiadający dużą odpowiedzią na małe zapytanie (DNS, NTP monlist, memcached) staje się narzędziem amplifikacji DDoS; brak szyfrowania (używaj DTLS lub QUIC)."
+      "explanation": "To pole wypełnia nadawca, a nikt go nie sprawdza. Adres mówi, dokąd odesłać, a nie kto naprawdę napisał.",
+      "image": "netsec/ns12-02-q-amplif.svg",
+      "imageAlt": "Pytanie 40 B, odpowiedź 4000 B."
     },
     {
       "question": "Co buduje QUIC nad UDP?",
@@ -1184,7 +1340,9 @@
         "D": "Tylko kompresję"
       },
       "correct": "B",
-      "explanation": "04/11. W teorii („UDP, QUIC i Java”): HTTP/3 i QUIC (04/11) budują nad UDP wszystko, czego UDP nie ma: szyfrowanie TLS 1.3, potwierdzenia, retransmisje, kontrolę przeciążenia i strumienie bez blokowania czoła kolejki."
+      "explanation": "QUIC dokłada to, co ma TCP z TLS, i jeszcze osobne strumienie. UDP zostaje pod spodem tylko jako sposób na wysłanie pakietu.",
+      "image": "netsec/ns12-02-q-quic.svg",
+      "imageAlt": "UDP 443 zablokowany."
     },
     {
       "question": "Jak wykryć duplikat?",
@@ -1195,8 +1353,10 @@
         "D": "Po rozmiarze"
       },
       "correct": "C",
-      "explanation": "Z rozwiązania zadania: Odbiorca: okno ostatnich N numerów (BitSet przesuwany), maxSeq; nowy seq < maxSeq − N → za stary; już w oknie → duplikat; seq < maxSeq → poza kolejnością.",
-      "code": "Zaimplementuj odbiorcę numerowanych datagramów, który raportuje co 10 s: odebrane, zgubione, duplikaty, poza kolejnością i opóźnienie p99 (znacznik czasu w datagramie). Laboratorium: 906/1000, luki 22, 28, 35, 48, 55, 79, 86, 94."
+      "explanation": "Zapamiętaj numery, które już były. Rozmiar i adres mają takie same setki różnych wiadomości, więc niczego nie rozróżnią.",
+      "code": "Zaimplementuj odbiorcę numerowanych datagramów, który raportuje co 10 s: odebrane, zgubione, duplikaty, poza kolejnością i opóźnienie p99 (znacznik czasu w datagramie). Laboratorium: 906/1000, luki 22, 28, 35, 48, 55, 79, 86, 94.",
+      "image": "netsec/ns12-02-q-kolejnosc.svg",
+      "imageAlt": "Co zrobić z numerem?"
     },
     {
       "question": "Skąd opóźnienie?",
@@ -1207,7 +1367,7 @@
         "D": "Znacznik czasu nadawcy w datagramie"
       },
       "correct": "D",
-      "explanation": "Ładunek. W teorii („Kiedy i jak używać UDP”): Numeracja i znacznik czasu w każdym datagramie — wykrywanie strat, duplikatów, kolejności, opóźnień.",
+      "explanation": "Odejmij czas wysłania od czasu odebrania. Pamiętaj, że zegary dwóch maszyn różnią się i mogą dodać kilka milisekund.",
       "code": "Zaimplementuj odbiorcę numerowanych datagramów, który raportuje co 10 s: odebrane, zgubione, duplikaty, poza kolejnością i opóźnienie p99 (znacznik czasu w datagramie). Laboratorium: 906/1000, luki 22, 28, 35, 48, 55, 79, 86, 94."
     },
     {
@@ -1219,8 +1379,10 @@
         "D": "0,99"
       },
       "correct": "B",
-      "explanation": "Runda się udaje, gdy dotrze i wiadomość, i potwierdzenie: 0,9 × 0,9 = 0,81. Szansa na porażkę to 19%, więc przy 200 wiadomościach wypada ok. 47 ponowień, blisko zmierzonych 46. Duplikaty powstają, gdy zginęło samo potwierdzenie.",
-      "code": "Stop-and-wait: 200 wiadomości, 46 retransmisji, 18 duplikatów, 3387 ms przy loss 10% w obie strony i delay 2 ms. Oszacuj oczekiwaną liczbę retransmisji i wyjaśnij, dlaczego czas jest tak duży. Jak przyspieszyć?"
+      "explanation": "0,9 × 0,9 = 0,81, bo muszą dojść dwie rzeczy: wiadomość i potwierdzenie. Częsty błąd to 0,9, czyli liczenie drogi w jedną stronę.",
+      "code": "Stop-and-wait: 200 wiadomości, 46 retransmisji, 18 duplikatów, 3387 ms przy loss 10% w obie strony i delay 2 ms. Oszacuj oczekiwaną liczbę retransmisji i wyjaśnij, dlaczego czas jest tak duży. Jak przyspieszyć?",
+      "image": "netsec/ns12-02-q-arq.svg",
+      "imageAlt": "Strata 10% w każdą stronę."
     },
     {
       "question": "Co najbardziej przyspieszy przesył?",
@@ -1231,8 +1393,10 @@
         "D": "Wyłączenie ACK"
       },
       "correct": "A",
-      "explanation": "Równoległość. Z rozwiązania zadania: Przyspieszenie: okno przesuwne (wiele wiadomości w locie, selektywne ACK), adaptacyjny timeout z RTT, NACK zamiast ACK dla strumieni.",
-      "code": "Stop-and-wait: 200 wiadomości, 46 retransmisji, 18 duplikatów, 3387 ms przy loss 10% w obie strony i delay 2 ms. Oszacuj oczekiwaną liczbę retransmisji i wyjaśnij, dlaczego czas jest tak duży. Jak przyspieszyć?"
+      "explanation": "Teraz każda wiadomość czeka na potwierdzenie poprzedniej. Gdy w drodze może być ich 20, ten sam czas czekania dzieli się na wszystkie.",
+      "code": "Stop-and-wait: 200 wiadomości, 46 retransmisji, 18 duplikatów, 3387 ms przy loss 10% w obie strony i delay 2 ms. Oszacuj oczekiwaną liczbę retransmisji i wyjaśnij, dlaczego czas jest tak duży. Jak przyspieszyć?",
+      "image": "netsec/ns12-02-q-arq.svg",
+      "imageAlt": "Strata 10% w każdą stronę."
     },
     {
       "question": "Dlaczego pełny stan zamiast delty?",
@@ -1243,7 +1407,7 @@
         "D": "Zgubiona aktualizacja nie psuje kolejnych"
       },
       "correct": "D",
-      "explanation": "Odporność. Z rozwiązania zadania: Każdy datagram: numer, znacznik czasu, pełny stan (nie delta) — zgubiona aktualizacja jest zastępowana następną po 100 ms, więc retransmisje zbędne.",
+      "explanation": "Zgubiony kurs zastąpi następny po 100 ms. Przy wysyłaniu samych różnic jedna strata zepsułaby wszystkie dalsze wartości.",
       "code": "Zaprojektuj protokół rozsyłania kursów walut do 50 odbiorców w jednej sieci lokalnej (aktualizacja co 100 ms, ważna tylko najnowsza). Uzasadnij multicast vs unicast vs TCP i opisz obsługę strat."
     },
     {
@@ -1255,8 +1419,10 @@
         "D": "Zamyka gniazdo"
       },
       "correct": "A",
-      "explanation": "Najnowsza wygrywa. Z rozwiązania zadania: Odbiorca odrzuca starsze numery.",
-      "code": "Zaprojektuj protokół rozsyłania kursów walut do 50 odbiorców w jednej sieci lokalnej (aktualizacja co 100 ms, ważna tylko najnowsza). Uzasadnij multicast vs unicast vs TCP i opisz obsługę strat."
+      "explanation": "Nowsza cena już jest, więc starsza tylko by ją popsuła. Prośba o powtórkę też nie ma sensu, bo zanim dojdzie, będzie następna.",
+      "code": "Zaprojektuj protokół rozsyłania kursów walut do 50 odbiorców w jednej sieci lokalnej (aktualizacja co 100 ms, ważna tylko najnowsza). Uzasadnij multicast vs unicast vs TCP i opisz obsługę strat.",
+      "image": "netsec/ns12-02-q-kolejnosc.svg",
+      "imageAlt": "Co zrobić z numerem?"
     },
     {
       "question": "Co wysyła host przy braku gniazda na porcie UDP?",
@@ -1267,8 +1433,10 @@
         "D": "Nic"
       },
       "correct": "B",
-      "explanation": "Z rozwiązania zadania: Odbiorca bez gniazda na porcie odsyła ICMP port unreachable.",
-      "code": "Wynik: „PortUnreachableException: null” (connect) vs „SocketTimeoutException: Receive timed out” (bez connect). Wyjaśnij mechanizm i powiedz, kiedy w kliencie UDP warto użyć connect()."
+      "explanation": "UDP nie ma własnego „nie”, więc odmowę niesie ICMP. RST i SYN-ACK należą do TCP.",
+      "code": "Wynik: „PortUnreachableException: null” (connect) vs „SocketTimeoutException: Receive timed out” (bez connect). Wyjaśnij mechanizm i powiedz, kiedy w kliencie UDP warto użyć connect().",
+      "image": "netsec/ns12-02-q-port.svg",
+      "imageAlt": "Druga strona odsyła ICMP."
     },
     {
       "question": "Dodatkowa zaleta connect() w UDP?",
@@ -1279,8 +1447,10 @@
         "D": "Szyfrowanie"
       },
       "correct": "C",
-      "explanation": "Jądro odrzuca datagramy z innych adresów, zanim trafią do aplikacji. Nadal nie jest to uwierzytelnienie, bo adres źródłowy UDP można podrobić.",
-      "code": "Wynik: „PortUnreachableException: null” (connect) vs „SocketTimeoutException: Receive timed out” (bez connect). Wyjaśnij mechanizm i powiedz, kiedy w kliencie UDP warto użyć connect()."
+      "explanation": "System odrzuci datagramy od wszystkich innych. To porządek, a nie ochrona, bo adres nadal da się podrobić. Kolejności i pewności też nie doda.",
+      "code": "Wynik: „PortUnreachableException: null” (connect) vs „SocketTimeoutException: Receive timed out” (bez connect). Wyjaśnij mechanizm i powiedz, kiedy w kliencie UDP warto użyć connect().",
+      "image": "netsec/ns12-02-q-port.svg",
+      "imageAlt": "Druga strona odsyła ICMP."
     },
     {
       "question": "Co oznacza UdpRcvbufErrors?",
@@ -1291,8 +1461,10 @@
         "D": "Straty w sieci"
       },
       "correct": "B",
-      "explanation": "W teorii („Błędy, których nie widać”): Druga ukryta strata to przepełnienie bufora odbiorczego jądra (SO_RCVBUF): gdy aplikacja czyta wolniej niż przychodzą datagramy, nadmiar jest odrzucany i licznik UdpRcvbufErrors rośnie.",
-      "code": "Agent metryk gubi 5% datagramów tylko w szczycie, a nstat pokazuje rosnący UdpRcvbufErrors. Zaproponuj trzy zmiany w odbiorcy Java i jedną po stronie nadawców."
+      "explanation": "Datagram doszedł, ale nie było gdzie go położyć. Zgubionych w sieci ten licznik nie zobaczy, bo one w ogóle nie dotarły.",
+      "code": "Agent metryk gubi 5% datagramów tylko w szczycie, a nstat pokazuje rosnący UdpRcvbufErrors. Zaproponuj trzy zmiany w odbiorcy Java i jedną po stronie nadawców.",
+      "image": "netsec/ns12-02-q-bufor.svg",
+      "imageAlt": "Odbiorca stoi 200 ms."
     },
     {
       "question": "Co zrobić w pętli odbioru?",
@@ -1303,8 +1475,10 @@
         "D": "Logowanie każdego pakietu"
       },
       "correct": "A",
-      "explanation": "Pętla odbioru powinna tylko pobrać datagram i przekazać go dalej, bo każda praca w niej spowalnia opróżnianie bufora. Rosnący UdpRcvbufErrors to dowód, że bufor się przepełnia. Ciężkie przetwarzanie należy do innych wątków.",
-      "code": "Agent metryk gubi 5% datagramów tylko w szczycie, a nstat pokazuje rosnący UdpRcvbufErrors. Zaproponuj trzy zmiany w odbiorcy Java i jedną po stronie nadawców."
+      "explanation": "Im szybciej wrócisz do receive(), tym mniej przepadnie. Zapis do bazy w tej pętli zatrzyma odbiór na długie milisekundy.",
+      "code": "Agent metryk gubi 5% datagramów tylko w szczycie, a nstat pokazuje rosnący UdpRcvbufErrors. Zaproponuj trzy zmiany w odbiorcy Java i jedną po stronie nadawców.",
+      "image": "netsec/ns12-02-q-bufor.svg",
+      "imageAlt": "Odbiorca stoi 200 ms."
     },
     {
       "question": "Na czym polega amplifikacja?",
@@ -1315,8 +1489,10 @@
         "D": "Mała prośba z podrobionym adresem → duża odpowiedź do ofiary"
       },
       "correct": "D",
-      "explanation": "Serwer odsyła 100 razy więcej danych, niż dostał, i to na podrobiony adres. Atakujący nie widzi odpowiedzi, ale ofiara zostaje zalana.",
-      "code": "Serwer UDP odpowiada na zapytanie 40 B odpowiedzią 4000 B bez uwierzytelnienia. Oceń ryzyko i zaprojektuj zabezpieczenia."
+      "explanation": "40 bajtów pytania, 4000 odpowiedzi: ofiara dostaje sto razy więcej, niż wysłał atakujący. A jako nadawca wygląda Twój serwer.",
+      "code": "Serwer UDP odpowiada na zapytanie 40 B odpowiedzią 4000 B bez uwierzytelnienia. Oceń ryzyko i zaprojektuj zabezpieczenia.",
+      "image": "netsec/ns12-02-q-amplif.svg",
+      "imageAlt": "Pytanie 40 B, odpowiedź 4000 B."
     },
     {
       "question": "Jak QUIC się przed tym broni?",
@@ -1327,8 +1503,10 @@
         "D": "TCP"
       },
       "correct": "C",
-      "explanation": "RFC 9000. Z rozwiązania zadania: Zabezpieczenia: odpowiedź nie większa niż żądanie przed weryfikacją klienta (mechanizm cookie/token jak w QUIC Retry, DNS cookies), uwierzytelnienie (HMAC), limit odpowiedzi per adres, nasłuch tylko w sieci wewnętrznej, monitoring ruchu wychodzącego.",
-      "code": "Serwer UDP odpowiada na zapytanie 40 B odpowiedzią 4000 B bez uwierzytelnienia. Oceń ryzyko i zaprojektuj zabezpieczenia."
+      "explanation": "Zanim klient udowodni, że odbiera pod swoim adresem, serwer wyśle mu najwyżej trzy razy tyle, ile dostał. Podrobiony adres tego nie udowodni.",
+      "code": "Serwer UDP odpowiada na zapytanie 40 B odpowiedzią 4000 B bez uwierzytelnienia. Oceń ryzyko i zaprojektuj zabezpieczenia.",
+      "image": "netsec/ns12-02-q-amplif.svg",
+      "imageAlt": "Pytanie 40 B, odpowiedź 4000 B."
     },
     {
       "question": "Co zwraca receive, gdy kolejka pusta?",
@@ -1339,8 +1517,10 @@
         "D": "null"
       },
       "correct": "D",
-      "explanation": "Nieblokujący. Z rozwiązania zadania: Pętla: selector.select(1000); dla każdego wybranego klucza: ch = key.channel(); while ((from = ch.receive(buf.clear())) != null) { buf.flip(); handle(key.attachment(), from, buf); }. receive w trybie nieblokującym zwraca null, gdy nie ma więcej datagramów — tak opróżniasz kolejkę po jednym select.",
-      "code": "Napisz odbiór UDP na DatagramChannel z Selectorem, obsługujący dwa porty naraz w jednym wątku. Laboratorium: pusty receive → null."
+      "explanation": "null, czyli kolejka jest pusta i pora wrócić do selektora. Zero i −1 znasz z odczytu strumieni, a tu wynikiem jest adres nadawcy.",
+      "code": "Napisz odbiór UDP na DatagramChannel z Selectorem, obsługujący dwa porty naraz w jednym wątku. Laboratorium: pusty receive → null.",
+      "image": "netsec/ns12-02-q-selector.svg",
+      "imageAlt": "Trzy różne wyniki."
     },
     {
       "question": "Jakie zdarzenie rejestrujesz?",
@@ -1351,8 +1531,10 @@
         "D": "OP_CONNECT"
       },
       "correct": "B",
-      "explanation": "OP_READ budzi selektor, gdy na którymś porcie czeka datagram. Jeden wątek może więc obsłużyć oba porty bez aktywnego odpytywania.",
-      "code": "Napisz odbiór UDP na DatagramChannel z Selectorem, obsługujący dwa porty naraz w jednym wątku. Laboratorium: pusty receive → null."
+      "explanation": "Interesuje Cię, że coś przyszło. OP_ACCEPT i OP_CONNECT dotyczą połączeń TCP, a OP_WRITE jest gotowe prawie zawsze i kręciłoby pętlą bez sensu.",
+      "code": "Napisz odbiór UDP na DatagramChannel z Selectorem, obsługujący dwa porty naraz w jednym wątku. Laboratorium: pusty receive → null.",
+      "image": "netsec/ns12-02-q-selector.svg",
+      "imageAlt": "Trzy różne wyniki."
     },
     {
       "question": "Dlaczego multicast nie działa między podami?",
@@ -1363,8 +1545,10 @@
         "D": "Błąd Hazelcasta"
       },
       "correct": "A",
-      "explanation": "Z rozwiązania zadania: Większość sieci Kubernetes (CNI w chmurze, VPC) nie przenosi multicastu między węzłami, a IGMP/routing multicast nie jest skonfigurowany — joinGroup działa lokalnie, ale pakiety nie docierają do innych podów.",
-      "code": "Klaster Hazelcast działa lokalnie (multicast), ale w Kubernetes członkowie się nie widzą. Wyjaśnij przyczynę na podstawie wiedzy o multicaście i podaj konfigurację zastępczą."
+      "explanation": "Sieć między węzłami zna adresy podów, ale nie grupy multicast. Na jednym laptopie wszystko było w tej samej sieci, dlatego działało.",
+      "code": "Klaster Hazelcast działa lokalnie (multicast), ale w Kubernetes członkowie się nie widzą. Wyjaśnij przyczynę na podstawie wiedzy o multicaście i podaj konfigurację zastępczą.",
+      "image": "netsec/ns12-02-q-multicast.svg",
+      "imageAlt": "Grupa 239.1.2.3."
     },
     {
       "question": "Czym zastąpić multicast?",
@@ -1375,8 +1559,10 @@
         "D": "ICMP"
       },
       "correct": "C",
-      "explanation": "Z rozwiązania zadania: Zastępczo: hazelcast.network.join.multicast.enabled=false, kubernetes.enabled=true (odkrywanie przez API Kubernetes lub DNS headless service), w AWS — discovery aws (tagi).",
-      "code": "Klaster Hazelcast działa lokalnie (multicast), ale w Kubernetes członkowie się nie widzą. Wyjaśnij przyczynę na podstawie wiedzy o multicaście i podaj konfigurację zastępczą."
+      "explanation": "Kubernetes i tak wie, które pody należą do usługi, więc wystarczy zapytać. Broadcast też nie wyjdzie poza jeden węzeł.",
+      "code": "Klaster Hazelcast działa lokalnie (multicast), ale w Kubernetes członkowie się nie widzą. Wyjaśnij przyczynę na podstawie wiedzy o multicaście i podaj konfigurację zastępczą.",
+      "image": "netsec/ns12-02-q-multicast.svg",
+      "imageAlt": "Grupa 239.1.2.3."
     },
     {
       "question": "Który wybór zwykle najlepszy dla IoT?",
@@ -1387,7 +1573,7 @@
         "D": "Własny UDP z ACK"
       },
       "correct": "A",
-      "explanation": "Gotowy protokół. Z rozwiązania zadania: MQTT (nad TCP/TLS): gotowy protokół IoT z QoS 0/1/2, retained messages, broker — zwykle najlepszy wybór dla urządzeń.",
+      "explanation": "Ma gotowe potwierdzenia, wznawianie i brokera, a TLS szyfruje. Własny UDP z potwierdzeniami to miesiące pracy nad tym samym.",
       "code": "Porównaj dla telemetrii z 10 000 urządzeń: UDP bez potwierdzeń, UDP z własnymi ACK, TCP, QUIC/HTTP/3, MQTT. Kryteria: straty, koszt na urządzeniu, NAT, bezpieczeństwo."
     },
     {
@@ -1399,8 +1585,10 @@
         "D": "Brak szyfrowania"
       },
       "correct": "B",
-      "explanation": "Connection ID. Z rozwiązania zadania: QUIC: niezawodny, szyfrowany, migracja połączeń przy zmianie sieci (mobilne), nowsze biblioteki.",
-      "code": "Porównaj dla telemetrii z 10 000 urządzeń: UDP bez potwierdzeń, UDP z własnymi ACK, TCP, QUIC/HTTP/3, MQTT. Kryteria: straty, koszt na urządzeniu, NAT, bezpieczeństwo."
+      "explanation": "Połączenie ma własny numer, więc przeżyje przejście z Wi-Fi na komórkę. TCP musi zacząć od nowa, bo zna tylko adres i port.",
+      "code": "Porównaj dla telemetrii z 10 000 urządzeń: UDP bez potwierdzeń, UDP z własnymi ACK, TCP, QUIC/HTTP/3, MQTT. Kryteria: straty, koszt na urządzeniu, NAT, bezpieczeństwo.",
+      "image": "netsec/ns12-02-q-quic.svg",
+      "imageAlt": "UDP 443 zablokowany."
     },
     {
       "question": "Jak symulować straty bez tc?",
@@ -1411,7 +1599,7 @@
         "D": "Proxy UDP w teście z losowym odrzucaniem"
       },
       "correct": "D",
-      "explanation": "Bez uprawnień do tc można wstawić między nadawcę a odbiorcę mały program UDP, który losowo gubi, powiela i przestawia datagramy. Test kontroluje wtedy prawdopodobieństwa i jest powtarzalny. Działa w zwykłym CI.",
+      "explanation": "Mały pośrednik w teście sam gubi, powtarza i miesza datagramy. Toxiproxy tu nie pomoże, bo zna tylko TCP.",
       "code": "Napisz test integracyjny odbiorcy UDP pod stratami bez uprawnień do tc (CI bez NET_ADMIN). Jak zasymulować straty, duplikaty i zmianę kolejności?"
     },
     {
@@ -1423,7 +1611,7 @@
         "D": "Szyfrowanie"
       },
       "correct": "C",
-      "explanation": "To samo ziarno daje tę samą kolejność strat. Gdy test padnie, można odtworzyć dokładnie ten przebieg zamiast czekać na przypadek.",
+      "explanation": "To samo ziarno daje te same straty za każdym razem. Bez niego test raz przejdzie, raz nie, i nikt nie powtórzy błędu.",
       "code": "Napisz test integracyjny odbiorcy UDP pod stratami bez uprawnień do tc (CI bez NET_ADMIN). Jak zasymulować straty, duplikaty i zmianę kolejności?"
     }
   ]
