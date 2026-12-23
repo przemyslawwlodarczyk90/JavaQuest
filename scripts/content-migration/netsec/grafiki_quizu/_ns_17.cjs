@@ -325,4 +325,116 @@ module.exports = {
       rows: [{ name: 'SHA-256(dane)', desc: 'bez klucza', tag: 'każdy', tone: 'no' }, { name: 'HMAC', desc: 'wspólny klucz', tag: 'obie strony', tone: 'host' }, { name: 'podpis', desc: 'osobny klucz prywatny', tag: 'tylko autor', tone: 'ok' }],
       note: 'HMAC nie udowodni, która strona to wysłała.' }] },
   ],
+  '04': [
+    { plik: 'szybki', pytania: [1, 2, 3, 61, 62, 73, 81], svg: ['warstwy', {
+      title: 'Ile trwa jedna próba?',
+      alt: 'Lab: jeden wątek.',
+      rows: [{ name: 'SHA-256', desc: '23 400 słów w 0,05 s', tag: '0,002 ms', tone: 'no' }, { name: 'Argon2id(SHA-256)', desc: 'ta sama lista: około 11 minut', tag: '28,1 ms', tone: 'ok' }],
+      note: 'Karta graficzna robi SHA-256 miliardy razy na sekundę.' }] },
+    { plik: 'sol', pytania: [4, 5, 6, 68, 82], svg: ['warstwy', {
+      title: 'Anna i Bartek mają to samo hasło',
+      alt: '„Lato2026!”',
+      rows: [{ name: 'bez soli', desc: 'c900…, c900…', tag: 'łamiesz raz', tone: 'no' }, { name: 'z solą', desc: 'T9dG…, rBiw…', tag: 'łamiesz osobno', tone: 'ok' }],
+      note: 'Skrót, który się powtarza, zdradza brak soli.' }] },
+    { plik: 'etapy', pytania: [7, 8, 9, 72, 74, 85, 86, 96], svg: ['przeplyw', {
+      title: 'Migracja bez pytania o hasło',
+      alt: 'Dwa etapy.',
+      steps: [{ code: 'SHA-256', lines: ['stary', 'skrót'], tone: 'no' }, { code: 'etap 1', lines: ['wszyscy:', 'Argon2id(skrót)'], tone: 'host' }, { code: 'etap 2', lines: ['po udanym', 'logowaniu'], tone: 'net' }, { code: '{argon2}', lines: ['wprost', 'z hasła'], tone: 'ok' }],
+      note: 'Bartek się nie zalogował, a też jest chroniony.' }] },
+    { plik: 'kopia', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Gdzie jeszcze leżą stare skróty?',
+      alt: 'Tabela po migracji.',
+      rows: [{ name: 'baza', desc: '{argon2}', tag: 'dobrze', tone: 'ok' }, { name: 'backup z maja', desc: 'SHA-256', tag: 'do łamania', tone: 'no' }, { name: 'serwer testowy', desc: 'kopia z marca, SHA-256', tag: 'do łamania', tone: 'no' }],
+      note: 'Złodziejowi wystarczy najsłabsza kopia.' }] },
+    { plik: 'istnieje', pytania: [13, 14, 15, 75, 87, 88, 98], svg: ['warstwy', {
+      title: 'Czy jest takie konto?',
+      alt: 'Czas odpowiedzi, lab.',
+      rows: [{ name: 'konto jest', desc: 'liczy skrót', tag: '33 614 µs', tone: 'net' }, { name: 'konta nie ma', desc: 'nie ma czego liczyć', tag: '4 µs', tone: 'no' }, { name: 'nie ma, skrót na niby', desc: 'liczy i wyrzuca', tag: '28 719 µs', tone: 'ok' }],
+      note: 'I zawsze ten sam komunikat.' }] },
+    { plik: 'limit72', pytania: [16, 17, 18, 66, 89, 90], svg: ['warstwy', {
+      title: 'Gdzie kończy się 72 bajty?',
+      alt: 'bcrypt.',
+      rows: [{ name: 'Łódź-hasło', desc: '10 znaków', tag: '14 bajtów', tone: 'net' }, { name: 'fraza ASCII', desc: '72 znaki', tag: '72 bajty', tone: 'ok' }, { name: 'same ą, ę, ł', desc: '36 znaków', tag: '72 bajty', tone: 'host' }, { name: 'fraza 80 bajtów', desc: 'wyjątek', tag: 'za długa', tone: 'no' }],
+      note: 'Limit liczy bajty, a nie znaki.' }] },
+    { plik: 'zalew', pytania: [19, 20, 21, 84], svg: ['przeplyw', {
+      title: 'Limit przed liczeniem',
+      alt: 'Tysiące prób na sekundę.',
+      steps: [{ code: 'próba', lines: ['login', 'i hasło'], tone: 'net' }, { code: 'limit', lines: ['za dużo?', 'odmowa'], tone: 'ok' }, { code: 'Argon2id', lines: ['35 ms', 'i 16 MB'], tone: 'host' }, { code: 'wynik', lines: ['tak', 'albo nie'], tone: 'net' }],
+      note: 'Złe hasło kosztuje serwer tyle samo, co dobre.' }] },
+    { plik: 'koszt', pytania: [22, 23, 24, 65, 79], svg: ['warstwy', {
+      title: 'Koszt bcrypt to potęga dwójki',
+      alt: 'Widać go w skrócie.',
+      rows: [{ name: '$2a$04$', desc: '2⁴ = 16 rund', tag: 'ok. 1 ms', tone: 'no' }, { name: '$2a$10$', desc: '2¹⁰ = 1024 rundy', tag: '65,6 ms', tone: 'ok' }, { name: '$2a$12$', desc: '2¹² = 4096 rund', tag: '264,3 ms', tone: 'ok' }],
+      note: 'Każdy stopień to dwa razy dłużej.' }] },
+    { plik: 'odwroc', pytania: [25, 26, 27, 40, 41, 42, 95], svg: ['warstwy', {
+      title: 'Czy da się odczytać hasło?',
+      alt: 'Pierwszy znak w kolumnie.',
+      rows: [{ name: '{noop}', desc: 'leży wprost', tag: 'czytasz', tone: 'no' }, { name: 'AES', desc: 'klucz jest w konfiguracji', tag: 'odszyfrujesz', tone: 'no' }, { name: '{MD5}', desc: 'szybkie zgadywanie', tag: 'minuty', tone: 'no' }, { name: '{argon2}', desc: 'wolne zgadywanie', tag: 'drogo', tone: 'ok' }],
+      note: 'Do logowania nikt nie musi go odczytać.' }] },
+    { plik: 'log', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Najlepszy skrót i hasło w logu',
+      alt: 'POST /login, poziom DEBUG.',
+      rows: [{ name: 'treść żądania', desc: '{login: anna, password: Lato2026!}', tag: 'jawnie', tone: 'no' }, { name: 'bez treści', desc: 'login=anna, wynik=ok', tag: 'wystarczy', tone: 'ok' }],
+      note: 'Maska chroni tylko pola, o których pamiętano.' }] },
+    { plik: 'wzorzec', pytania: [31, 32, 33, 93, 94], svg: ['przeplyw', {
+      title: 'Lato2026! spełnia wymagania',
+      alt: 'I jest w każdym słowniku.',
+      steps: [{ code: 'Lato', lines: ['słowo', 'z wielkiej'], tone: 'no' }, { code: '2026', lines: ['rok', 'bieżący'], tone: 'no' }, { code: '!', lines: ['znak', 'na końcu'], tone: 'no' }, { code: 'fraza', lines: ['Kot+Pies+', 'Rower+…'], tone: 'ok' }],
+      note: 'Bez MFA co najmniej 15 znaków, z MFA 8.' }] },
+    { plik: 'stuffing', pytania: [34, 35, 36, 77], svg: ['warstwy', {
+      title: 'Hasło z cudzego wycieku',
+      alt: 'Jedna próba na konto.',
+      rows: [{ name: 'anna, ewa, filip…', desc: 'po jednej próbie', tag: 'limit nie widzi', tone: 'no' }, { name: 'jeden adres', desc: '400 kont w godzinę', tag: 'to widać', tone: 'host' }, { name: 'lista wycieków', desc: 'to hasło odpada od razu', tag: 'nie wejdzie', tone: 'ok' }, { name: 'MFA', desc: 'samo hasło nie wystarcza', tag: 'nie wejdzie', tone: 'ok' }],
+      note: 'Twoja baza mogła wcale nie wyciec.' }] },
+    { plik: 'pieprz', pytania: [37, 38, 39, 69, 91, 92], svg: ['warstwy', {
+      title: 'Co ma napastnik?',
+      alt: 'Pieprz broni tylko w jednym przypadku.',
+      rows: [{ name: 'samą bazę', desc: 'pieprz jest w KMS', tag: 'nie złamie', tone: 'ok' }, { name: 'bazę z pieprzem', desc: 'leżał obok', tag: 'łamie', tone: 'no' }, { name: 'aplikację', desc: 'używa pieprzu razem z nią', tag: 'wejdzie', tone: 'no' }],
+      note: 'Zaszyfrowany skrót można przełożyć na nowy pieprz.' }] },
+    { plik: 'klient', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Co jest hasłem?',
+      alt: 'Skrót policzony w przeglądarce.',
+      rows: [{ name: 'serwer porównuje skrót', desc: 'skrót z bazy wystarczy', tag: 'wejdzie', tone: 'no' }, { name: 'serwer liczy skrót', desc: 'skrót z bazy nic nie da', tag: 'nie wejdzie', tone: 'ok' }],
+      note: 'Hasło chroni w drodze TLS.' }] },
+    { plik: 'rdzenie', pytania: [46, 47, 48, 83], svg: ['warstwy', {
+      title: '40 logowań na sekundę',
+      alt: 'Osiem rdzeni. 40 razy czas skrótu.',
+      rows: [{ name: 'Argon2id', desc: '40 · 35,6 ms', tag: '1,42 rdzenia', tone: 'ok' }, { name: 'bcrypt 12', desc: '40 · 264,3 ms', tag: '10,6 rdzenia', tone: 'no' }],
+      note: 'Mierz na serwerze, nie na laptopie.' }] },
+    { plik: 'wybor', pytania: [49, 50, 51, 63, 64, 67], svg: ['warstwy', {
+      title: 'Który algorytm?',
+      alt: 'Zalecenia OWASP.',
+      rows: [{ name: 'Argon2id', desc: '19 MiB, 2 przebiegi', tag: 'domyślnie', tone: 'ok' }, { name: 'scrypt', desc: 'N = 2¹⁷, r = 8', tag: 'gdy brak Argon2', tone: 'ok' }, { name: 'bcrypt', desc: 'koszt co najmniej 10', tag: 'stare systemy', tone: 'host' }, { name: 'PBKDF2', desc: '600 000 iteracji', tag: 'gdy FIPS', tone: 'host' }],
+      note: 'Szybkie skróty nie są na tej liście.' }] },
+    { plik: 'raport', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Kto jeszcze nie wrócił?',
+      alt: 'Rok po migracji.',
+      rows: [{ name: '{argon2}', desc: 'logowali się', tag: '80%', tone: 'ok' }, { name: '{argon2-sha256}', desc: 'ani jednego logowania', tag: '20%', tone: 'host' }],
+      note: 'Chronieni są wszyscy. Reszcie wyłącz konto albo hasło.' }] },
+    { plik: 'sekret', pytania: [55, 56, 57, 78], svg: ['warstwy', {
+      title: 'Kto to wymyślił?',
+      alt: 'Człowiek czy generator?',
+      rows: [{ name: 'hasło', desc: 'jest w słowniku', tag: 'Argon2id', tone: 'host' }, { name: 'klucz API', desc: '256 losowych bitów', tag: 'SHA-256', tone: 'ok' }],
+      note: 'Losowego klucza nie trzeba spowalniać.' }] },
+    { plik: 'unicode', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Dwa razy „ó”',
+      alt: 'Na ekranie bez różnicy.',
+      rows: [{ name: 'laptop', desc: 'ó jako jeden znak: C3 B3', tag: 'skrót A', tone: 'net' }, { name: 'telefon', desc: 'o i kreska: 6F CC 81', tag: 'skrót B', tone: 'no' }, { name: 'NFKC', desc: 'najpierw jeden zapis', tag: 'ten sam skrót', tone: 'ok' }],
+      note: 'Tak samo przy rejestracji i przy logowaniu.' }] },
+    { plik: 'prefiks', pytania: [70, 71, 97], svg: ['przeplyw', {
+      title: 'Jedna kolumna, wiele formatów',
+      alt: 'DelegatingPasswordEncoder.',
+      steps: [{ code: '{bcrypt}', lines: ['prefiks', 'mówi czym'], tone: 'net' }, { code: 'matches', lines: ['hasło', 'dobre?'], tone: 'ok' }, { code: 'upgrade', lines: ['zapis', 'stary?'], tone: 'host' }, { code: '{argon2}', lines: ['zapisz', 'od nowa'], tone: 'ok' }],
+      note: 'Sprawdź w teście, czy zapis naprawdę się zmienił.' }] },
+    { plik: 'gpu', pytania: [80], svg: ['warstwy', {
+      title: 'Tysiące rdzeni i jedna pamięć',
+      alt: 'Karta z 24 GB.',
+      rows: [{ name: 'SHA-256', desc: 'prawie bez pamięci', tag: 'wszystkie naraz', tone: 'no' }, { name: 'Argon2id', desc: 'po 16 MB na próbę', tag: 'do 1500 naraz', tone: 'ok' }],
+      note: 'Pamięć kończy się szybciej niż rdzenie.' }] },
+    { plik: 'slabe', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Czy Lato2026! jest już bezpieczne?',
+      alt: 'Lista 23 400 słów, jedno konto.',
+      rows: [{ name: 'SHA-256', desc: 'przed migracją', tag: '0,05 s', tone: 'no' }, { name: 'Argon2id', desc: 'po migracji', tag: 'ok. 11 minut', tone: 'host' }, { name: 'z MFA', desc: 'hasło to za mało', tag: 'nie wejdzie', tone: 'ok' }],
+      note: 'Słabe hasło zostaje słabe.' }] },
+  ],
 };
