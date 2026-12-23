@@ -770,4 +770,101 @@ module.exports = {
       steps: [{ code: 'płatność', lines: ['3 próby', 'ten sam klucz'], tone: 'net' }, { code: 'klient', lines: ['widzi', '„w toku”'], tone: 'host' }, { code: 'serwis', lines: ['pyta bank', 'później'], tone: 'net' }, { code: 'klient', lines: ['dostaje', 'prawdziwy wynik'], tone: 'ok' }],
       note: 'Nie zgaduj ani „tak”, ani „nie”.' }] },
   ],
+  '09': [
+    { plik: 'stany', pytania: [10, 11, 12, 61, 62, 63], svg: ['przeplyw', {
+      title: 'Jak obwód wraca do pracy?',
+      alt: 'Trzy stany.',
+      steps: [{ code: 'CLOSED', lines: ['przepuszcza', 'i liczy'], tone: 'ok' }, { code: 'OPEN', lines: ['odmawia', 'od razu'], tone: 'no' }, { code: 'HALF_OPEN', lines: ['po 3 s', 'trzy próby'], tone: 'host' }, { code: 'wynik', lines: ['udane: CLOSED', 'nie: OPEN'], tone: 'net' }],
+      note: 'Bez ruchu i automatu zostanie otwarty.' }] },
+    { plik: 'okno', pytania: [64, 65, 66, 81], svg: ['warstwy', {
+      title: 'Okno 10 wywołań, próg 50%',
+      alt: 'Partner zaczyna zwracać 503.',
+      rows: [{ name: '4 błędy, 6 sukcesów', desc: '40%', tag: 'CLOSED', tone: 'ok' }, { name: '5 błędów, 5 sukcesów', desc: '50%', tag: 'OPEN', tone: 'no' }, { name: 'następne 20', desc: 'nie idą do partnera', tag: 'odmowa od razu', tone: 'host' }],
+      note: 'Stare sukcesy też liczą się do okna.' }] },
+    { plik: 'klient', pytania: [1, 2, 3, 76], svg: ['warstwy', {
+      title: 'Czyja to wina?',
+      alt: 'Co liczy obwód?',
+      rows: [{ name: '503, timeout', desc: 'partner ma kłopot', tag: 'licz', tone: 'no' }, { name: '400, 404', desc: 'złe pytanie klienta', tag: 'pomiń', tone: 'ok' }],
+      note: 'Inaczej kilku klientów odetnie wszystkich.' }] },
+    { plik: 'noc', pytania: [4, 5, 6, 83, 84], svg: ['warstwy', {
+      title: 'Dwa błędy w nocy',
+      alt: 'Próg 50%.',
+      rows: [{ name: 'minimum 2', desc: '2 z 2 to 100%', tag: 'OPEN', tone: 'no' }, { name: 'minimum 20', desc: 'za mało danych', tag: 'CLOSED', tone: 'ok' }],
+      note: 'Wyższy próg nie pomoże przy 100%.' }] },
+    { plik: 'wolny', pytania: [7, 8, 9, 67, 68, 82], svg: ['warstwy', {
+      title: 'Partner odpowiada po 2 s',
+      alt: 'Błędów jest zero.',
+      rows: [{ name: 'liczy tylko błędy', desc: '0%', tag: 'CLOSED, stoimy', tone: 'no' }, { name: 'wolne od 500 ms', desc: 'ponad 50% wolnych', tag: 'OPEN', tone: 'ok' }],
+      note: 'Domyślnie wolne jest dopiero po minucie.' }] },
+    { plik: 'migotanie', pytania: [13, 14, 15], svg: ['przeplyw', {
+      title: 'Obwód otwiera się i zamyka',
+      alt: 'Partner wstaje 30 s.',
+      steps: [{ code: '3 s', lines: ['jedna próba', 'udana'], tone: 'host' }, { code: 'CLOSED', lines: ['cały ruch', 'naraz'], tone: 'no' }, { code: 'partner', lines: ['pada', 'znowu'], tone: 'no' }, { code: 'dłuższa przerwa', lines: ['i więcej prób', 'spokój'], tone: 'ok' }],
+      note: 'Wydłużaj przerwę po każdej nieudanej próbie.' }] },
+    { plik: 'zastepstwo', pytania: [16, 17, 18, 87, 88], svg: ['warstwy', {
+      title: 'Partner padł. Co pokazać?',
+      alt: 'Plan awaryjny.',
+      rows: [{ name: 'pusta lista', desc: 'klient: „gdzie zamówienia?”', tag: 'ukrywa', tone: 'no' }, { name: '„cena z 12:03”', desc: 'wiadomo, że stara', tag: 'uczciwe', tone: 'ok' }, { name: '„zapłacono”', desc: 'bez sprawdzenia', tag: 'strata', tone: 'no' }],
+      note: 'Licz odpowiedzi zastępcze i ustaw alarm.' }] },
+    { plik: 'kaskada', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Plan awaryjny, który też pada',
+      alt: 'Fallback woła drugi serwis.',
+      steps: [{ code: 'partner A', lines: ['timeout', '2 s'], tone: 'no' }, { code: 'fallback', lines: ['woła', 'serwis B'], tone: 'host' }, { code: 'serwis B', lines: ['timeout', '2 s'], tone: 'no' }, { code: 'z pamięci', lines: ['bez sieci', 'od razu'], tone: 'ok' }],
+      note: 'Plan awaryjny nie może potrzebować sieci.' }] },
+    { plik: 'posrednik', pytania: [22, 23, 24, 25, 26, 27, 78, 93, 94], svg: ['warstwy', {
+      title: 'Kto obsługuje adnotację?',
+      alt: 'Pośrednik Springa.',
+      rows: [{ name: 'inny bean → quote()', desc: 'przez pośrednika', tag: 'działa', tone: 'ok' }, { name: 'this.quote()', desc: 'prosto do obiektu', tag: 'omija', tone: 'no' }, { name: 'client.licznik', desc: 'pole pośrednika', tag: 'null', tone: 'no' }],
+      note: 'Tak samo jest z @Transactional i @Async.' }] },
+    { plik: 'wspolny', pytania: [28, 29, 30, 46, 47, 48, 80], svg: ['warstwy', {
+      title: 'Ile obwodów?',
+      alt: 'Awaria jednego partnera.',
+      rows: [{ name: 'jeden na wszystko', desc: 'odcina też zdrowych', tag: 'za mało', tone: 'no' }, { name: 'jeden na partnera', desc: 'odcina tylko chorego', tag: 'dobrze', tone: 'ok' }, { name: 'w każdej instancji', desc: 'decydują osobno', tag: 'to normalne', tone: 'net' }],
+      note: 'Ta sama nazwa to ten sam obwód.' }] },
+    { plik: 'grodz', pytania: [31, 32, 33, 69, 72, 97, 98], svg: ['warstwy', {
+      title: '20 raportów naraz, 20 wątków',
+      alt: 'Co z /ping?',
+      rows: [{ name: 'bez grodzi', desc: 'raporty mają 20 wątków', tag: 'stoi', tone: 'no' }, { name: 'gródź 5', desc: 'raporty mają 5 wątków', tag: 'działa', tone: 'ok' }],
+      note: '15 raportów dostało odmowę w 0,09 s.' }] },
+    { plik: 'rozmiar', pytania: [34, 35, 36, 85, 86], svg: ['warstwy', {
+      title: 'Ile miejsc dać raportom?',
+      alt: '4 na sekundę, każdy 1,5 s.',
+      rows: [{ name: 'średnio trwa naraz', desc: '4 × 1,5', tag: '6', tone: 'net' }, { name: 'z zapasem na serie', desc: 'trochę więcej', tag: '8 do 10', tone: 'ok' }, { name: 'długie czekanie', desc: 'trzyma wątek', tag: 'unikaj', tone: 'no' }],
+      note: 'Czekający na miejsce też zajmuje wątek.' }] },
+    { plik: 'tempo', pytania: [37, 38, 39, 70, 71], svg: ['warstwy', {
+      title: 'Kto czego pilnuje?',
+      alt: 'I jaki wyjątek rzuca?',
+      rows: [{ name: 'obwód', desc: 'czy partner żyje', tag: 'CallNot…', tone: 'net' }, { name: 'gródź', desc: 'ile trwa naraz', tag: 'BulkheadFull…', tone: 'net' }, { name: 'ogranicznik tempa', desc: 'ile na sekundę', tag: 'RequestNot…', tone: 'net' }],
+      note: 'Każdy liczy osobno w każdej instancji.' }] },
+    { plik: 'kolejnosc', pytania: [40, 41, 42, 75, 89, 90], svg: ['warstwy', {
+      title: 'Gdzie dać fallbackMethod?',
+      alt: 'Pierwsza próba: 503, druga: 200.',
+      rows: [{ name: 'na @CircuitBreaker', desc: 'retry nie widzi błędu', tag: 'zastępstwo', tone: 'no' }, { name: 'na @Retry', desc: 'ponawia, potem zastępstwo', tag: 'sukces', tone: 'ok' }],
+      note: 'Odmowy obwodu dopisz do pomijanych w retry.' }] },
+    { plik: 'limiter', pytania: [43, 44, 45, 73, 74], svg: ['warstwy', {
+      title: 'Kto zatrzyma czekający wątek?',
+      alt: 'TimeLimiter 1 s.',
+      rows: [{ name: 'zwraca String', desc: 'czeka w tym samym wątku', tag: 'nikt', tone: 'no' }, { name: 'zwraca Future', desc: 'pracuje inny wątek', tag: 'przestajesz stać', tone: 'ok' }, { name: 'limit w kliencie HTTP', desc: 'sam przerywa', tag: 'klient', tone: 'ok' }],
+      note: 'Zacznij od limitu w kliencie.' }] },
+    { plik: 'prace', pytania: [49, 50, 51, 79, 95, 96], svg: ['przeplyw', {
+      title: 'Partner zapowiada przerwę',
+      alt: '02:00 do 02:30.',
+      steps: [{ code: '01:59', lines: ['FORCED_OPEN', 'ręcznie'], tone: 'net' }, { code: 'klient', lines: ['komunikat', 'od razu'], tone: 'ok' }, { code: 'partner', lines: ['ma', 'spokój'], tone: 'ok' }, { code: '02:30', lines: ['wróć do', 'CLOSED'], tone: 'net' }],
+      note: 'DISABLED zrobiłby odwrotnie: przepuszcza wszystko.' }] },
+    { plik: 'wykres', pytania: [52, 53, 54, 77, 91, 92], svg: ['warstwy', {
+      title: 'Co widać podczas awarii?',
+      alt: 'Obwód otwarty.',
+      rows: [{ name: 'http.client.requests', desc: 'żądań po prostu brak', tag: 'mylące', tone: 'host' }, { name: 'not_permitted_calls', desc: 'ilu odmówiono', tag: 'rośnie', tone: 'ok' }, { name: 'state', desc: 'oś czasu stanów', tag: 'OPEN', tone: 'ok' }],
+      note: 'Po awarii od razu widać kolejność zdarzeń.' }] },
+    { plik: 'odmowa', pytania: [55, 56, 57, 58, 59, 60], svg: ['warstwy', {
+      title: 'Czy to partner zawiódł?',
+      alt: 'Skąd błąd w obwodzie?',
+      rows: [{ name: '503 od partnera', desc: 'partner', tag: 'licz', tone: 'no' }, { name: 'BulkheadFull', desc: 'nasza gródź', tag: 'pomiń', tone: 'ok' }, { name: 'zły jeden serwer', desc: 'Envoy go odstawi', tag: 'siatka', tone: 'net' }],
+      note: 'Partner o odmowie grodzi nawet nie wie.' }] },
+    { plik: 'test', pytania: [99, 100], svg: ['przeplyw', {
+      title: 'Test całej drogi',
+      alt: 'WireMock.',
+      steps: [{ code: '503', lines: ['sprawdź:', 'OPEN'], tone: 'no' }, { code: 'po 3 s', lines: ['sprawdź:', 'HALF_OPEN'], tone: 'host' }, { code: '200', lines: ['partner', 'wrócił'], tone: 'net' }, { code: 'sprawdź:', lines: ['znowu', 'CLOSED'], tone: 'ok' }],
+      note: 'Powrót psuje się równie często jak otwarcie.' }] },
+  ],
 };
