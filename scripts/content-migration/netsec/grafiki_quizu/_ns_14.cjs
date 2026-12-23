@@ -571,4 +571,106 @@ module.exports = {
       rows: [{ name: '204', desc: 'udało się, nic do pokazania', tag: 'PATCH', tone: 'ok' }, { name: '400', desc: 'złe dane', tag: 'prefix 33', tone: 'no' }, { name: '401', desc: 'nie wiem, kim jesteś', tag: 'brak hasła', tone: 'no' }, { name: '404', desc: 'nie ma takiego', tag: 'DELETE Gi0/9', tone: 'host' }],
       note: '201 oznacza coś nowo utworzonego.' }] },
   ],
+  '07': [
+    { plik: 'potok', pytania: [1, 2, 3, 40, 41, 42, 67, 80, 81], svg: ['przeplyw', {
+      title: 'Gdzie zatrzymano zmianę?',
+      alt: 'VLAN 1003 i permit any.',
+      steps: [{ code: 'lint', lines: ['YAML', 'poprawny'], tone: 'ok' }, { code: 'policy', lines: ['3 złamane', 'zasady'], tone: 'no' }, { code: 'check', lines: ['nie', 'doszło'], tone: 'net' }, { code: 'deploy', lines: ['nie', 'doszło'], tone: 'net' }],
+      note: 'Żaden router o tym nie wiedział.' }] },
+    { plik: 'zasady', pytania: [68, 72, 83, 84], svg: ['warstwy', {
+      title: 'Co było nie tak?',
+      alt: 'Trzy uwagi naraz.',
+      rows: [{ name: 'VLAN 1003', desc: '1002–1005 są zajęte', tag: 'VLAN 60', tone: 'no' }, { name: 'kamery-nowe', desc: 'nazwy wielkimi literami', tag: 'CAMERAS', tone: 'no' }, { name: 'permit ip any any', desc: 'wpuszcza wszystko', tag: 'tylko port 554', tone: 'no' }],
+      note: 'Po prawej wersja, która przeszła.' }] },
+    { plik: 'changed', pytania: [4, 5, 6, 66, 82, 93], svg: ['warstwy', {
+      title: 'Drugie uruchomienie',
+      alt: 'Nic się nie zmieniło.',
+      rows: [{ name: 'ios_command', desc: 'wysyła zawsze', tag: 'changed', tone: 'no' }, { name: 'ios_config', desc: 'najpierw porównuje', tag: 'changed=0', tone: 'ok' }],
+      note: 'Zero po wdrożeniu to dowód zgodności.' }] },
+    { plik: 'latka', pytania: [7, 8, 9, 76, 77], svg: ['przeplyw', {
+      title: 'Dlaczego łatka zniknęła?',
+      alt: 'Prawdą jest repozytorium.',
+      steps: [{ code: '2:00', lines: ['ręczna', 'łatka'], tone: 'host' }, { code: 'Git', lines: ['nic', 'nie wie'], tone: 'no' }, { code: '7:00', lines: ['potok', 'porównuje'], tone: 'net' }, { code: '7:01', lines: ['łatka', 'usunięta'], tone: 'no' }],
+      note: 'Ratuj ręcznie, ale od razu wpisz do Gita.' }] },
+    { plik: 'dryf', pytania: [10, 11, 12, 69, 88], svg: ['warstwy', {
+      title: 'Trzy routery, te same dane',
+      alt: 'Nocne porównanie.',
+      rows: [{ name: 'r1', desc: 'changed=0', tag: 'zgodny', tone: 'ok' }, { name: 'r2', desc: 'permit ip any any w MGMT-IN', tag: 'ktoś tu był', tone: 'no' }, { name: 'r3', desc: 'changed=0', tag: 'zgodny', tone: 'ok' }],
+      note: 'Przywróć i zapytaj AAA, kto to zrobił.' }] },
+    { plik: 'nadmiar', pytania: [13, 14, 15, 49, 50, 51, 70, 73, 89, 90], svg: ['warstwy', {
+      title: 'Czego nie ma w danych',
+      alt: 'VLAN 77 na r3.',
+      rows: [{ name: 'lines, merged', desc: 'dopisuje brakujące', tag: '77 zostaje', tone: 'host' }, { name: 'overridden', desc: 'ma być dokładnie tyle', tag: '77 znika', tone: 'ok' }],
+      note: 'Dlatego git revert z samym lines nie wystarczy.' }] },
+    { plik: 'acl', pytania: [16, 17, 18, 71, 85, 87], svg: ['warstwy', {
+      title: 'Wpis, do którego nikt nie dojdzie',
+      alt: 'ACL czyta się od góry.',
+      rows: [{ name: '10–30', desc: 'kilka zgód', tag: 'sprawdzane', tone: 'ok' }, { name: '40 deny ip any any', desc: 'łapie całą resztę', tag: 'koniec', tone: 'no' }, { name: '50 permit …', desc: 'dopisany na końcu', tag: 'martwy', tone: 'host' }],
+      note: 'Wstaw przed zakazem albo napisz listę od nowa.' }] },
+    { plik: 'podmiana', pytania: [86], svg: ['przeplyw', {
+      title: 'Zmiana ACL bez dziury',
+      alt: 'Dwie listy przez chwilę.',
+      steps: [{ code: 'nowa lista', lines: ['MGMT-IN-2', 'gotowa'], tone: 'net' }, { code: 'interfejs', lines: ['przełącz', 'na nową'], tone: 'ok' }, { code: 'sprawdź', lines: ['nadal', 'wchodzisz'], tone: 'ok' }, { code: 'stara lista', lines: ['usuń', 'na końcu'], tone: 'net' }],
+      note: 'Usunięta lista przez chwilę nie chroni niczego.' }] },
+    { plik: 'sekret', pytania: [19, 20, 21, 64, 65, 78, 91, 92], svg: ['warstwy', {
+      title: 'Zamek i klucz',
+      alt: 'Gdzie co leży?',
+      rows: [{ name: 'hasło jawne', desc: 'w Gicie', tag: 'każdy przeczyta', tone: 'no' }, { name: 'vault.yml', desc: 'w Gicie, zaszyfrowany', tag: 'może leżeć', tone: 'ok' }, { name: 'klucz do Vault', desc: 'w sekretach CI', tag: 'nigdy w Gicie', tone: 'ok' }],
+      note: 'Po wycieku klucza zmień też hasła urządzeń.' }] },
+    { plik: 'klucze', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Kto odebrał hasło?',
+      alt: 'host_key_checking.',
+      rows: [{ name: 'False', desc: 'każdy, kto odpowie', tag: 'może obcy', tone: 'no' }, { name: 'True', desc: 'tylko klucz z listy', tag: 'router', tone: 'ok' }],
+      note: 'To jedno hasło otwiera wszystkie routery.' }] },
+    { plik: 'partie', pytania: [25, 26, 27, 79, 95, 96], svg: ['przeplyw', {
+      title: '200 routerów, jeden błąd',
+      alt: 'Ile zepsuje?',
+      steps: [{ code: '--limit', lines: ['2 routery', 'kanarek'], tone: 'ok' }, { code: 'serial', lines: ['po 20', 'naraz'], tone: 'net' }, { code: 'błąd', lines: ['max_fail', 'przekroczone'], tone: 'no' }, { code: 'reszta', lines: ['zostaje', 'w spokoju'], tone: 'ok' }],
+      note: 'Bez tego błąd trafi do wszystkich.' }] },
+    { plik: 'check', pytania: [28, 29, 30, 63], svg: ['warstwy', {
+      title: 'Dry-run pokazał zero',
+      alt: 'Dwa powody.',
+      rows: [{ name: 'zero, bo zgodne', desc: 'moduł porównał', tag: 'prawda', tone: 'ok' }, { name: 'zero, bo pominięte', desc: 'moduł nie umie check', tag: 'nic nie wiadomo', tone: 'no' }],
+      note: 'Sprawdź check_mode w dokumentacji modułu.' }] },
+    { plik: 'rebase', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Dwie zmiany tej samej ACL',
+      alt: 'Obie miały zielony potok.',
+      steps: [{ code: 'A', lines: ['trafia', 'do main'], tone: 'ok' }, { code: 'B', lines: ['sprawdzona', 'na starym'], tone: 'no' }, { code: 'B', lines: ['rebase', 'na nowy'], tone: 'net' }, { code: 'B', lines: ['potok', 'jeszcze raz'], tone: 'ok' }],
+      note: 'Zielony wynik dotyczył innego main.' }] },
+    { plik: 'wersje', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Co instaluje CI?',
+      alt: 'requirements.yml.',
+      rows: [{ name: '„*”', desc: 'co dziś najnowsze', tag: 'niespodzianka', tone: 'no' }, { name: '4.6.1', desc: 'zawsze to samo', tag: 'spokój', tone: 'ok' }],
+      note: 'Nową wersję wprowadzaj jak każdą zmianę.' }] },
+    { plik: 'runner', pytania: [37, 38, 39, 100], svg: ['warstwy', {
+      title: 'Ktoś przejął runner',
+      alt: 'Ile może zrobić?',
+      rows: [{ name: 'stałe konto admin', desc: 'wszystkie routery', tag: 'wszystko', tone: 'no' }, { name: 'konto z limitem', desc: 'tylko wybrane polecenia', tag: 'niewiele', tone: 'host' }, { name: 'hasło na godzinę', desc: 'jutro nie zadziała', tag: 'jeszcze mniej', tone: 'ok' }],
+      note: 'Runner zna drogę do każdego urządzenia.' }] },
+    { plik: 'dane', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Kto złapie literówkę?',
+      alt: 'Dwa różne sita.',
+      rows: [{ name: 'złe wcięcie', desc: 'to nie jest YAML', tag: 'yamllint', tone: 'ok' }, { name: '„vlnas” zamiast „vlans”', desc: 'YAML poprawny', tag: 'schemat', tone: 'ok' }],
+      note: 'Bez nich zrobi to dopiero drugi router.' }] },
+    { plik: 'raport', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Raport dryfu',
+      alt: 'Kto go czyta?',
+      rows: [{ name: 'do wszystkich', desc: 'ktoś się tym zajmie', tag: '3 miesiące', tone: 'no' }, { name: 'do jednej osoby', desc: 'jest termin', tag: '2 dni', tone: 'ok' }],
+      note: 'Ta sama różnica co tydzień to brak właściciela.' }] },
+    { plik: 'terraform', pytania: [52, 53, 54, 75, 97, 98], svg: ['warstwy', {
+      title: 'Reguła dodana ręcznie',
+      alt: 'terraform plan chce ją usunąć.',
+      rows: [{ name: 'potrzebna', desc: 'import do kodu', tag: 'zostaje', tone: 'ok' }, { name: 'niepotrzebna', desc: 'apply', tag: 'znika', tone: 'ok' }, { name: 'plan nieczytany', desc: 'apply', tag: 'niespodzianka', tone: 'no' }],
+      note: 'Zawsze czytaj wiersze z minusem.' }] },
+    { plik: 'lista', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Nowy oddział',
+      alt: 'Skąd Ansible o nim wie?',
+      rows: [{ name: 'plik z ręki', desc: 'nikt nie wpisał', tag: 'pominięty', tone: 'no' }, { name: 'z NetBoxa', desc: 'jest od razu', tag: 'skonfigurowany', tone: 'ok' }],
+      note: 'Pominięty oddział nie da żadnego błędu.' }] },
+    { plik: 'main', pytania: [58, 59, 60, 99], svg: ['warstwy', {
+      title: 'Czy wolno scalić własną zmianę?',
+      alt: 'Ustawienie repozytorium.',
+      rows: [{ name: 'umowa w zespole', desc: 'przycisk działa', tag: 'ktoś kliknie', tone: 'no' }, { name: 'ochrona gałęzi', desc: 'potrzebna druga osoba', tag: 'nie da się', tone: 'ok' }],
+      note: 'Dotyczy to także administratora.' }] },
+  ],
 };

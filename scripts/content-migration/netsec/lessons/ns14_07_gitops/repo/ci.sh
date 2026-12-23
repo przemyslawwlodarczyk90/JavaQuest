@@ -14,8 +14,8 @@ if [ "$MODE" != drift ]; then
   stage lint $rc "$(printf '%s' "$out" | base64 -w0)"; [ $rc -eq 0 ] || exit 1
   out=$(python3 policy_check.py 2>&1); rc=$?
   stage policy $rc "$(printf '%s' "$out" | base64 -w0)"; [ $rc -eq 0 ] || exit 1
-  out=$(ansible-playbook site.yml --syntax-check $VP 2>&1 | tail -n 3); rc=$?
-  stage syntax $rc "$(printf '%s' "$out" | base64 -w0)"
+  out=$(ansible-playbook site.yml --syntax-check $VP 2>&1); rc=$?   # bez „| tail”: rc byłby kodem tail
+  stage syntax $rc "$(printf '%s' "$out" | tail -n 3 | base64 -w0)"; [ $rc -eq 0 ] || exit 1
 fi
 out=$(ansible-playbook site.yml --check --diff $VP 2>/dev/null); rc=$?
 stage check $rc "$(printf '%s' "$out" | base64 -w0)"
