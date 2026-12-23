@@ -86,4 +86,96 @@ module.exports = {
       rows: [{ name: '-o parent=eth0', desc: 'karta fizyczna', tag: 'którędy', tone: 'net' }, { name: '--ip 192.168.1.50', desc: 'stały adres', tag: 'kto', tone: 'ok' }, { name: 'DHCP bez .50', desc: 'nikt inny go nie dostanie', tag: 'bez konfliktu', tone: 'host' }],
       note: 'Zapomniane DHCP: dwa urządzenia, jeden adres.' }] },
   ],
+  '02': [
+    { plik: 'bind', pytania: [1, 2, 3, 25, 26, 27, 63, 73, 76, 81, 82], svg: ['warstwy', {
+      title: 'Dlaczego połączenie od razu się zamyka?',
+      alt: 'Opublikowany port, dwie konfiguracje bazy.',
+      rows: [{ name: 'słucha na 127.0.0.1', desc: 'ruch wchodzi przez eth0', tag: 'nikt nie odbiera', tone: 'no' }, { name: 'słucha na 0.0.0.0', desc: 'ruch wchodzi przez eth0', tag: 'odpowiada', tone: 'ok' }],
+      note: '-p prowadzi na kartę kontenera, a nie na jego localhost.' }] },
+    { plik: 'localhost', pytania: [4, 5, 6, 64, 77, 83, 85], svg: ['warstwy', {
+      title: 'Kto to jest localhost?',
+      alt: 'Zależy, kto pyta.',
+      rows: [{ name: 'host', desc: 'localhost = host', tag: 'port z -p', tone: 'ok' }, { name: 'kontener app', desc: 'localhost = app', tag: 'brak bazy', tone: 'no' }, { name: 'kontener app', desc: 'db = kontener bazy', tag: 'odpowiada', tone: 'ok' }],
+      note: 'W laboratorium: localhost odmowa, db odpowiedź.' }] },
+    { plik: 'dohosta', pytania: [7, 8, 9, 55, 56, 57, 65], svg: ['warstwy', {
+      title: 'Z kontenera do hosta',
+      alt: 'Usługa na hoście słucha na 127.0.0.1.',
+      rows: [{ name: 'Docker Desktop', desc: 'host.docker.internal', tag: 'działa', tone: 'ok' }, { name: 'Docker Desktop', desc: '172.17.0.1', tag: 'refused', tone: 'no' }, { name: 'serwer Linux', desc: 'adres mostu', tag: 'refused', tone: 'no' }, { name: 'Linux, bind na moście', desc: 'adres mostu', tag: 'działa', tone: 'ok' }],
+      note: 'Dwa pierwsze wiersze zmierzone na Windows.' }] },
+    { plik: 'otwarte', pytania: [10, 11, 12, 34, 35, 36, 61, 62, 78, 87, 88], svg: ['warstwy', {
+      title: 'Kto wejdzie do bazy?',
+      alt: 'Laptop w hotelowym Wi-Fi.',
+      rows: [{ name: '-p 5432:5432', desc: 'IPv4 i IPv6, wszystkie karty', tag: 'cały hotel', tone: 'no' }, { name: '-p 127.0.0.1:5432:5432', desc: 'tylko ten komputer', tag: 'Ty', tone: 'ok' }, { name: 'bez -p', desc: 'tylko sieć Dockera', tag: 'kontenery', tone: 'ok' }],
+      note: 'docker port pokaże 0.0.0.0 i [::].' }] },
+    { plik: 'ufw', pytania: [13, 14, 15, 70, 71, 89, 90], svg: ['przeplyw', {
+      title: 'Dlaczego ufw nie widzi pakietu?',
+      alt: 'ufw deny 5432',
+      steps: [{ code: 'pakiet', lines: ['cel: host', 'port 5432'], tone: 'net' }, { code: 'DNAT', lines: ['nowy cel:', 'kontener'], tone: 'host' }, { code: 'FORWARD', lines: ['DOCKER-USER', 'tu filtruj'], tone: 'ok' }, { code: 'INPUT', lines: ['tu czeka', 'ufw'], tone: 'brak' }],
+      note: 'Pakiet do kontenera nigdy nie trafia do INPUT.' }] },
+    { plik: 'linux', pytania: [16, 17, 18, 66, 84], svg: ['warstwy', {
+      title: 'Kto zna host.docker.internal?',
+      alt: 'Ten sam obraz, dwa miejsca.',
+      rows: [{ name: 'laptop, Desktop', desc: 'nazwa jest od razu', tag: 'działa', tone: 'ok' }, { name: 'CI na Linuksie', desc: 'nazwy nie ma', tag: 'UnknownHost', tone: 'no' }, { name: 'CI z --add-host', desc: 'host-gateway', tag: 'działa', tone: 'ok' }],
+      note: 'W Compose to samo robi extra_hosts.' }] },
+    { plik: 'drzwi', pytania: [19, 20, 21, 39, 58, 59, 60, 67, 68, 80, 86], svg: ['warstwy', {
+      title: 'Która liczba dla kogo?',
+      alt: 'ports: 15432:5432',
+      rows: [{ name: 'z hosta', desc: 'localhost:15432', tag: 'lewa', tone: 'ok' }, { name: 'z kontenera', desc: 'db:5432', tag: 'prawa', tone: 'ok' }, { name: 'z kontenera', desc: 'db:15432', tag: 'refused', tone: 'no' }],
+      note: 'Między kontenerami ports nie jest potrzebne.' }] },
+    { plik: 'expose', pytania: [22, 23, 24, 69, 72], svg: ['warstwy', {
+      title: 'Co otwiera port?',
+      alt: 'docker port pokaże wynik.',
+      rows: [{ name: 'EXPOSE 8080', desc: 'notatka w obrazie', tag: 'nic', tone: 'no' }, { name: '-p 8080:8080', desc: 'port 8080', tag: 'otwarty', tone: 'ok' }, { name: '-P', desc: 'losowy port z EXPOSE', tag: 'otwarty', tone: 'host' }],
+      note: 'Pusty docker port: nic nie opublikowano.' }] },
+    { plik: 'redis', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Jak otworzyć Redis bezpiecznie?',
+      alt: 'Aplikacja w innym kontenerze.',
+      rows: [{ name: 'bind 127.0.0.1', desc: 'aplikacja nie wejdzie', tag: 'za ciasno', tone: 'no' }, { name: '0.0.0.0, bez hasła, -p', desc: 'każdy wejdzie', tag: 'za szeroko', tone: 'no' }, { name: '0.0.0.0, hasło, bez -p', desc: 'tylko sieć Dockera', tag: 'dobrze', tone: 'ok' }],
+      note: 'redis-cli w środku działa w każdym wariancie.' }] },
+    { plik: 'hba', pytania: [31, 32, 33, 75, 91, 92], svg: ['warstwy', {
+      title: 'Sieć czy lista gości?',
+      alt: 'Co widzi aplikacja.',
+      rows: [{ name: 'Connection refused', desc: 'nikt nie odebrał', tag: 'sieć', tone: 'host' }, { name: 'timeout', desc: 'cisza', tag: 'sieć', tone: 'no' }, { name: 'FATAL: no pg_hba…', desc: 'odpowiedziała baza', tag: 'pg_hba.conf', tone: 'ok' }],
+      note: 'Tekst od bazy dowodzi, że sieć działa.' }] },
+    { plik: 'zajety', pytania: [37, 38, 40, 41, 42, 97], svg: ['warstwy', {
+      title: 'Czyj jest port 5432?',
+      alt: 'Dwa zespoły, jeden serwer.',
+      rows: [{ name: 'zespół A', desc: 'host 5432, kontener 5432', tag: 'działa', tone: 'ok' }, { name: 'zespół B', desc: 'host 5432, kontener 5432', tag: 'zajęty', tone: 'no' }, { name: 'zespół B', desc: 'host 25432, kontener 5432', tag: 'działa', tone: 'ok' }],
+      note: 'Konflikt dotyczy tylko lewej liczby.' }] },
+    { plik: 'losowy', pytania: [43, 44, 45, 94], svg: ['warstwy', {
+      title: 'Pod który port trafi test?',
+      alt: 'Testcontainers wylosował 49213.',
+      rows: [{ name: 'localhost:5432', desc: 'lokalna baza albo nic', tag: 'groźne', tone: 'no' }, { name: 'getMappedPort', desc: '49213', tag: 'dobra baza', tone: 'ok' }, { name: 'getJdbcUrl', desc: 'cały adres', tag: 'dobra baza', tone: 'ok' }],
+      note: 'Numer zmienia się przy każdym uruchomieniu.' }] },
+    { plik: 'vpn', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Kto zepsuł drogę do hosta?',
+      alt: 'Ten sam test z kontenera.',
+      rows: [{ name: 'VPN wyłączony', desc: 'host odpowiada', tag: 'działa', tone: 'ok' }, { name: 'VPN włączony', desc: 'ruch idzie do firmy', tag: 'nie działa', tone: 'no' }, { name: 'split tunnel', desc: 'lokalne zostaje lokalne', tag: 'działa', tone: 'ok' }],
+      note: 'Zmienia się tylko VPN, więc to on.' }] },
+    { plik: 'health', pytania: [49, 50, 51, 95, 96], svg: ['warstwy', {
+      title: 'Zielony, a nie działa',
+      alt: 'Usługa słucha na 127.0.0.1.',
+      rows: [{ name: 'healthcheck', desc: 'pyta od środka', tag: 'zielony', tone: 'ok' }, { name: 'klient', desc: 'puka z zewnątrz', tag: 'reset', tone: 'no' }],
+      note: 'Test musi iść tą samą drogą co klient.' }] },
+    { plik: 'biuro', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Kto ma mieć dostęp?',
+      alt: 'Adres przed portem.',
+      rows: [{ name: '127.0.0.1', desc: 'ten komputer', tag: 'za ciasno', tone: 'no' }, { name: '192.168.1.10', desc: 'sieć biurowa', tag: 'dobrze', tone: 'ok' }, { name: '0.0.0.0', desc: 'wszystkie sieci', tag: 'za szeroko', tone: 'no' }],
+      note: 'Do tego zapora dla wybranych adresów.' }] },
+    { plik: 'ssl', pytania: [74, 99, 100], svg: ['warstwy', {
+      title: 'Co znaczy 0000000804d2162f?',
+      alt: 'Pierwsza wiadomość do PostgreSQL.',
+      rows: [{ name: '00000008', desc: 'długość', tag: '8 bajtów', tone: 'net' }, { name: '04d2162f', desc: 'kod SSLRequest', tag: 'umiesz TLS?', tone: 'net' }, { name: 'S albo N', desc: 'odpowiedź bazy', tag: 'tak, nie', tone: 'ok' }],
+      note: 'docker-proxy nie umie odpowiedzieć literą.' }] },
+    { plik: 'skad', pytania: [79, 93], svg: ['warstwy', {
+      title: 'Jaki adres wpisać?',
+      alt: 'SPRING_DATASOURCE_URL',
+      rows: [{ name: 'IDE na hoście', desc: 'localhost:15432', tag: 'port hosta', tone: 'ok' }, { name: 'aplikacja w Compose', desc: 'db:5432', tag: 'nazwa usługi', tone: 'ok' }, { name: 'kontener do hosta', desc: 'host.docker.internal:5432', tag: 'nazwa hosta', tone: 'ok' }],
+      note: 'Najpierw zapytaj: skąd się łączę?' }] },
+    { plik: 'tunel', pytania: [98], svg: ['przeplyw', {
+      title: 'Dostęp z IDE bez otwierania bazy',
+      alt: 'Tunel SSH.',
+      steps: [{ code: 'IDE', lines: ['localhost', '15432'], tone: 'ok' }, { code: 'SSH', lines: ['szyfrowany', 'tunel'], tone: 'net' }, { code: 'serwer', lines: ['127.0.0.1', '15432'], tone: 'ok' }, { code: 'baza', lines: ['kontener', '5432'], tone: 'ok' }],
+      note: 'Z sieci widać tylko port SSH.' }] },
+  ],
 };
