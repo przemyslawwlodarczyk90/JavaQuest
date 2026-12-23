@@ -208,4 +208,121 @@ module.exports = {
       rows: [{ name: 'nikt nie wie', desc: 'zgadywanie i ryzyko', tag: 'godziny', tone: 'no' }, { name: 'rysunek szafy', desc: 'aktualny', tag: 'minuta', tone: 'ok' }],
       note: 'Poprawiaj go przy każdej zmianie.' }] },
   ],
+  '03': [
+    { plik: 'sala', pytania: [1, 2, 3, 78, 97, 98], svg: ['warstwy', {
+      title: '1,2 Gb/s na pudełku, 25 osób w sali',
+      alt: 'Wi-Fi 6, 80 MHz.',
+      rows: [{ name: 'z pudełka', desc: 'jeden klient przy antenie', tag: '1201 Mb/s', tone: 'host' }, { name: 'naprawdę', desc: '60% bez czekania i nagłówków', tag: '721 Mb/s', tone: 'net' }, { name: 'na osobę', desc: '721 / 25', tag: '28,8 Mb/s', tone: 'ok' }],
+      note: 'Więcej kanałów pomoże, więcej mocy nie.' }] },
+    { plik: 'wolny', pytania: [4, 5, 6, 85, 86], svg: ['warstwy', {
+      title: 'Ile czasu zajmuje 1 MB?',
+      alt: 'Ten sam kanał 20 MHz.',
+      rows: [{ name: 'laptop przy antenie', desc: '143 Mb/s', tag: '0,06 s', tone: 'ok' }, { name: 'skaner w rogu', desc: '8,6 Mb/s', tag: '0,9 s', tone: 'no' }],
+      note: 'Przez ten czas wszyscy czekają.' }] },
+    { plik: 'kanaly', pytania: [7, 8, 9, 64, 65, 81, 82], svg: ['warstwy', {
+      title: 'Czy te kanały się nakładają?',
+      alt: 'Sygnał ma 20–22 MHz.',
+      rows: [{ name: '1 i 3', desc: '10 MHz odstępu', tag: 'tak', tone: 'no' }, { name: '1 i 5', desc: '20 MHz odstępu', tag: 'stare: tak', tone: 'host' }, { name: '1 i 6', desc: '25 MHz odstępu', tag: 'nie', tone: 'ok' }],
+      note: 'Dlatego 1, 6 i 11.' }] },
+    { plik: 'szeroko', pytania: [10, 11, 12, 55, 56, 57], svg: ['warstwy', {
+      title: 'Szerszy kanał to mniej kanałów',
+      alt: 'Sąsiedzi też chcą nadawać.',
+      rows: [{ name: '2,4 GHz, 40 MHz', desc: 'zajmuje pół pasma', tag: 'jeden', tone: 'no' }, { name: '5 GHz, 160 MHz', desc: 'wszyscy na tym samym', tag: '1 lub 2', tone: 'no' }, { name: '5 GHz, 40 MHz', desc: 'każdy ma swój', tag: 'kilka', tone: 'ok' }],
+      note: 'Wąski własny jest lepszy niż szeroki wspólny.' }] },
+    { plik: 'roaming', pytania: [13, 14, 15, 73], svg: ['przeplyw', {
+      title: 'Dlaczego laptop nie przechodzi?',
+      alt: 'O przejściu decyduje klient.',
+      steps: [{ code: 'punkt A', lines: ['za głośny', '−78 dBm'], tone: 'no' }, { code: 'laptop', lines: ['„jeszcze', 'słyszę A”'], tone: 'host' }, { code: '802.11k/v', lines: ['podpowiada', 'punkt B'], tone: 'net' }, { code: 'laptop', lines: ['przechodzi', '−60 dBm'], tone: 'ok' }],
+      note: 'Więcej mocy tylko go przywiąże.' }] },
+    { plik: 'przejscie', pytania: [16, 17, 18, 99, 100], svg: ['warstwy', {
+      title: 'WebSocket w korytarzu',
+      alt: 'Przejście między punktami.',
+      rows: [{ name: 'pełne logowanie', desc: 'może trwać sekundę', tag: 'rwie się', tone: 'no' }, { name: '802.11r', desc: 'klucz gotowy wcześniej', tag: 'ok. 50 ms', tone: 'ok' }, { name: 'aplikacja', desc: 'sama łączy się ponownie', tag: 'wraca', tone: 'ok' }],
+      note: 'Potrzebne jest jedno i drugie.' }] },
+    { plik: 'dfs', pytania: [19, 20, 21, 67, 95, 96], svg: ['przeplyw', {
+      title: 'Dlaczego sieć znikła na kanale 100?',
+      alt: 'Radary mają pierwszeństwo.',
+      steps: [{ code: 'punkt', lines: ['słyszy', 'radar'], tone: 'host' }, { code: 'musi', lines: ['opuścić', 'kanał'], tone: 'no' }, { code: 'klienci', lines: ['tracą', 'łącze'], tone: 'no' }, { code: '36–48', lines: ['bez', 'radarów'], tone: 'ok' }],
+      note: 'Ważne miejsca daj na 36–48.' }] },
+    { plik: 'szesc', pytania: [22, 23, 24, 66, 68], svg: ['warstwy', {
+      title: 'Kto zobaczy sieć 6 GHz?',
+      alt: 'Wymagane WPA3.',
+      rows: [{ name: 'laptop z Wi-Fi 6', desc: 'brak radia 6 GHz', tag: 'nie widzi', tone: 'no' }, { name: 'laptop z Wi-Fi 6E', desc: 'ma radio i WPA3', tag: 'widzi', tone: 'ok' }, { name: 'ta sama nazwa w 5 GHz', desc: 'dla pozostałych', tag: 'widzą', tone: 'ok' }],
+      note: 'Sterownik nie doda radia.' }] },
+    { plik: 'pion', pytania: [25, 26, 27, 93, 94], svg: ['warstwy', {
+      title: 'Piętro niżej ten sam kanał',
+      alt: 'Strop zabiera tylko 15 dB.',
+      rows: [{ name: '6 nad 6', desc: 'słyszą się przez strop', tag: 'czekają', tone: 'no' }, { name: '11 nad 6', desc: 'różne kanały', tag: 'spokój', tone: 'ok' }],
+      note: 'Punkt nad głową to też sąsiad.' }] },
+    { plik: 'kuchnia', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Lunch i brak Wi-Fi',
+      alt: 'Kuchenka mikrofalowa.',
+      rows: [{ name: 'skaner sieci', desc: 'widzi tylko sieci', tag: 'nic', tone: 'no' }, { name: 'analizator widma', desc: 'widzi każdy hałas', tag: 'kuchenka', tone: 'ok' }, { name: '5 GHz', desc: 'kuchenka tam nie sięga', tag: 'działa', tone: 'ok' }],
+      note: 'Godzina i miejsce to najlepsza wskazówka.' }] },
+    { plik: 'ukryty', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Dwa skanery, które się nie słyszą',
+      alt: 'Hala.',
+      steps: [{ code: 'skaner A', lines: ['„cicho,', 'mówię”'], tone: 'net' }, { code: 'skaner B', lines: ['„cicho,', 'mówię”'], tone: 'net' }, { code: 'punkt', lines: ['słyszy oba', 'naraz'], tone: 'no' }, { code: 'RTS/CTS', lines: ['najpierw', 'prośba'], tone: 'ok' }],
+      note: 'Punkt ogłasza, czyja teraz kolej.' }] },
+    { plik: 'moc', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Pięć kresek, a nie działa',
+      alt: 'Dwie strony tej samej rozmowy.',
+      rows: [{ name: 'punkt → telefon', desc: '20 dBm', tag: 'słychać', tone: 'ok' }, { name: 'telefon → punkt', desc: '12 dBm', tag: 'ledwo', tone: 'no' }, { name: 'punkt ciszej', desc: 'podobnie jak telefon', tag: 'równo', tone: 'ok' }],
+      note: 'Kreski pokazują tylko jedną stronę.' }] },
+    { plik: 'sciany', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Ile zabiera przeszkoda?',
+      alt: 'Orientacyjnie.',
+      rows: [{ name: 'płyta g-k', desc: 'lekka ściana', tag: '3 dB', tone: 'ok' }, { name: 'beton', desc: 'strop, klatka schodowa', tag: '15 dB', tone: 'host' }, { name: 'szkło niskoemisyjne', desc: 'warstwa metalu', tag: '25 dB', tone: 'no' }],
+      note: 'Postaw punkt po stronie ludzi.' }] },
+    { plik: 'drzemka', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Skąd skoki ping?',
+      alt: 'Zmierz do własnej bramy.',
+      rows: [{ name: 'Wi-Fi', desc: 'karta drzemie', tag: '2 do 200 ms', tone: 'no' }, { name: 'kabel', desc: 'ta sama brama', tag: 'poniżej 1 ms', tone: 'ok' }],
+      note: 'Serwer nie ma z tym nic wspólnego.' }] },
+    { plik: 'beacon', pytania: [43, 44, 45, 74], svg: ['warstwy', {
+      title: 'Ile ogłoszeń na sekundę?',
+      alt: 'Każda nazwa ogłasza się co 0,1 s.',
+      rows: [{ name: '10 nazw', desc: 'najwolniejszą prędkością', tag: '100', tone: 'no' }, { name: '3 nazwy', desc: 'szybszą prędkością', tag: '30', tone: 'ok' }],
+      note: 'Każda nazwa ma własny BSSID.' }] },
+    { plik: 'capwap', pytania: [46, 47, 48, 75], svg: ['przeplyw', {
+      title: 'Jak punkt znajduje kontroler?',
+      alt: 'Nowy punkt w sieci.',
+      steps: [{ code: 'DHCP', lines: ['adres i', 'opcja 43'], tone: 'net' }, { code: 'UDP 5246', lines: ['rozkazy', 'otwarty?'], tone: 'net' }, { code: 'UDP 5247', lines: ['ruch', 'otwarty?'], tone: 'net' }, { code: 'kontroler', lines: ['punkt', 'dołączył'], tone: 'ok' }],
+      note: 'Prąd i adres to jeszcze nie wszystko.' }] },
+    { plik: 'pojemnosc', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: '200 osób w hali',
+      alt: 'Mapa zasięgu jest zielona.',
+      rows: [{ name: '2 punkty', desc: '100 osób na punkt', tag: 'za dużo', tone: 'no' }, { name: '8 punktów', desc: '25 osób na punkt', tag: 'działa', tone: 'ok' }],
+      note: 'Licz ludzi, a nie metry.' }] },
+    { plik: 'pomiar', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Trzy sposoby sprawdzenia zasięgu',
+      alt: 'Każdy mówi co innego.',
+      rows: [{ name: 'program', desc: 'zgaduje z planu', tag: 'przed', tone: 'host' }, { name: 'pasywny', desc: 'co słychać', tag: 'w trakcie', tone: 'net' }, { name: 'aktywny', desc: 'co naprawdę działa', tag: 'po montażu', tone: 'ok' }],
+      note: 'O szybie windy program nie wiedział.' }] },
+    { plik: 'glos', pytania: [58, 59, 60, 76, 89, 90], svg: ['warstwy', {
+      title: 'Czy głos będzie działał?',
+      alt: '15 m, ściana z betonu.',
+      rows: [{ name: 'potrzeba', desc: 'sygnał', tag: 'od −67 dBm', tone: 'net' }, { name: 'jest', desc: '24 − 70,8 − 15', tag: '−61,8 dBm', tone: 'ok' }, { name: 'w rogu piętra', desc: 'słabiej niż −67', tag: 'rwie się', tone: 'no' }],
+      note: 'Strona poczeka na powtórkę, głos nie.' }] },
+    { plik: 'generacje', pytania: [61, 62, 63, 70, 72], svg: ['warstwy', {
+      title: 'Która litera to które Wi-Fi?',
+      alt: 'Co przyniosła każda.',
+      rows: [{ name: 'n = 4', desc: '2,4 i 5 GHz', tag: 'MIMO', tone: 'net' }, { name: 'ac = 5', desc: 'tylko 5 GHz', tag: '80/160 MHz', tone: 'net' }, { name: 'ax = 6', desc: 'kilku klientów naraz', tag: 'OFDMA', tone: 'ok' }, { name: 'be = 7', desc: 'kilka pasm naraz', tag: '320 MHz', tone: 'ok' }],
+      note: '802.11ad to inna sieć, na 60 GHz.' }] },
+    { plik: 'wzor', pytania: [69, 71, 83, 84], svg: ['warstwy', {
+      title: 'Skąd 1201 Mb/s?',
+      alt: '80 MHz, dwa strumienie.',
+      rows: [{ name: 'jeden symbol niesie', desc: '980 × 10 × 5/6 × 2', tag: '16 333 bity', tone: 'net' }, { name: 'jeden symbol trwa', desc: '12,8 + 0,8', tag: '13,6 µs', tone: 'net' }, { name: 'razem', desc: 'bity / czas', tag: '1201 Mb/s', tone: 'ok' }],
+      note: 'Kanał dwa razy szerszy da 2402.' }] },
+    { plik: 'pasma', pytania: [77, 80, 87, 88, 91, 92], svg: ['warstwy', {
+      title: 'Jak słychać za betonem?',
+      alt: '15 m od punktu.',
+      rows: [{ name: '5 GHz, 20 dBm', desc: 'większa strata po drodze', tag: '−61,8 dBm', tone: 'ok' }, { name: '2,4 GHz, 20 dBm', desc: 'sięga dalej', tag: '−54,7 dBm', tone: 'no' }, { name: '2,4 GHz, 14 dBm', desc: 'wyrównane', tag: '−60,7 dBm', tone: 'ok' }],
+      note: 'Równe pasma to klienci w 5 GHz.' }] },
+    { plik: 'cci', pytania: [79], svg: ['warstwy', {
+      title: 'Ten sam kanał czy sąsiedni?',
+      alt: 'Co robią urządzenia?',
+      rows: [{ name: '6 i 6', desc: 'rozumieją się', tag: 'czekają', tone: 'host' }, { name: '6 i 8', desc: 'tylko szum', tag: 'psują sobie', tone: 'no' }, { name: '6 i 11', desc: 'nie słyszą się', tag: 'spokój', tone: 'ok' }],
+      note: 'Częściowe nakładanie jest najgorsze.' }] },
+  ],
 };
