@@ -91,4 +91,101 @@ module.exports = {
       steps: [{ code: 'wymiana?', lines: ['zapytaj', 'sieciowców'], tone: 'net' }, { code: 'port', lines: ['Gi1/0/17', 'czyj to?'], tone: 'host' }, { code: 'wyłącz', lines: ['ten', 'port'], tone: 'ok' }, { code: 'ofiary', lines: ['kto przez', 'niego szedł'], tone: 'net' }],
       note: 'Restart bramy nic nie da.' }] },
   ],
+  '02': [
+    { plik: 'dhcp', pytania: [1, 2, 3, 52, 53, 54, 62, 66, 67, 71, 81, 89], svg: ['przeplyw', {
+      title: 'Kto pierwszy, ten wygrywa',
+      alt: 'Dwa serwery DHCP.',
+      steps: [{ code: 'ofiara', lines: ['kto da', 'adres?'], tone: 'net' }, { code: 'prawdziwy', lines: ['brama', '10.20.0.1'], tone: 'ok' }, { code: 'obcy', lines: ['brama', '10.20.0.66'], tone: 'no' }, { code: 'snooping', lines: ['obcego', 'wyrzuca'], tone: 'ok' }],
+      note: 'Bez ochrony doszły 4 fałszywe oferty.' }] },
+    { plik: 'arp', pytania: [4, 5, 6, 34, 35, 36, 61, 70, 79], svg: ['przeplyw', {
+      title: 'Jak ukraść ruch jednym zdaniem?',
+      alt: 'ARP bez sprawdzania.',
+      steps: [{ code: 'obcy', lines: ['„10.20.0.1', 'to ja”'], tone: 'no' }, { code: 'ofiara', lines: ['wierzy', 'od razu'], tone: 'host' }, { code: 'ruch', lines: ['idzie', 'przez obcego'], tone: 'no' }, { code: 'DAI', lines: ['20 z 20', 'wyrzucone'], tone: 'ok' }],
+      note: 'Zapora za routerem nic z tego nie widzi.' }] },
+    { plik: 'mac', pytania: [7, 8, 9, 64, 68, 69, 82], svg: ['przeplyw', {
+      title: 'Po co zalewać tablicę MAC?',
+      alt: '3 wpisy, potem 503.',
+      steps: [{ code: 'tablica', lines: ['miejsca', 'jest mało'], tone: 'host' }, { code: '500 kart', lines: ['zmyślone', 'adresy'], tone: 'no' }, { code: 'pełna', lines: ['ramki idą', 'do wszystkich'], tone: 'no' }, { code: 'limit', lines: ['2–3 na', 'port'], tone: 'ok' }],
+      note: 'Wtedy każdy słyszy cudze rozmowy.' }] },
+    { plik: 'druk', pytania: [10, 11, 12, 63, 75, 87], svg: ['warstwy', {
+      title: 'Kto jest na liście DAI?',
+      alt: 'Lista z DHCP snooping.',
+      rows: [{ name: 'komputer', desc: 'wziął adres z DHCP', tag: 'jest', tone: 'ok' }, { name: 'drukarka', desc: 'adres wpisany ręcznie', tag: 'nie ma', tone: 'no' }, { name: 'ARP ACL', desc: 'dopisujesz drukarkę sam', tag: 'jest', tone: 'ok' }],
+      note: 'Kogo nie ma na liście, tego sieć nie słyszy.' }] },
+    { plik: 'trust', pytania: [13, 14, 15, 85, 99], svg: ['warstwy', {
+      title: 'Któremu portowi ufać?',
+      alt: 'DHCP snooping.',
+      rows: [{ name: 'uplink', desc: 'za nim stoi serwer DHCP', tag: 'ufaj', tone: 'ok' }, { name: 'porty ludzi', desc: 'serwer nie ma prawa tam stać', tag: 'nie ufaj', tone: 'no' }, { name: 'nikomu', desc: 'nikt nie dostanie adresu', tag: 'awaria', tone: 'host' }],
+      note: 'show ip dhcp snooping pokaże zaufane.' }] },
+    { plik: 'telefon', pytania: [16, 17, 18, 86], svg: ['warstwy', {
+      title: 'Ile adresów ma jedno biurko?',
+      alt: 'Port security.',
+      rows: [{ name: 'telefon IP', desc: '1 adres', tag: '1', tone: 'net' }, { name: 'komputer za nim', desc: '1 adres', tag: '2', tone: 'net' }, { name: 'zapas', desc: 'nowy laptop', tag: '3', tone: 'ok' }],
+      note: 'Przy limicie 1 port sam się wyłączy.' }] },
+    { plik: 'op82', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Dlaczego serwer DHCP milczy?',
+      alt: 'Opcja 82.',
+      steps: [{ code: 'klient', lines: ['pyta', 'o adres'], tone: 'ok' }, { code: 'przełącznik', lines: ['dopisuje:', 'port 7'], tone: 'host' }, { code: 'serwer', lines: ['nie zna', 'dopisku'], tone: 'no' }, { code: 'naprawa', lines: ['bez dopisku', 'albo relay'], tone: 'ok' }],
+      note: 'Powód jest w logu serwera, a nie u klienta.' }] },
+    { plik: 'flap', pytania: [22, 23, 24, 41], svg: ['warstwy', {
+      title: 'Jeden MAC na dwóch portach',
+      alt: 'Co to może być?',
+      rows: [{ name: 'przeniesiona maszyna', desc: 'raz i spokój', tag: 'zwykłe', tone: 'ok' }, { name: 'pętla', desc: 'skacze bez przerwy', tag: 'STP', tone: 'host' }, { name: 'ktoś się podszył', desc: 'drukarka w dwóch pokojach', tag: 'szukaj', tone: 'no' }],
+      note: 'Patrz, jak często się to zdarza.' }] },
+    { plik: 'v6', pytania: [25, 26, 27, 72, 73, 93, 94], svg: ['warstwy', {
+      title: 'Co pilnuje IPv6?',
+      alt: 'DAI i snooping są dla IPv4.',
+      rows: [{ name: 'fałszywy router', desc: 'ICMPv6 typ 134', tag: 'RA Guard', tone: 'ok' }, { name: 'fałszywy DHCPv6', desc: 'inne okienko z adresami', tag: 'DHCPv6 Guard', tone: 'ok' }, { name: 'fałszywy sąsiad', desc: 'NDP zamiast ARP', tag: 'ND Inspection', tone: 'ok' }],
+      note: 'IPv6 działa, nawet gdy nikt go nie włączał.' }] },
+    { plik: 'pula', pytania: [28, 29, 30, 90], svg: ['przeplyw', {
+      title: 'Po co brać wszystkie adresy?',
+      alt: 'Dwa ataki jeden po drugim.',
+      steps: [{ code: 'obcy', lines: ['setki pytań', 'o adres'], tone: 'no' }, { code: 'prawdziwy', lines: ['nie ma już', 'nic do dania'], tone: 'host' }, { code: 'ofiara', lines: ['pyta', 'o adres'], tone: 'net' }, { code: 'obcy', lines: ['odpowiada', 'tylko on'], tone: 'no' }],
+      note: 'Zatrzyma to limit pytań na porcie.' }] },
+    { plik: 'most', pytania: [31, 32, 33, 49, 50, 51, 95], svg: ['warstwy', {
+      title: 'Czy ktoś tego pilnuje?',
+      alt: 'Most w Linuksie i Docker.',
+      rows: [{ name: 'przełącznik', desc: 'port security, DAI', tag: 'po włączeniu', tone: 'ok' }, { name: 'most w Linuksie', desc: 'sam nic nie sprawdza', tag: 'nie', tone: 'no' }, { name: 'osobna sieć', desc: 'obcy nie dosięgnie bazy', tag: 'nie musi', tone: 'ok' }],
+      note: 'Odbierz też kontenerom NET_RAW.' }] },
+    { plik: 'licz', pytania: [37, 38, 39, 83, 84], svg: ['warstwy', {
+      title: 'Co mówią liczniki?',
+      alt: 'Port atakującego.',
+      rows: [{ name: 'prio 20: 3', desc: 'mówi o sobie prawdę', tag: 'przepuszczone', tone: 'ok' }, { name: 'prio 22: 20', desc: 'podaje się za bramę', tag: 'wyrzucone', tone: 'no' }, { name: 'prio 99: 500', desc: 'zmyślone karty', tag: 'wyrzucone', tone: 'no' }],
+      note: 'Karane jest kłamstwo, a nie sam komputer.' }] },
+    { plik: 'kto', pytania: [40, 42, 76, 97, 98], svg: ['warstwy', {
+      title: 'Czym się wykazujesz?',
+      alt: 'Kontrola na porcie.',
+      rows: [{ name: 'MAC', desc: 'przepisany z naklejki', tag: 'podrobisz', tone: 'no' }, { name: '802.1X, hasło', desc: 'można podejrzeć', tag: 'trudniej', tone: 'host' }, { name: '802.1X, certyfikat', desc: 'EAP-TLS, klucz nie wychodzi', tag: 'nie podrobisz', tone: 'ok' }],
+      note: 'Limit adresów zostaw, ale nie jako dowód.' }] },
+    { plik: 'tryb', pytania: [43, 44, 45, 65], svg: ['warstwy', {
+      title: 'Co zrobi przełącznik?',
+      alt: 'Port security, violation.',
+      rows: [{ name: 'protect', desc: 'wyrzuca po cichu', tag: 'nikt nie wie', tone: 'no' }, { name: 'restrict', desc: 'wyrzuca i zapisuje', tag: 'wiadomo', tone: 'ok' }, { name: 'shutdown', desc: 'wyłącza cały port', tag: 'wiadomo', tone: 'host' }],
+      note: 'Zapis wyślij jeszcze do SIEM.' }] },
+    { plik: 'sala', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Dokąd prowadzi to gniazdko?',
+      alt: 'Sala konferencyjna.',
+      rows: [{ name: 'VLAN serwerów', desc: 'gość widzi serwery', tag: 'źle', tone: 'no' }, { name: 'VLAN gości', desc: 'tylko internet', tag: 'dobrze', tone: 'ok' }, { name: 'nieużywane', desc: 'port wyłączony', tag: 'dobrze', tone: 'ok' }],
+      note: 'Kartka „nie podłączać” to nie ochrona.' }] },
+    { plik: 'tls', pytania: [55, 56, 57, 78, 96], svg: ['warstwy', {
+      title: 'Co widzi ten w środku?',
+      alt: 'Po udanym ARP spoofingu.',
+      rows: [{ name: 'HTTP', desc: 'hasło, treść, wszystko', tag: 'czyta', tone: 'no' }, { name: 'HTTPS', desc: 'z kim rozmawiasz', tag: 'nie czyta', tone: 'ok' }, { name: 'HTTPS i „trust all”', desc: 'przyjmiesz jego certyfikat', tag: 'czyta', tone: 'no' }],
+      note: 'Błąd certyfikatu to jedyne ostrzeżenie.' }] },
+    { plik: 'wraca', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Port wraca sam',
+      alt: 'errdisable recovery.',
+      steps: [{ code: 'atak', lines: ['port', 'wyłączony'], tone: 'no' }, { code: '30 s', lines: ['port', 'wraca'], tone: 'host' }, { code: 'atak', lines: ['od', 'nowa'], tone: 'no' }, { code: 'alarm', lines: ['po drugim', 'razie'], tone: 'ok' }],
+      note: 'Automat nie sprawdza, czy przyczyna zniknęła.' }] },
+    { plik: 'kolejn', pytania: [74, 80, 88, 100], svg: ['przeplyw', {
+      title: 'W jakiej kolejności włączać?',
+      alt: '200 komputerów, 15 drukarek.',
+      steps: [{ code: 'snooping', lines: ['zbiera', 'listę'], tone: 'net' }, { code: 'ARP ACL', lines: ['dopisz', 'drukarki'], tone: 'net' }, { code: 'DAI', lines: ['teraz ma', 'z czym porównać'], tone: 'ok' }, { code: 'ping', lines: ['czy zwykła', 'praca działa'], tone: 'ok' }],
+      note: 'show ip dhcp snooping binding pokaże listę.' }] },
+    { plik: 'stary', pytania: [91, 92], svg: ['warstwy', {
+      title: 'A gdy przełącznik nie ma DAI?',
+      alt: 'Dwa sposoby na hoście.',
+      rows: [{ name: 'arpwatch', desc: 'pisze, gdy MAC się zmieni', tag: 'wykryje', tone: 'host' }, { name: 'stały wpis bramy', desc: 'cudze ogłoszenia nic nie dają', tag: 'obroni', tone: 'ok' }],
+      note: 'Przy wymianie routera popraw stały wpis.' }] },
+  ],
 };
