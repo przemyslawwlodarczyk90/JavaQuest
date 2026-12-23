@@ -678,4 +678,96 @@ module.exports = {
       steps: [{ code: '0 ms', lines: ['pytam', 'kopię A'], tone: 'net' }, { code: '150 ms', lines: ['A milczy,', 'pytam B'], tone: 'host' }, { code: '180 ms', lines: ['B', 'odpowiada'], tone: 'ok' }, { code: 'potem', lines: ['odpowiedź A', 'niepotrzebna'], tone: 'host' }],
       note: 'Tylko dla żądań, które można powtórzyć.' }] },
   ],
+  '08': [
+    { plik: 'warstwy', pytania: [1, 2, 3, 61, 62, 63, 79, 81, 82, 99], svg: ['przeplyw', {
+      title: 'Jedno kliknięcie, partner leży',
+      alt: 'Trzy warstwy po 3 próby.',
+      steps: [{ code: 'A', lines: ['3 próby', '3 żądania'], tone: 'net' }, { code: 'B', lines: ['razy 3', '9 żądań'], tone: 'host' }, { code: 'C', lines: ['razy 3', '27 żądań'], tone: 'no' }, { code: 'retry tylko w A', lines: ['B i C przekazują', '3 żądania'], tone: 'ok' }],
+      note: 'Próby w warstwach się mnożą.' }] },
+    { plik: 'fale', pytania: [4, 5, 6, 67, 68, 69, 70, 83, 84], svg: ['warstwy', {
+      title: '50 klientów wraca po awarii',
+      alt: 'Najwięcej żądań w 50 ms.',
+      rows: [{ name: 'ta sama przerwa', desc: 'wracają razem', tag: '38', tone: 'no' }, { name: 'losowa przerwa', desc: 'każdy kiedy indziej', tag: '14', tone: 'ok' }, { name: 'razem', desc: 'w obu przypadkach', tag: '200', tone: 'net' }],
+      note: 'Losowanie zmienia chwilę, a nie liczbę.' }] },
+    { plik: 'duplikat', pytania: [7, 8, 9, 73, 74, 75, 76, 100], svg: ['przeplyw', {
+      title: 'Jedno kliknięcie, dwa zamówienia',
+      alt: 'Serwer liczy 1,5 s.',
+      steps: [{ code: '0 s', lines: ['POST', 'serwer pracuje'], tone: 'net' }, { code: '1 s', lines: ['klient ma dość', 'i ponawia'], tone: 'host' }, { code: '1,5 s', lines: ['pierwsze', 'gotowe'], tone: 'net' }, { code: '2,5 s', lines: ['bez klucza', 'drugie'], tone: 'no' }],
+      note: 'Z tym samym kluczem zostaje jedno.' }] },
+    { plik: 'co', pytania: [10, 11, 12, 37, 38, 39, 65, 66, 91, 92], svg: ['warstwy', {
+      title: 'Czy próbować jeszcze raz?',
+      alt: 'Zależnie od odpowiedzi.',
+      rows: [{ name: 'zerwane połączenie', desc: 'może minąć samo', tag: 'po przerwie', tone: 'ok' }, { name: '503, 429', desc: 'serwer podał czas', tag: 'wtedy, gdy każe', tone: 'ok' }, { name: '400, 404', desc: 'za chwilę będzie tak samo', tag: 'nie', tone: 'no' }],
+      note: 'POST tylko z kluczem idempotencji.' }] },
+    { plik: 'czas', pytania: [13, 14, 15, 93, 94], svg: ['warstwy', {
+      title: '3 próby, przerwy 0,2 i 0,4 s',
+      alt: 'Budżet 3 s.',
+      rows: [{ name: 'limit 2 s', desc: '6 + 0,6', tag: '6,6 s', tone: 'no' }, { name: 'limit 0,8 s', desc: '2,4 + 0,6', tag: '3 s', tone: 'host' }, { name: 'limit = reszta czasu', desc: 'ostatnia próba krótsza', tag: 'do 3 s', tone: 'ok' }],
+      note: 'Dolicz przerwy, nie tylko próby.' }] },
+    { plik: 'ukryte', pytania: [16, 17, 18, 22, 23, 24, 52, 53, 54, 78, 95], svg: ['warstwy', {
+      title: 'Kto jeszcze ponawia?',
+      alt: 'Gdy nic nie ustawisz.',
+      rows: [{ name: 'Apache HC5', desc: 'raz po 429 i 503', tag: 'także POST', tone: 'no' }, { name: 'Istio', desc: '2 razy', tag: 'wybrane błędy', tone: 'host' }, { name: 'AWS SDK', desc: 'ma własne próby', tag: 'sprawdź ile', tone: 'host' }],
+      note: 'Zanim dodasz swoje, policz cudze.' }] },
+    { plik: 'nginx', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Raport policzony dwa razy',
+      alt: 'proxy_next_upstream z timeout.',
+      steps: [{ code: 'nginx', lines: ['pyta', 'serwer A'], tone: 'net' }, { code: 'A', lines: ['liczy', 'za długo'], tone: 'host' }, { code: 'nginx', lines: ['pyta', 'serwer B'], tone: 'net' }, { code: 'A i B', lines: ['liczą', 'to samo'], tone: 'no' }],
+      note: 'Wyłącz to tylko dla tej ścieżki.' }] },
+    { plik: 'budzet', pytania: [25, 26, 27, 71, 72, 87, 88], svg: ['warstwy', {
+      title: '100 żądań, partner leży',
+      alt: 'Ile do niego dotrze?',
+      rows: [{ name: '3 próby bez budżetu', desc: '100 × 3', tag: '300', tone: 'no' }, { name: 'budżet 10%', desc: '100 i 16 ponowień', tag: '116', tone: 'ok' }, { name: 'bezpiecznik', desc: 'po kilku błędach stop', tag: 'prawie 0', tone: 'ok' }],
+      note: 'W zwykły dzień budżet nikomu nie przeszkadza.' }] },
+    { plik: 'klucz', pytania: [28, 29, 30, 89, 90], svg: ['warstwy', {
+      title: 'Znam ten klucz. Co dalej?',
+      alt: 'Zależnie od zapisu.',
+      rows: [{ name: 'gotowe, ta sama treść', desc: 'oddaj zapisany wynik', tag: '200', tone: 'ok' }, { name: 'ktoś jeszcze pracuje', desc: 'niech poczeka', tag: '409', tone: 'host' }, { name: 'inna treść', desc: 'błąd klienta', tag: '422', tone: 'no' }],
+      note: 'Obok klucza zapisz skrót treści.' }] },
+    { plik: 'wyscig', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Kiedy zapisać klucz?',
+      alt: 'Dwa żądania prawie naraz.',
+      steps: [{ code: 'żądanie 1', lines: ['zapisuje', '„zaczynam”'], tone: 'ok' }, { code: 'żądanie 2', lines: ['ten sam', 'klucz'], tone: 'net' }, { code: 'baza', lines: ['indeks', 'odmawia'], tone: 'ok' }, { code: 'żądanie 2', lines: ['czeka', 'na wynik'], tone: 'host' }],
+      note: 'Zapisany po pracy klucz przepuściłby oba.' }] },
+    { plik: 'transakcja', pytania: [34, 35, 36, 55, 56, 57], svg: ['warstwy', {
+      title: 'Gdzie ponawiać błąd 40001?',
+      alt: 'Transakcja i pętla.',
+      rows: [{ name: 'pętla w środku', desc: 'transakcja już zerwana', tag: 'nie zadziała', tone: 'no' }, { name: 'pętla na zewnątrz', desc: 'nowy BEGIN i nowe dane', tag: 'działa', tone: 'ok' }],
+      note: 'Przerwy w środku trzymałyby blokady.' }] },
+    { plik: 'ile', pytania: [40, 41, 42, 77], svg: ['warstwy', {
+      title: 'Ile prób ma sens?',
+      alt: 'Każda udaje się w połowie.',
+      rows: [{ name: '1', desc: '50% sukcesów', tag: 'za mało', tone: 'host' }, { name: '3', desc: '87,5% sukcesów', tag: 'rozsądnie', tone: 'ok' }, { name: '10', desc: '99,9% sukcesów', tag: '10 × ruch', tone: 'no' }],
+      note: 'maxAttempts=3 to 1 próba i 2 ponowienia.' }] },
+    { plik: 'kafka', pytania: [43, 44, 45, 96], svg: ['przeplyw', {
+      title: 'Skąd duplikat w Kafce?',
+      alt: 'Potwierdzenie zginęło.',
+      steps: [{ code: 'producent', lines: ['wysyła', 'nr 7'], tone: 'net' }, { code: 'broker', lines: ['zapisuje,', 'ack ginie'], tone: 'host' }, { code: 'producent', lines: ['jeszcze raz', 'nr 7'], tone: 'net' }, { code: 'broker', lines: ['zna nr 7', 'pomija'], tone: 'ok' }],
+      note: 'Dwa send() to dwa różne numery.' }] },
+    { plik: 'metryki', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Co widać na wykresie?',
+      alt: 'Udało się za trzecim razem.',
+      rows: [{ name: 'wynik końcowy', desc: '200', tag: 'wszystko dobrze', tone: 'host' }, { name: 'retry.calls', desc: 'sukces po ponowieniu', tag: 'coś się psuje', tone: 'ok' }],
+      note: 'Druga liczba ostrzega wcześniej.' }] },
+    { plik: 'obwod', pytania: [49, 50, 51, 80], svg: ['warstwy', {
+      title: 'Bezpiecznik otwarty, a retry próbuje',
+      alt: 'CallNotPermittedException.',
+      rows: [{ name: 'traktowany jak błąd', desc: 'czeka i pyta znowu', tag: '3 odmowy', tone: 'no' }, { name: 'ignorowany', desc: 'odpowiedź od razu', tag: '1 odmowa', tone: 'ok' }],
+      note: 'Retry otacza bezpiecznik, a nie odwrotnie.' }] },
+    { plik: 'test', pytania: [58, 59, 60, 97, 98], svg: ['warstwy', {
+      title: 'Trzy testy ponawiania',
+      alt: 'Ile żądań dostał WireMock?',
+      rows: [{ name: '503 zawsze', desc: '3 próby i koniec', tag: '3', tone: 'ok' }, { name: '400', desc: 'bez ponowień', tag: '1', tone: 'ok' }, { name: '503, potem 200', desc: 'udało się', tag: '2', tone: 'ok' }],
+      note: 'Licz u partnera, a nie u siebie.' }] },
+    { plik: 'metody', pytania: [64], svg: ['warstwy', {
+      title: 'To samo żądanie dwa razy',
+      alt: 'Stan na końcu.',
+      rows: [{ name: 'PUT ilość = 5', desc: '5', tag: 'bez zmian', tone: 'ok' }, { name: 'DELETE', desc: 'nie ma', tag: 'bez zmian', tone: 'ok' }, { name: 'POST zamówienie', desc: 'dwa zamówienia', tag: 'inny stan', tone: 'no' }],
+      note: 'Drugi DELETE może dać 404 i to jest w porządku.' }] },
+    { plik: 'platnosc', pytania: [85, 86], svg: ['przeplyw', {
+      title: 'Bank milczy. Co powiedzieć klientowi?',
+      alt: 'Po trzeciej próbie.',
+      steps: [{ code: 'płatność', lines: ['3 próby', 'ten sam klucz'], tone: 'net' }, { code: 'klient', lines: ['widzi', '„w toku”'], tone: 'host' }, { code: 'serwis', lines: ['pyta bank', 'później'], tone: 'net' }, { code: 'klient', lines: ['dostaje', 'prawdziwy wynik'], tone: 'ok' }],
+      note: 'Nie zgaduj ani „tak”, ani „nie”.' }] },
+  ],
 };
