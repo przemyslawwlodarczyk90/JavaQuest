@@ -616,4 +616,116 @@ module.exports = {
       rows: [{ name: 'LDAP bind', desc: 'każda aplikacja', tag: 'bez MFA', tone: 'host' }, { name: 'OIDC', desc: 'tylko strona firmy', tag: 'MFA i SSO', tone: 'ok' }],
       note: 'W OIDC aplikacja dostaje token.' }] },
   ],
+  '07': [
+    { plik: 'rdp', pytania: [1, 2, 3, 6, 60, 61, 89, 90, 99, 100], svg: ['warstwy', {
+      title: 'Jak wpuścić ludzi na pulpit?',
+      alt: 'Skąd widać port 3389?',
+      rows: [{ name: 'wprost z Internetu', desc: 'boty zgadują hasła', tag: 'źle', tone: 'no' }, { name: 'VPN i MFA', desc: 'potem dostęp do sieci', tag: 'dobrze', tone: 'ok' }, { name: 'RD Gateway i MFA', desc: 'tylko pulpit, port 443', tag: 'dobrze', tone: 'ok' }, { name: 'PAM', desc: 'jeden serwer i nagranie', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Po zamknięciu sprawdź, czy ktoś już nie wszedł.' }] },
+    { plik: 'zdarz', pytania: [4, 5], svg: ['warstwy', {
+      title: 'Co mówi numer zdarzenia?',
+      alt: 'Dziennik zabezpieczeń Windows.',
+      rows: [{ name: '4625, tysiące', desc: 'program zgaduje hasła', tag: 'atak', tone: 'no' }, { name: '4625, jedno', desc: 'ktoś się pomylił', tag: 'zwykłe', tone: 'ok' }, { name: '4624 z obcego adresu', desc: 'ktoś wszedł', tag: 'działaj', tone: 'no' }],
+      note: 'Przy NLA nieudane próby mają zwykle typ 3.' }] },
+    { plik: 'nla', pytania: [25, 26, 27, 28, 29, 30, 63, 91, 92], svg: ['przeplyw', {
+      title: 'Kiedy serwer pyta „kto?”',
+      alt: 'NLA zmienia kolejność.',
+      steps: [{ code: 'bez NLA', lines: ['najpierw', 'ekran'], tone: 'no' }, { code: 'BlueKeep', lines: ['atak przed', 'logowaniem'], tone: 'no' }, { code: 'z NLA', lines: ['najpierw', 'logowanie'], tone: 'ok' }, { code: 'potem', lines: ['dopiero', 'pulpit'], tone: 'ok' }],
+      note: 'Łatka i tak jest potrzebna.' }] },
+    { plik: 'vnc', pytania: [7, 8, 9, 55, 56, 57, 62, 97, 98], svg: ['warstwy', {
+      title: 'Jak chroniony jest VNC?',
+      alt: 'Serwer sam podaje listę typów.',
+      rows: [{ name: 'None', desc: 'bez hasła', tag: 'każdy wejdzie', tone: 'no' }, { name: 'VNC Authentication', desc: '8 znaków, obraz jawny', tag: 'słabo', tone: 'no' }, { name: 'VeNCrypt', desc: 'TLS', tag: 'dobrze', tone: 'ok' }, { name: '127.0.0.1 i SSH', desc: 'tylko przez tunel', tag: 'dobrze', tone: 'ok' }],
+      note: 'ssh -L 5901:localhost:5901' }] },
+    { plik: 'toll', pytania: [10, 11, 12, 78], svg: ['przeplyw', {
+      title: 'Rachunek za weekend',
+      alt: 'Konto 1001 z hasłem 1234.',
+      steps: [{ code: 'piątek', lines: ['hasło', 'odgadnięte'], tone: 'no' }, { code: 'sobota', lines: ['drogie', 'numery'], tone: 'no' }, { code: 'limit', lines: ['stop po', 'np. 200 zł'], tone: 'ok' }, { code: 'blokada', lines: ['kierunki', 'premium'], tone: 'ok' }],
+      note: 'Limit zadziała, nawet gdy hasło wycieknie.' }] },
+    { plik: 'digest', pytania: [13, 14, 15, 79, 83, 84], svg: ['przeplyw', {
+      title: 'Jak zgadnąć hasło bez centrali?',
+      alt: 'Wystarczy nagrany REGISTER.',
+      steps: [{ code: 'nagranie', lines: ['nonce', 'i response'], tone: 'no' }, { code: 'u siebie', lines: ['MD5 dla', '„1234”'], tone: 'no' }, { code: 'porównaj', lines: ['ten sam', 'wynik'], tone: 'no' }, { code: 'SIP TLS', lines: ['nie ma', 'nagrania'], tone: 'ok' }],
+      note: 'W laboratorium: 6. próba.' }] },
+    { plik: 'glos', pytania: [16, 17, 18, 65, 73], svg: ['warstwy', {
+      title: 'Co chroni co?',
+      alt: 'SIP i głos idą osobno.',
+      rows: [{ name: 'SIP TLS', desc: 'kto i do kogo dzwoni', tag: 'umawianie', tone: 'net' }, { name: 'SRTP', desc: 'treść rozmowy', tag: 'głos', tone: 'ok' }, { name: 'RTP', desc: 'nic', tag: 'da się odsłuchać', tone: 'no' }],
+      note: 'Potrzebujesz obu: SIP TLS i SRTP.' }] },
+    { plik: 'jedna', pytania: [19, 20, 21, 66, 95], svg: ['przeplyw', {
+      title: 'Dlaczego słychać jedną stronę?',
+      alt: 'Telefon stoi za NAT.',
+      steps: [{ code: 'SDP', lines: ['c=', '192.168.1.20'], tone: 'no' }, { code: 'druga strona', lines: ['wysyła głos', 'w pustkę'], tone: 'no' }, { code: 'STUN', lines: ['podaje adres', 'publiczny'], tone: 'ok' }, { code: 'SDP', lines: ['c=', '203.0.113.10'], tone: 'ok' }],
+      note: 'SIP działa, bo idzie inną drogą.' }] },
+    { plik: 'jakosc', pytania: [22, 23, 24, 71, 72, 80, 85, 86], svg: ['warstwy', {
+      title: 'Kiedy głos się rwie?',
+      alt: 'Pomiar z laboratorium: 48 z 50 pakietów.',
+      rows: [{ name: 'opóźnienie', desc: 'do 150 ms', tag: 'w jedną stronę', tone: 'net' }, { name: 'jitter', desc: 'do 30 ms', tag: 'było 3,65 ms', tone: 'ok' }, { name: 'straty', desc: 'do 1%', tag: 'było 4%', tone: 'no' }],
+      note: 'QoS puszcza głos przodem (EF, 46).' }] },
+    { plik: 'schowek', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Jak wynieść dane przez pulpit?',
+      alt: 'Konto kontraktora jest prawdziwe.',
+      rows: [{ name: 'schowek', desc: 'Ctrl+C tam, Ctrl+V tu', tag: 'wyłącz', tone: 'no' }, { name: 'dysk', desc: 'widać swój dysk w sesji', tag: 'wyłącz', tone: 'no' }, { name: 'zdjęcie ekranu', desc: 'nie zablokujesz', tag: 'nagrywaj', tone: 'host' }],
+      note: 'Szyfrowanie tu nie pomaga.' }] },
+    { plik: 'oszust', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: '„Dzwonię z banku”',
+      alt: 'Program działa dobrze.',
+      steps: [{ code: 'telefon', lines: ['„proszę', 'zainstalować”'], tone: 'no' }, { code: 'AnyDesk', lines: ['obcy widzi', 'ekran'], tone: 'no' }, { code: 'blokada', lines: ['program się', 'nie uruchomi'], tone: 'ok' }, { code: 'szkolenie', lines: ['rozłącz się', 'i oddzwoń'], tone: 'ok' }],
+      note: 'Bank nigdy o to nie prosi.' }] },
+    { plik: 'turn', pytania: [37, 38, 39, 94], svg: ['warstwy', {
+      title: 'Dokąd TURN może przekazać ruch?',
+      alt: 'Klient sam podaje adres.',
+      rows: [{ name: 'drugi rozmówca', desc: 'adres publiczny', tag: 'tak', tone: 'ok' }, { name: '127.0.0.1', desc: 'sam serwer', tag: 'zablokuj', tone: 'no' }, { name: '10.x', desc: 'sieć firmy', tag: 'zablokuj', tone: 'no' }],
+      note: 'denied-peer-ip i no-loopback-peers.' }] },
+    { plik: 'cred', pytania: [40, 41, 42, 93], svg: ['warstwy', {
+      title: 'Hasło do TURN w przeglądarce',
+      alt: 'Kod strony widzi każdy.',
+      rows: [{ name: 'stałe', desc: 'działa zawsze i u każdego', tag: 'źle', tone: 'no' }, { name: 'na godzinę', desc: 'tylko dla zalogowanych', tag: 'dobrze', tone: 'ok' }],
+      note: 'Główny sekret zostaje na serwerze.' }] },
+    { plik: 'pokoj', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Kto wejdzie do pokoju?',
+      alt: 'Decyduje serwer, nie przeglądarka.',
+      steps: [{ code: 'prośba', lines: ['pokój', '1234'], tone: 'net' }, { code: 'bez kontroli', lines: ['„proszę', 'wejść”'], tone: 'no' }, { code: 'kontrola', lines: ['„czy masz', 'zaproszenie?”'], tone: 'ok' }, { code: 'poczekalnia', lines: ['gospodarz', 'decyduje'], tone: 'ok' }],
+      note: 'Szyfr nie pomoże, gdy obcy jest uczestnikiem.' }] },
+    { plik: 'sbc', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Kto puka na port 5060?',
+      alt: 'Centrala widoczna z Internetu.',
+      rows: [{ name: 'friendly-scanner', desc: 'szuka słabych haseł', tag: 'blokuj', tone: 'no' }, { name: 'operator', desc: 'znany adres', tag: 'wpuść', tone: 'ok' }, { name: 'telefon z biura', desc: 'przez VPN lub SBC', tag: 'wpuść', tone: 'ok' }],
+      note: 'SBC stoi przed centralą.' }] },
+    { plik: 'alg', pytania: [49, 50, 51, 96], svg: ['warstwy', {
+      title: 'Router, który „pomaga”',
+      alt: 'SIP ALG przepisuje pakiety.',
+      rows: [{ name: 'ALG włączony', desc: 'zmienia adresy w SIP', tag: 'gubi telefony', tone: 'no' }, { name: 'ALG wyłączony', desc: 'nie rusza treści', tag: 'działa', tone: 'ok' }, { name: 'SIP TLS', desc: 'nie widzi treści', tag: 'działa', tone: 'ok' }],
+      note: 'Kłopot zaczął się po wymianie routera.' }] },
+    { plik: 'mdns', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Co strona widzi w kandydatach?',
+      alt: 'Rozmowa przez WebRTC.',
+      rows: [{ name: 'dawniej', desc: '192.168.1.20', tag: 'wyciek', tone: 'no' }, { name: 'mDNS', desc: 'losowa nazwa .local', tag: 'ukryte', tone: 'ok' }],
+      note: 'Po zgodzie na mikrofon adres może wrócić.' }] },
+    { plik: 'udp', pytania: [58, 59], svg: ['warstwy', {
+      title: 'Dlaczego pulpit się zacina?',
+      alt: 'Zginął jeden pakiet.',
+      rows: [{ name: 'tylko TCP', desc: 'wszystko czeka na powtórkę', tag: 'zacięcie', tone: 'host' }, { name: 'TCP i UDP', desc: 'obraz idzie dalej', tag: 'płynnie', tone: 'ok' }],
+      note: 'UDP 3389 przepuść tylko wewnątrz VPN.' }] },
+    { plik: 'sip', pytania: [64, 67, 68, 81, 82], svg: ['przeplyw', {
+      title: 'Jedna rozmowa w czterech krokach',
+      alt: 'SIP umawia, RTP mówi.',
+      steps: [{ code: 'INVITE', lines: ['moje SDP:', 'tu słucham'], tone: 'net' }, { code: '100, 180', lines: ['przyjąłem,', 'dzwoni'], tone: 'net' }, { code: '200 OK', lines: ['odebrane,', 'jego SDP'], tone: 'ok' }, { code: 'RTP i BYE', lines: ['głos wprost,', 'potem koniec'], tone: 'ok' }],
+      note: 'Głos nie idzie przez port 5060.' }] },
+    { plik: 'pcmu', pytania: [69, 70], svg: ['przeplyw', {
+      title: 'Ile bajtów ma 20 ms głosu?',
+      alt: 'PCMU, typ 0.',
+      steps: [{ code: '8000', lines: ['próbek', 'na sekundę'], tone: 'net' }, { code: '× 0,02 s', lines: ['160', 'próbek'], tone: 'net' }, { code: '× 1 B', lines: ['160', 'bajtów'], tone: 'ok' }, { code: '+ 12 B', lines: ['nagłówek', 'RTP'], tone: 'net' }],
+      note: 'PCMA liczy się tak samo, ale ma typ 8.' }] },
+    { plik: 'ice', pytania: [74, 75, 77], svg: ['warstwy', {
+      title: 'Którą drogą pójdzie rozmowa?',
+      alt: 'ICE próbuje po kolei.',
+      rows: [{ name: 'host', desc: 'ta sama sieć', tag: 'najlepiej', tone: 'ok' }, { name: 'STUN', desc: 'wprost przez NAT', tag: 'dobrze', tone: 'ok' }, { name: 'TURN', desc: 'przez pośrednika', tag: 'kosztuje', tone: 'host' }],
+      note: 'STUN podaje adres, TURN przenosi głos.' }] },
+    { plik: 'xor', pytania: [76, 87, 88], svg: ['przeplyw', {
+      title: 'Jak odczytać port ze STUN?',
+      alt: 'Klient miał port 56036.',
+      steps: [{ code: 'w pakiecie', lines: ['64497', 'zakryty'], tone: 'host' }, { code: 'XOR', lines: ['0x2112', '= 8466'], tone: 'net' }, { code: 'wynik', lines: ['56035', 'port NAT'], tone: 'ok' }, { code: 'po co?', lines: ['router go', 'nie podmieni'], tone: 'ok' }],
+      note: 'To nie szyfr, bo klucz zna każdy.' }] },
+  ],
 };
