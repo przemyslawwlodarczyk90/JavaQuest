@@ -820,4 +820,111 @@ module.exports = {
       steps: [{ code: 'serwer', lines: ['szafa 1', 'wysyła'], tone: 'net' }, { code: 'leaf 1', lines: ['w górę', 'skok 1'], tone: 'net' }, { code: 'spine', lines: ['w dół', 'skok 2'], tone: 'net' }, { code: 'leaf 3', lines: ['szafa 3', 'odbiera'], tone: 'ok' }],
       note: 'Spine nie muszą się łączyć ze sobą.' }] },
   ],
+  '09': [
+    { plik: 'kolejka', pytania: [1, 2, 3, 69, 70, 71, 72, 85, 86], svg: ['warstwy', {
+      title: 'Głos przy zapchanym łączu',
+      alt: '10 Mb/s i cztery duże pobierania.',
+      rows: [{ name: 'jedna kolejka', desc: '998 pakietów przed głosem', tag: '978 ms', tone: 'no' }, { name: 'pas dla głosu', desc: 'omija kolejkę', tag: '0,1 ms', tone: 'ok' }, { name: 'fq_codel', desc: 'kolejka tylko 10 pakietów', tag: '1,1 ms', tone: 'ok' }],
+      note: 'Pobieranie wszędzie tak samo szybkie: 9,4 Mb/s.' }] },
+    { plik: 'bufor', pytania: [4, 5, 6, 68, 73, 81, 82], svg: ['przeplyw', {
+      title: 'Skąd sekunda opóźnienia?',
+      alt: 'Bufor na 1000 pakietów.',
+      steps: [{ code: 'TCP', lines: ['nic nie', 'ginie'], tone: 'net' }, { code: 'więc śle', lines: ['coraz', 'więcej'], tone: 'host' }, { code: 'bufor', lines: ['1000 ×', '1,21 ms'], tone: 'no' }, { code: 'czekanie', lines: ['ponad', 'sekunda'], tone: 'no' }],
+      note: 'Większy bufor to tylko dłuższa kolejka.' }] },
+    { plik: 'gdzie', pytania: [7, 8, 9, 77, 99], svg: ['warstwy', {
+      title: 'Gdzie stoi kolejka?',
+      alt: 'Port 1 Gb/s, łącze 100 Mb/s.',
+      rows: [{ name: 'wysyłasz 1 Gb/s', desc: 'kolejka u operatora', tag: 'nic nie możesz', tone: 'no' }, { name: 'wysyłasz 95 Mb/s', desc: 'kolejka u Ciebie', tag: 'działają reguły', tone: 'ok' }],
+      note: 'Reguły układają tylko to, co czeka u Ciebie.' }] },
+    { plik: 'zaufanie', pytania: [10, 11, 12, 78, 95, 96], svg: ['warstwy', {
+      title: 'Kto może napisać „pilne”?',
+      alt: 'Etykieta EF.',
+      rows: [{ name: 'telefon', desc: 'do 100 kb/s', tag: 'wierzymy', tone: 'ok' }, { name: 'komputer', desc: 'zeruj albo sprawdź', tag: 'nie wierzymy', tone: 'no' }, { name: 'serwer firmy', desc: 'pod kontrolą', tag: 'wierzymy', tone: 'ok' }],
+      note: 'Gdy wszyscy są pilni, nikt nie jest.' }] },
+    { plik: 'limit', pytania: [13, 14, 15, 75, 87, 88, 100], svg: ['warstwy', {
+      title: 'Ile rozmów mieści się w 1 Mb/s?',
+      alt: 'Jedna to 95,2 kb/s na kablu.',
+      rows: [{ name: '10 rozmów', desc: '952 kb/s', tag: 'mieszczą się', tone: 'ok' }, { name: '12 rozmów', desc: '1142 kb/s', tag: 'trochę ginie', tone: 'no' }, { name: 'bez limitu', desc: 'ktoś zajmie wszystko', tag: 'głodzi resztę', tone: 'no' }],
+      note: 'Sam dźwięk to 64, reszta to opakowanie.' }] },
+    { plik: 'wiadro', pytania: [16, 17, 18, 67, 93, 94], svg: ['warstwy', {
+      title: 'Zryw 60 000 bajtów',
+      alt: 'Wolno 2 Mb/s, wiadro 15 000.',
+      rows: [{ name: 'policing', desc: 'przepuszcza 27 000', tag: 'ginie 33 000', tone: 'no' }, { name: 'shaping', desc: 'przepuszcza wszystko', tag: '+132 ms', tone: 'ok' }],
+      note: 'U Ciebie pakiet poczeka, u operatora zginie.' }] },
+    { plik: 'wideo', pytania: [19, 20, 21, 28, 29, 30], svg: ['warstwy', {
+      title: 'Do której klasy wideo?',
+      alt: 'Łącze jest pełne.',
+      rows: [{ name: 'domyślna', desc: 'walczy z aktualizacją', tag: 'zamiera', tone: 'no' }, { name: 'EF, razem z głosem', desc: 'zajmuje pas głosu', tag: 'rwie rozmowy', tone: 'no' }, { name: 'AF41', desc: 'ma swój kawałek', tag: 'działa', tone: 'ok' }],
+      note: 'Aktualizacje oznacz jako CS1.' }] },
+    { plik: 'znika', pytania: [22, 23, 24], svg: ['przeplyw', {
+      title: 'Kto zdjął etykietę?',
+      alt: 'tcpdump po obu stronach.',
+      steps: [{ code: 'aplikacja', lines: ['ustawia', '0xb8'], tone: 'ok' }, { code: 'Twój router', lines: ['wysyła', '0xb8'], tone: 'ok' }, { code: 'operator', lines: ['zeruje', '0x0'], tone: 'no' }, { code: 'druga strona', lines: ['dostaje', '0x0'], tone: 'no' }],
+      note: 'Musi to być w umowie z operatorem.' }] },
+    { plik: 'system', pytania: [25, 26, 27, 79], svg: ['warstwy', {
+      title: 'Ten sam kod Javy',
+      alt: 'setTrafficClass(0xB8).',
+      rows: [{ name: 'Linux', desc: 'działa od razu', tag: 'tos 0xb8', tone: 'ok' }, { name: 'Windows', desc: 'bez błędu i bez skutku', tag: 'tos 0x0', tone: 'no' }, { name: 'Windows i GPO', desc: 'polityka systemu', tag: 'tos 0xb8', tone: 'ok' }],
+      note: 'Podaj 0xB8, a nie 46.' }] },
+    { plik: 'klasy', pytania: [31, 32, 33, 62, 65], svg: ['warstwy', {
+      title: 'Ile klas wystarczy?',
+      alt: 'Od najpilniejszej.',
+      rows: [{ name: 'EF, 46', desc: 'głos', tag: 'pierwszy', tone: 'ok' }, { name: 'AF41, 34', desc: 'wideo', tag: 'ma swoje', tone: 'net' }, { name: 'AF21, 18', desc: 'aplikacje', tag: 'ma swoje', tone: 'net' }, { name: 'CS1, 8', desc: 'kopie, aktualizacje', tag: 'ustępuje', tone: 'host' }],
+      note: 'Czternastu nikt nie zapamięta.' }] },
+    { plik: 'kierunek', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Centrala słyszy przerwy',
+      alt: 'Reguły działają przy wysyłaniu.',
+      rows: [{ name: 'centrala → oddział', desc: 'reguły są', tag: 'słychać', tone: 'ok' }, { name: 'oddział → centrala', desc: 'reguł brak', tag: 'rwie się', tone: 'no' }],
+      note: 'Każda strona układa to, co wysyła.' }] },
+    { plik: 'radio', pytania: [37, 38, 39, 80], svg: ['warstwy', {
+      title: 'Ostatnie metry w powietrzu',
+      alt: 'Telefon na Wi-Fi.',
+      rows: [{ name: 'bez WMM', desc: 'wszyscy czekają tak samo', tag: 'rwie się', tone: 'no' }, { name: 'WMM', desc: 'głos czeka krócej', tag: 'słychać', tone: 'ok' }],
+      note: 'Sprawdź, czy EF trafia do głosu, nie wideo.' }] },
+    { plik: 'retransmisje', pytania: [40, 41, 42, 76, 91, 92], svg: ['warstwy', {
+      title: 'Więcej powtórek, a lepiej?',
+      alt: 'FIFO i fq_codel.',
+      rows: [{ name: 'FIFO', desc: '402 powtórki', tag: '978 ms', tone: 'no' }, { name: 'fq_codel', desc: '797 powtórek', tag: '1,1 ms', tone: 'ok' }],
+      note: 'Prędkość w obu przypadkach ok. 9,4 Mb/s.' }] },
+    { plik: 'tlo', pytania: [43, 44, 45, 97, 98], svg: ['warstwy', {
+      title: 'Replikacja w godzinach pracy',
+      alt: 'Jak ma ustąpić?',
+      rows: [{ name: 'bez etykiety', desc: 'stoi razem z ludźmi', tag: 'przeszkadza', tone: 'no' }, { name: 'CS1', desc: 'jedzie, gdy jest miejsce', tag: 'ustępuje', tone: 'ok' }, { name: 'limit w aplikacji', desc: 'działa w każdej sieci', tag: 'ustępuje', tone: 'ok' }],
+      note: 'W Javie: setTrafficClass(0x20).' }] },
+    { plik: 'tunel', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Etykieta w zaklejonej kopercie',
+      alt: 'Router czyta tylko wierzch.',
+      rows: [{ name: 'EF tylko w środku', desc: 'pilnego nie widać', tag: 'czeka', tone: 'no' }, { name: 'EF także na wierzchu', desc: 'treść nadal tajna', tag: 'jedzie', tone: 'ok' }],
+      note: 'Przepisz, zanim zaszyfrujesz.' }] },
+    { plik: 'test', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: '„Test QoS wypadł dobrze”',
+      alt: 'Ile było ruchu?',
+      rows: [{ name: 'puste łącze', desc: 'każdy jedzie szybko', tag: 'nic nie mówi', tone: 'no' }, { name: 'zapchane łącze', desc: 'widać, kto pierwszy', tag: 'prawdziwy wynik', tone: 'ok' }],
+      note: 'Zrób to poza godzinami pracy.' }] },
+    { plik: 'jitter', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Średnio 20 ms, a rozmowa zła',
+      alt: 'Dwie rozmowy.',
+      rows: [{ name: '19, 20, 21 ms', desc: 'równo', tag: 'słychać', tone: 'ok' }, { name: '5, 5, 50 ms', desc: 'raz tak, raz tak', tag: 'rwie się', tone: 'no' }],
+      note: 'Obie mają tę samą średnią.' }] },
+    { plik: 'poziom', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Do ilu zwalniać?',
+      alt: 'Łącze 100 Mb/s.',
+      rows: [{ name: '80 Mb/s', desc: 'co piąty megabit stoi', tag: 'za mało', tone: 'host' }, { name: '90–95 Mb/s', desc: 'kolejka u Ciebie', tag: 'dobrze', tone: 'ok' }, { name: '100 Mb/s', desc: 'kolejka wraca do operatora', tag: 'za dużo', tone: 'no' }],
+      note: 'Podnoś, aż zacznie rosnąć opóźnienie.' }] },
+    { plik: 'ecn', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Jak powiedzieć „zwolnij”?',
+      alt: 'Kolejka zaczyna rosnąć.',
+      rows: [{ name: 'bez ECN', desc: 'wyrzuca pakiet', tag: 'powtórka', tone: 'host' }, { name: 'z ECN', desc: 'zaznacza pakiet', tag: 'bez powtórki', tone: 'ok' }],
+      note: 'Obie strony muszą się na to umówić.' }] },
+    { plik: 'bajt', pytania: [61, 63, 64, 89, 90], svg: ['warstwy', {
+      title: 'Skąd 0xb8?',
+      alt: 'Jeden bajt w nagłówku IP.',
+      rows: [{ name: '6 bitów DSCP', desc: '46 × 4', tag: '184 = 0xb8', tone: 'ok' }, { name: '2 bity ECN', desc: 'maska 0xfc je pomija', tag: '0–3', tone: 'host' }],
+      note: '0x2e to samo 46 bez przesunięcia.' }] },
+    { plik: 'ramka', pytania: [74, 83, 84], svg: ['warstwy', {
+      title: 'Jak długo wyjeżdża jedna ramka?',
+      alt: '1514 bajtów.',
+      rows: [{ name: '10 Mb/s', desc: 'głos może tyle czekać', tag: '1,21 ms', tone: 'host' }, { name: '100 Mb/s', desc: 'prawie nic', tag: '0,12 ms', tone: 'ok' }, { name: '1 Gb/s', desc: 'nic', tag: '0,012 ms', tone: 'ok' }],
+      note: 'Ramki w drodze nikt nie przerywa.' }] },
+  ],
 };
