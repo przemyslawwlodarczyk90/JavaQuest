@@ -1081,4 +1081,116 @@ module.exports = {
       rows: [{ name: 'dzierżawa 8 dni', desc: '5 dni roboczych po 180', tag: '900', tone: 'no' }, { name: 'dzierżawa 4 h', desc: 'najwyżej wszyscy z jednego dnia', tag: '180', tone: 'ok' }],
       note: 'Druga liczba mieści się w /24.' }] },
   ],
+  '12': [
+    { plik: 'sticky', pytania: [1, 2, 3, 61, 63, 83, 84], svg: ['warstwy', {
+      title: 'Laptop trzyma się dalekiego AP',
+      alt: 'Szum: -92 dBm.',
+      rows: [{ name: 'AP1, daleko', desc: '-74 - (-92) = 18 dB', tag: '432 Mb/s', tone: 'no' }, { name: 'AP3, obok', desc: '-55 - (-92) = 37 dB', tag: '1201 Mb/s', tone: 'ok' }],
+      note: 'O zmianie decyduje laptop, a Ty możesz mu podpowiedzieć.' }] },
+    { plik: 'blok', pytania: [4, 5, 6, 65, 81], svg: ['warstwy', {
+      title: 'Dwa numery, jedna grupa',
+      alt: 'Kanały 36, 40, 44, 48.',
+      rows: [{ name: 'AP1: 36, 80 MHz', desc: '36 40 44 48', tag: 'ta sama grupa', tone: 'no' }, { name: 'AP2: 44, 80 MHz', desc: '36 40 44 48', tag: 'ta sama grupa', tone: 'no' }, { name: 'AP1: 36, 40 MHz', desc: '36 40', tag: 'osobno', tone: 'ok' }, { name: 'AP2: 44, 40 MHz', desc: '44 48', tag: 'osobno', tone: 'ok' }],
+      note: 'Patrz na numer razem z szerokością.' }] },
+    { plik: 'pasmo24', pytania: [7, 8, 9, 64, 82], svg: ['warstwy', {
+      title: 'Trzy miejsca w 2,4 GHz',
+      alt: 'Każde ma około 20 MHz.',
+      rows: [{ name: 'kanał 1', desc: 'nasz AP1', tag: 'OK', tone: 'ok' }, { name: 'kanał 6', desc: 'nasz AP2', tag: 'OK', tone: 'ok' }, { name: 'kanał 11', desc: 'nasz AP3', tag: 'OK', tone: 'ok' }, { name: 'kanał 3, 40 MHz', desc: 'wchodzi na 1 i na 6', tag: 'hałas', tone: 'no' }],
+      note: 'Kto stoi pomiędzy, przeszkadza obu.' }] },
+    { plik: 'direct', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Kto jeszcze nadaje?',
+      alt: 'Kanał 6 w sali.',
+      rows: [{ name: 'FIRMA', desc: 'nasz AP', tag: 'ma być', tone: 'ok' }, { name: 'DIRECT-Drukarka', desc: 'własna sieć drukarki', tag: 'wyłącz', tone: 'no' }],
+      note: 'Zmiana kanału nie usunie tej sieci.' }] },
+    { plik: 'bloat', pytania: [13, 14, 15, 74, 75, 89, 90, 92, 100], svg: ['warstwy', {
+      title: 'Ping, gdy ktoś wysyła plik',
+      alt: 'Łącze 50 Mb/s.',
+      rows: [{ name: 'nikt nie wysyła', desc: '20,5 ms', tag: 'dobrze', tone: 'ok' }, { name: 'zwykła kolejka', desc: '29,4 ms, szczyty 200 ms', tag: 'rozmowa się tnie', tone: 'no' }, { name: 'fq_codel', desc: '20,4 ms', tag: 'dobrze', tone: 'ok' }],
+      note: 'Bez ruchu wszystko wygląda dobrze.' }] },
+    { plik: 'okno', pytania: [16, 17, 18, 69, 70, 87, 88], svg: ['przeplyw', {
+      title: 'Puste łącze, a wolno',
+      alt: 'Okno 64 KB, RTT 40 ms.',
+      steps: [{ code: 'nadawca', lines: ['wysyła', '64 KB'], tone: 'net' }, { code: 'czeka', lines: ['40 ms na', 'potwierdzenie'], tone: 'no' }, { code: 'nadawca', lines: ['znowu', '64 KB'], tone: 'net' }, { code: 'wynik', lines: ['13 Mb/s', 'z 50'], tone: 'no' }],
+      note: 'Pełne łącze potrzebuje 244 KB w drodze.' }] },
+    { plik: 'straty', pytania: [19, 20, 21, 71, 72, 85], svg: ['warstwy', {
+      title: 'Ile zabiera zgubiony pakiet?',
+      alt: 'RTT 40 ms, łącze 50 Mb/s.',
+      rows: [{ name: '0%', desc: 'nic nie ginie', tag: '46,1 Mb/s', tone: 'ok' }, { name: '0,1%', desc: 'jeden na tysiąc', tag: '12,2 Mb/s', tone: 'host' }, { name: '1%', desc: 'jeden na stu', tag: '3,2 Mb/s', tone: 'no' }],
+      note: 'Najpierw usuń straty, potem zmieniaj ustawienia.' }] },
+    { plik: 'cubic', pytania: [73, 86], svg: ['warstwy', {
+      title: 'RTT 100 ms, straty 0,1%',
+      alt: 'Kto szybciej wraca do pełnej prędkości?',
+      rows: [{ name: 'Reno', desc: 'rośnie co podróż pakietu', tag: '4,5 Mb/s', tone: 'host' }, { name: 'CUBIC', desc: 'rośnie z zegarem', tag: '18,1 Mb/s', tone: 'ok' }],
+      note: '4,5 to wynik ze wzoru, a 18,1 z pomiaru.' }] },
+    { plik: 'dfs', pytania: [22, 23, 24, 66], svg: ['przeplyw', {
+      title: 'AP nagle zniknął',
+      alt: 'Kanał 52–144.',
+      steps: [{ code: 'AP', lines: ['słyszy', 'radar'], tone: 'host' }, { code: 'AP', lines: ['musi', 'odejść'], tone: 'no' }, { code: 'klienci', lines: ['szukają', 'go znowu'], tone: 'no' }, { code: 'log', lines: ['radar', 'detected'], tone: 'net' }],
+      note: 'W ważnych miejscach wybierz inne kanały.' }] },
+    { plik: 'snr', pytania: [25, 26, 27, 58, 59, 60], svg: ['warstwy', {
+      title: 'Pełne kreski, zła rozmowa',
+      alt: 'Kreski mówią tylko o głośności.',
+      rows: [{ name: 'cicho w tle', desc: '-60 przy szumie -92', tag: '32 dB', tone: 'ok' }, { name: 'hałas w tle', desc: '-60 przy szumie -70', tag: '10 dB', tone: 'no' }],
+      note: 'Liczy się różnica, a nie sam sygnał.' }] },
+    { plik: 'mtr', pytania: [28, 29, 30, 78, 95, 96], svg: ['warstwy', {
+      title: 'Kiedy straty są prawdziwe?',
+      alt: 'Dwa wyniki mtr.',
+      rows: [{ name: '35% na 3, 0% u celu', desc: 'router rzadko odpisuje', tag: 'nic nie rób', tone: 'ok' }, { name: '5% od 3 aż do celu', desc: 'pakiety giną', tag: 'zgłoś', tone: 'no' }],
+      note: 'Zawsze patrz na ostatni wiersz.' }] },
+    { plik: 'kvr', pytania: [31, 32, 33, 67, 68], svg: ['warstwy', {
+      title: 'Trzy litery roamingu',
+      alt: 'Idziesz korytarzem i rozmawiasz.',
+      rows: [{ name: '802.11k', desc: 'kto jest obok?', tag: 'lista AP', tone: 'net' }, { name: '802.11v', desc: 'tam będzie lepiej', tag: 'rada', tone: 'net' }, { name: '802.11r', desc: 'klucze gotowe wcześniej', tag: 'bez przerwy', tone: 'ok' }],
+      note: 'Przerwę w rozmowie skraca r.' }] },
+    { plik: 'wpa', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Stary laptop, nowa sieć',
+      alt: 'Co ogłasza AP?',
+      rows: [{ name: 'tylko WPA3', desc: 'stary laptop nie umie', tag: 'nie połączy się', tone: 'no' }, { name: 'WPA2 i WPA3', desc: 'każdy wybierze swoje', tag: 'działa', tone: 'ok' }],
+      note: 'Hasło może być przy tym dobre.' }] },
+    { plik: 'sala', pytania: [37, 38, 39, 49, 50, 51, 79, 80], svg: ['warstwy', {
+      title: 'Jedna sala działa źle',
+      alt: 'Dwie różne przyczyny.',
+      rows: [{ name: 'słaby sygnał w rogu', desc: 'ściany, odległość', tag: 'przesuń AP', tone: 'no' }, { name: 'sygnał dobry, tłok', desc: '40 osób, jeden AP', tag: 'drugi AP', tone: 'no' }, { name: 'większa moc', desc: 'laptop i tak mówi cicho', tag: 'nie pomoże', tone: 'host' }],
+      note: 'Najpierw zmierz, która to z nich.' }] },
+    { plik: 'testowy', pytania: [40, 41, 42, 77], svg: ['warstwy', {
+      title: '200 Mb/s na łączu 1 Gb/s',
+      alt: 'Co zmierzył iperf3?',
+      rows: [{ name: 'serwer 1', desc: 'CPU 100%', tag: '200 Mb/s', tone: 'no' }, { name: 'serwer 2', desc: 'CPU 20%', tag: '940 Mb/s', tone: 'ok' }],
+      note: 'Wynik pokazuje najwolniejszą rzecz po drodze.' }] },
+    { plik: 'petla', pytania: [43, 44, 45, 97, 98], svg: ['warstwy', {
+      title: '2000 pytań do Singapuru',
+      alt: 'RTT 180 ms.',
+      rows: [{ name: 'po jednym', desc: '2000 podróży', tag: '360 s', tone: 'no' }, { name: 'po 500 w paczce', desc: '4 podróże', tag: '0,72 s', tone: 'ok' }],
+      note: 'Szybsze łącze nie skróci odległości.' }] },
+    { plik: 'kierunek', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Wysyłanie 10 razy wolniejsze',
+      alt: 'Sprawdź umowę.',
+      rows: [{ name: 'umowa 300/30', desc: 'zmierzono 290/29', tag: 'to nie awaria', tone: 'ok' }, { name: 'umowa 300/300', desc: 'zmierzono 290/29', tag: 'szukaj', tone: 'no' }],
+      note: 'iperf3 -R sprawdza drugi kierunek.' }] },
+    { plik: 'kuchnia', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Wi-Fi pada w porze lunchu',
+      alt: 'Co widzi który przyrząd?',
+      rows: [{ name: 'skan Wi-Fi', desc: 'tylko sieci', tag: 'nic nie widać', tone: 'host' }, { name: 'analizator widma', desc: 'każdy hałas', tag: 'kuchenka', tone: 'ok' }, { name: '5 GHz', desc: 'kuchenka tu nie sięga', tag: 'spokój', tone: 'ok' }],
+      note: 'Zmiana kanału w 2,4 GHz niewiele da.' }] },
+    { plik: 'jitter', pytania: [55, 56, 57, 76], svg: ['warstwy', {
+      title: 'Równo, ale późno',
+      alt: 'Opóźnienia kolejnych pakietów.',
+      rows: [{ name: '200, 201, 200 ms', desc: 'jitter 1 ms', tag: 'zła rozmowa', tone: 'no' }, { name: '20, 21, 20 ms', desc: 'jitter 1 ms', tag: 'dobra rozmowa', tone: 'ok' }],
+      note: 'Mały jitter nie mówi nic o spóźnieniu.' }] },
+    { plik: 'klienci', pytania: [93, 94, 99], svg: ['warstwy', {
+      title: 'Ilu zmieści się na AP?',
+      alt: 'Każdy potrzebuje 6 Mb/s.',
+      rows: [{ name: 'blisko, MCS 11', desc: '1201 x 0,6 : 2 = 360', tag: '60 osób', tone: 'ok' }, { name: 'daleko, MCS 4', desc: '432 x 0,6 : 2 = 130', tag: '21 osób', tone: 'no' }],
+      note: 'Połowa czasu zostaje wolna na szczyty.' }] },
+    { plik: 'podzial', pytania: [91], svg: ['przeplyw', {
+      title: 'Gdzie szukać?',
+      alt: '„Teams się tnie”.',
+      steps: [{ code: 'kabel', lines: ['lepiej?', 'to Wi-Fi'], tone: 'ok' }, { code: 'brama', lines: ['straty?', 'to LAN'], tone: 'net' }, { code: 'WAN', lines: ['rośnie przy', 'wysyłaniu?'], tone: 'host' }, { code: 'dalej', lines: ['reszta', 'to usługa'], tone: 'net' }],
+      note: 'Pierwszy test nic nie kosztuje.' }] },
+    { plik: 'rssi', pytania: [62], svg: ['warstwy', {
+      title: 'Ile to jest dBm?',
+      alt: 'Bliżej zera znaczy głośniej.',
+      rows: [{ name: '-30', desc: 'tuż przy AP', tag: 'bardzo głośno', tone: 'ok' }, { name: '-67', desc: 'granica dla rozmów', tag: 'wystarczy', tone: 'ok' }, { name: '-75', desc: 'strony jeszcze działają', tag: 'słabo', tone: 'host' }, { name: '-90', desc: 'prawie szum', tag: 'nic', tone: 'no' }],
+      note: 'Każde -3 to o połowę mniej mocy.' }] },
+  ],
 };
