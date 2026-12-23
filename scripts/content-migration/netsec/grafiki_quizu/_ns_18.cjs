@@ -805,4 +805,96 @@ module.exports = {
       steps: [{ code: 'skan 1', lines: ['7 ścieżek', '1–4, 6, 7, 8'], tone: 'no' }, { code: 'naprawa', lines: ['według', 'numerów'], tone: 'host' }, { code: 'skan 2', lines: ['0', 'ścieżek'], tone: 'ok' }, { code: 'co tydzień', lines: ['tylko', 'różnica'], tone: 'ok' }],
       note: 'Jeden nowy szablon może wszystko cofnąć.' }] },
   ],
+  '09': [
+    { plik: 'usluga', pytania: [1, 2, 3, 62], svg: ['warstwy', {
+      title: 'Gdzie mieszka usługa?',
+      alt: 'Zdarzenie 7045.',
+      rows: [{ name: 'C:\\Windows\\System32', desc: 'zwykłe miejsce', tag: 'sprawdź podpis', tone: 'ok' }, { name: 'C:\\Program Files', desc: 'zwykłe miejsce', tag: 'sprawdź podpis', tone: 'ok' }, { name: 'Users ... Temp', desc: 'porządne programy tu nie mieszkają', tag: 'alarm', tone: 'no' }],
+      note: 'Konto, które ją założyło, też jest przejęte.' }] },
+    { plik: 'run', pytania: [4, 5, 6, 82], svg: ['przeplyw', {
+      title: 'Od wpisu do pliku',
+      alt: 'Klucz Run.',
+      steps: [{ code: 'Sysmon 13', lines: ['kto dopisał', 'klucz'], tone: 'net' }, { code: 'wpis', lines: ['Run,', '360v'], tone: 'no' }, { code: 'plik', lines: ['svchost.exe', 'w AppData'], tone: 'no' }, { code: 'usuń', lines: ['wpis', 'i plik'], tone: 'ok' }],
+      note: 'Prawdziwy svchost.exe leży w System32.' }] },
+    { plik: 'zadanie', pytania: [7, 8, 9, 63], svg: ['warstwy', {
+      title: 'Co zapisano w zadaniu?',
+      alt: 'Zdarzenie 4698.',
+      rows: [{ name: 'kiedy', desc: 'przy starcie albo co godzinę', tag: 'wraca sam', tone: 'host' }, { name: 'jako kto', desc: 'SYSTEM albo konto usługi', tag: 'jak mocne', tone: 'host' }, { name: 'co', desc: 'powershell -enc ...', tag: 'odkoduj', tone: 'no' }],
+      note: 'Najpierw przeczytaj, potem usuń.' }] },
+    { plik: 'wmi', pytania: [10, 11, 12, 64, 93, 94], svg: ['przeplyw', {
+      title: 'Trwałość bez pliku',
+      alt: 'Subskrypcja WMI.',
+      steps: [{ code: '19 filtr', lines: ['kiedy:', 'po starcie'], tone: 'host' }, { code: '21 wiązanie', lines: ['łączy', 'jedno z drugim'], tone: 'net' }, { code: '20 konsument', lines: ['co:', 'polecenie'], tone: 'no' }, { code: 'usuń', lines: ['wszystkie', 'trzy'], tone: 'ok' }],
+      note: 'Leży w bazie WMI, a nie w folderze.' }] },
+    { plik: 'bits', pytania: [13, 14, 15, 52, 53, 54, 69, 77, 81, 85, 86], svg: ['warstwy', {
+      title: 'Które zadanie BITS zgłosić?',
+      alt: '165 trafień w labie.',
+      rows: [{ name: 'Windows Update', desc: 'adres Microsoftu', tag: 'na listę', tone: 'ok' }, { name: 'aktualizator', desc: 'znany adres', tag: 'na listę', tone: 'ok' }, { name: 'konto usługi', desc: 'nieznany adres IP', tag: 'sprawdź', tone: 'no' }],
+      note: 'Dużo trafień to nie to samo co duże zagrożenie.' }] },
+    { plik: 'shim', pytania: [16, 17, 18], svg: ['przeplyw', {
+      title: 'Łatka, która dokłada swoje',
+      alt: 'Shim database.',
+      steps: [{ code: 'sdbinst.exe', lines: ['instaluje', 'custom.sdb'], tone: 'no' }, { code: 'rejestr', lines: ['podpina', 'pod program'], tone: 'host' }, { code: 'program', lines: ['startuje', 'jak zwykle'], tone: 'net' }, { code: 'skutek', lines: ['a z nim', 'obcy kod'], tone: 'no' }],
+      note: 'Usuń przez sdbinst -u.' }] },
+    { plik: 'sethc', pytania: [19, 20, 21, 74, 97, 98], svg: ['warstwy', {
+      title: 'Pięć razy Shift przed zalogowaniem',
+      alt: 'Ekran logowania działa jako SYSTEM.',
+      rows: [{ name: 'zwykle', desc: 'ułatwienia dostępu', tag: 'w porządku', tone: 'ok' }, { name: 'plik podmieniony', desc: 'sethc.exe to naprawdę cmd.exe', tag: 'SYSTEM', tone: 'no' }, { name: 'wpis w IFEO', desc: 'plik dobry, Debugger to cmd.exe', tag: 'SYSTEM', tone: 'no' }, { name: 'RDP z NLA', desc: 'hasło przed ekranem logowania', tag: 'nie dojdzie', tone: 'ok' }],
+      note: 'Sprawdź i plik, i rejestr.' }] },
+    { plik: 'dll', pytania: [22, 23, 24], svg: ['przeplyw', {
+      title: 'Dobry program, cudza biblioteka',
+      alt: 'Sideloading.',
+      steps: [{ code: 'program', lines: ['podpisany,', 'prawdziwy'], tone: 'ok' }, { code: 'szuka DLL', lines: ['najpierw', 'obok siebie'], tone: 'host' }, { code: 'Temp', lines: ['leży tam', 'cudza DLL'], tone: 'no' }, { code: 'skutek', lines: ['obcy kod', 'w dobrym procesie'], tone: 'no' }],
+      note: 'Sysmon 7: skąd ją wczytano i czy ma podpis.' }] },
+    { plik: 'dcsync', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Prawo, które kopiuje hasła',
+      alt: 'PowerView.',
+      steps: [{ code: '5136', lines: ['kto dopisał', 'i komu'], tone: 'net' }, { code: 'konto', lines: ['wygląda', 'zwyczajnie'], tone: 'host' }, { code: 'DCSync', lines: ['pobiera', 'wszystkie skróty'], tone: 'no' }, { code: 'naprawa', lines: ['zabierz prawo', 'krbtgt 2 razy'], tone: 'ok' }],
+      note: 'Załóż, że prawa już użyto.' }] },
+    { plik: 'typy', pytania: [28, 29, 30, 40, 41, 42, 70, 71], svg: ['warstwy', {
+      title: 'Co mówi typ logowania?',
+      alt: 'Zdarzenie 4624.',
+      rows: [{ name: '2', desc: 'przy klawiaturze', tag: 'na miejscu', tone: 'net' }, { name: '3', desc: 'SMB, WinRM, WMI, PsExec', tag: 'przez sieć', tone: 'host' }, { name: '3 i NTLM', desc: 'a powinien być Kerberos', tag: 'może PtH', tone: 'no' }, { name: '10', desc: 'pulpit zdalny', tag: 'skąd?', tone: 'host' }],
+      note: 'Potem pytaj, czy ta stacja mogła się tu logować.' }] },
+    { plik: 'psexec', pytania: [31, 32, 33, 72, 87, 88], svg: ['warstwy', {
+      title: 'Co PsExec zostawia u ofiary?',
+      alt: 'Maszyna docelowa.',
+      rows: [{ name: '4624 typ 3', desc: 'skąd i na jakim koncie', tag: 'kto', tone: 'net' }, { name: '7045', desc: 'PSEXESVC, nazwę można zmienić', tag: 'usługa', tone: 'no' }, { name: 'Sysmon 17, 18', desc: 'potok psexesvc', tag: 'rozmowa', tone: 'no' }],
+      note: 'Administratorzy też go używają, więc pytaj skąd.' }] },
+    { plik: 'masowo', pytania: [34, 35, 36, 58, 59, 60, 79, 92, 96], svg: ['warstwy', {
+      title: 'Co widać z jednej maszyny, a co z góry?',
+      alt: 'To samo konto w tej samej minucie.',
+      rows: [{ name: 'SRV-01', desc: 'jedno logowanie', tag: 'zwyczajne', tone: 'ok' }, { name: 'SRV-02', desc: 'jedno logowanie', tag: 'zwyczajne', tone: 'ok' }, { name: 'SIEM', desc: '40 logowań na 40 serwerach', tag: 'atak', tone: 'no' }],
+      note: 'Każda maszyna widzi tylko swój kawałek.' }] },
+    { plik: 'rodzic', pytania: [37, 38, 39, 46, 47, 48, 73, 78], svg: ['warstwy', {
+      title: 'Kto uruchomił powłokę?',
+      alt: 'Rodzic procesu, Sysmon 1.',
+      rows: [{ name: 'explorer.exe', desc: 'człowiek kliknął', tag: 'zwykłe', tone: 'ok' }, { name: 'wmiprvse.exe', desc: 'polecenie przez WMI', tag: 'skąd?', tone: 'host' }, { name: 'java.exe', desc: 'aplikacja nie ma powodu', tag: 'włamanie', tone: 'no' }],
+      note: 'Ta ostatnia reguła prawie się nie myli.' }] },
+    { plik: 'webshell', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Drzwi, które zostają po łatce',
+      alt: 'Webshell.',
+      steps: [{ code: 'dziura', lines: ['ktoś wchodzi', 'przez aplikację'], tone: 'no' }, { code: '.jsp', lines: ['zapisuje', 'java.exe'], tone: 'no' }, { code: 'łatka', lines: ['dziura', 'zamknięta'], tone: 'ok' }, { code: '.jsp', lines: ['nadal', 'działa'], tone: 'no' }],
+      note: 'Usuń plik i zrób katalog tylko do odczytu.' }] },
+    { plik: 'dane', pytania: [49, 50, 51, 76, 89, 90], svg: ['warstwy', {
+      title: 'Ile zostałoby bez tych dzienników?',
+      alt: '407 wykryć w labie.',
+      rows: [{ name: 'Sysmon', desc: 'trzeba zainstalować', tag: '199', tone: 'ok' }, { name: 'Bits-Client', desc: 'osobny dziennik', tag: '165', tone: 'ok' }, { name: 'reszta', desc: 'Security, System i inne', tag: '43', tone: 'host' }],
+      note: 'Brak śladów to nie brak włamania.' }] },
+    { plik: 'kilka', pytania: [55, 56, 57, 61, 75, 91], svg: ['przeplyw', {
+      title: 'Dlaczego wraca po usunięciu?',
+      alt: 'Kilka zapasowych kluczy.',
+      steps: [{ code: 'Run', lines: ['usunięty', 'ręcznie'], tone: 'ok' }, { code: 'WMI', lines: ['pominięte,', 'działa'], tone: 'no' }, { code: 'restart', lines: ['WMI odtwarza', 'wpis w Run'], tone: 'no' }, { code: 'Autoruns', lines: ['znajdź', 'wszystkie naraz'], tone: 'ok' }],
+      note: 'Znalazłeś ten najłatwiejszy.' }] },
+    { plik: 'triage', pytania: [67, 68, 83, 84], svg: ['warstwy', {
+      title: 'Od czego zacząć przy 407?',
+      alt: 'Poziomy w labie.',
+      rows: [{ name: 'critical', desc: 'najpierw', tag: '7', tone: 'no' }, { name: 'high', desc: 'zaraz potem', tag: '99', tone: 'no' }, { name: 'medium', desc: 'gdy starczy czasu', tag: '106', tone: 'host' }, { name: 'low i informational', desc: 'tło', tag: '195', tone: 'net' }],
+      note: 'Ten sam mechanizm na jednej maszynie to jedna sprawa.' }] },
+    { plik: 'sigma', pytania: [65, 66, 80, 95, 99, 100], svg: ['warstwy', {
+      title: 'Jedna reguła, dwa zastosowania',
+      alt: 'Sigma to przepis.',
+      rows: [{ name: 'hayabusa', desc: 'pliki EVTX z jednej maszyny', tag: 'po włamaniu', tone: 'net' }, { name: 'SIEM', desc: 'wszystkie maszyny, cały czas', tag: 'na co dzień', tone: 'ok' }, { name: 'testy w CI', desc: 'łapie atak i milczy przy pracy', tag: 'przed zmianą', tone: 'ok' }],
+      note: 'Po każdej sprawie dopisz regułę i test.' }] },
+  ],
 };
