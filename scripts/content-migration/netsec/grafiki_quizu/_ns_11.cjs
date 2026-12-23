@@ -454,4 +454,101 @@ module.exports = {
       rows: [{ name: 'PoP w pobliżu', desc: 'ma kopię', tag: 'szybko', tone: 'ok' }, { name: 'origin daleko', desc: 'gdy kopii nie ma', tag: 'wolniej', tone: 'host' }],
       note: 'Bliższy PoP wybiera anycast albo DNS.' }] },
   ],
+  '06': [
+    { plik: 'klucz', pytania: [1, 2, 3, 7, 8, 9, 79, 100], svg: ['warstwy', {
+      title: 'Kogo właściwie liczysz?',
+      alt: 'Po czym rozróżniasz klientów.',
+      rows: [{ name: 'adres za NAT', desc: '1000 osób, 1 limit', tag: 'blokada firmy', tone: 'no' }, { name: 'adres za CDN', desc: 'wszyscy, 1 limit', tag: 'blokada świata', tone: 'no' }, { name: 'botnet', desc: '1 osoba, 1000 limitów', tag: 'nie działa', tone: 'no' }, { name: 'klient z tokenu', desc: '1 osoba, 1 limit', tag: 'dobrze', tone: 'ok' }],
+      note: 'Adres zostaw na ruch bez logowania.' }] },
+    { plik: 'wspolny', pytania: [4, 5, 6, 42, 71, 87, 88, 98], svg: ['warstwy', {
+      title: 'Ile przejdzie na start?',
+      alt: 'Kubełek ma 10 żetonów.',
+      rows: [{ name: '2 bramy, Redis', desc: 'jeden wspólny kubełek', tag: '10', tone: 'ok' }, { name: '2 bramy, każda swój', desc: 'dwa kubełki', tag: '20', tone: 'host' }, { name: '5 bram, każda swój', desc: 'pięć kubełków', tag: '50', tone: 'no' }],
+      note: 'Skalowanie nie może zmieniać limitu.' }] },
+    { plik: 'burza', pytania: [10, 11, 12, 25, 26, 27, 69, 78, 92], svg: ['przeplyw', {
+      title: 'Jak odmowa tworzy tłok',
+      alt: 'Klient ponawia od razu.',
+      steps: [{ code: 'limit', lines: ['odmawia', '429'], tone: 'host' }, { code: 'klient', lines: ['próbuje znowu', 'po 1 ms'], tone: 'no' }, { code: 'brama', lines: ['odmawia', 'jeszcze raz'], tone: 'host' }, { code: 'ruch', lines: ['rośnie', '5 razy'], tone: 'no' }],
+      note: 'Pomoże Retry-After i losowa przerwa.' }] },
+    { plik: 'redis', pytania: [13, 14, 15, 16, 17, 18, 72, 73, 85, 86, 99], svg: ['warstwy', {
+      title: 'Redis padł. Co robi limiter?',
+      alt: '15 żądań w laboratorium.',
+      rows: [{ name: 'timeout 500 ms', desc: 'przepuszcza, ale czeka', tag: '0,61 s każde', tone: 'no' }, { name: 'timeout 50 ms', desc: 'przepuszcza szybko', tag: 'prawie nic', tone: 'host' }, { name: 'i limit lokalny', desc: 'liczy z grubsza', tag: 'ochrona zostaje', tone: 'ok' }],
+      note: 'Zero odmów to wtedy zły znak.' }] },
+    { plik: 'login', pytania: [19, 20, 21, 90, 95, 96], svg: ['warstwy', {
+      title: 'Kto zatrzyma kogo?',
+      alt: 'Trzy miejsca na limit.',
+      rows: [{ name: 'CDN i WAF', desc: 'zalew z botnetu', tag: 'po adresie', tone: 'net' }, { name: 'brama', desc: 'klient ponad plan', tag: 'po kluczu', tone: 'ok' }, { name: 'aplikacja', desc: 'zgadywanie haseł', tag: 'po loginie', tone: 'host' }],
+      note: 'Tylko aplikacja wie, czy hasło było dobre.' }] },
+    { plik: 'okno', pytania: [22, 23, 24, 74, 80, 84], svg: ['przeplyw', {
+      title: 'Dwa limity w sekundę',
+      alt: 'Fixed window, 50 na 10 s.',
+      steps: [{ code: '0,5 s przed', lines: ['wysyła 30', 'przeszły'], tone: 'host' }, { code: 'granica okna', lines: ['licznik', 'spada do 0'], tone: 'no' }, { code: '0,5 s po', lines: ['wysyła 30', 'przeszły'], tone: 'host' }, { code: 'razem', lines: ['60 w ciągu', 'jednej sekundy'], tone: 'no' }],
+      note: 'Limit na 10 s wynosił 50.' }] },
+    { plik: 'kody', pytania: [28, 29, 30, 68, 77], svg: ['warstwy', {
+      title: 'Który kod dostanie klient?',
+      alt: 'Trzy różne odmowy.',
+      rows: [{ name: '403', desc: 'nie podał klucza', tag: 'kto pyta?', tone: 'net' }, { name: '429', desc: 'za dużo żądań', tag: 'zwolnij', tone: 'ok' }, { name: '503 z limitu nginx', desc: 'udaje awarię', tag: 'popraw na 429', tone: 'no' }],
+      note: '429 nie psuje wskaźnika dostępności.' }] },
+    { plik: 'koszt', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Ile kosztuje raport?',
+      alt: 'Limit klienta: 10 żetonów.',
+      rows: [{ name: 'każdy po 1', desc: '10 raportów naraz', tag: 'baza pada', tone: 'no' }, { name: 'raport za 10', desc: '1 raport', tag: 'baza żyje', tone: 'ok' }, { name: 'odczyt za 1', desc: '10 odczytów', tag: 'bez zmian', tone: 'ok' }],
+      note: 'Ustawia to requestedTokens.' }] },
+    { plik: 'brakklucza', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Żądanie bez X-Api-Key',
+      alt: 'Co zrobi brama?',
+      rows: [{ name: 'deny-empty-key=false', desc: 'przechodzi bez limitu', tag: '200', tone: 'no' }, { name: 'deny-empty-key=true', desc: 'odmowa', tag: '403', tone: 'ok' }],
+      note: 'Sprawdź to jednym poleceniem curl.' }] },
+    { plik: 'petla', pytania: [37, 38, 39, 62], svg: ['warstwy', {
+      title: 'Jeden filtr czeka na bazę',
+      alt: 'Ile żądań stoi?',
+      rows: [{ name: 'WebFlux, JDBC w filtrze', desc: 'jeden wątek na wielu', tag: 'setki stoją', tone: 'no' }, { name: 'WebFlux, bez czekania', desc: 'wątek wraca do pracy', tag: 'nikt', tone: 'ok' }, { name: 'MVC', desc: 'każde ma swój wątek', tag: 'tylko to jedno', tone: 'ok' }],
+      note: 'Niskie CPU i duże opóźnienie to ten znak.' }] },
+    { plik: 'partner', pytania: [43, 44, 45, 91], svg: ['przeplyw', {
+      title: 'Zwolnij, zanim partner odmówi',
+      alt: 'Limit partnera: 50 na sekundę.',
+      steps: [{ code: 'aplikacja', lines: ['chce wysłać', '80 na sekundę'], tone: 'host' }, { code: 'RateLimiter', lines: ['przepuszcza', '45 na sekundę'], tone: 'ok' }, { code: 'reszta', lines: ['czeka', 'w kolejce'], tone: 'net' }, { code: 'partner', lines: ['nie musi', 'odmawiać'], tone: 'ok' }],
+      note: 'Zostaw mały zapas, tu 5.' }] },
+    { plik: 'plany', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Darmowi zabierają płacącym',
+      alt: 'Jeden limit czy osobne?',
+      rows: [{ name: 'wspólny limit', desc: 'wszyscy po równo', tag: 'pro cierpi', tone: 'no' }, { name: 'free: 2 na s', desc: 'mały kubełek', tag: '10', tone: 'net' }, { name: 'pro: 20 na s', desc: 'duży kubełek', tag: '100', tone: 'ok' }],
+      note: 'Klucz mówi kto, a plan ile.' }] },
+    { plik: 'ttl', pytania: [49, 50, 51, 70], svg: ['warstwy', {
+      title: 'Co zostaje w Redis?',
+      alt: 'Klient przestał wysyłać.',
+      rows: [{ name: 'bez TTL', desc: 'wpis na zawsze', tag: 'TTL −1', tone: 'no' }, { name: 'RedisRateLimiter', desc: 'wpis znika', tag: 'TTL 4 s', tone: 'ok' }],
+      note: 'Szukaj przez --scan, nie KEYS.' }] },
+    { plik: 'umowa', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: '„1000 na dobę” to nie 12 na sekundę',
+      alt: 'Policz na dobę.',
+      rows: [{ name: '12 na sekundę', desc: '× 86 400 s', tag: '1 036 800', tone: 'no' }, { name: 'okno dobowe', desc: 'liczy zużycie', tag: '1000', tone: 'ok' }, { name: 'i kubełek', desc: 'chroni przed skokiem', tag: 'na sekundę', tone: 'ok' }],
+      note: 'Potrzebne są oba limity.' }] },
+    { plik: 'timeout', pytania: [55, 56, 57, 40, 41], svg: ['warstwy', {
+      title: 'Usługa odpowiada za wolno',
+      alt: 'Co robi brama?',
+      rows: [{ name: 'bez limitu', desc: 'trzyma połączenia', tag: 'staje wszystko', tone: 'no' }, { name: 'connect-timeout', desc: 'łączy się szybko', tag: 'nie wystarczy', tone: 'host' }, { name: 'response-timeout', desc: 'przerywa czekanie', tag: 'reszta działa', tone: 'ok' }],
+      note: 'Jedna wolna usługa nie może zająć bramy.' }] },
+    { plik: 'skoki', pytania: [58, 59, 60, 67, 82], svg: ['warstwy', {
+      title: 'Kiedy wpadają żetony?',
+      alt: '5 na sekundę.',
+      rows: [{ name: 'w głowie', desc: 'po jednym', tag: 'co 200 ms', tone: 'net' }, { name: 'RedisRateLimiter', desc: 'po pięć naraz', tag: 'co 1 s', tone: 'host' }, { name: 'Bucket4j', desc: 'płynnie', tag: 'dokładniej', tone: 'ok' }],
+      note: 'Średnia w obu przypadkach ta sama.' }] },
+    { plik: 'algorytm', pytania: [61, 63, 75, 76, 83], svg: ['warstwy', {
+      title: 'Który algorytm do czego?',
+      alt: '90 żądań w modelu.',
+      rows: [{ name: 'token bucket', desc: 'krótkie serie wolno', tag: '32', tone: 'ok' }, { name: 'leaky bucket', desc: 'równe tempo, czekanie', tag: '32', tone: 'net' }, { name: 'sliding window', desc: 'dokładna kwota', tag: '50', tone: 'ok' }, { name: 'fixed window', desc: 'proste, ale nieszczelne', tag: '80', tone: 'no' }],
+      note: 'Fixed i sliding miały limit 50 na 10 s.' }] },
+    { plik: 'rachunek', pytania: [64, 65, 66, 81, 93, 97], svg: ['warstwy', {
+      title: 'Ile przejdzie w 10 s?',
+      alt: '50 żądań na sekundę, razem 500.',
+      rows: [{ name: 'zapas', desc: 'pełny kubełek', tag: '10', tone: 'net' }, { name: 'dosypane', desc: '5 × 10 s', tag: '50', tone: 'net' }, { name: '200', desc: '10 + 50', tag: '60', tone: 'ok' }, { name: '429', desc: '500 − 60', tag: '440', tone: 'no' }],
+      note: 'Najczęściej zapomina się o zapasie.' }] },
+    { plik: 'xff', pytania: [89, 94], svg: ['warstwy', {
+      title: 'Który adres jest prawdziwy?',
+      alt: 'X-Forwarded-For za jednym proxy.',
+      rows: [{ name: 'pierwszy wpis', desc: 'wpisał go klient', tag: 'może kłamać', tone: 'no' }, { name: 'ostatni wpis', desc: 'dopisało Twoje proxy', tag: 'pewny', tone: 'ok' }, { name: 'getRemoteAddress', desc: 'samo proxy', tag: 'to nie klient', tone: 'host' }],
+      note: 'Dla jednego proxy: maxTrustedIndex(1).' }] },
+  ],
 };
