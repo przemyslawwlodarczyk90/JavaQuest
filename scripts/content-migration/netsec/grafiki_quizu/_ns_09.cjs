@@ -126,4 +126,121 @@ module.exports = {
       rows: [{ name: 'ipconfig /all', desc: 'adresy, DNS, DHCP', tag: 'ip addr', tone: 'net' }, { name: 'Find-NetRoute', desc: 'droga do adresu', tag: 'ip route get', tone: 'ok' }, { name: 'Get-NetNeighbor', desc: 'MAC sąsiadów', tag: 'ip neigh', tone: 'net' }, { name: 'Test-NetConnection', desc: 'czy port odpowiada', tag: 'nc', tone: 'ok' }],
       note: 'Po prawej odpowiednik w Linuksie.' }] },
   ],
+  '02': [
+    { plik: 'zajety', pytania: [1, 2, 3, 77], svg: ['przeplyw', {
+      title: 'Kto trzyma port 8080?',
+      alt: 'Nowa wersja nie startuje.',
+      steps: [{ code: 'bind 8080', lines: ['nowa', 'wersja'], tone: 'net' }, { code: 'zajęte', lines: ['stara', 'jeszcze żyje'], tone: 'no' }, { code: 'ss -tlnp', lines: ['pokazuje', 'PID'], tone: 'host' }, { code: 'stop', lines: ['stara kończy,', 'nowa startuje'], tone: 'ok' }],
+      note: 'Najpierw sprawdź, czyj to proces.' }] },
+    { plik: 'adres', pytania: [4, 5, 6, 66, 81], svg: ['warstwy', {
+      title: 'Kto dodzwoni się do usługi?',
+      alt: 'Adres z ss -tlnp.',
+      rows: [{ name: '127.0.0.1:9090', desc: 'tylko ten komputer', tag: 'inni: odmowa', tone: 'no' }, { name: '10.60.0.1:9090', desc: 'tylko jedna karta', tag: 'jedna sieć', tone: 'host' }, { name: '0.0.0.0:8080', desc: 'wszystkie karty IPv4', tag: 'wszyscy', tone: 'ok' }],
+      note: 'Lokalny test przechodzi zawsze.' }] },
+    { plik: 'docker', pytania: [7, 8, 9, 93, 94], svg: ['przeplyw', {
+      title: 'Gdzie ginie żądanie do kontenera?',
+      alt: 'docker run -p 8080:8080.',
+      steps: [{ code: 'host :8080', lines: ['Docker', 'przyjmuje'], tone: 'ok' }, { code: 'eth0', lines: ['wejście', 'do kontenera'], tone: 'ok' }, { code: '127.0.0.1', lines: ['aplikacja słucha', 'gdzie indziej'], tone: 'no' }, { code: '0.0.0.0', lines: ['po zmianie', 'działa'], tone: 'ok' }],
+      note: 'Kontener ma własne 127.0.0.1.' }] },
+    { plik: 'kolejka', pytania: [10, 11, 12, 78, 79, 82, 83, 84], svg: ['warstwy', {
+      title: 'Sześciu klientów, backlog 2',
+      alt: 'Port 7070, nikt nie woła accept.',
+      rows: [{ name: 'klienci 1, 2', desc: 'miejsca w kolejce', tag: 'ESTAB', tone: 'ok' }, { name: 'klient 3', desc: 'Linux wpuszcza o jednego więcej', tag: 'ESTAB', tone: 'host' }, { name: 'klienci 4, 5, 6', desc: 'ponawiają SYN', tag: 'timeout', tone: 'no' }],
+      note: 'Recv-Q 3, Send-Q 2.' }] },
+    { plik: 'okno0', pytania: [13, 14, 15, 16, 17, 18, 85, 86], svg: ['przeplyw', {
+      title: 'Dlaczego nadawca stoi?',
+      alt: 'Liczby z laboratorium.',
+      steps: [{ code: 'serwer', lines: ['aplikacja', 'nie czyta'], tone: 'no' }, { code: 'Recv-Q', lines: ['126392 B', 'bufor pełny'], tone: 'host' }, { code: 'okno 0', lines: ['nie', 'wysyłaj'], tone: 'host' }, { code: 'Send-Q', lines: ['23128 B', 'u klienta'], tone: 'net' }],
+      note: 'rwnd_limited 98.5% wskazuje odbiorcę.' }] },
+    { plik: 'ktowinny', pytania: [19, 20, 21, 52, 53, 54, 87, 88], svg: ['warstwy', {
+      title: 'Send-Q rośnie. Kto zawinił?',
+      alt: 'Zobacz drugą stronę.',
+      rows: [{ name: 'Recv-Q tam pełny', desc: 'odbiorca nie czyta', tag: 'aplikacja', tone: 'host' }, { name: 'Recv-Q tam pusty', desc: 'dane nie dochodzą, retrans', tag: 'sieć', tone: 'no' }],
+      note: 'Dla sieci: mtr i tcpdump.' }] },
+    { plik: 'porty', pytania: [22, 23, 24, 71, 90, 91, 92], svg: ['przeplyw', {
+      title: 'Kiedy skończą się porty?',
+      alt: 'Zakres 32768–60999.',
+      steps: [{ code: '28232', lines: ['porty', 'razem'], tone: 'net' }, { code: '60 s', lines: ['każdy czeka', 'po zamknięciu'], tone: 'host' }, { code: '470 na s', lines: ['28232 : 60', 'to granica'], tone: 'no' }, { code: 'pula', lines: ['jedno łącze,', 'wiele żądań'], tone: 'ok' }],
+      note: 'Limit dotyczy jednego celu.' }] },
+    { plik: 'closewait', pytania: [25, 26, 27, 70, 95, 96], svg: ['przeplyw', {
+      title: 'Skąd bierze się CLOSE_WAIT?',
+      alt: 'Partner zamyka pierwszy.',
+      steps: [{ code: 'partner', lines: ['FIN:', 'skończyłem'], tone: 'net' }, { code: 'nasz system', lines: ['ACK,', 'CLOSE_WAIT'], tone: 'host' }, { code: 'nasz kod', lines: ['brak', 'close()'], tone: 'no' }, { code: 'po dniach', lines: ['Too many', 'open files'], tone: 'no' }],
+      note: 'try-with-resources zamyka także przy błędzie.' }] },
+    { plik: 'sudo', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Dlaczego brak nazwy procesu?',
+      alt: 'ss -tlnp na :8080.',
+      rows: [{ name: 'zwykły użytkownik', desc: 'port widać', tag: 'bez procesu', tone: 'host' }, { name: 'sudo', desc: 'port i proces', tag: 'java, PID', tone: 'ok' }],
+      note: 'Opcja -p była dobra.' }] },
+    { plik: 'stosy', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'localhost to dwa adresy',
+      alt: 'Port 8080.',
+      rows: [{ name: '127.0.0.1', desc: 'IPv4', tag: 'odmowa', tone: 'no' }, { name: '[::1]', desc: 'IPv6', tag: 'działa', tone: 'ok' }],
+      note: 'Usługa powinna słuchać na obu.' }] },
+    { plik: 'reuse', pytania: [34, 35, 36, 37, 38, 39], svg: ['warstwy', {
+      title: 'REUSEADDR czy REUSEPORT?',
+      alt: 'Podobne nazwy, inne zadania.',
+      rows: [{ name: 'SO_REUSEADDR', desc: 'pomija gniazda TIME_WAIT', tag: 'po restarcie', tone: 'ok' }, { name: 'SO_REUSEPORT', desc: 'kilka procesów na porcie', tag: 'celowo', tone: 'net' }, { name: 'bez opcji', desc: 'ktoś już słucha', tag: 'bind odmówi', tone: 'no' }],
+      note: 'Java na Linuksie włącza REUSEADDR sama.' }] },
+    { plik: 'obcy', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'Nieznany port 4444',
+      alt: 'Najpierw ślady, potem usuwanie.',
+      steps: [{ code: 'ss -tlnp', lines: ['jaki', 'PID'], tone: 'net' }, { code: 'lsof -p', lines: ['jakie pliki', 'i połączenia'], tone: 'net' }, { code: 'program', lines: ['gdzie leży', 'na dysku'], tone: 'host' }, { code: 'incydent', lines: ['zgłoś,', 'potem usuń'], tone: 'ok' }],
+      note: 'Nazwę procesu można podrobić.' }] },
+    { plik: 'win', pytania: [43, 44, 45, 76, 99, 100], svg: ['przeplyw', {
+      title: 'Port zajęty w Windows',
+      alt: 'Od portu do nazwy.',
+      steps: [{ code: 'netstat -ano', lines: ['ostatnia', 'kolumna'], tone: 'net' }, { code: 'PID', lines: ['numer', 'procesu'], tone: 'host' }, { code: 'Get-Process', lines: ['nazwa', 'programu'], tone: 'ok' }, { code: 'stop', lines: ['zamknij', 'normalnie'], tone: 'ok' }],
+      note: 'Get-NetTCPConnection też zna PID.' }] },
+    { plik: 'pula', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Dlaczego brakuje połączeń?',
+      alt: 'Pula: 10 miejsc.',
+      rows: [{ name: '10 zajętych, krótko', desc: 'zwykły szczyt', tag: 'poczekaj', tone: 'host' }, { name: '10 zajętych, długo', desc: 'wolne zapytania', tag: 'limit czasu', tone: 'no' }, { name: 'nigdy nie wracają', desc: 'wyciek w kodzie', tag: 'napraw', tone: 'no' }],
+      note: 'Większa pula nie zatrzyma wycieku.' }] },
+    { plik: 'synrecv', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Tysiące SYN-RECV',
+      alt: 'Trzeci krok nie przychodzi.',
+      steps: [{ code: 'SYN', lines: ['ktoś', 'puka'], tone: 'net' }, { code: 'SYN-ACK', lines: ['serwer', 'odpowiada'], tone: 'ok' }, { code: 'cisza', lines: ['czekanie:', 'SYN-RECV'], tone: 'no' }, { code: 'SYN cookies', lines: ['serwer nie', 'pamięta prób'], tone: 'ok' }],
+      note: 'Adresy nadawców mogą być podrobione.' }] },
+    { plik: 'zlysiec', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Na której sieci słucha serwis?',
+      alt: 'Serwer z dwiema kartami.',
+      rows: [{ name: 'adres zarządzania', desc: 'klientów tu nie ma', tag: 'źle', tone: 'no' }, { name: 'adres produkcyjny', desc: 'klienci', tag: 'dobrze', tone: 'ok' }, { name: '0.0.0.0', desc: 'obie sieci naraz', tag: 'za szeroko', tone: 'host' }],
+      note: 'Popraw adres w konfiguracji.' }] },
+    { plik: 'udp', pytania: [58, 59, 60, 61], svg: ['warstwy', {
+      title: 'Litera zmienia wynik',
+      alt: 'Usługa na UDP.',
+      rows: [{ name: 'ss -tlnp', desc: 't: tylko TCP', tag: 'pusto', tone: 'no' }, { name: 'ss -ulnp', desc: 'u: tylko UDP', tag: 'jest', tone: 'ok' }],
+      note: 'Ten sam numer w TCP i UDP to dwa porty.' }] },
+    { plik: 'kolumny', pytania: [62, 63, 64, 65], svg: ['warstwy', {
+      title: 'Te same kolumny, inny sens',
+      alt: 'Najpierw sprawdź stan.',
+      rows: [{ name: 'LISTEN, Recv-Q', desc: 'ile połączeń czeka', tag: 'sztuki', tone: 'net' }, { name: 'LISTEN, Send-Q', desc: 'ile jest miejsc', tag: 'sztuki', tone: 'net' }, { name: 'ESTAB, Recv-Q', desc: 'program nie odczytał', tag: 'bajty', tone: 'host' }, { name: 'ESTAB, Send-Q', desc: 'brak potwierdzenia', tag: 'bajty', tone: 'host' }],
+      note: 'LISTEN liczy ludzi, ESTAB listy.' }] },
+    { plik: 'objaw', pytania: [67], svg: ['warstwy', {
+      title: 'Odmowa czy cisza?',
+      alt: 'Co widzi klient.',
+      rows: [{ name: 'RST od razu', desc: 'nikt nie słucha', tag: 'odmowa', tone: 'host' }, { name: 'brak odpowiedzi', desc: 'pakiety giną', tag: 'timeout', tone: 'no' }],
+      note: 'Szybki błąd to też informacja.' }] },
+    { plik: 'timewait', pytania: [68, 69, 80, 89], svg: ['przeplyw', {
+      title: 'Kto czeka w TIME_WAIT?',
+      alt: 'W labie zamykał serwer.',
+      steps: [{ code: 'serwer', lines: ['FIN,', 'pierwszy'], tone: 'net' }, { code: 'klient', lines: ['FIN,', 'drugi'], tone: 'net' }, { code: 'serwer', lines: ['TIME_WAIT', '60 s'], tone: 'host' }, { code: 'klient', lines: ['od razu', 'wolny'], tone: 'ok' }],
+      note: 'Serwer miał 7 takich gniazd, klient 0.' }] },
+    { plik: 'tomcat', pytania: [72, 73], svg: ['warstwy', {
+      title: 'Trzy limity w Tomcacie',
+      alt: 'Domyślne wartości.',
+      rows: [{ name: 'max-threads', desc: 'ile żądań naraz', tag: '200', tone: 'net' }, { name: 'max-connections', desc: 'ile otwartych połączeń', tag: '8192', tone: 'net' }, { name: 'accept-count', desc: 'ile czeka w systemie', tag: '100', tone: 'host' }],
+      note: 'accept-count przycina jeszcze somaxconn.' }] },
+    { plik: 'ssi', pytania: [74, 98], svg: ['warstwy', {
+      title: 'Co czytać w ss -tni?',
+      alt: 'Klient z laboratorium.',
+      rows: [{ name: 'rwnd_limited 98.5%', desc: 'czekał na odbiorcę', tag: 'odbiorca', tone: 'no' }, { name: 'backoff 3', desc: 'pyta, czy jest miejsce', tag: 'odbiorca', tone: 'host' }, { name: 'retrans', desc: 'powtórki, tu brak', tag: 'sieć', tone: 'brak' }],
+      note: 'Litera i to szczegóły TCP.' }] },
+    { plik: 'lsof', pytania: [75, 97], svg: ['warstwy', {
+      title: 'Port czy proces?',
+      alt: 'Podobne opcje.',
+      rows: [{ name: 'lsof -iTCP:8080', desc: 'port 8080', tag: 'dobrze', tone: 'ok' }, { name: 'lsof -p 8080', desc: 'proces numer 8080', tag: 'co innego', tone: 'no' }, { name: 'ss dport = :5432', desc: 'port zdalny', tag: 'baza', tone: 'net' }, { name: 'ss sport = :8080', desc: 'port lokalny', tag: 'my', tone: 'net' }],
+      note: 'd jak cel, s jak źródło.' }] },
+  ],
 };
