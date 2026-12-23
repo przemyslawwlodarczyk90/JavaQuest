@@ -1118,4 +1118,152 @@ module.exports = {
       rows: [{ name: 'podstawa', desc: 'rodzaj ramki, maska, krótka długość', tag: '2 B', tone: 'net' }, { name: 'dodatkowa długość', desc: '30 ≤ 125, mieści się w podstawie', tag: '0 B', tone: 'brak' }, { name: 'maska', desc: 'wysyła klient', tag: '4 B', tone: 'host' }],
       note: '2 + 0 + 4 = 6 B' }] },
   ],
+  '13': [
+    { plik: 'status', pytania: [1, 2, 3, 64, 65, 66, 67], svg: ['przeplyw', {
+      title: 'Same 200, a klienci narzekają',
+      alt: 'Wynik gRPC przychodzi na końcu, a nie w statusie HTTP.',
+      steps: [{ code: 'HEADERS', lines: [':status: 200', 'na początku'], tone: 'ok' }, { code: 'DATA', lines: ['wiadomość', 'albo nic'], tone: 'net' }, { code: 'trailer', lines: ['grpc-status: 5', 'NOT_FOUND'], tone: 'no' }, { code: 'wykres', lines: ['liczy tylko 200:', 'brak błędów'], tone: 'host' }],
+      note: 'Licz błędy według grpc-status i metody.' }] },
+    { plik: 'balans', pytania: [4, 5, 6, 72, 77], svg: ['warstwy', {
+      title: 'Trzy pody, pracuje jeden',
+      alt: 'Balancer warstwy 4 rozdziela połączenia, a nie wywołania.',
+      rows: [{ name: 'warstwa 4, pod 1', desc: '1 połączenie, 1000 wywołań', tag: 'zajęty', tone: 'no' }, { name: 'warstwa 4, pody 2 i 3', desc: 'brak połączeń', tag: 'bez pracy', tone: 'brak' }, { name: 'warstwa 7', desc: 'po około 333 wywołania na pod', tag: 'równo', tone: 'ok' }],
+      note: 'gRPC trzyma jedno połączenie bardzo długo.' }] },
+    { plik: 'deadline', pytania: [7, 8, 9, 58, 59, 60], svg: ['przeplyw', {
+      title: 'Ile czasu zostało?',
+      alt: 'Każda usługa dostaje tylko resztę czasu klienta.',
+      steps: [{ code: 'klient', lines: ['czeka', '300 ms'], tone: 'net' }, { code: 'usługa B', lines: ['zużyła 100,', 'zostaje 200 ms'], tone: 'ok' }, { code: 'usługa C', lines: ['zużyła 150,', 'zostaje 50 ms'], tone: 'ok' }, { code: 'własny limit', lines: ['30 s:', 'praca na darmo'], tone: 'no' }],
+      note: 'Bez deadline wątki czekają bez końca.' }] },
+    { plik: 'numery', pytania: [10, 11, 12, 69, 70], svg: ['warstwy', {
+      title: 'Co wolno zmienić w .proto?',
+      alt: 'Na łączu idzie numer pola, a nie jego nazwa.',
+      rows: [{ name: 'nowe pole, nowy numer', desc: 'stary klient je pominie', tag: 'wolno', tone: 'ok' }, { name: 'zmiana nazwy', desc: 'numer zostaje', tag: 'wolno', tone: 'ok' }, { name: 'zmiana numeru', desc: 'wynik trafi w pole id', tag: 'złe dane', tone: 'no' }, { name: 'usunięcie pola', desc: 'numer wpisz w reserved', tag: 'z reserved', tone: 'host' }],
+      note: 'Zgodność niech sprawdza CI.' }] },
+    { plik: 'ujemne', pytania: [13, 14, 15, 68], svg: ['warstwy', {
+      title: 'Dlaczego −1 zajmuje 10 bajtów?',
+      alt: 'Ujemna liczba jest zapisywana na 64 bitach, po 7 w bajcie.',
+      rows: [{ name: 'int32 = 1', desc: 'jedna grupa 7 bitów', tag: '1 B', tone: 'ok' }, { name: 'int32 = −1', desc: '64 bity / 7, w górę', tag: '10 B', tone: 'no' }, { name: 'sint32 = −1', desc: 'ZigZag zamienia −1 na 1', tag: '1 B', tone: 'ok' }],
+      note: 'Do każdej wartości dochodzi jeszcze klucz pola.' }] },
+    { plik: 'nplus1', pytania: [16, 17, 18, 74], svg: ['przeplyw', {
+      title: '51 zapytań zamiast 2',
+      alt: 'Program pyta bazę osobno o każdego ucznia.',
+      steps: [{ code: 'lista', lines: ['1 zapytanie:', '50 uczniów'], tone: 'net' }, { code: 'bez grupowania', lines: ['50 razy', 'po postęp'], tone: 'no' }, { code: 'razem', lines: ['1 + 50', '= 51'], tone: 'no' }, { code: 'DataLoader', lines: ['1 + 1', '= 2'], tone: 'ok' }],
+      note: 'Sprawdź liczbę zapytań dla dłuższej listy.' }] },
+    { plik: 'glebokosc', pytania: [19, 20, 21, 76], svg: ['warstwy', {
+      title: 'Jak małe zapytanie zabija bazę?',
+      alt: 'Każde przejście przez grupę mnoży liczbę uczniów przez 30.',
+      rows: [{ name: 'moja grupa', desc: '30 uczniów', tag: '30', tone: 'ok' }, { name: 'ich grupa', desc: '30 × 30', tag: '900', tone: 'host' }, { name: 'jeszcze raz', desc: '30 × 900', tag: '27 000', tone: 'no' }, { name: 'i jeszcze raz', desc: '30 × 27 000', tag: '810 000', tone: 'no' }],
+      note: 'Odmów przed wykonaniem: limit głębokości i kosztu.' }] },
+    { plik: 'aliasy', pytania: [22, 23, 24, 73], svg: ['warstwy', {
+      title: 'Jedno żądanie, 10 000 prób',
+      alt: 'Limit liczył koperty, a nie to, co jest w środku.',
+      rows: [{ name: 'log HTTP', desc: 'POST /graphql, 200', tag: '1 żądanie', tone: 'host' }, { name: 'a1: kod(„A001”)', desc: 'pierwsza próba', tag: '1 operacja', tone: 'no' }, { name: 'a2: kod(„A002”)', desc: 'i tak dalej', tag: '10 000 razem', tone: 'no' }],
+      note: 'Licz operacje i pola, nie żądania.' }] },
+    { plik: 'dostep', pytania: [25, 26, 27, 28, 29, 30, 52, 53, 54], svg: ['warstwy', {
+      title: 'Zalogowany, ale czy uprawniony?',
+      alt: 'Uprawnienia sprawdza się przy każdym obiekcie, każdą drogą.',
+      rows: [{ name: 'mój postęp', desc: 'właściciel się zgadza', tag: 'dane', tone: 'ok' }, { name: 'cudzy przez id', desc: 'sprawdź w resolverze', tag: 'odmowa', tone: 'no' }, { name: 'cudzy przez grupę', desc: 'ten sam resolver', tag: 'odmowa', tone: 'no' }, { name: 'cudza subskrypcja', desc: 'sprawdź na początku', tag: 'odmowa', tone: 'no' }],
+      note: 'Ukryty schemat nie zastępuje tej kontroli.' }] },
+    { plik: 'waf', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Dlaczego WAF milczy?',
+      alt: 'Reguły szukają tekstu, a protobuf wysyła numery i bajty.',
+      rows: [{ name: 'JSON', desc: '"score": 92', tag: 'WAF widzi nazwę', tone: 'ok' }, { name: 'protobuf', desc: '18 5c', tag: 'WAF nie rozumie', tone: 'no' }, { name: 'usługa', desc: 'zna schemat i sens danych', tag: 'tu sprawdzaj', tone: 'ok' }],
+      note: 'WAF to dodatkowa warstwa, a nie jedyna.' }] },
+    { plik: 'cache', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Dlaczego baza dostała więcej pytań?',
+      alt: 'CDN zapisuje odpowiedzi na GET, a na POST zwykle nie.',
+      rows: [{ name: 'REST: GET /kursy', desc: 'kopia w CDN', tag: 'baza odpoczywa', tone: 'ok' }, { name: 'POST /graphql', desc: 'każde idzie do bazy', tag: 'duży ruch', tone: 'no' }, { name: 'GET z numerem', desc: 'persisted query, znów kopia', tag: 'baza odpoczywa', tone: 'ok' }],
+      note: 'Tak zapisuj tylko dane publiczne.' }] },
+    { plik: 'web', pytania: [37, 38, 39, 78], svg: ['przeplyw', {
+      title: 'Przeglądarka i gRPC',
+      alt: 'Potrzebny jest tłumacz, bo skrypt nie widzi trailerów.',
+      steps: [{ code: 'skrypt', lines: ['gRPC-Web', 'przez fetch'], tone: 'net' }, { code: 'Envoy', lines: ['przenosi trailer', 'do treści'], tone: 'host' }, { code: 'usługa', lines: ['zwykłe', 'gRPC'], tone: 'ok' }, { code: 'bez proxy', lines: ['brak wyniku:', 'nie działa'], tone: 'no' }],
+      note: 'Druga możliwość to zwykła brama REST.' }] },
+    { plik: 'rozmiar', pytania: [40, 41, 42, 63], svg: ['warstwy', {
+      title: 'Wiadomość 200 MB',
+      alt: 'Serwer trzyma całą wiadomość w pamięci, więc potrzebny jest limit.',
+      rows: [{ name: 'limit 4 MB', desc: 'domyślny w Javie', tag: 'odmowa: kod 8', tone: 'ok' }, { name: 'limit wyłączony', desc: '200 MB × liczba klientów', tag: 'brak pamięci', tone: 'no' }, { name: 'duże dane', desc: 'strumień po kawałku', tag: 'dobrze', tone: 'ok' }],
+      note: 'Prefiks gRPC: 1 B flagi i 4 B długości.' }] },
+    { plik: 'log', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Co zapisać z metadanych?',
+      alt: 'Token w logu działa tak samo jak token u użytkownika.',
+      rows: [{ name: 'authorization: eyJ…', desc: 'każdy czytający log go użyje', tag: 'wyciek', tone: 'no' }, { name: 'authorization: ***', desc: 'widać, że token był', tag: 'dobrze', tone: 'ok' }],
+      note: 'Stare tokeny z logów trzeba unieważnić.' }] },
+    { plik: 'kontrakt', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: '92 czy "92"?',
+      alt: 'Test porównuje odpowiedź z opisem i zatrzymuje zmianę.',
+      steps: [{ code: 'opis', lines: ['score:', 'liczba'], tone: 'ok' }, { code: 'nowy kod', lines: ['score:', '"92"'], tone: 'no' }, { code: 'CI', lines: ['porównuje', 'i zatrzymuje'], tone: 'host' }, { code: 'produkcja', lines: ['strona', 'działa dalej'], tone: 'ok' }],
+      note: 'Zepsuj typ na próbę i sprawdź, czy test to wykryje.' }] },
+    { plik: 'duplikat', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Skąd drugi raport?',
+      alt: 'Klient nie wie, że pierwszy zapis się udał.',
+      steps: [{ code: 'POST', lines: ['raport', 'powstał'], tone: 'ok' }, { code: 'timeout', lines: ['odpowiedź', 'zginęła'], tone: 'host' }, { code: 'drugi POST', lines: ['bez klucza:', 'drugi raport'], tone: 'no' }, { code: 'drugi POST', lines: ['ten sam klucz:', 'jeden raport'], tone: 'ok' }],
+      note: 'Policz wpisy w bazie, a nie kody odpowiedzi.' }] },
+    { plik: 'errors', pytania: [55, 56, 57, 75], svg: ['warstwy', {
+      title: '200 i puste pole',
+      alt: 'GraphQL oddaje resztę danych, a błąd wpisuje obok.',
+      rows: [{ name: 'status', desc: '200', tag: 'wygląda dobrze', tone: 'host' }, { name: 'data', desc: 'imię: Ala, postęp: null', tag: 'część jest', tone: 'ok' }, { name: 'errors', desc: 'path: postęp', tag: 'tu jest błąd', tone: 'no' }],
+      note: 'null bez komunikatu wygląda jak brak wyników.' }] },
+    { plik: 'bajty', pytania: [61, 62], svg: ['skala', {
+      title: 'Z czego składa się 08 96 01?',
+      alt: 'Najpierw klucz pola, a potem liczba po 7 bitów od najmłodszych.',
+      parts: [{ label: '08', sub: 'pole 1, typ 0', tone: 'net' }, { label: '96', sub: '22 i „dalej”', tone: 'host' }, { label: '01', sub: '1 × 128', tone: 'ok' }],
+      marks: [],
+      note: '22 + 128 = 150' }] },
+    { plik: 'rodzaje', pytania: [71], svg: ['warstwy', {
+      title: 'Cztery rodzaje wywołań',
+      alt: 'Każda strona mówi raz albo wiele razy.',
+      rows: [{ name: 'unary', desc: 'pytanie → odpowiedź', tag: '1 i 1', tone: 'net' }, { name: 'server streaming', desc: 'pytanie → wiele odpowiedzi', tag: '1 i wiele', tone: 'net' }, { name: 'client streaming', desc: 'wiele danych → podsumowanie', tag: 'wiele i 1', tone: 'net' }, { name: 'bidirectional', desc: 'rozmowa', tag: 'wiele i wiele', tone: 'net' }],
+      note: '2 × 2 = 4' }] },
+    { plik: 'wiad1', pytania: [81, 82], svg: ['warstwy', {
+      title: 'Wiadomość 1: skąd 3 B?',
+      alt: 'Suma bajtów pól, które naprawdę są wysyłane.',
+      rows: [{ name: 'id = 150', desc: 'klucz + liczba', tag: '3 B', tone: 'net' }],
+      note: 'Razem 3 B. Z ramką gRPC: 8 B.' }] },
+    { plik: 'wiad2', pytania: [80, 83, 84], svg: ['warstwy', {
+      title: 'Wiadomość 2: skąd 13 B?',
+      alt: 'Suma bajtów pól, które naprawdę są wysyłane.',
+      rows: [{ name: 'id = 7', desc: 'klucz + liczba', tag: '2 B', tone: 'net' }, { name: 'tenant = t1', desc: 'klucz + długość + tekst', tag: '4 B', tone: 'net' }, { name: 'score = 92', desc: 'klucz + liczba', tag: '2 B', tone: 'net' }, { name: 'lessons = 3 szt.', desc: 'klucz + długość + liczby', tag: '5 B', tone: 'net' }],
+      note: '2 + 4 + 2 + 5 = 13 B Z ramką gRPC: 18 B.' }] },
+    { plik: 'wiad3', pytania: [85, 86], svg: ['warstwy', {
+      title: 'Wiadomość 3: skąd 15 B?',
+      alt: 'Suma bajtów pól, które naprawdę są wysyłane.',
+      rows: [{ name: 'id = 300', desc: 'klucz + liczba', tag: '3 B', tone: 'net' }, { name: 'tenant = atlas', desc: 'klucz + długość + tekst', tag: '7 B', tone: 'net' }, { name: 'score = 1000', desc: 'klucz + liczba', tag: '3 B', tone: 'net' }, { name: 'draft = true', desc: 'klucz + 01', tag: '2 B', tone: 'net' }],
+      note: '3 + 7 + 3 + 2 = 15 B Z ramką gRPC: 20 B.' }] },
+    { plik: 'wiad4', pytania: [79, 87, 88], svg: ['warstwy', {
+      title: 'Wiadomość 4: skąd 18 B?',
+      alt: 'Suma bajtów pól, które naprawdę są wysyłane.',
+      rows: [{ name: 'id = 1', desc: 'klucz + liczba', tag: '2 B', tone: 'net' }, { name: 'tenant = łódź', desc: 'klucz + długość + tekst', tag: '9 B', tone: 'net' }, { name: 'score = 5', desc: 'klucz + liczba', tag: '2 B', tone: 'net' }, { name: 'lessons = 2 szt.', desc: 'klucz + długość + liczby', tag: '5 B', tone: 'net' }],
+      note: '2 + 9 + 2 + 5 = 18 B Z ramką gRPC: 23 B.' }] },
+    { plik: 'wiad5', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Wiadomość 5: skąd 0 B?',
+      alt: 'Suma bajtów pól, które naprawdę są wysyłane.',
+      rows: [{ name: 'wszystkie pola', desc: 'wartości domyślne są pomijane', tag: '0 B', tone: 'brak' }],
+      note: 'Razem 0 B. Z ramką gRPC: 5 B.' }] },
+    { plik: 'wiad6', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Wiadomość 6: skąd 19 B?',
+      alt: 'Suma bajtów pól, które naprawdę są wysyłane.',
+      rows: [{ name: 'id = 42', desc: 'klucz + liczba', tag: '2 B', tone: 'net' }, { name: 'tenant = acme', desc: 'klucz + długość + tekst', tag: '6 B', tone: 'net' }, { name: 'score = −1', desc: 'klucz + liczba', tag: '11 B', tone: 'no' }],
+      note: '2 + 6 + 11 = 19 B Z ramką gRPC: 24 B.' }] },
+    { plik: 'wiad7', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Wiadomość 7: skąd 15 B?',
+      alt: 'Suma bajtów pól, które naprawdę są wysyłane.',
+      rows: [{ name: 'id = 16384', desc: 'klucz + liczba', tag: '4 B', tone: 'net' }, { name: 'tenant = t1', desc: 'klucz + długość + tekst', tag: '4 B', tone: 'net' }, { name: 'draft = true', desc: 'klucz + 01', tag: '2 B', tone: 'net' }, { name: 'lessons = 1 szt.', desc: 'klucz + długość + liczby', tag: '5 B', tone: 'net' }],
+      note: '4 + 4 + 2 + 5 = 15 B Z ramką gRPC: 20 B.' }] },
+    { plik: 'wiad8', pytania: [95, 96], svg: ['warstwy', {
+      title: 'Wiadomość 8: skąd 20 B?',
+      alt: 'Suma bajtów pól, które naprawdę są wysyłane.',
+      rows: [{ name: 'id = 2', desc: 'klucz + liczba', tag: '2 B', tone: 'net' }, { name: 'tenant = x', desc: 'klucz + długość + tekst', tag: '3 B', tone: 'net' }, { name: 'score = 150', desc: 'klucz + liczba', tag: '3 B', tone: 'net' }, { name: 'lessons = 10 szt.', desc: 'klucz + długość + liczby', tag: '12 B', tone: 'net' }],
+      note: '2 + 3 + 3 + 12 = 20 B Z ramką gRPC: 25 B.' }] },
+    { plik: 'wiad9', pytania: [97, 98], svg: ['warstwy', {
+      title: 'Wiadomość 9: skąd 15 B?',
+      alt: 'Suma bajtów pól, które naprawdę są wysyłane.',
+      rows: [{ name: 'id = −5', desc: 'klucz + liczba', tag: '11 B', tone: 'no' }, { name: 'tenant = t9', desc: 'klucz + długość + tekst', tag: '4 B', tone: 'net' }],
+      note: '11 + 4 = 15 B Z ramką gRPC: 20 B.' }] },
+    { plik: 'wiad10', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Wiadomość 10: skąd 35 B?',
+      alt: 'Suma bajtów pól, które naprawdę są wysyłane.',
+      rows: [{ name: 'id = 99', desc: 'klucz + liczba', tag: '2 B', tone: 'net' }, { name: 'tenant (20 znaków)', desc: 'klucz + długość + tekst', tag: '22 B', tone: 'net' }, { name: 'score = 2000000000', desc: 'klucz + liczba', tag: '6 B', tone: 'net' }, { name: 'draft = true', desc: 'klucz + 01', tag: '2 B', tone: 'net' }, { name: 'lessons = 1 szt.', desc: 'klucz + długość + liczby', tag: '3 B', tone: 'net' }],
+      note: '2 + 22 + 6 + 2 + 3 = 35 B Z ramką gRPC: 40 B.' }] },
+  ],
 };
