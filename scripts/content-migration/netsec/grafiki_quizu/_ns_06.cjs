@@ -503,4 +503,214 @@ module.exports = {
       rows: [{ name: 'teraz', desc: 'wiek 20 s, zostało: 90 − 20 = 70', tag: 'świeża', tone: 'ok' }, { name: 'po 30 s', desc: 'wiek 50 s, zostało: 90 − 50 = 40', tag: 'świeża', tone: 'ok' }],
       note: 'Nowy wiek: 20 + 30 = 50 s. Świeża tylko wtedy, gdy wiek < limit.' }] },
   ],
+  '07': [
+    { plik: 'reuse', pytania: [1, 2, 19, 20, 81, 82, 96, 97], svg: ['przeplyw', {
+      title: 'Skąd numery 1, 1, 1, 2?',
+      alt: 'Numer zmienia się dopiero po zamknięciu połączenia.',
+      steps: [{ code: 'żądanie 1', lines: ['otwiera połączenie', 'numer 1'], tone: 'net' }, { code: 'żądania 2 i 3', lines: ['to samo połączenie', 'numer 1'], tone: 'ok' }, { code: 'odpowiedź 3', lines: ['Connection: close', 'treść kompletna'], tone: 'host' }, { code: 'żądanie 4', lines: ['nowe połączenie', 'numer 2'], tone: 'net' }],
+      note: 'Cztery żądania, dwa połączenia.' }] },
+    { plik: 'klient', pytania: [3, 4, 84], svg: ['warstwy', {
+      title: 'Jeden klient czy sto?',
+      alt: 'Każdy klient ma własne połączenia i nie dzieli się nimi.',
+      rows: [{ name: 'nowy na każde żądanie', desc: '100 żądań: 100 razy TCP i TLS', tag: 'wolno', tone: 'no' }, { name: 'jeden wspólny', desc: '100 żądań tymi samymi połączeniami', tag: 'szybko', tone: 'ok' }],
+      note: 'Trzymaj jednego klienta na całą aplikację.' }] },
+    { plik: 'wyciek', pytania: [5, 6, 25, 26, 31, 32, 83, 85, 89, 94, 100], svg: ['przeplyw', {
+      title: 'Jak zatkać pulę?',
+      alt: 'Porzucony strumień trzyma połączenie i nikt inny z niego nie skorzysta.',
+      steps: [{ code: 'ofInputStream', lines: ['treść jeszcze', 'płynie'], tone: 'net' }, { code: 'wyjątek', lines: ['kod wychodzi', 'bez zamknięcia'], tone: 'host' }, { code: 'połączenie', lines: ['zajęte', 'bez końca'], tone: 'no' }, { code: 'naprawa', lines: ['try (InputStream …)', 'zamyka zawsze'], tone: 'ok' }],
+      note: 'Sprawdzaj głównie drogę z błędem.' }] },
+    { plik: 'etapy', pytania: [7, 8, 9, 10, 17, 18, 33, 34, 86, 91], svg: ['warstwy', {
+      title: 'Gdzie żądanie traci czas?',
+      alt: 'Deadline obejmuje wszystkie etapy, a connect timeout tylko jeden.',
+      rows: [{ name: '1. kolejka', desc: 'czeka w programie na wolne miejsce', tag: 'brak pakietów', tone: 'host' }, { name: '2. łączenie', desc: 'SYN, potem TLS', tag: 'connect timeout', tone: 'net' }, { name: '3. status', desc: 'serwer pracuje', tag: 'jeszcze nie cały', tone: 'net' }, { name: '4. treść', desc: 'bajty płyną do ostatniego', tag: 'teraz sukces', tone: 'ok' }],
+      note: 'Nie ma SYN? Żądanie stoi jeszcze w kolejce.' }] },
+    { plik: 'cisza', pytania: [11, 12, 23, 24, 92], svg: ['przeplyw', {
+      title: 'Czemu pierwsze żądanie rano pada?',
+      alt: 'Pośrednik zamknął ciche połączenie, a klient o tym nie wie.',
+      steps: [{ code: 'cisza', lines: ['10 minut', 'bez ruchu'], tone: 'brak' }, { code: 'zapora', lines: ['zapomina', 'połączenie'], tone: 'host' }, { code: 'klient', lines: ['używa starego', 'i ma błąd'], tone: 'no' }, { code: 'nowe', lines: ['ustanowione', 'działa'], tone: 'ok' }],
+      note: 'Klient powinien zamykać ciche połączenia pierwszy.' }] },
+    { plik: 'rozmiar', pytania: [13, 14, 15, 16, 29, 30, 35, 36, 87, 88, 95, 99], svg: ['warstwy', {
+      title: 'Kolejka rośnie. Powiększyć pulę?',
+      alt: 'Większa pula pomaga tylko wtedy, gdy dalsza usługa ma zapas.',
+      rows: [{ name: 'usługa ma zapas', desc: 'pula rzeczywiście hamuje', tag: 'powiększ', tone: 'ok' }, { name: 'usługa przeciążona', desc: 'kolejka przeniesie się do niej', tag: 'nie powiększaj', tone: 'no' }, { name: 'żądania trwają długo', desc: 'skróć czas zajęcia', tag: 'najpierw to', tone: 'net' }, { name: 'jeden wolny cel', desc: 'daj mu osobny limit', tag: 'odizoluj', tone: 'host' }],
+      note: 'Zawsze ogranicz też długość kolejki.' }] },
+    { plik: 'h2', pytania: [21, 22, 93], svg: ['warstwy', {
+      title: '20 żądań naraz: ile połączeń?',
+      alt: 'W HTTP/2 wiele żądań dzieli jedno połączenie.',
+      rows: [{ name: 'HTTP/1.1', desc: 'jedno żądanie na połączenie', tag: '20 połączeń', tone: 'host' }, { name: 'HTTP/2', desc: '20 strumieni w jednym połączeniu', tag: '1 połączenie', tone: 'ok' }],
+      note: 'W HTTP/2 pilnuj limitu strumieni.' }] },
+    { plik: 'dns', pytania: [27, 28, 90], svg: ['przeplyw', {
+      title: 'DNS zmieniony, a ruch idzie po staremu',
+      alt: 'Otwarte połączenie nie pyta DNS ponownie.',
+      steps: [{ code: 'start', lines: ['DNS: stary adres', 'połączenie A'], tone: 'net' }, { code: 'zmiana', lines: ['DNS: nowy adres', 'A bez zmian'], tone: 'host' }, { code: 'stare A', lines: ['nadal stary', 'serwer'], tone: 'no' }, { code: 'nowe B', lines: ['pyta DNS:', 'nowy serwer'], tone: 'ok' }],
+      note: 'Ustal, jak długo połączenie może żyć.' }] },
+    { plik: 'poj1', pytania: [41, 42, 43, 44], svg: ['warstwy', {
+      title: 'Pojemność 1: czy pula 16 wystarczy?',
+      alt: 'Potrzeba średnio 20 miejsc, a pula ma 16.',
+      rows: [{ name: 'potrzeba', desc: '100/s × 0,2 s', tag: '20 miejsc', tone: 'net' }, { name: 'jest', desc: 'to 125% puli', tag: '16 miejsc', tone: 'no' }, { name: 'granica', desc: '16 / 0,2 s', tag: '80/s', tone: 'net' }],
+      note: 'Brakuje 20 − 16 = 4 miejsc.' }] },
+    { plik: 'poj2', pytania: [45, 46, 47, 48], svg: ['warstwy', {
+      title: 'Pojemność 2: czy pula 24 wystarczy?',
+      alt: 'Potrzeba średnio 20 miejsc, a pula ma 24.',
+      rows: [{ name: 'potrzeba', desc: '80/s × 0,25 s', tag: '20 miejsc', tone: 'net' }, { name: 'jest', desc: 'to 83,33% puli', tag: '24 miejsc', tone: 'ok' }, { name: 'granica', desc: '24 / 0,25 s', tag: '96/s', tone: 'net' }],
+      note: 'Zapas: 24 − 20 = 4 miejsc.' }] },
+    { plik: 'poj3', pytania: [49, 50, 51, 52], svg: ['warstwy', {
+      title: 'Pojemność 3: czy pula 4 wystarczy?',
+      alt: 'Potrzeba średnio 4 miejsc, a pula ma 4.',
+      rows: [{ name: 'potrzeba', desc: '40/s × 0,1 s', tag: '4 miejsc', tone: 'net' }, { name: 'jest', desc: 'to 100% puli', tag: '4 miejsc', tone: 'host' }, { name: 'granica', desc: '4 / 0,1 s', tag: '40/s', tone: 'net' }],
+      note: 'Wystarcza na styk, bez zapasu.' }] },
+    { plik: 'poj4', pytania: [53, 54, 55, 56], svg: ['warstwy', {
+      title: 'Pojemność 4: czy pula 30 wystarczy?',
+      alt: 'Potrzeba średnio 30 miejsc, a pula ma 30.',
+      rows: [{ name: 'potrzeba', desc: '200/s × 0,15 s', tag: '30 miejsc', tone: 'net' }, { name: 'jest', desc: 'to 100% puli', tag: '30 miejsc', tone: 'host' }, { name: 'granica', desc: '30 / 0,15 s', tag: '200/s', tone: 'net' }],
+      note: 'Wystarcza na styk, bez zapasu.' }] },
+    { plik: 'poj5', pytania: [57, 58, 59, 60], svg: ['warstwy', {
+      title: 'Pojemność 5: czy pula 8 wystarczy?',
+      alt: 'Potrzeba średnio 6 miejsc, a pula ma 8.',
+      rows: [{ name: 'potrzeba', desc: '120/s × 0,05 s', tag: '6 miejsc', tone: 'net' }, { name: 'jest', desc: 'to 75% puli', tag: '8 miejsc', tone: 'ok' }, { name: 'granica', desc: '8 / 0,05 s', tag: '160/s', tone: 'net' }],
+      note: 'Zapas: 8 − 6 = 2 miejsc.' }] },
+    { plik: 'poj6', pytania: [61, 62, 63, 64], svg: ['warstwy', {
+      title: 'Pojemność 6: czy pula 12 wystarczy?',
+      alt: 'Potrzeba średnio 20 miejsc, a pula ma 12.',
+      rows: [{ name: 'potrzeba', desc: '50/s × 0,4 s', tag: '20 miejsc', tone: 'net' }, { name: 'jest', desc: 'to 166,67% puli', tag: '12 miejsc', tone: 'no' }, { name: 'granica', desc: '12 / 0,4 s', tag: '30/s', tone: 'net' }],
+      note: 'Brakuje 20 − 12 = 8 miejsc.' }] },
+    { plik: 'poj7', pytania: [65, 66, 67, 68], svg: ['warstwy', {
+      title: 'Pojemność 7: czy pula 16 wystarczy?',
+      alt: 'Potrzeba średnio 20 miejsc, a pula ma 16.',
+      rows: [{ name: 'potrzeba', desc: '250/s × 0,08 s', tag: '20 miejsc', tone: 'net' }, { name: 'jest', desc: 'to 125% puli', tag: '16 miejsc', tone: 'no' }, { name: 'granica', desc: '16 / 0,08 s', tag: '200/s', tone: 'net' }],
+      note: 'Brakuje 20 − 16 = 4 miejsc.' }] },
+    { plik: 'poj8', pytania: [69, 70, 71, 72], svg: ['warstwy', {
+      title: 'Pojemność 8: czy pula 20 wystarczy?',
+      alt: 'Potrzeba średnio 30 miejsc, a pula ma 20.',
+      rows: [{ name: 'potrzeba', desc: '300/s × 0,1 s', tag: '30 miejsc', tone: 'net' }, { name: 'jest', desc: 'to 150% puli', tag: '20 miejsc', tone: 'no' }, { name: 'granica', desc: '20 / 0,1 s', tag: '200/s', tone: 'net' }],
+      note: 'Brakuje 30 − 20 = 10 miejsc.' }] },
+    { plik: 'poj9', pytania: [73, 74, 75, 76], svg: ['warstwy', {
+      title: 'Pojemność 9: czy pula 30 wystarczy?',
+      alt: 'Potrzeba średnio 30 miejsc, a pula ma 30.',
+      rows: [{ name: 'potrzeba', desc: '60/s × 0,5 s', tag: '30 miejsc', tone: 'net' }, { name: 'jest', desc: 'to 100% puli', tag: '30 miejsc', tone: 'host' }, { name: 'granica', desc: '30 / 0,5 s', tag: '60/s', tone: 'net' }],
+      note: 'Wystarcza na styk, bez zapasu.' }] },
+    { plik: 'poj10', pytania: [77, 78, 79, 80], svg: ['warstwy', {
+      title: 'Pojemność 10: czy pula 25 wystarczy?',
+      alt: 'Potrzeba średnio 20 miejsc, a pula ma 25.',
+      rows: [{ name: 'potrzeba', desc: '1000/s × 0,02 s', tag: '20 miejsc', tone: 'net' }, { name: 'jest', desc: 'to 80% puli', tag: '25 miejsc', tone: 'ok' }, { name: 'granica', desc: '25 / 0,02 s', tag: '1250/s', tone: 'net' }],
+      note: 'Zapas: 25 − 20 = 5 miejsc.' }] },
+  ],
+  '08': [
+    { plik: 'przeplot', pytania: [1, 2, 3, 80], svg: ['przeplyw', {
+      title: 'Mała odpowiedź nie czeka na dużą',
+      alt: 'Ramki dwóch strumieni jadą na zmianę jednym połączeniem.',
+      steps: [{ code: 'strumień 1', lines: ['DATA eksportu', 'część 1'], tone: 'host' }, { code: 'strumień 3', lines: ['podsumowanie', 'całe, koniec'], tone: 'ok' }, { code: 'strumień 1', lines: ['DATA eksportu', 'część 2'], tone: 'host' }, { code: 'strumień 1', lines: ['koniec', 'eksportu'], tone: 'host' }],
+      note: 'Strumień 3 skończył się, choć 1 nadal trwał.' }] },
+    { plik: 'tcp', pytania: [4, 5, 6, 72], svg: ['przeplyw', {
+      title: 'Zgubiony pakiet zatrzymuje oba strumienie',
+      alt: 'TCP oddaje bajty po kolei i nie zna strumieni.',
+      steps: [{ code: 'pakiet 1', lines: ['strumień 1', 'odebrany'], tone: 'ok' }, { code: 'pakiet 2', lines: ['strumień 1', 'zgubiony'], tone: 'no' }, { code: 'pakiet 3', lines: ['strumień 3', 'doszedł, ale czeka'], tone: 'host' }, { code: 'ponowienie 2', lines: ['teraz oddane:', '2 i 3'], tone: 'ok' }],
+      note: 'Osobne strumienie w transporcie daje dopiero HTTP/3.' }] },
+    { plik: 'kredyt', pytania: [7, 8, 9, 10, 11, 12, 69], svg: ['warstwy', {
+      title: 'Kto wstrzymał dane?',
+      alt: 'Do wysłania potrzebny jest kredyt strumienia i połączenia jednocześnie.',
+      rows: [{ name: 'swój 0, wspólny 900', desc: 'stoi tylko ten jeden', tag: 'UPDATE dla niego', tone: 'host' }, { name: 'swój 500, wspólny 0', desc: 'stoją wszystkie', tag: 'UPDATE nr 0', tone: 'no' }, { name: 'swój 500, wspólny 900', desc: 'płynie', tag: 'do 500 B', tone: 'ok' }],
+      note: 'Kredyt dosyła odbiorca, gdy przeczyta treść.' }] },
+    { plik: 'limit', pytania: [13, 14, 15, 58, 59, 60, 77], svg: ['przeplyw', {
+      title: 'Gdzie czeka trzecie żądanie?',
+      alt: 'Po zniknięciu jednej kolejki żądania mogą stanąć w następnej.',
+      steps: [{ code: 'klient', lines: ['limit 2 strumieni:', 'trzeci czeka'], tone: 'host' }, { code: 'sieć', lines: ['jedno połączenie', 'płynie'], tone: 'ok' }, { code: 'aplikacja', lines: ['przyjęła', '100 żądań'], tone: 'net' }, { code: 'baza', lines: ['jeden pracownik:', '99 czeka'], tone: 'no' }],
+      note: 'Zmierz czas czekania na każdym etapie.' }] },
+    { plik: 'koniec', pytania: [16, 17, 18, 63, 64, 65], svg: ['przeplyw', {
+      title: 'Kiedy odpowiedź jest gotowa?',
+      alt: 'END_HEADERS kończy nagłówki, a END_STREAM całą odpowiedź.',
+      steps: [{ code: 'HEADERS', lines: ['END_HEADERS:', 'koniec nagłówków'], tone: 'host' }, { code: 'DATA', lines: ['treść', 'płynie'], tone: 'net' }, { code: 'DATA', lines: ['treść', 'płynie'], tone: 'net' }, { code: 'DATA', lines: ['END_STREAM:', 'teraz gotowe'], tone: 'ok' }],
+      note: 'Czas mierz do END_STREAM.' }] },
+    { plik: 'anuluj', pytania: [19, 20, 21, 22, 23, 24, 70, 71], svg: ['warstwy', {
+      title: 'Użytkownik anuluje raport',
+      alt: 'Przerwij jeden strumień, a nie całe połączenie.',
+      rows: [{ name: 'request.close(kod)', desc: 'RST_STREAM: kończy się raport', tag: 'lista działa', tone: 'ok' }, { name: 'session.destroy()', desc: 'koniec połączenia', tag: 'lista urwana', tone: 'no' }],
+      note: 'Sprawdź, czy inne żądanie doszło do końca.' }] },
+    { plik: 'hpack', pytania: [25, 26, 27, 67, 68], svg: ['przeplyw', {
+      title: 'Co znaczy numer 62?',
+      alt: 'HPACK wysyła numer z tabeli, którą trzeba budować od początku.',
+      steps: [{ code: 'żądanie 1', lines: ['cookie: sid=9f…', 'cały tekst'], tone: 'net' }, { code: 'tabela', lines: ['62 =', 'cookie: sid=9f…'], tone: 'ok' }, { code: 'żądanie 2', lines: ['wysyła tylko', 'numer 62'], tone: 'ok' }, { code: 'spóźniony', lines: ['nie ma tabeli:', '62 = ?'], tone: 'no' }],
+      note: 'Nagrywaj ruch od początku połączenia.' }] },
+    { plik: 'kompresja', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'gzip czy HPACK?',
+      alt: 'Każdy zmniejsza inną część odpowiedzi.',
+      rows: [{ name: 'nagłówki', desc: 'cookie, accept, user-agent', tag: 'HPACK', tone: 'net' }, { name: 'treść', desc: 'JSON, HTML', tag: 'gzip', tone: 'ok' }],
+      note: 'Mierz obie części osobno.' }] },
+    { plik: 'blok', pytania: [31, 32, 33, 78], svg: ['warstwy', {
+      title: 'Czego nie wolno przeplatać?',
+      alt: 'Części jednego bloku nagłówków muszą iść jedna za drugą.',
+      rows: [{ name: 'HEADERS 1', desc: 'brak END_HEADERS, blok trwa', tag: 'początek', tone: 'net' }, { name: 'DATA 3', desc: 'obca ramka w środku', tag: 'błąd', tone: 'no' }, { name: 'CONTINUATION 1', desc: 'END_HEADERS', tag: 'koniec bloku', tone: 'net' }],
+      note: 'Po END_HEADERS przeplot znów jest dozwolony.' }] },
+    { plik: 'pola', pytania: [34, 35, 36, 43, 44, 45, 46, 47, 48, 62, 74, 75], svg: ['warstwy', {
+      title: 'Co zmienia się w nagłówkach?',
+      alt: 'HTTP/2 ma własne zasady zapisu pól.',
+      rows: [{ name: 'GET /raport', desc: 'teraz :method i :path, na początku', tag: 'przed resztą', tone: 'net' }, { name: 'X-Request-ID', desc: 'teraz x-request-id', tag: 'małe litery', tone: 'net' }, { name: '200 OK', desc: 'teraz :status: 200', tag: 'osobne pole', tone: 'net' }, { name: 'Transfer-Encoding', desc: 'kawałki zastąpiły ramki DATA', tag: 'zakazane', tone: 'no' }],
+      note: 'Zwykle robi to za ciebie biblioteka.' }] },
+    { plik: 'odcinki', pytania: [37, 38, 39, 40, 41, 42, 73, 76], svg: ['przeplyw', {
+      title: 'h2 w przeglądarce, a dalej?',
+      alt: 'Każdy odcinek ma własne połączenie i własną wersję.',
+      steps: [{ code: 'przeglądarka', lines: ['widzi tylko', 'h2'], tone: 'ok' }, { code: 'proxy', lines: ['kończy pierwsze', 'połączenie'], tone: 'host' }, { code: 'odcinek 2', lines: ['HTTP/1.1', 'z logu proxy'], tone: 'net' }, { code: 'aplikacja', lines: ['nie wie nic', 'o h2'], tone: 'net' }],
+      note: 'Zmierz oba odcinki osobno.' }] },
+    { plik: 'goaway', pytania: [49, 50, 51, 52, 53, 54], svg: ['przeplyw', {
+      title: 'GOAWAY: co można powtórzyć?',
+      alt: 'Serwer podaje ostatni numer, który mógł obsłużyć.',
+      steps: [{ code: 'GOAWAY', lines: ['ostatni numer:', '5'], tone: 'host' }, { code: 'strumień 5', lines: ['mógł się wykonać:', 'sprawdź'], tone: 'no' }, { code: 'strumień 7', lines: ['nieruszony:', 'można powtórzyć'], tone: 'ok' }, { code: 'nowe żądania', lines: ['idą', 'nową sesją'], tone: 'ok' }],
+      note: 'Zapis powtarzaj z kluczem idempotencji.' }] },
+    { plik: 'ramka', pytania: [55, 56, 57, 61, 66, 79], svg: ['skala', {
+      title: 'Z czego składa się ramka?',
+      alt: 'Nagłówek ma zawsze 9 bajtów, a Length mówi tylko o treści za nim.',
+      parts: [{ label: 'Length', sub: '3 B', tone: 'net' }, { label: 'typ', sub: '1 B', tone: 'host' }, { label: 'flagi', sub: '1 B', tone: 'host' }, { label: 'strumień', sub: '4 B', tone: 'net' }, { label: 'treść', sub: 'do 16 384 B', tone: 'ok' }],
+      marks: [],
+      note: 'Numer strumienia 0 oznacza całe połączenie.' }] },
+    { plik: 'kr1', pytania: [81, 82], svg: ['warstwy', {
+      title: 'Kredyt 1: ile teraz wyjdzie?',
+      alt: 'Decyduje najmniejsza z trzech liczb: 500 B.',
+      rows: [{ name: 'kredyt strumienia', desc: 'wystarcza', tag: '1000 B', tone: 'brak' }, { name: 'kredyt połączenia', desc: 'najmniejszy', tag: '500 B', tone: 'ok' }, { name: 'gotowa treść', desc: 'część poczeka: 300 B', tag: '800 B', tone: 'brak' }],
+      note: 'Ramek: 1. Razem 500 + 1 × 9 = 509 B.' }] },
+    { plik: 'kr2', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Kredyt 2: ile teraz wyjdzie?',
+      alt: 'Decyduje najmniejsza z trzech liczb: 0 B.',
+      rows: [{ name: 'kredyt strumienia', desc: 'najmniejszy', tag: '0 B', tone: 'no' }, { name: 'kredyt połączenia', desc: 'wystarcza', tag: '1200 B', tone: 'brak' }, { name: 'gotowa treść', desc: 'część poczeka: 700 B', tag: '700 B', tone: 'brak' }],
+      note: 'Nic nie wychodzi: 0 ramek, 0 B.' }] },
+    { plik: 'kr3', pytania: [85, 86], svg: ['warstwy', {
+      title: 'Kredyt 3: ile teraz wyjdzie?',
+      alt: 'Decyduje najmniejsza z trzech liczb: 0 B.',
+      rows: [{ name: 'kredyt strumienia', desc: 'wystarcza', tag: '700 B', tone: 'brak' }, { name: 'kredyt połączenia', desc: 'najmniejszy', tag: '0 B', tone: 'no' }, { name: 'gotowa treść', desc: 'część poczeka: 700 B', tag: '700 B', tone: 'brak' }],
+      note: 'Nic nie wychodzi: 0 ramek, 0 B.' }] },
+    { plik: 'kr4', pytania: [87, 88], svg: ['warstwy', {
+      title: 'Kredyt 4: ile teraz wyjdzie?',
+      alt: 'Decyduje najmniejsza z trzech liczb: 16384 B.',
+      rows: [{ name: 'kredyt strumienia', desc: 'najmniejszy', tag: '16384 B', tone: 'ok' }, { name: 'kredyt połączenia', desc: 'wystarcza', tag: '65535 B', tone: 'brak' }, { name: 'gotowa treść', desc: 'część poczeka: 3616 B', tag: '20000 B', tone: 'brak' }],
+      note: 'Ramek: 17. Razem 16384 + 17 × 9 = 16537 B.' }] },
+    { plik: 'kr5', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Kredyt 5: ile teraz wyjdzie?',
+      alt: 'Decyduje najmniejsza z trzech liczb: 2048 B.',
+      rows: [{ name: 'kredyt strumienia', desc: 'wystarcza', tag: '4096 B', tone: 'brak' }, { name: 'kredyt połączenia', desc: 'najmniejszy', tag: '2048 B', tone: 'ok' }, { name: 'gotowa treść', desc: 'część poczeka: 6144 B', tag: '8192 B', tone: 'brak' }],
+      note: 'Ramek: 3. Razem 2048 + 3 × 9 = 2075 B.' }] },
+    { plik: 'kr6', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Kredyt 6: ile teraz wyjdzie?',
+      alt: 'Decyduje najmniejsza z trzech liczb: 120 B.',
+      rows: [{ name: 'kredyt strumienia', desc: 'wystarcza', tag: '300 B', tone: 'brak' }, { name: 'kredyt połączenia', desc: 'wystarcza', tag: '900 B', tone: 'brak' }, { name: 'gotowa treść', desc: 'cała wyjdzie', tag: '120 B', tone: 'ok' }],
+      note: 'Ramek: 1. Razem 120 + 1 × 9 = 129 B.' }] },
+    { plik: 'kr7', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Kredyt 7: ile teraz wyjdzie?',
+      alt: 'Decyduje najmniejsza z trzech liczb: 10 B.',
+      rows: [{ name: 'kredyt strumienia', desc: 'wystarcza', tag: '65535 B', tone: 'brak' }, { name: 'kredyt połączenia', desc: 'wystarcza', tag: '65535 B', tone: 'brak' }, { name: 'gotowa treść', desc: 'cała wyjdzie', tag: '10 B', tone: 'ok' }],
+      note: 'Ramek: 1. Razem 10 + 1 × 9 = 19 B.' }] },
+    { plik: 'kr8', pytania: [95, 96], svg: ['warstwy', {
+      title: 'Kredyt 8: ile teraz wyjdzie?',
+      alt: 'Decyduje najmniejsza z trzech liczb: 1024 B.',
+      rows: [{ name: 'kredyt strumienia', desc: 'najmniejszy', tag: '1024 B', tone: 'ok' }, { name: 'kredyt połączenia', desc: 'najmniejszy', tag: '1024 B', tone: 'ok' }, { name: 'gotowa treść', desc: 'cała wyjdzie', tag: '1024 B', tone: 'ok' }],
+      note: 'Ramek: 2. Razem 1024 + 2 × 9 = 1042 B.' }] },
+    { plik: 'kr9', pytania: [97, 98], svg: ['warstwy', {
+      title: 'Kredyt 9: ile teraz wyjdzie?',
+      alt: 'Decyduje najmniejsza z trzech liczb: 4000 B.',
+      rows: [{ name: 'kredyt strumienia', desc: 'wystarcza', tag: '5000 B', tone: 'brak' }, { name: 'kredyt połączenia', desc: 'najmniejszy', tag: '4000 B', tone: 'ok' }, { name: 'gotowa treść', desc: 'część poczeka: 5000 B', tag: '9000 B', tone: 'brak' }],
+      note: 'Ramek: 4. Razem 4000 + 4 × 9 = 4036 B.' }] },
+    { plik: 'kr10', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Kredyt 10: ile teraz wyjdzie?',
+      alt: 'Decyduje najmniejsza z trzech liczb: 12000 B.',
+      rows: [{ name: 'kredyt strumienia', desc: 'wystarcza', tag: '16000 B', tone: 'brak' }, { name: 'kredyt połączenia', desc: 'najmniejszy', tag: '12000 B', tone: 'ok' }, { name: 'gotowa treść', desc: 'część poczeka: 2000 B', tag: '14000 B', tone: 'brak' }],
+      note: 'Ramek: 12. Razem 12000 + 12 × 9 = 12108 B.' }] },
+  ],
 };

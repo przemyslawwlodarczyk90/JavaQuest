@@ -81,7 +81,9 @@ const cases=[
  ['Odbiór','Po poprawce zniknął wyciek, ale wydajność nie została zmierzona.','Poprawność zwolnienia i pojemność są odrębnymi wynikami','Wykonać kontrolowany pomiar opóźnień i zasobów']
 ];
 cases.forEach(([name,obs,meaning,next],i)=>{
- const other=col=>cases.filter(row=>row[0]!==name).map(row=>row[col]);
+ // W tych przypadkach opcje o niedokonczonym odbiorze tez bylyby prawdziwe.
+ const odbior=['Cały plik','Zatrzymanie klienta','Sukces nagłówków'].includes(name);
+ const other=col=>cases.filter(row=>row[0]!==name&&!(odbior&&row[0]==='Nieodczytane body')).map(row=>row[col]);
  add('Pula '+(i+1)+' — '+name+': jakie wyjaśnienie pasuje?',meaning,other(2),'Sprawdź etap, w którym żądanie rzeczywiście się znajduje.',obs);
  add('Pula '+(i+1)+' — '+name+': jaki następny pomiar wykonać?',next,other(3),'Pomiar powinien odpowiadać wskazanemu ograniczeniu.',obs);
  ex('Pula '+(i+1)+' — rozpisz hipotezę i sposób odbioru.\n'+obs,'Oddziel lokalne oczekiwanie, transport i body.',meaning+'. '+next+'. Zapisz wynik i porównanie przed/po.');
@@ -93,11 +95,13 @@ loads.forEach(([rate,ms,pool],i)=>{
  const shortage=Math.max(0,Math.ceil(demand)-pool);
  const ratio=Math.round(demand/pool*10000)/100;
  const context='Model HTTP/1.1 bez pipeliningu, jeden aktywny na połączenie. Stały czas, brak innych ograniczeń.\nNapływ '+rate+'/s, zajęcie '+ms+' ms, pula '+pool+'.';
- const num=(q,value,why)=>add('Pojemność '+(i+1)+' — '+q,value,[value+1,value+5,value+10],why,context);
- num('jaka średnia współbieżność wynika z napływu i czasu?',demand,'λ × W po przeliczeniu ms na sekundy.');
- num('ile żądań/s daje idealna granica pool/W?',throughput,'To modelowa granica dla stałego czasu, bez narzutów.');
- num('ile slotów brakuje do zaokrąglonego zapotrzebowania?',shortage,'max(0, ceil(λW) − pool).');
- num('jaki procent wielkości puli stanowi zapotrzebowanie?',ratio,'100 × λW/pool. Ponad 100% to żądane obciążenie, nie fizyczna zajętość.');
+ // Bledne odpowiedzi to wyniki typowych pomylek: milisekundy zamiast sekund, odwrotne dzielenie, pominiete odejmowanie.
+ const r2=x=>Math.round(x*100)/100;
+ const num=(q,value,pomylki,why)=>add('Pojemność '+(i+1)+' — '+q,value,[...new Set(pomylki.map(r2))].filter(x=>x!==value).slice(0,3),why,context);
+ num('jaka średnia współbieżność wynika z napływu i czasu?',demand,[rate*ms,rate/seconds,pool,rate],'λ × W po przeliczeniu ms na sekundy.');
+ num('ile żądań/s daje idealna granica pool/W?',throughput,[rate,pool*seconds,pool,pool/ms],'To modelowa granica dla stałego czasu, bez narzutów.');
+ num('ile slotów brakuje do zaokrąglonego zapotrzebowania?',shortage,[demand,demand-pool,pool,pool-demand,rate-pool,rate,1],'max(0, ceil(λW) − pool).');
+ num('jaki procent wielkości puli stanowi zapotrzebowanie?',ratio,[pool/demand*100,Math.abs(100-ratio),demand,pool,rate],'100 × λW/pool. Ponad 100% to żądane obciążenie, nie fizyczna zajętość.');
  ex('Pojemność '+(i+1)+' — policz współbieżność, granicę tempa, brak slotów i proporcję.\n'+context,'Model służy szacowaniu, nie gwarantuje opóźnień.', 'Zapotrzebowanie '+demand+', granica '+throughput+'/s, brak '+shortage+', proporcja '+ratio+'%.');
 });
 [
