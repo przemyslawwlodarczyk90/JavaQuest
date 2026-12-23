@@ -352,4 +352,106 @@ module.exports = {
       rows: [{ name: '503 i −', desc: 'proxy, limit', tag: 'log proxy', tone: 'host' }, { name: '502 i 502', desc: 'rozmowa zerwana', tag: 'log proxy', tone: 'no' }, { name: '503 i 503', desc: 'aplikacja', tag: 'log aplikacji', tone: 'net' }],
       note: 'Od tego zacznij, potem szukaj przyczyny.' }] },
   ],
+  '05': [
+    { plik: 'wyciek', pytania: [1, 2, 3, 71, 82, 83, 84, 99], svg: ['przeplyw', {
+      title: 'Jak Bob dostał dane Alicji?',
+      alt: 'public, max-age=60 na profilu.',
+      steps: [{ code: 'Alicja', lines: ['pyta o profil', 'MISS'], tone: 'net' }, { code: 'CDN', lines: ['zapisuje kopię', 'dla wszystkich'], tone: 'no' }, { code: 'Bob', lines: ['pyta o profil', 'HIT'], tone: 'host' }, { code: 'Bob', lines: ['widzi', 'dane Alicji'], tone: 'no' }],
+      note: 'Dla danych użytkownika: private, no-store.' }] },
+    { plik: 'front', pytania: [4, 5, 6, 67, 70, 81, 96], svg: ['warstwy', {
+      title: 'Co jak długo trzymać?',
+      alt: 'Strona i jej pliki.',
+      rows: [{ name: 'index.html, 1 h', desc: 'stary przez godzinę', tag: 'źle', tone: 'no' }, { name: 'index.html, no-cache', desc: 'zawsze pyta', tag: 'nowy od razu', tone: 'ok' }, { name: 'app.3f9a1c.js, rok', desc: 'nowa wersja, nowa nazwa', tag: 'bez pytania', tone: 'ok' }],
+      note: 'Hash w nazwie zastępuje purge.' }] },
+    { plik: 'cena', pytania: [7, 8, 9, 68, 85, 86], svg: ['przeplyw', {
+      title: 'Kiedy zobaczę nową cenę?',
+      alt: 's-maxage=6, pomiar w nginx.',
+      steps: [{ code: 'zmiana ceny', lines: ['CDN nic', 'nie wie'], tone: 'host' }, { code: 'do 6 s', lines: ['HIT', 'stara cena'], tone: 'no' }, { code: 'po 6 s', lines: ['STALE', 'stara, pobiera nową'], tone: 'net' }, { code: 'następny', lines: ['HIT', 'nowa cena'], tone: 'ok' }],
+      note: 'Szybciej: purge zaraz po zmianie.' }] },
+    { plik: 'klucz', pytania: [10, 11, 12, 72, 91, 92], svg: ['warstwy', {
+      title: 'Ten sam wynik, inny adres',
+      alt: 'Pomiar wyszukiwania.',
+      rows: [{ name: 'q=kawa', desc: 'pierwszy raz', tag: 'MISS', tone: 'net' }, { name: 'q=kawa', desc: 'ten sam adres', tag: 'HIT', tone: 'ok' }, { name: 'q=kawa&utm_source=…', desc: 'dopisek z kampanii', tag: 'MISS', tone: 'no' }, { name: 'q=herbata', desc: 'inny wynik', tag: 'MISS', tone: 'net' }],
+      note: 'Do klucza weź tylko q.' }] },
+    { plik: 'vary', pytania: [13, 14, 15, 16, 17, 18, 76, 77], svg: ['warstwy', {
+      title: 'Ile kopii zrobi Vary?',
+      alt: 'Od czego zależy treść?',
+      rows: [{ name: 'brak Vary', desc: 'jedna dla wszystkich', tag: 'zły język', tone: 'no' }, { name: 'Accept-Language', desc: 'po jednej na język', tag: 'dobrze', tone: 'ok' }, { name: 'User-Agent, Cookie', desc: 'po jednej na osobę', tag: 'brak trafień', tone: 'no' }],
+      note: 'Najprościej mieć język w adresie.' }] },
+    { plik: 'awaria', pytania: [19, 20, 21, 69, 73, 74, 87, 88], svg: ['warstwy', {
+      title: 'Origin nie działa. Co widzi klient?',
+      alt: 'Pomiar.',
+      rows: [{ name: 'plik z hashem', desc: 'świeża kopia', tag: '200 HIT', tone: 'ok' }, { name: 'katalog', desc: 'stara kopia', tag: '200 STALE', tone: 'host' }, { name: 'profil, no-store', desc: 'nie ma kopii', tag: '504', tone: 'no' }],
+      note: 'Dla profilu przygotuj ładny komunikat.' }] },
+    { plik: 'origin', pytania: [22, 23, 24, 79, 89, 90], svg: ['warstwy', {
+      title: 'Kto wejdzie wprost do originu?',
+      alt: 'Z pominięciem CDN.',
+      rows: [{ name: '0.0.0.0/0', desc: 'każdy', tag: 'omija WAF', tone: 'no' }, { name: 'lista adresów CDN', desc: 'także cudze CloudFront', tag: 'prawie dobrze', tone: 'host' }, { name: 'lista i sekret', desc: 'tylko Twój CDN', tag: 'dobrze', tone: 'ok' }],
+      note: 'Sekret to nagłówek dodawany przez CDN.' }] },
+    { plik: 'deception', pytania: [25, 26, 27, 78, 93, 94, 100], svg: ['przeplyw', {
+      title: 'Profil udaje plik .css',
+      alt: '/api/me/avatar.css.',
+      steps: [{ code: 'ofiara', lines: ['klika link,', 'jest zalogowana'], tone: 'host' }, { code: 'aplikacja', lines: ['pomija końcówkę,', 'daje profil'], tone: 'no' }, { code: 'CDN', lines: ['widzi .css', 'i zapisuje'], tone: 'no' }, { code: 'atakujący', lines: ['pobiera', 'kopię'], tone: 'no' }],
+      note: 'Aplikacja ma odpowiedzieć 404.' }] },
+    { plik: 'poison', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'Jedno żądanie zatruwa wszystkich',
+      alt: 'Nagłówka nie ma w kluczu.',
+      steps: [{ code: 'atakujący', lines: ['X-Forwarded-Host:', 'evil.example'], tone: 'no' }, { code: 'aplikacja', lines: ['wstawia go', 'do adresu skryptu'], tone: 'host' }, { code: 'CDN', lines: ['zapisuje', 'jak zwykłą'], tone: 'no' }, { code: 'wszyscy', lines: ['dostają', 'obcy skrypt'], tone: 'no' }],
+      note: 'Nie buduj strony z tego nagłówka.' }] },
+    { plik: 'cookie', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Sesja w kopii strony',
+      alt: 'Set-Cookie w publicznej odpowiedzi.',
+      steps: [{ code: 'Alicja', lines: ['dostaje', 'Set-Cookie: A'], tone: 'net' }, { code: 'CDN', lines: ['zapisuje całość', 'z ciasteczkiem'], tone: 'no' }, { code: 'Bob', lines: ['dostaje', 'Set-Cookie: A'], tone: 'host' }, { code: 'Bob', lines: ['jest', 'Alicją'], tone: 'no' }],
+      note: 'Publiczna odpowiedź nie nadaje sesji.' }] },
+    { plik: 'etag', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Co oszczędza ETag?',
+      alt: 'Odpowiedź 304.',
+      rows: [{ name: 'ShallowEtagHeaderFilter', desc: 'baza i treść, potem ETag', tag: 'tylko transfer', tone: 'host' }, { name: 'checkNotModified', desc: 'najpierw wersja', tag: 'transfer i praca', tone: 'ok' }],
+      note: '304 nie znaczy, że nic nie policzono.' }] },
+    { plik: 'nic304', pytania: [37, 38, 39, 80, 97, 98], svg: ['przeplyw', {
+      title: 'Kto zgubił pytanie?',
+      alt: 'nginx z włączonym cache.',
+      steps: [{ code: 'przeglądarka', lines: ['If-None-Match:', 'index-7'], tone: 'ok' }, { code: 'nginx', lines: ['nie przekazuje', 'pytania'], tone: 'no' }, { code: 'origin', lines: ['widzi zwykłe', 'żądanie'], tone: 'host' }, { code: 'odpowiedź', lines: ['200, całość,', 'zamiast 304'], tone: 'no' }],
+      note: 'Dla HTML wyłącz proxy_cache.' }] },
+    { plik: 'security', pytania: [40, 41, 42, 95], svg: ['warstwy', {
+      title: 'Skąd wzięło się no-store?',
+      alt: 'Spring Security.',
+      rows: [{ name: 'brak nagłówka', desc: 'filtr dopisuje', tag: 'no-store', tone: 'host' }, { name: 'kontroler ustawił', desc: 'filtr nie rusza', tag: 'Twój nagłówek', tone: 'ok' }, { name: 'wyłączone wszędzie', desc: 'brak ochrony', tag: 'ryzyko', tone: 'no' }],
+      note: 'Zrób wyjątek tylko dla publicznych.' }] },
+    { plik: 'droga', pytania: [43, 44, 45, 46, 47, 48], svg: ['warstwy', {
+      title: 'Dwa odcinki drogi',
+      alt: 'Klient, CDN, origin.',
+      rows: [{ name: 'klient do CDN', desc: 'HTTPS', tag: 'kłódka', tone: 'ok' }, { name: 'CDN do originu, HTTP', desc: 'otwarty tekst', tag: 'podsłuch', tone: 'no' }, { name: 'CDN do originu, HTTPS', desc: 'certyfikat sprawdzony', tag: 'dobrze', tone: 'ok' }, { name: 'adres w logu', desc: 'CDN, nie klient', tag: 'czytaj nagłówek', tone: 'host' }],
+      note: 'Kłódka mówi tylko o pierwszym odcinku.' }] },
+    { plik: 'dwacache', pytania: [49, 50, 51, 63, 66], svg: ['warstwy', {
+      title: 'Gdzie leży stara kopia?',
+      alt: 'Po purge.',
+      rows: [{ name: 'CDN', desc: 'wyczyszczony', tag: 'nowa', tone: 'ok' }, { name: 'przeglądarka', desc: 'purge jej nie dotyczy', tag: 'stara', tone: 'no' }],
+      note: 'Przeglądarce krótko, CDN dłużej.' }] },
+    { plik: 'tlum', pytania: [52, 53, 54, 75], svg: ['warstwy', {
+      title: 'Kopia wygasła, pyta 1000 osób',
+      alt: 'Ile pytań do originu?',
+      rows: [{ name: 'bez ochrony', desc: 'każdy osobno', tag: '1000', tone: 'no' }, { name: 'proxy_cache_lock', desc: 'jeden pobiera, reszta czeka', tag: '1', tone: 'ok' }, { name: 'stale-while-reval.', desc: 'reszta dostaje starą', tag: '1', tone: 'ok' }],
+      note: 'Regularne skoki co max-age to ten objaw.' }] },
+    { plik: 'bledy', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: '500 przez pięć minut',
+      alt: 'Origin naprawiony po 10 s.',
+      rows: [{ name: 'błąd trzymany 5 min', desc: 'ludzie widzą 500', tag: 'za długo', tone: 'no' }, { name: 'błąd trzymany 5 s', desc: 'chroni origin', tag: 'dobrze', tone: 'ok' }],
+      note: 'Aplikacja jest już zdrowa, winna jest kopia.' }] },
+    { plik: 's3', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Kto pobierze plik z S3?',
+      alt: 'Plik prywatny.',
+      rows: [{ name: 'publiczny bucket', desc: 'każdy', tag: 'wyciek', tone: 'no' }, { name: 'OAC', desc: 'tylko przez CDN', tag: 'ale każdy', tone: 'host' }, { name: 'OAC i podpisany adres', desc: 'wybrane osoby, do czasu', tag: 'dobrze', tone: 'ok' }],
+      note: 'OAC nie sprawdza, kim jest człowiek.' }] },
+    { plik: 'slowa', pytania: [64, 65], svg: ['warstwy', {
+      title: 'no-cache to nie no-store',
+      alt: 'Co wolno zrobić z kopią?',
+      rows: [{ name: 'no-cache', desc: 'zapisz, ale pytaj', tag: 'przed użyciem', tone: 'host' }, { name: 'no-store', desc: 'nie zapisuj', tag: 'nigdzie', tone: 'no' }, { name: 'private', desc: 'tylko przeglądarka', tag: 'CDN nie', tone: 'net' }],
+      note: 'Nazwa no-cache myli prawie każdego.' }] },
+    { plik: 'pop', pytania: [61, 62], svg: ['warstwy', {
+      title: 'Skąd przychodzi odpowiedź?',
+      alt: 'Klient w Warszawie.',
+      rows: [{ name: 'PoP w pobliżu', desc: 'ma kopię', tag: 'szybko', tone: 'ok' }, { name: 'origin daleko', desc: 'gdy kopii nie ma', tag: 'wolniej', tone: 'host' }],
+      note: 'Bliższy PoP wybiera anycast albo DNS.' }] },
+  ],
 };
