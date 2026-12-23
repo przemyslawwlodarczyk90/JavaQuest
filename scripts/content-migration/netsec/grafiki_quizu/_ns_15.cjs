@@ -1107,4 +1107,116 @@ module.exports = {
       rows: [{ name: 'w laboratorium', desc: '6 z 13', tag: '46,2%', tone: 'no' }, { name: 'w prawdziwym biurze', desc: 'kilka z tysięcy', tag: 'ułamek', tone: 'host' }],
       note: 'Tysięcy wierszy nikt nie przeczyta, a reguła tak.' }] },
   ],
+  '10': [
+    { plik: 'weekend', pytania: [1, 2, 3, 68, 78, 87, 88], svg: ['przeplyw', {
+      title: '72 godziny od piątku',
+      alt: 'RODO, wykryto o 21:30.',
+      steps: [{ code: 'pt 21:30', lines: ['zegar', 'rusza'], tone: 'no' }, { code: 'sob, nd', lines: ['zegar', 'idzie dalej'], tone: 'host' }, { code: 'pn 9:00', lines: ['zostało', '12,5 godziny'], tone: 'host' }, { code: 'pn 21:30', lines: ['koniec', 'terminu'], tone: 'no' }],
+      note: 'Wyślij, co wiesz, a resztę dopisz później.' }] },
+    { plik: 'bank', pytania: [4, 5, 6, 73, 99], svg: ['przeplyw', {
+      title: 'Skąd się wzięły 2 godziny?',
+      alt: 'Atlas, bank i nadzór.',
+      steps: [{ code: 'Atlas', lines: ['2 godziny', 'z umowy'], tone: 'host' }, { code: 'bank', lines: ['4 godziny', 'z DORA'], tone: 'net' }, { code: 'nadzór', lines: ['dostaje', 'zgłoszenie'], tone: 'ok' }, { code: 'noc', lines: ['ktoś musi', 'odebrać'], tone: 'no' }],
+      note: 'Im dalej od nadzoru, tym mniej czasu.' }] },
+    { plik: 'iso', pytania: [7, 8, 9], svg: ['warstwy', {
+      title: 'Co potwierdza certyfikat?',
+      alt: 'ISO 27001 i dziurawy VPN.',
+      rows: [{ name: 'jest sposób działania', desc: 'sprawdził audytor', tag: 'tak', tone: 'ok' }, { name: 'dotyczy działu X', desc: 'napisane w zakresie', tag: 'zobacz', tone: 'host' }, { name: 'VPN jest załatany', desc: 'tego nikt nie obiecał', tag: 'nie', tone: 'no' }],
+      note: 'Zapytaj o zakres i o dowody.' }] },
+    { plik: 'nis2', pytania: [10, 11, 12], svg: ['przeplyw', {
+      title: 'Czy podlegamy NIS2?',
+      alt: 'Dwa pytania i zapis.',
+      steps: [{ code: 'sektor', lines: ['czy jest', 'na liście?'], tone: 'net' }, { code: 'wielkość', lines: ['średnia', 'lub duża?'], tone: 'net' }, { code: 'kategoria', lines: ['kluczowy', 'czy ważny?'], tone: 'host' }, { code: 'zapis', lines: ['wynik', 'z powodem'], tone: 'ok' }],
+      note: 'Odpowiedź „nie” też zapisz.' }] },
+    { plik: 'csf', pytania: [13, 14, 15, 61, 62, 80, 81, 82], svg: ['warstwy', {
+      title: 'Gdzie Atlas ma mało?',
+      alt: 'Sześć funkcji CSF 2.0.',
+      rows: [{ name: 'Govern', desc: 'kto rządzi, nowość w 2.0', tag: '3', tone: 'ok' }, { name: 'Identify', desc: 'co mamy?', tag: '2', tone: 'host' }, { name: 'Protect', desc: 'zamki', tag: '4', tone: 'ok' }, { name: 'Detect', desc: 'czujniki', tag: '1', tone: 'no' }, { name: 'Respond', desc: 'co robimy?', tag: '1', tone: 'no' }, { name: 'Recover', desc: 'jak wracamy?', tag: '1', tone: 'no' }],
+      note: 'Kolejny zamek nie zastąpi czujnika.' }] },
+    { plik: 'klucz', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: '„Dane były zaszyfrowane”',
+      alt: 'Czy ludziom coś grozi?',
+      rows: [{ name: 'klucz bezpieczny', desc: 'złodziej ma tylko szum', tag: 'małe ryzyko', tone: 'ok' }, { name: 'klucz też wyciekł', desc: 'złodziej czyta dane', tag: 'zgłoś do UODO', tone: 'no' }],
+      note: 'Zawsze pytaj, gdzie leżał klucz.' }] },
+    { plik: 'kary', pytania: [19, 20, 21, 70, 71, 72, 77, 93, 94, 95, 96], svg: ['warstwy', {
+      title: 'Weź większą kwotę',
+      alt: 'Obrót 900 mln EUR.',
+      rows: [{ name: 'NIS2 kluczowy', desc: '10 mln lub 2%', tag: '18 mln', tone: 'no' }, { name: 'NIS2 ważny', desc: '7 mln lub 1,4%', tag: '12,6 mln', tone: 'host' }, { name: 'RODO', desc: '20 mln lub 4%', tag: '36 mln', tone: 'no' }],
+      note: 'Przy 120 mln obrotu wygrywają kwoty stałe.' }] },
+    { plik: 'zarzad', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Kto odpowiada?',
+      alt: 'NIS2 mówi o zarządzie.',
+      rows: [{ name: 'szkoli się', desc: 'lista obecności', tag: 'dowód', tone: 'ok' }, { name: 'zatwierdza', desc: 'uchwała', tag: 'dowód', tone: 'ok' }, { name: '„to sprawa IT”', desc: 'nie da się przekazać', tag: 'nie działa', tone: 'no' }],
+      note: 'Bez zapisu nie da się tego wykazać.' }] },
+    { plik: 'kanaly', pytania: [25, 26, 27, 74, 75], svg: ['warstwy', {
+      title: 'Do kogo dzwonić?',
+      alt: 'Jeden incydent, kilka numerów.',
+      rows: [{ name: 'właściwy CSIRT', desc: 'NASK, GOV lub MON', tag: 'pomaga', tone: 'net' }, { name: 'UODO', desc: 'gdy są dane osobowe', tag: '72 h', tone: 'no' }, { name: 'KNF', desc: 'gdy chodzi o finanse', tag: 'nadzór', tone: 'net' }, { name: 'policja', desc: 'ściga sprawców', tag: 'nie zastępuje', tone: 'host' }],
+      note: 'Konta i loginy załóż przed incydentem.' }] },
+    { plik: 'sbom', pytania: [28, 29, 30, 100], svg: ['przeplyw', {
+      title: '„Czy macie log4j?”',
+      alt: 'Klient dzwoni o 10:00.',
+      steps: [{ code: 'build', lines: ['zapisuje', 'listę'], tone: 'ok' }, { code: 'wydanie 3.2', lines: ['ma swój', 'SBOM'], tone: 'ok' }, { code: 'szukanie', lines: ['jedna', 'komenda'], tone: 'net' }, { code: '10:20', lines: ['odpowiedź', 'dla klienta'], tone: 'ok' }],
+      note: 'Trzymaj listę każdej wydanej wersji.' }] },
+    { plik: 'polityka', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Polityka z 2019 roku',
+      alt: 'Co się od tego czasu zmieniło?',
+      rows: [{ name: '2019', desc: 'serwerownia w piwnicy', tag: 'opisana', tone: 'ok' }, { name: '2022', desc: 'przejście do chmury', tag: 'brak', tone: 'no' }, { name: '2026', desc: 'nowe przepisy', tag: 'brak', tone: 'no' }],
+      note: 'Przegląd raz w roku i po dużej zmianie.' }] },
+    { plik: 'soa', pytania: [34, 35, 36, 66], svg: ['warstwy', {
+      title: '„Nie dotyczy”, bo…',
+      alt: 'Deklaracja stosowania.',
+      rows: [{ name: 'puste pole', desc: 'może ktoś zapomniał?', tag: 'źle', tone: 'no' }, { name: '„za drogie”', desc: 'to nie jest ocena ryzyka', tag: 'źle', tone: 'no' }, { name: '„brak serwerowni”', desc: 'wszystko w chmurze', tag: 'dobrze', tone: 'ok' }],
+      note: 'Jedno zdanie wystarczy, ale musi być.' }] },
+    { plik: 'dora', pytania: [37, 38, 39, 69, 97, 98], svg: ['przeplyw', {
+      title: 'Co mija wcześniej?',
+      alt: 'DORA, wykryto o 2:00.',
+      steps: [{ code: '2:00', lines: ['wykrycie', 'start doby'], tone: 'net' }, { code: '23:00', lines: ['klasyfikacja', 'start 4 godzin'], tone: 'net' }, { code: '2:00', lines: ['koniec', 'doby'], tone: 'no' }, { code: '3:00', lines: ['koniec', '4 godzin'], tone: 'host' }],
+      note: 'Liczy się wcześniejszy: 2:00.' }] },
+    { plik: 'cra', pytania: [40, 41, 42, 76], svg: ['przeplyw', {
+      title: 'Dziura w Twoim produkcie',
+      alt: 'CRA, ktoś ją już atakuje.',
+      steps: [{ code: 'wiadomość', lines: ['trafia do', 'PSIRT'], tone: 'net' }, { code: '24 godziny', lines: ['pierwsze', 'ostrzeżenie'], tone: 'no' }, { code: '72 godziny', lines: ['więcej', 'szczegółów'], tone: 'host' }, { code: 'poprawka', lines: ['i raport', 'końcowy'], tone: 'ok' }],
+      note: 'Cicha poprawka nie zastąpi zgłoszenia.' }] },
+    { plik: 'cis', pytania: [43, 44, 45, 65], svg: ['warstwy', {
+      title: 'Od czego zacząć?',
+      alt: 'CIS, grupa IG1.',
+      rows: [{ name: 'spis', desc: 'co w ogóle mamy?', tag: '1', tone: 'ok' }, { name: 'łatanie', desc: 'co jest dziurawe?', tag: '2', tone: 'ok' }, { name: 'MFA', desc: 'kto wchodzi?', tag: '3', tone: 'ok' }, { name: 'kopie', desc: 'jak wrócimy?', tag: '4', tone: 'ok' }],
+      note: '56 rzeczy na start, reszta później.' }] },
+    { plik: 'terminy', pytania: [46, 47, 48, 67, 79, 85, 86, 89, 91], svg: ['przeplyw', {
+      title: 'Trzy zegary naraz',
+      alt: 'Wykryto 27.11 o 21:30.',
+      steps: [{ code: '28.11 13:15', lines: ['DORA', 'wstępne'], tone: 'no' }, { code: '28.11 21:30', lines: ['NIS2', 'ostrzeżenie'], tone: 'no' }, { code: '30.11 21:30', lines: ['NIS2 i RODO', '72 godziny'], tone: 'host' }, { code: '01.12 13:15', lines: ['DORA', 'pośredni'], tone: 'net' }],
+      note: 'Klasyfikacja o 9:15 uruchomiła zegar DORA.' }] },
+    { plik: 'dowod', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Skąd wiadomo, że kopie działają?',
+      alt: 'Pytanie audytora.',
+      rows: [{ name: 'polityka', desc: '„robimy kopie”', tag: 'obietnica', tone: 'host' }, { name: 'zielony zapis', desc: 'plik powstał', tag: 'połowa', tone: 'host' }, { name: 'protokół', desc: 'odtworzono w 42 minuty', tag: 'dowód', tone: 'ok' }],
+      note: 'Sprawdza się powrót, a nie zapis.' }] },
+    { plik: 'chmura', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'My czy oni?',
+      alt: 'Przy każdym obowiązku jedno słowo.',
+      rows: [{ name: 'budynek i dyski', desc: 'raport SOC 2', tag: 'oni', tone: 'net' }, { name: 'konta i hasła', desc: 'MFA, przeglądy', tag: 'my', tone: 'host' }, { name: 'otwarty bucket', desc: 'nasze ustawienie', tag: 'my', tone: 'host' }, { name: 'kopie danych', desc: '„myślałem, że oni”', tag: 'nikt?', tone: 'no' }],
+      note: 'Pustych miejsc szukaj najpierw.' }] },
+    { plik: 'wiemy', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Dobre pierwsze zgłoszenie',
+      alt: 'Po dobie nikt nie wie wszystkiego.',
+      rows: [{ name: 'wiemy', desc: 'kiedy i które systemy', tag: 'napisz', tone: 'ok' }, { name: 'sprawdzamy', desc: 'ile osób', tag: 'też napisz', tone: 'ok' }, { name: 'zgadujemy', desc: '„chyba nic nie wyciekło”', tag: 'nie pisz', tone: 'no' }],
+      note: 'Potem dosyłasz uzupełnienie.' }] },
+    { plik: 'luki', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Kiedy luka zniknie?',
+      alt: 'Trzy pola w tabeli.',
+      rows: [{ name: '„zespół, wkrótce”', desc: 'nie ma kogo zapytać', tag: 'nigdy', tone: 'no' }, { name: 'Ola, do 31 marca', desc: 'alarmy z 5 systemów', tag: '31 marca', tone: 'ok' }],
+      note: 'Po czym poznacie, że gotowe?' }] },
+    { plik: 'iso93', pytania: [63, 64, 83, 84], svg: ['warstwy', {
+      title: 'Z czego składa się 93?',
+      alt: 'Załącznik A, ISO 27001:2022.',
+      rows: [{ name: 'organizacyjne', desc: 'Atlas ma 5', tag: '37', tone: 'net' }, { name: 'ludzkie', desc: 'Atlas ma 1', tag: '8', tone: 'net' }, { name: 'fizyczne', desc: 'Atlas ma 1', tag: '14', tone: 'net' }, { name: 'technologiczne', desc: 'Atlas ma 5', tag: '34', tone: 'net' }],
+      note: '114 miało stare wydanie z 2013 roku.' }] },
+    { plik: 'koniec', pytania: [90, 92], svg: ['przeplyw', {
+      title: 'Dlaczego DORA kończy później?',
+      alt: 'Miesiąc liczony od czego innego.',
+      steps: [{ code: '30.11 21:30', lines: ['NIS2', 'zgłoszenie'], tone: 'net' }, { code: '30.12 21:30', lines: ['NIS2', 'końcowy'], tone: 'ok' }, { code: '01.12 13:15', lines: ['DORA', 'pośredni'], tone: 'net' }, { code: '31.12 13:15', lines: ['DORA', 'końcowy'], tone: 'ok' }],
+      note: 'W laboratorium miesiąc to 30 dni.' }] },
+  ],
 };
