@@ -624,4 +624,121 @@ module.exports = {
       rows: [{ name: 'DNS', desc: 'dig +short', tag: 'nazwa', tone: 'net' }, { name: 'TCP', desc: 'nc -zv', tag: 'port', tone: 'net' }, { name: 'TLS', desc: 'openssl s_client', tag: 'certyfikat', tone: 'host' }, { name: 'HTTP', desc: 'curl -I', tag: 'nagłówki', tone: 'ok' }],
       note: 'Zacznij od pierwszej, która zawodzi.' }] },
   ],
+  '06': [
+    { plik: 'wyjscie', pytania: [1, 2, 3, 4, 5, 6, 79, 81, 82], svg: ['warstwy', {
+      title: 'Czy odpowiedź wróci z Internetu?',
+      alt: 'c1 pyta świat, wyniki z laboratorium.',
+      rows: [{ name: 'ip_forward = 0', desc: 'host nie przekazuje', tag: 'nie wyszło', tone: 'no' }, { name: 'ip_forward = 1', desc: 'nadawca 10.88.0.11, nieznany', tag: 'nie wróciło', tone: 'no' }, { name: 'i MASQUERADE', desc: 'nadawca 198.51.100.2', tag: 'działa', tone: 'ok' }],
+      note: 'Potrzebne są obie rzeczy.' }] },
+    { plik: 'sieci', pytania: [7, 8, 9], svg: ['warstwy', {
+      title: 'Kto kogo widzi?',
+      alt: 'Dwie sieci użytkownika.',
+      rows: [{ name: 'app i db w net-a', desc: 'jeden most', tag: 'widzą się', tone: 'ok' }, { name: 'app w net-a, x w net-b', desc: 'dwa mosty', tag: 'nie widzą', tone: 'no' }, { name: 'po network connect', desc: 'x jest w obu', tag: 'widzą się', tone: 'ok' }],
+      note: 'Izolacja jest celowa.' }] },
+    { plik: 'port', pytania: [10, 11, 12, 67, 80], svg: ['przeplyw', {
+      title: 'Co dzieje się z docker run -p 8080:80?',
+      alt: 'Klient 198.51.100.1.',
+      steps: [{ code: 'klient', lines: ['puka do', 'hosta :8080'], tone: 'net' }, { code: 'DNAT', lines: ['cel zmienia się', 'na c1:80'], tone: 'host' }, { code: 'eth0 w c1', lines: ['tu dochodzi', 'pakiet'], tone: 'ok' }, { code: '127.0.0.1', lines: ['aplikacja tutaj', 'nie usłyszy'], tone: 'no' }],
+      note: 'Aplikacja musi słuchać na 0.0.0.0.' }] },
+    { plik: 'ufw', pytania: [13, 14, 15, 76, 77, 89, 90], svg: ['przeplyw', {
+      title: 'Dlaczego ufw nie widzi tego ruchu?',
+      alt: 'Baza z -p 5432:5432.',
+      steps: [{ code: 'pakiet', lines: ['do hosta', 'port 5432'], tone: 'net' }, { code: 'DNAT', lines: ['nowy cel:', 'kontener'], tone: 'host' }, { code: 'FORWARD', lines: ['DOCKER-USER', 'stoi tutaj'], tone: 'ok' }, { code: 'INPUT', lines: ['ufw czeka', 'na próżno'], tone: 'no' }],
+      note: 'Najprościej: -p 127.0.0.1:5432:5432.' }] },
+    { plik: 'vpn', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Gdzie jest 172.18.4.7?',
+      alt: 'Ten sam zakres w firmie i w Dockerze.',
+      rows: [{ name: 'br-a1b2', desc: '172.18.0.0/16, Docker', tag: 'wygrywa', tone: 'no' }, { name: 'tun0', desc: '172.18.0.0/16, firma', tag: 'niedostępna', tone: 'brak' }, { name: 'po zmianie puli', desc: 'Docker ma 10.200.x.x', tag: 'działa', tone: 'ok' }],
+      note: 'Stare sieci utwórz od nowa.' }] },
+    { plik: 'ct', pytania: [19, 20, 21, 95, 96], svg: ['przeplyw', {
+      title: 'Skąd 4,8 miliona wpisów?',
+      alt: 'Limit: 262 144.',
+      steps: [{ code: '40 000 na s', lines: ['nowe', 'połączenia'], tone: 'net' }, { code: '121 s', lines: ['tyle żyje', 'wpis'], tone: 'host' }, { code: '4 840 000', lines: ['wpisów', 'naraz'], tone: 'no' }, { code: 'pule', lines: ['mniej nowych', 'połączeń'], tone: 'ok' }],
+      note: 'Najdłużej czekają te już zamknięte.' }] },
+    { plik: 'partner', pytania: [22, 23, 24, 78, 93, 94], svg: ['przeplyw', {
+      title: 'Jaki adres widzi partner?',
+      alt: 'Droga z poda.',
+      steps: [{ code: 'pod', lines: ['10.244.1.7', 'tylko w klastrze'], tone: 'net' }, { code: 'NAT', lines: ['zmiana', 'nadawcy'], tone: 'host' }, { code: 'wyjście', lines: ['203.0.113.50', 'stały adres'], tone: 'ok' }, { code: 'partner', lines: ['widzi', 'tylko ten'], tone: 'ok' }],
+      note: 'Na listę wpisz adres wyjścia.' }] },
+    { plik: 'tryby', pytania: [25, 26, 27, 74, 75, 99, 100], svg: ['warstwy', {
+      title: 'Tryby sieci Dockera',
+      alt: 'Kto ma własną sieć?',
+      rows: [{ name: 'sieć użytkownika', desc: 'własna, z nazwami', tag: 'zalecana', tone: 'ok' }, { name: 'bridge domyślny', desc: 'własna, bez nazw', tag: 'stara', tone: 'net' }, { name: 'host', desc: 'sieć hosta', tag: 'brak izolacji', tone: 'no' }, { name: 'container:X', desc: 'sieć kontenera X', tag: 'wspólna', tone: 'host' }, { name: 'none', desc: 'tylko lo', tag: 'odcięty', tone: 'brak' }],
+      note: 'W trybie host dwa porty 8080 się zderzą.' }] },
+    { plik: 'restart', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'Dlaczego reguła zniknęła?',
+      alt: 'Dodana ręcznie.',
+      steps: [{ code: 'iptables -A', lines: ['działa', 'od razu'], tone: 'ok' }, { code: 'restart', lines: ['Docker układa', 'swoje reguły'], tone: 'host' }, { code: 'po starcie', lines: ['Twojej', 'już nie ma'], tone: 'no' }, { code: 'DOCKER-USER', lines: ['tego Docker', 'nie czyści'], tone: 'ok' }],
+      note: 'Porównaj iptables-save przed i po.' }] },
+    { plik: 'nazwy', pytania: [31, 32, 33, 69, 70], svg: ['warstwy', {
+      title: 'Gdzie są sieci kontenerów?',
+      alt: 'Trzy polecenia.',
+      rows: [{ name: 'ip netns list', desc: 'tylko te z nazwą', tag: 'pusto', tone: 'no' }, { name: 'lsns -t net', desc: 'wszystkie, z PID', tag: '4711', tone: 'ok' }, { name: 'nsenter -t 4711 -n', desc: 'wejście do środka', tag: 'w sieci', tone: 'ok' }],
+      note: 'Docker nie nadaje nazw.' }] },
+    { plik: 'dohosta', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Internet działa, host nie',
+      alt: 'Dwie drogi z kontenera.',
+      rows: [{ name: 'do Internetu', desc: 'FORWARD', tag: 'przepuszcza', tone: 'ok' }, { name: 'do hosta', desc: 'INPUT', tag: 'zapora blokuje', tone: 'no' }],
+      note: 'Wpuść tylko podsieć kontenerów.' }] },
+    { plik: 'mtu', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Która paczka przejdzie?',
+      alt: 'VXLAN zabiera 50 bajtów.',
+      rows: [{ name: '1500 z kontenera', desc: 'zostaje 1450', tag: 'ginie', tone: 'no' }, { name: '200 z kontenera', desc: 'mieści się', tag: 'przechodzi', tone: 'ok' }, { name: '1450 po zmianie', desc: 'w sam raz', tag: 'przechodzi', tone: 'ok' }],
+      note: 'Dlatego małe działają, a duże wiszą.' }] },
+    { plik: 'hairpin', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Dwie drogi do tej samej usługi',
+      alt: 'Z kontenera obok.',
+      rows: [{ name: 'adres publiczny', desc: 'wyjdź i zawróć', tag: 'bywa brak', tone: 'no' }, { name: 'nazwa usługi', desc: 'prosto przez most', tag: 'działa', tone: 'ok' }],
+      note: 'Sąsiada wołaj po nazwie.' }] },
+    { plik: 'kabel', pytania: [43, 44, 45, 62, 71, 87, 88, 98], svg: ['warstwy', {
+      title: 'Dwa końce jednego kabla',
+      alt: 'Para veth z laboratorium.',
+      rows: [{ name: 'eth0@if4 w c1', desc: 'drugi koniec ma numer 4', tag: 'w środku', tone: 'net' }, { name: 'numer 4: veth-c1', desc: 'na hoście, wpięty w br0', tag: 'działa', tone: 'ok' }, { name: 'veth bez mostu', desc: 'wisi w powietrzu', tag: 'nie działa', tone: 'no' }],
+      note: 'Numer podaje /sys/class/net/eth0/iflink.' }] },
+    { plik: 'pod', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Czyj localhost?',
+      alt: 'Dwa pody.',
+      rows: [{ name: 'sidecar, ten sam pod', desc: 'wspólna sieć', tag: 'działa', tone: 'ok' }, { name: 'inny pod, localhost', desc: 'pyta sam siebie', tag: 'nie działa', tone: 'no' }, { name: 'inny pod, Service', desc: 'stała nazwa', tag: 'działa', tone: 'ok' }],
+      note: 'Pod to jedno mieszkanie.' }] },
+    { plik: 'svc', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Kto stoi za Service?',
+      alt: 'ClusterIP 10.96.0.20.',
+      rows: [{ name: 'selektor app=api', desc: 'pod app=api, gotowy', tag: 'działa', tone: 'ok' }, { name: 'selektor app=api', desc: 'pod app=api-v2', tag: 'pusto', tone: 'no' }, { name: 'selektor app=api', desc: 'pod niegotowy', tag: 'pusto', tone: 'no' }],
+      note: 'Pusta lista: nie ma komu przekazać.' }] },
+    { plik: 'egress', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Dokąd może iść kontener?',
+      alt: 'Bez reguł i z regułami.',
+      rows: [{ name: 'bez reguł', desc: 'każdy adres w firmie', tag: 'groźne', tone: 'no' }, { name: 'tylko db:5432 i DNS', desc: 'reszta zamknięta', tag: 'dobrze', tone: 'ok' }],
+      note: 'Skan to jeden adres i wiele celów.' }] },
+    { plik: 'fdb', pytania: [55, 56, 57, 72, 91, 92], svg: ['warstwy', {
+      title: 'Skąd most wie, gdzie wysłać?',
+      alt: 'Lista z laboratorium.',
+      rows: [{ name: '42:ed:e8:c0:93:aa', desc: 'veth-c1', tag: 'znany', tone: 'ok' }, { name: 'e2:49:40:b9:f3:6e', desc: 'veth-c2', tag: 'znany', tone: 'ok' }, { name: 'nieznany MAC', desc: 'do wszystkich kabli', tag: 'szuka', tone: 'host' }, { name: 'setki MAC', desc: 'atak albo pętla', tag: 'alarm', tone: 'no' }],
+      note: 'Uczy się z adresu nadawcy.' }] },
+    { plik: 'lo', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Dlaczego 127.0.0.1 nie działa?',
+      alt: 'Nowa, ręczna sieć.',
+      rows: [{ name: 'lo DOWN', desc: 'tak zaczyna nowa sieć', tag: 'nie działa', tone: 'no' }, { name: 'ip link set lo up', desc: 'adres pojawia się sam', tag: 'działa', tone: 'ok' }],
+      note: 'Docker robi to za Ciebie.' }] },
+    { plik: 'klocki', pytania: [61, 63, 64, 65, 66, 68, 73], svg: ['warstwy', {
+      title: 'Z czego składa się sieć Dockera?',
+      alt: 'Od kontenera do świata.',
+      rows: [{ name: 'namespace', desc: 'osobne karty i porty', tag: 'mieszkanie', tone: 'net' }, { name: 'docker0', desc: 'przełącznik i brama', tag: 'klatka', tone: 'net' }, { name: 'ip_forward', desc: 'przepuszcza', tag: 'portier', tone: 'host' }, { name: 'masquerade', desc: 'zmienia nadawcę', tag: 'adres hosta', tone: 'ok' }, { name: 'conntrack', desc: 'pamięta zamiany', tag: 'notes', tone: 'host' }],
+      note: 'veth to kabel z mieszkania na klatkę.' }] },
+    { plik: 'wpis', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Jak czytać wpis conntrack?',
+      alt: 'Dwie pary adresów.',
+      rows: [{ name: 'pytanie, dst', desc: '198.51.100.2:8080', tag: 'host', tone: 'net' }, { name: 'odpowiedź, src', desc: '10.88.0.11:80', tag: 'naprawdę c1', tone: 'ok' }],
+      note: 'Klient widzi tylko pierwszy adres.' }] },
+    { plik: 'diag', pytania: [85, 86], svg: ['przeplyw', {
+      title: 'Kontener bez Internetu: po kolei',
+      alt: 'Zatrzymaj się na pierwszym „nie”.',
+      steps: [{ code: 'trasa', lines: ['default via', '172.17.0.1?'], tone: 'net' }, { code: 'brama', lines: ['ping', 'odpowiada?'], tone: 'net' }, { code: 'host', lines: ['ip_forward', 'równe 1?'], tone: 'host' }, { code: 'nat', lines: ['MASQUERADE', 'jest?'], tone: 'ok' }],
+      note: 'Potem sprawdź DNS.' }] },
+    { plik: 'c3', pytania: [97], svg: ['warstwy', {
+      title: 'Czy reguła obejmie c3?',
+      alt: 'ip saddr 10.88.0.0/24 masquerade.',
+      rows: [{ name: 'c1 10.88.0.11', desc: 'w podsieci', tag: 'tak', tone: 'ok' }, { name: 'c3 10.88.0.13', desc: 'w podsieci', tag: 'tak', tone: 'ok' }, { name: '10.89.0.5', desc: 'poza podsiecią', tag: 'nie', tone: 'no' }],
+      note: 'Jedna reguła dla całej sieci.' }] },
+  ],
 };
