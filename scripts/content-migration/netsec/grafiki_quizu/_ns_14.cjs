@@ -770,4 +770,106 @@ module.exports = {
       rows: [{ name: 'bez limitu', desc: 'CPU routera rośnie', tag: 'router zwalnia', tone: 'no' }, { name: 'z limitem i kolejką', desc: 'kilka poleceń naraz', tag: 'spokój', tone: 'ok' }],
       note: 'Porównaj dziennik agenta z wykresem CPU.' }] },
   ],
+  '09': [
+    { plik: 'kroki', pytania: [61, 62, 63, 64, 65, 66], svg: ['warstwy', {
+      title: 'Siedem kroków',
+      alt: 'Pułapki są w kolejności.',
+      rows: [{ name: '1. problem', desc: 'co się zmieniło?', tag: 'pytaj', tone: 'net' }, { name: '2–3. teoria, test', desc: 'zła? wymyśl nową', tag: 'sprawdź', tone: 'host' }, { name: '4–5. plan, zmiana', desc: 'kogo to dotknie?', tag: 'napraw', tone: 'ok' }, { name: '6–7. kontrola, zapis', desc: 'działa wszystko?', tag: 'zamknij', tone: 'ok' }],
+      note: 'Restartu na tej liście nie ma.' }] },
+    { plik: 'restart', pytania: [1, 2, 3, 67], svg: ['przeplyw', {
+      title: 'Dlaczego wraca co tydzień?',
+      alt: 'Restart bez pytania.',
+      steps: [{ code: 'awaria', lines: ['ślady', 'są'], tone: 'host' }, { code: 'restart', lines: ['śladów', 'nie ma'], tone: 'no' }, { code: 'działa', lines: ['przyczyna', 'została'], tone: 'host' }, { code: 'tydzień', lines: ['to samo', 'od nowa'], tone: 'no' }],
+      note: 'Najpierw zbierz dowody.' }] },
+    { plik: 'naraz', pytania: [4, 5, 6], svg: ['warstwy', {
+      title: 'Co pomogło?',
+      alt: 'VLAN, MTU i trasa.',
+      rows: [{ name: 'trzy naraz', desc: 'działa, ale coś się zepsuło', tag: 'nie wiadomo co', tone: 'no' }, { name: 'po jednej', desc: 'sprawdzenie po każdej', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Wolniej, ale bez zgadywania.' }] },
+    { plik: 'sygnatury', pytania: [68, 69, 70, 71, 91, 92, 13, 14, 15], svg: ['warstwy', {
+      title: 'Ile czekasz na „nie”?',
+      alt: 'Ten sam zakazany port.',
+      rows: [{ name: 'zamknięty port', desc: 'RST od serwera', tag: 'od razu', tone: 'ok' }, { name: 'REJECT', desc: 'odmowa z zapory', tag: '2 ms', tone: 'ok' }, { name: 'DROP', desc: 'nikt nic nie mówi', tag: '3008 ms', tone: 'no' }],
+      note: 'Cisza to zgubiony pakiet albo zgubiona odpowiedź.' }] },
+    { plik: 'dns', pytania: [7, 8, 9, 72, 85, 86], svg: ['warstwy', {
+      title: 'Nazwa nie, adres tak',
+      alt: 'app.lab i 10.2.0.10.',
+      rows: [{ name: 'http://10.2.0.10', desc: 'droga jest dobra', tag: '200', tone: 'ok' }, { name: 'http://app.lab', desc: 'pyta 10.2.0.53', tag: 'timeout', tone: 'no' }, { name: 'dig @10.2.0.10', desc: 'inny serwer DNS', tag: 'jest odpowiedź', tone: 'ok' }],
+      note: 'Popraw opcję 6 w DHCP, a nie jeden komputer.' }] },
+    { plik: 'ping', pytania: [10, 11, 12, 93, 94], svg: ['warstwy', {
+      title: 'Ping działa, strona nie',
+      alt: 'Kto odpowiada?',
+      rows: [{ name: 'ping', desc: 'system', tag: '0% strat', tone: 'ok' }, { name: 'port 53', desc: 'LISTEN', tag: 'ktoś czeka', tone: 'ok' }, { name: 'port 80', desc: 'nie ma na liście ss', tag: 'odmowa', tone: 'no' }],
+      note: 'Pilnuj portu, a nie samego pinga.' }] },
+    { plik: 'powrot', pytania: [16, 17, 18, 77, 95, 96], svg: ['przeplyw', {
+      title: 'Odpowiedź, która nie wróciła',
+      alt: 'Usterka 8.',
+      steps: [{ code: 'klient', lines: ['SYN', 'wysłany'], tone: 'ok' }, { code: 'serwer', lines: ['SYN', 'doszedł'], tone: 'ok' }, { code: 'serwer', lines: ['trasy', 'brak'], tone: 'no' }, { code: 'klient', lines: ['czeka 4 s', 'timeout'], tone: 'no' }],
+      note: 'Trasę dodaj na serwerze, nie u klienta.' }] },
+    { plik: 'brama', pytania: [19, 20, 21, 81, 82], svg: ['przeplyw', {
+      title: 'Woła bramę, której nie ma',
+      alt: 'Wpisano .254 zamiast .1.',
+      steps: [{ code: 'klient', lines: ['kto ma', '10.1.0.254?'], tone: 'net' }, { code: 'sieć', lines: ['nikt się', 'nie zgłasza'], tone: 'no' }, { code: 'ip neigh', lines: ['INCOMPLETE', 'bez MAC'], tone: 'no' }, { code: 'DHCP', lines: ['popraw', 'opcję 3'], tone: 'ok' }],
+      note: 'Pakiet do serwera nawet nie wyszedł.' }] },
+    { plik: 'maska', pytania: [22, 23, 24, 83, 84], svg: ['warstwy', {
+      title: 'Obok czy daleko?',
+      alt: 'Klient 10.1.0.10, serwer 10.2.0.10.',
+      rows: [{ name: '/14', desc: '10.0.0.0–10.3.255.255', tag: '„stoi obok”', tone: 'no' }, { name: '/24', desc: '10.1.0.0–10.1.0.255', tag: 'idź do bramy', tone: 'ok' }],
+      note: 'W trasie bez „via” komputer szuka sąsiada.' }] },
+    { plik: 'duplikat', pytania: [25, 26, 27, 73, 87, 88], svg: ['warstwy', {
+      title: 'Kto ma 10.1.0.10?',
+      alt: 'arping policzy odpowiedzi.',
+      rows: [{ name: 'c2:1c:44:…', desc: 'prawdziwy klient', tag: 'raz działa', tone: 'ok' }, { name: '52:bb:38:…', desc: 'intruz z tym samym IP', tag: 'raz nie', tone: 'no' }],
+      note: 'Router wierzy temu, kto odpowiedział ostatni.' }] },
+    { plik: 'mtu', pytania: [28, 29, 30, 74, 89, 90], svg: ['przeplyw', {
+      title: 'Mała strona tak, plik nie',
+      alt: 'Po drodze jest 1400.',
+      steps: [{ code: 'serwer', lines: ['pakiet', '1500'], tone: 'net' }, { code: 'router', lines: ['za duży', 'MTU 1400'], tone: 'no' }, { code: 'ICMP', lines: ['wycięte', 'na zaporze'], tone: 'no' }, { code: 'serwer', lines: ['wysyła', 'to samo'], tone: 'no' }],
+      note: 'ping -s 1472 -M do pokaże to od razu.' }] },
+    { plik: 'router', pytania: [31, 32, 33, 97, 98], svg: ['warstwy', {
+      title: '„Net Unreachable” od bramy',
+      alt: 'Kto to mówi?',
+      rows: [{ name: 'klient', desc: 'dostał odpowiedź', tag: 'w porządku', tone: 'ok' }, { name: 'router, port r0', desc: 'UP', tag: 'w porządku', tone: 'ok' }, { name: 'router, port r1', desc: 'DOWN, więc nie ma trasy', tag: 'tutaj', tone: 'no' }],
+      note: 'Adres nadawcy mówi, gdzie szukać.' }] },
+    { plik: 'straty', pytania: [34, 35, 36, 78, 99, 100], svg: ['warstwy', {
+      title: 'Gdzie giną pakiety?',
+      alt: 'Po 100 pingów.',
+      rows: [{ name: 'do bramy', desc: '100 z 100', tag: '0%', tone: 'ok' }, { name: 'do serwera', desc: '84 z 100', tag: '16%', tone: 'no' }],
+      note: 'Każda strata to około sekunda czekania w TCP.' }] },
+    { plik: 'wszyscy', pytania: [37, 38, 39, 40, 41, 42], svg: ['warstwy', {
+      title: 'Jeden problem czy wiele?',
+      alt: 'Zanim zaczniesz szukać.',
+      rows: [{ name: '40 osób o 8:00', desc: 'te same objawy', tag: 'jedno zgłoszenie', tone: 'ok' }, { name: '1 osoba, dwie sprawy', desc: 'internet i drukarka', tag: 'dwa zgłoszenia', tone: 'host' }],
+      note: 'Szukaj tego, co jest wspólne.' }] },
+    { plik: 'teoria', pytania: [43, 44, 45, 79], svg: ['przeplyw', {
+      title: 'Nowy kabel nie pomógł',
+      alt: 'To też jest wynik.',
+      steps: [{ code: 'teoria 1', lines: ['kabel', 'odpada'], tone: 'no' }, { code: 'dowody', lines: ['przejrzyj', 'jeszcze raz'], tone: 'net' }, { code: 'teoria 2', lines: ['sprawdź', 'i ją'], tone: 'ok' }, { code: 'koniec', lines: ['pomysłów?', 'oddaj dalej'], tone: 'host' }],
+      note: 'Nie sprawdzaj drugi raz tego samego.' }] },
+    { plik: 'eskalacja', pytania: [46, 47, 48, 80], svg: ['warstwy', {
+      title: 'Co wysłać operatorowi?',
+      alt: 'Od tego zależy odpowiedź.',
+      rows: [{ name: '„nie działa”', desc: 'nie ma czego sprawdzić', tag: '„u nas OK”', tone: 'no' }, { name: '8:05, 16% strat za .1', desc: 'czas, trasa, liczby', tag: 'zaczną od tego', tone: 'ok' }],
+      note: 'Haseł i pełnej konfiguracji nie wysyłaj.' }] },
+    { plik: 'koniec', pytania: [49, 50, 51, 52, 53, 54], svg: ['warstwy', {
+      title: 'Kiedy zamknąć zgłoszenie?',
+      alt: 'Strona już działa.',
+      rows: [{ name: 'poczta, DNS, drukarki', desc: 'sprawdzone?', tag: 'potem zamknij', tone: 'ok' }, { name: 'przyczyna', desc: 'zapisana?', tag: 'potem zamknij', tone: 'ok' }, { name: 'alarm', desc: 'następnym razem', tag: 'dowiesz się 1.', tone: 'ok' }],
+      note: 'Inaczej za miesiąc szukasz od początku.' }] },
+    { plik: 'java', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Co zapisać w logu?',
+      alt: 'Klient HTTP w Javie.',
+      rows: [{ name: '„timeout”', desc: 'pasuje do wszystkiego', tag: 'nic nie mówi', tone: 'no' }, { name: 'typ i przyczyny', desc: 'DNS, odmowa czy cisza', tag: 'teoria', tone: 'ok' }, { name: 'adres i czas', desc: '10.2.0.10, 3008 ms', tag: 'DROP?', tone: 'ok' }],
+      note: 'HttpClient chowa błąd DNS w getCause().' }] },
+    { plik: 'podejscie', pytania: [75, 76], svg: ['warstwy', {
+      title: 'Od czego zacząć?',
+      alt: 'Zależy od objawu.',
+      rows: [{ name: 'nic nie działa', desc: 'prąd, kabel, dioda', tag: 'od dołu', tone: 'net' }, { name: 'działa część usług', desc: 'nazwa, port, logi', tag: 'od góry', tone: 'net' }, { name: 'nie wiadomo', desc: 'ping w środku drogi', tag: 'dziel na pół', tone: 'ok' }],
+      note: 'Jeden ping odrzuca połowę możliwości.' }] },
+    { plik: 'skutki', pytania: [55, 56, 57], svg: ['przeplyw', {
+      title: 'Trasa pomogła za bardzo',
+      alt: 'Kto jeszcze z niej skorzysta?',
+      steps: [{ code: 'serwer', lines: ['nowa', 'trasa'], tone: 'net' }, { code: 'klienci', lines: ['wreszcie', 'działa'], tone: 'ok' }, { code: 'goście', lines: ['też', 'wchodzą'], tone: 'no' }, { code: 'plan', lines: ['reguła', 'na zaporze'], tone: 'ok' }],
+      note: 'Zapytaj o to przed zmianą.' }] },
+  ],
 };
