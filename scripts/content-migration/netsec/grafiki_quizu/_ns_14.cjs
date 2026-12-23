@@ -1193,4 +1193,116 @@ module.exports = {
       rows: [{ name: '-30', desc: 'tuż przy AP', tag: 'bardzo głośno', tone: 'ok' }, { name: '-67', desc: 'granica dla rozmów', tag: 'wystarczy', tone: 'ok' }, { name: '-75', desc: 'strony jeszcze działają', tag: 'słabo', tone: 'host' }, { name: '-90', desc: 'prawie szum', tag: 'nic', tone: 'no' }],
       note: 'Każde -3 to o połowę mniej mocy.' }] },
   ],
+  '13': [
+    { plik: 'dziura', pytania: [1, 2, 3, 64, 83, 84, 85], svg: ['przeplyw', {
+      title: 'Brama, która połyka pakiety',
+      alt: 'r1 stracił łącze WAN.',
+      steps: [{ code: 'klient', lines: ['do', '10.1.0.1'], tone: 'net' }, { code: 'r1: LAN', lines: ['ma', 'adres VIP'], tone: 'host' }, { code: 'r1: WAN', lines: ['DOWN,', 'nie ma trasy'], tone: 'no' }, { code: 'r2: WAN', lines: ['działa, ale', 'nikt nie pyta'], tone: 'ok' }],
+      note: 'Grupa synchronizacji przenosi oba adresy razem.' }] },
+    { plik: 'powrot', pytania: [4, 5, 6, 65, 66, 86, 97], svg: ['przeplyw', {
+      title: 'Naprawa, która zepsuła',
+      alt: 'Kabel r1 wymieniono.',
+      steps: [{ code: 'kabel', lines: ['znowu', 'działa'], tone: 'ok' }, { code: 'r1', lines: ['zabiera', 'VIP'], tone: 'host' }, { code: 'trasa', lines: ['nikt jej', 'nie dodał'], tone: 'no' }, { code: 'usługi', lines: ['padły', 'drugi raz'], tone: 'no' }],
+      note: 'nopreempt: r1 czeka, aż ktoś go sprawdzi.' }] },
+    { plik: 'kolejka', pytania: [7, 8, 9, 67, 69], svg: ['warstwy', {
+      title: 'Ping do centrali',
+      alt: 'Kopia cały czas trwa.',
+      rows: [{ name: 'bez kopii', desc: 'kolejka pusta', tag: '10 ms', tone: 'ok' }, { name: 'kopia, FIFO', desc: '950 z 1000 miejsc zajęte', tag: '550 ms', tone: 'no' }, { name: 'kopia, fq_codel', desc: 'małe pakiety nie czekają', tag: '10 ms', tone: 'ok' }],
+      note: 'Dłuższa kolejka tylko pogorszyłaby sprawę.' }] },
+    { plik: 'proby', pytania: [10, 11, 12, 68, 87, 88, 89, 90], svg: ['przeplyw', {
+      title: 'Dwie próby naprawy',
+      alt: 'Ping w tym czasie.',
+      steps: [{ code: '61,9 s', lines: ['próba 1:', 'błąd'], tone: 'no' }, { code: '64,6 s', lines: ['nadal', '553 ms'], tone: 'no' }, { code: '67,2 s', lines: ['próba 2:', 'udana'], tone: 'ok' }, { code: '68,6 s', lines: ['ping', '10 ms'], tone: 'ok' }],
+      note: 'Po każdej zmianie zapytaj, jak jest teraz.' }] },
+    { plik: 'samo', pytania: [13, 14, 15, 77], svg: ['warstwy', {
+      title: 'Alarm zgasł. Dlaczego?',
+      alt: 'Kiedy mierzysz?',
+      rows: [{ name: 'w trakcie kopii', desc: 'ping 10 ms', tag: 'naprawione', tone: 'ok' }, { name: 'po końcu kopii', desc: 'ping 10 ms', tag: 'nie wiadomo', tone: 'host' }],
+      note: 'Jeśli to nie Twoja zmiana, jutro wróci.' }] },
+    { plik: 'filtr', pytania: [16, 17, 18, 70, 71, 91], svg: ['warstwy', {
+      title: 'Co się zmieniło na zaporze?',
+      alt: 'Porównanie ze wzorcem.',
+      rows: [{ name: 'dport 80', desc: 'przechodzi', tag: '200', tone: 'ok' }, { name: 'dport 8444 drop', desc: 'jest we wzorcu', tag: 'ma być', tone: 'ok' }, { name: 'dport 8443 drop', desc: 'nie ma we wzorcu', tag: 'licznik rośnie', tone: 'no' }],
+      note: 'Jedna cyfra: 8443 zamiast 8444.' }] },
+    { plik: 'inhibicja', pytania: [19, 20, 21, 72, 96], svg: ['warstwy', {
+      title: 'Padło jedno łącze',
+      alt: 'Ile wiadomości dostaniesz?',
+      rows: [{ name: 'bez wyciszania', desc: 'usługa, port, opóźnienie', tag: '3', tone: 'no' }, { name: 'z wyciszaniem', desc: 'sama przyczyna', tag: '1', tone: 'ok' }],
+      note: 'Reszta jest zapisana, tylko Cię nie budzi.' }] },
+    { plik: 'skad', pytania: [22, 23, 24, 55, 56, 57], svg: ['warstwy', {
+      title: 'Skąd patrzy sonda?',
+      alt: 'Ta sama awaria.',
+      rows: [{ name: 'z centrali', desc: 'serwer działa', tag: 'zielono', tone: 'host' }, { name: 'z oddziału', desc: 'nikt się nie dostanie', tag: 'alarm', tone: 'ok' }],
+      note: 'Stań tam, gdzie siedzą ludzie.' }] },
+    { plik: 'mttr', pytania: [25, 26, 27, 61, 62], svg: ['warstwy', {
+      title: 'Na co poszedł czas?',
+      alt: 'Awaria trwała ponad 2 godziny.',
+      rows: [{ name: 'wykrycie', desc: 'alarm z sondy', tag: '1 min', tone: 'ok' }, { name: 'szukanie', desc: 'bez rysunku i notatek', tag: '120 min', tone: 'no' }, { name: 'naprawa', desc: 'jedna zmiana', tag: '5 min', tone: 'ok' }],
+      note: 'MTTD to pierwszy wiersz, MTTR wszystkie.' }] },
+    { plik: 'slad', pytania: [28, 29, 30, 78], svg: ['warstwy', {
+      title: 'Kiedy zapisać zmianę?',
+      alt: 'Dwa rodzaje.',
+      rows: [{ name: 'zwykła', desc: 'przed wdrożeniem', tag: 'wniosek', tone: 'net' }, { name: 'awaryjna', desc: 'zaraz po naprawie', tag: 'rekord', tone: 'host' }, { name: 'nigdy', desc: 'za miesiąc', tag: 'zagadka', tone: 'no' }],
+      note: 'Awaria zmienia kolejność, ale nie zwalnia z zapisu.' }] },
+    { plik: 'pir', pytania: [31, 32, 33, 74, 99], svg: ['warstwy', {
+      title: 'Dwa pytania po awarii',
+      alt: 'Ktoś wpisał zły port.',
+      rows: [{ name: '„kto?”', desc: 'jedna upomniana osoba', tag: 'wróci', tone: 'no' }, { name: '„jak to przeszło?”', desc: 'brak testu i sprawdzenia', tag: 'da się naprawić', tone: 'ok' }],
+      note: 'Bez winnych, ale z zadaniami.' }] },
+    { plik: 'literowka', pytania: [34, 35, 36, 80, 92], svg: ['przeplyw', {
+      title: 'Kto złapie złą cyfrę?',
+      alt: 'Wniosek mówi 8444.',
+      steps: [{ code: 'człowiek', lines: ['wpisał', '8443'], tone: 'no' }, { code: 'składnia', lines: ['jest', 'poprawna'], tone: 'host' }, { code: 'potok', lines: ['8443 to nie', '8444'], tone: 'ok' }, { code: 'sonda', lines: ['test po', 'zmianie'], tone: 'ok' }],
+      note: 'Upomnienie nie jest żadnym z tych sit.' }] },
+    { plik: 'zapas', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Działa, ale na jednej nodze',
+      alt: 'Oba VIP na r2.',
+      rows: [{ name: 'usługa', desc: 'odpowiada', tag: 'zielono', tone: 'ok' }, { name: 'zapas', desc: 'r1 nie działa', tag: 'nikt nie wie', tone: 'no' }],
+      note: 'Pilnuj też tego, czy zapas istnieje.' }] },
+    { plik: 'trasy', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Co zostaje po mrugnięciu łącza?',
+      alt: 'Trasa do centrali.',
+      rows: [{ name: 'ip route add', desc: 'tylko w pamięci', tag: 'znika', tone: 'no' }, { name: 'w konfiguracji', desc: 'wraca z interfejsem', tag: 'zostaje', tone: 'ok' }],
+      note: 'Sprawdź to przed awarią, a nie po.' }] },
+    { plik: 'kopia', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Kiedy robić kopię?',
+      alt: 'To samo łącze 20 Mb/s.',
+      rows: [{ name: '10:00, bez limitu', desc: 'wszyscy pracują', tag: 'wolno', tone: 'no' }, { name: '10:00, na końcu kolejki', desc: 'bierze to, co wolne', tag: 'dobrze', tone: 'ok' }, { name: '2:00', desc: 'nikogo nie ma', tag: 'dobrze', tone: 'ok' }],
+      note: 'Szersze łącze kopia też zapełni.' }] },
+    { plik: 'handover', pytania: [46, 47, 48, 76, 98], svg: ['warstwy', {
+      title: 'Co przekazać następnej osobie?',
+      alt: 'Po tym dyżurze.',
+      rows: [{ name: '„spokojnie”', desc: 'r1? jaki r1?', tag: 'nic nie wie', tone: 'no' }, { name: 'r1 jako zapas', desc: 'nie przełączać bez tras', tag: 'wie, co robić', tone: 'ok' }, { name: 'fq_codel ręcznie', desc: 'dopisać do wzorca', tag: 'wie, co robić', tone: 'ok' }],
+      note: 'Hasła nigdy nie trafiają do notatki.' }] },
+    { plik: 'cisza', pytania: [49, 50, 51, 73], svg: ['warstwy', {
+      title: 'Cisza to nie opóźnienie',
+      alt: 'Co zapisała sonda?',
+      rows: [{ name: 'odpowiedź po 550 ms', desc: 'próba udana', tag: 'wolno', tone: 'host' }, { name: 'brak odpowiedzi', desc: 'limit czasu minął', tag: 'nie działa', tone: 'no' }],
+      note: 'Czas licz tylko z udanych prób.' }] },
+    { plik: 'zadania', pytania: [52, 53, 54, 75], svg: ['warstwy', {
+      title: 'Dlaczego wraca co kwartał?',
+      alt: 'Lista z ostatniego przeglądu.',
+      rows: [{ name: '„dodać grupę VRRP”', desc: 'nikt, nigdy', tag: 'otwarte', tone: 'no' }, { name: '„dodać grupę VRRP”', desc: 'zespół sieci, do 17 grudnia', tag: 'zrobione', tone: 'ok' }],
+      note: 'Kto, na kiedy i kto to sprawdzi.' }] },
+    { plik: 'eskalacja', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Kiedy zadzwonić dalej?',
+      alt: 'Ustalone przed awarią.',
+      rows: [{ name: '15 minut bez pomysłu', desc: 'zegar decyduje', tag: 'dzwoń', tone: 'ok' }, { name: 'stoi cały oddział', desc: 'od razu', tag: 'dzwoń', tone: 'ok' }, { name: '„gdy uznasz”', desc: 'każdy inaczej', tag: 'godzina', tone: 'no' }],
+      note: 'Zabierz ze sobą to, co już sprawdzono.' }] },
+    { plik: 'dyzur', pytania: [63, 79, 81, 82, 93], svg: ['warstwy', {
+      title: 'Trzy awarie, jeden dyżur',
+      alt: 'Osiem wpisów w alarmach.',
+      rows: [{ name: 'INC1 łącze', desc: 'wykryto po 10,1 s', tag: '18,5 s', tone: 'no' }, { name: 'INC2 wolno', desc: 'wykryto po 20,1 s', tag: '49,7 s', tone: 'host' }, { name: 'INC3 zły port', desc: 'wykryto po 10,1 s', tag: '17,2 s', tone: 'no' }],
+      note: 'Średnio: wykrycie 13,4 s, naprawa 28,5 s.' }] },
+    { plik: 'szybciej', pytania: [94, 95], svg: ['warstwy', {
+      title: 'Kto zauważy pierwszy?',
+      alt: 'Łącze padło w chwili 0.',
+      rows: [{ name: 'stan portu', desc: 'router wie od razu', tag: 'ok. 1 s', tone: 'ok' }, { name: 'sonda HTTP', desc: 'kilka nieudanych prób', tag: 'ok. 10 s', tone: 'host' }, { name: 'średnia z 20 s', desc: 'stare wyniki ciągną w dół', tag: 'ok. 20 s', tone: 'no' }],
+      note: 'Z tego samego powodu alarm gaśnie z opóźnieniem.' }] },
+    { plik: 'cofnij', pytania: [100], svg: ['przeplyw', {
+      title: 'Dlaczego poszło tak szybko?',
+      alt: 'Wycofanie INC3.',
+      steps: [{ code: 'wzorzec', lines: ['jest z czym', 'porównać'], tone: 'ok' }, { code: 'różnica', lines: ['jedna', 'reguła'], tone: 'net' }, { code: 'wycofanie', lines: ['gotowy', 'plan'], tone: 'ok' }, { code: '3,1 s', lines: ['port', 'działa'], tone: 'ok' }],
+      note: 'Szczęście nie miało tu nic do roboty.' }] },
+  ],
 };
