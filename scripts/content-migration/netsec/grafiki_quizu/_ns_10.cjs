@@ -464,4 +464,96 @@ module.exports = {
       rows: [{ name: 'CNI', desc: 'adres poda', tag: '10.42.0.12', tone: 'ok' }, { name: 'kube-proxy', desc: 'adres Service', tag: '10.43.60.199', tone: 'net' }, { name: 'CoreDNS', desc: 'nazwa', tag: 'api', tone: 'host' }],
       note: 'Adresu Service nie ma na żadnej karcie.' }] },
   ],
+  '06': [
+    { plik: 'sni', pytania: [1, 2, 3, 65, 80, 85, 86, 95], svg: ['warstwy', {
+      title: 'Który certyfikat dostaniesz?',
+      alt: 'Traefik, nazwa w -servername.',
+      rows: [{ name: 'shop.lab.test', desc: 'Secret pasuje', tag: 'właściwy', tone: 'ok' }, { name: 'inny.lab.test', desc: 'nieznana nazwa', tag: 'zastępczy', tone: 'no' }, { name: 'bez nazwy (po IP)', desc: 'nie wiadomo, o kogo chodzi', tag: 'zastępczy', tone: 'no' }, { name: 'Secret gdzie indziej', desc: 'kontroler go nie znajdzie', tag: 'zastępczy', tone: 'no' }],
+      note: 'Zastępczy: TRAEFIK DEFAULT CERT.' }] },
+    { plik: 'kod', pytania: [4, 5, 6, 22, 23, 24, 25, 26, 27, 76], svg: ['warstwy', {
+      title: 'Kto odpowiedział błędem?',
+      alt: 'Kod mówi, gdzie szukać.',
+      rows: [{ name: '404 page not found', desc: 'brak trasy', tag: 'kontroler', tone: 'no' }, { name: '413', desc: 'ciało za duże', tag: 'limit rozmiaru', tone: 'host' }, { name: '502', desc: 'zła odpowiedź aplikacji', tag: 'aplikacja, port', tone: 'host' }, { name: '503', desc: 'brak gotowych podów', tag: 'Service', tone: 'host' }, { name: '504', desc: 'za długo', tag: 'limit czasu', tone: 'host' }],
+      note: '404 może też wysłać sama aplikacja.' }] },
+    { plik: 'prefix', pytania: [7, 8, 9, 66, 67, 82, 87, 88, 96], svg: ['warstwy', {
+      title: 'Co pasuje do Prefix /orders?',
+      alt: 'Standard i Traefik z laboratorium.',
+      rows: [{ name: '/orders/123', desc: 'standard: tak', tag: 'Traefik: tak', tone: 'ok' }, { name: '/ordersX', desc: 'standard: nie', tag: 'Traefik: tak', tone: 'no' }, { name: '/ordersX, Exact', desc: 'standard: nie', tag: 'Traefik: nie', tone: 'ok' }],
+      note: 'O dostępie i tak decyduje aplikacja.' }] },
+    { plik: 'redirect', pytania: [10, 11, 12, 81], svg: ['przeplyw', {
+      title: 'Od http do https',
+      alt: 'Port 80 musi umieć przekierować.',
+      steps: [{ code: 'http://', lines: ['klient', 'na port 80'], tone: 'net' }, { code: '301', lines: ['idź na', 'https'], tone: 'host' }, { code: 'https://', lines: ['port 443', 'z TLS'], tone: 'ok' }, { code: 'HSTS', lines: ['następnym razem', 'od razu 443'], tone: 'ok' }],
+      note: 'W laboratorium na 80 było 404.' }] },
+    { plik: 'naglowki', pytania: [13, 14, 15, 69, 70, 77, 79, 83], svg: ['przeplyw', {
+      title: 'Co widzi Spring?',
+      alt: 'Adresy z laboratorium.',
+      steps: [{ code: 'klient', lines: ['10.42.0.27', 'https'], tone: 'net' }, { code: 'Traefik', lines: ['kończy TLS', '10.42.0.7'], tone: 'host' }, { code: 'nagłówki', lines: ['For: …0.27', 'Proto: https'], tone: 'ok' }, { code: 'Spring', lines: ['od …0.7', 'po http'], tone: 'no' }],
+      note: 'Prawda o kliencie jest tylko w nagłówkach.' }] },
+    { plik: 'ufaj', pytania: [16, 17, 18, 19, 20, 21, 68, 84], svg: ['warstwy', {
+      title: 'Komu wierzyć w X-Forwarded-For?',
+      alt: 'forward-headers-strategy',
+      rows: [{ name: 'none', desc: 'adres kontrolera', tag: 'jeden adres', tone: 'no' }, { name: 'framework', desc: 'wierzy każdemu', tag: 'można podrobić', tone: 'host' }, { name: 'native + lista proxy', desc: 'wierzy tylko proxy', tag: 'właściwy adres', tone: 'ok' }],
+      note: 'Przy framework obcych musi zatrzymać sieć.' }] },
+    { plik: 'cisza', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Dlaczego zrywa po minucie?',
+      alt: 'Limit ciszy w proxy: 60 s.',
+      rows: [{ name: '60 s ciszy', desc: 'proxy sprząta', tag: 'zerwane', tone: 'no' }, { name: 'ping co 30 s', desc: 'ciągle coś płynie', tag: 'działa', tone: 'ok' }],
+      note: 'Stały czas zerwania wskazuje na limit.' }] },
+    { plik: 'dwa', pytania: [31, 32, 33, 78, 99, 100], svg: ['warstwy', {
+      title: 'Dwa połączenia, dwa protokoły',
+      alt: 'Każde ustala się osobno.',
+      rows: [{ name: 'klient → Traefik', desc: 'HTTP/2 z TLS', tag: 'ustalone w ALPN', tone: 'ok' }, { name: 'Traefik → REST', desc: 'HTTP/1.1', tag: 'wystarczy', tone: 'ok' }, { name: 'Traefik → gRPC', desc: 'HTTP/1.1', tag: 'błąd', tone: 'no' }, { name: 'Traefik → gRPC', desc: 'h2c albo h2', tag: 'działa', tone: 'ok' }],
+      note: 'h2c to HTTP/2 bez szyfrowania.' }] },
+    { plik: 'klasa', pytania: [34, 35, 36, 61, 62], svg: ['warstwy', {
+      title: 'Kto zajmie się tym Ingress?',
+      alt: 'ingressClassName',
+      rows: [{ name: 'traefik', desc: 'jeden wskazany', tag: 'działa', tone: 'ok' }, { name: 'puste, jedna domyślna', desc: 'weźmie domyślny', tag: 'działa', tone: 'host' }, { name: 'puste, brak domyślnej', desc: 'nikt albo wszyscy', tag: 'losowo', tone: 'no' }],
+      note: 'Sam obiekt Ingress nic nie robi.' }] },
+    { plik: 'secret', pytania: [37, 38, 39, 63, 64, 73], svg: ['warstwy', {
+      title: 'Czy wolno użyć tego Secretu?',
+      alt: 'Trasa w shop.',
+      rows: [{ name: 'Ingress, Secret w shop', desc: 'ten sam namespace', tag: 'tak', tone: 'ok' }, { name: 'Ingress, Secret w infra', desc: 'inny namespace', tag: 'nie', tone: 'no' }, { name: 'ReferenceGrant', desc: 'właściciel się zgodził', tag: 'tak', tone: 'ok' }],
+      note: 'Typ Secretu: kubernetes.io/tls.' }] },
+    { plik: 'cert', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Kto pamięta o dacie?',
+      alt: 'Certyfikat ważny 90 dni.',
+      rows: [{ name: 'człowiek', desc: 'kalendarz', tag: 'kiedyś zapomni', tone: 'no' }, { name: 'cert-manager', desc: 'wymienia sam', tag: 'zwykle działa', tone: 'ok' }, { name: 'alert 30 dni', desc: 'pilnuje automatu', tag: 'jest czas', tone: 'ok' }],
+      note: 'Datę czytaj z działającego serwera.' }] },
+    { plik: 'role', pytania: [43, 44, 45, 71, 72, 91, 92, 97], svg: ['warstwy', {
+      title: 'Kto pisze który plik?',
+      alt: 'Gateway API.',
+      rows: [{ name: 'GatewayClass', desc: 'jaki kontroler', tag: 'dostawca', tone: 'net' }, { name: 'Gateway', desc: 'porty i certyfikat', tag: 'platforma', tone: 'host' }, { name: 'HTTPRoute', desc: 'ścieżki, wagi 90/10', tag: 'zespół aplikacji', tone: 'ok' }],
+      note: 'W Ingress wagi są tylko w adnotacjach.' }] },
+    { plik: 'retry', pytania: [46, 47, 48, 93, 94], svg: ['przeplyw', {
+      title: 'Skąd 9 wywołań?',
+      alt: '3 próby i 3 próby.',
+      steps: [{ code: 'użytkownik', lines: ['1', 'żądanie'], tone: 'ok' }, { code: 'aplikacja', lines: ['3', 'próby'], tone: 'host' }, { code: 'mesh', lines: ['po 3 na', 'każdą próbę'], tone: 'no' }, { code: 'usługa', lines: ['dostaje', '9 wywołań'], tone: 'no' }],
+      note: 'Ponawiaj tylko w jednej warstwie.' }] },
+    { plik: 'sidecar', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Kto wstał pierwszy?',
+      alt: 'Aplikacja przed proxy.',
+      steps: [{ code: 'aplikacja', lines: ['startuje', 'i dzwoni'], tone: 'net' }, { code: 'proxy', lines: ['jeszcze', 'nie działa'], tone: 'no' }, { code: 'błąd', lines: ['pierwsze', 'połączenia'], tone: 'no' }, { code: 'po zmianie', lines: ['proxy wstaje', 'pierwsze'], tone: 'ok' }],
+      note: 'Pomaga natywny sidecar Kubernetes.' }] },
+    { plik: 'mtls', pytania: [52, 53, 54, 74, 75, 98], svg: ['warstwy', {
+      title: 'Kogo wpuści usługa?',
+      alt: 'PeerAuthentication',
+      rows: [{ name: 'PERMISSIVE, z mesh', desc: 'certyfikat', tag: 'wejdzie', tone: 'ok' }, { name: 'PERMISSIVE, spoza', desc: 'bez certyfikatu', tag: 'wejdzie', tone: 'host' }, { name: 'STRICT, z mesh', desc: 'certyfikat', tag: 'wejdzie', tone: 'ok' }, { name: 'STRICT, spoza', desc: 'bez certyfikatu', tag: 'odmowa', tone: 'no' }],
+      note: 'Najpierw przenieś klientów, potem STRICT.' }] },
+    { plik: 'host', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Kogo łapie reguła?',
+      alt: 'Żądanie z nazwą abc.test.',
+      rows: [{ name: 'bez host', desc: 'każda nazwa i samo IP', tag: 'aplikacja', tone: 'no' }, { name: 'host: shop.example', desc: 'tylko ta nazwa', tag: '404', tone: 'ok' }],
+      note: 'Skanery chodzą po adresach IP.' }] },
+    { plik: 'rewrite', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Gdzie zginął styl strony?',
+      alt: 'Publicznie /shop.',
+      steps: [{ code: '/shop/', lines: ['kontroler', 'obcina /shop'], tone: 'host' }, { code: 'aplikacja', lines: ['daje link', '/css/a.css'], tone: 'net' }, { code: '/css/a.css', lines: ['brak reguły', '404'], tone: 'no' }, { code: 'context-path', lines: ['link', '/shop/css'], tone: 'ok' }],
+      note: 'Aplikacja musi znać swoją publiczną ścieżkę.' }] },
+    { plik: 'czas', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Na co idzie czas?',
+      alt: 'RTT 40 ms, TLS 1.3.',
+      rows: [{ name: 'TCP', desc: '1 podróż', tag: '40 ms', tone: 'host' }, { name: 'TLS', desc: '1 podróż', tag: '40 ms', tone: 'host' }, { name: 'żądanie', desc: '1 podróż', tag: '40 ms', tone: 'ok' }, { name: 'kontroler', desc: 'praca', tag: 'kilka ms', tone: 'ok' }],
+      note: 'Następne żądanie płaci już tylko 40 ms.' }] },
+  ],
 };
