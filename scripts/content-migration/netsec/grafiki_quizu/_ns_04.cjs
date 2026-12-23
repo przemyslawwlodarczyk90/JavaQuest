@@ -275,4 +275,56 @@ module.exports = {
       rows: [{ name: 'zwykły wątek', desc: 'czeka razem z klientem', tag: '200 i koniec', tone: 'no' }, { name: 'Netty bez kontroli', desc: 'write() odkłada dane w pamięci', tag: 'brak pamięci', tone: 'no' }, { name: 'isWritable()', desc: 'przestań pisać, gdy zwróci false', tag: 'bezpiecznie', tone: 'ok' }, { name: 'Nginx z przodu', desc: 'send_timeout i limit połączeń na adres', tag: 'odcina atak', tone: 'net' }],
       note: 'Limit bezczynności nie złapie kogoś, kto odbiera po trochu.' }] },
   ],
+  '06': [
+    { plik: 'rozped', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 40, 41, 64, 65, 99], svg: ['warstwy', {
+      title: 'Okno i suma to dwie różne liczby',
+      alt: 'Okno podwaja się w każdej podróży, a suma dodaje wszystkie okna.',
+      rows: [{ name: 'podróż 1', desc: 'okno 10', tag: 'razem 10', tone: 'net' }, { name: 'podróż 2', desc: 'okno 20', tag: 'razem 30', tone: 'net' }, { name: 'podróż 3', desc: 'okno 40', tag: 'razem 70', tone: 'host' }, { name: 'podróż 4', desc: 'okno 80', tag: 'razem 150', tone: 'host' }, { name: 'podróż 5', desc: 'okno 160', tag: 'razem 310', tone: 'ok' }],
+      note: '14 KB mieści się w pierwszej podróży. Po k podróżach okno ma 10 × 2^k.' }] },
+    { plik: 'bdp', pytania: [15, 16, 17, 18, 19, 20, 62, 63, 96, 97], svg: ['przeplyw', {
+      title: 'Ile podróży do pełnej szybkości?',
+      alt: 'Podwajasz 10, aż przekroczysz liczbę segmentów mieszczących się na łączu.',
+      steps: [{ code: '100 Mb/s, 80 ms', lines: ['mieści się', '690 segmentów'], tone: 'net' }, { code: '6 podróży', lines: ['10 × 2^6 = 640', 'za mało'], tone: 'no' }, { code: '7 podróży', lines: ['10 × 2^7 = 1280', 'wystarczy'], tone: 'ok' }, { code: '7 × 80 ms', lines: ['560 ms', 'rozpędzania'], tone: 'host' }],
+      note: 'Połączenie z puli ma to już za sobą.' }] },
+    { plik: 'strata', pytania: [21, 22, 23, 24, 25, 26, 27, 28, 42, 44, 45, 46, 47, 48, 84, 90], svg: ['warstwy', {
+      title: 'Co zostaje z okna 1000?',
+      alt: 'Zwykła strata zmniejsza okno, a timeout cofa na początek.',
+      rows: [{ name: 'CUBIC, strata', desc: '1000 × 0,7', tag: '700', tone: 'ok' }, { name: 'Reno, strata', desc: '1000 × 0,5', tag: '500', tone: 'host' }, { name: 'timeout RTO', desc: 'nic nie wróciło, zaczyna od nowa', tag: 'ok. 1', tone: 'no' }],
+      note: 'Po stracie okno rośnie powoli, żeby znów nie zatkać łącza.' }] },
+    { plik: 'lab', pytania: [29, 30, 31, 32, 33, 34, 35, 36, 60, 61, 82, 87, 95], svg: ['warstwy', {
+      title: '10 MB, trzy razy',
+      alt: 'Najwolniejsze jest nowe połączenie, a przerwa kosztuje tylko trochę.',
+      rows: [{ name: 'nowe połączenie', desc: 'otwarcie i rozpędzanie', tag: '1518 ms', tone: 'no' }, { name: 'rozgrzane', desc: 'okno jest już duże', tag: '963 ms', tone: 'ok' }, { name: 'po 2 s ciszy', desc: 'Linux zmniejszył okno (ustawienie 1)', tag: '1053 ms', tone: 'host' }, { name: 'po 2 s ciszy', desc: 'okno zostało (ustawienie 0)', tag: '964 ms', tone: 'ok' }, { name: 'granica', desc: '839 ms przesyłania + 80 ms RTT', tag: 'ok. 920 ms', tone: 'net' }],
+      note: 'tcp_slow_start_after_idle zmieniasz na serwerze, który wysyła.' }] },
+    { plik: 'dwaokna', pytania: [37, 38, 39, 53, 68, 74, 76], svg: ['warstwy', {
+      title: 'Dwa okna, dwa zadania',
+      alt: 'Nadawca nie przekracza żadnego z nich.',
+      rows: [{ name: 'rwnd', desc: 'podaje odbiorca: ile zmieści jego bufor', tag: 'w każdym ACK', tone: 'net' }, { name: 'cwnd', desc: 'wylicza nadawca: ile zniesie sieć', tag: 'ss -ti', tone: 'host' }, { name: 'wolno wysłać', desc: 'mniejsze z tych dwóch', tag: 'min(…)', tone: 'ok' }],
+      note: 'Pobierasz plik: cwnd ustala serwer. Każde połączenie ma własne.' }] },
+    { plik: 'algorytmy', pytania: [49, 50, 51, 52, 71, 80, 86, 94], svg: ['warstwy', {
+      title: 'Po czym algorytm poznaje, że ma zwolnić?',
+      alt: 'Reno i CUBIC czekają na stratę, a BBR mierzy łącze.',
+      rows: [{ name: 'Reno, CUBIC', desc: 'zginął pakiet', tag: 'strata', tone: 'host' }, { name: 'BBR', desc: 'mierzy szybkość i najkrótsze RTT', tag: 'pomiar', tone: 'net' }, { name: 'DCTCP', desc: 'liczy oznaczone pakiety', tag: 'centrum danych', tone: 'vio' }],
+      note: 'BBR wysyła równo, a nie paczkami. Zmierz go na swojej trasie.' }] },
+    { plik: 'ecn', pytania: [54, 55, 56, 57, 91, 98, 100], svg: ['przeplyw', {
+      title: 'Ostrzeżenie zamiast straty',
+      alt: 'Router oznacza pakiet, a nadawca zwalnia, choć nic nie zginęło.',
+      steps: [{ code: 'CE', lines: ['router oznacza', 'pakiet IP'], tone: 'host' }, { code: 'ECE', lines: ['odbiorca mówi', 'o tym nadawcy'], tone: 'net' }, { code: 'mniejsze okno', lines: ['nadawca', 'zwalnia'], tone: 'vio' }, { code: 'CWR', lines: ['„już', 'zwolniłem”'], tone: 'ok' }],
+      note: 'Router bez tej funkcji nadal po prostu wyrzuca pakiety.' }] },
+    { plik: 'kolejka', pytania: [58, 59, 75, 79], svg: ['przeplyw', {
+      title: 'Dlaczego internet zwalnia przy wysyłaniu?',
+      alt: 'Długa kolejka w routerze zamienia stratę w opóźnienie.',
+      steps: [{ code: 'duża wysyłka', lines: ['wypełnia', 'łącze'], tone: 'net' }, { code: 'długa kolejka', lines: ['nic nie ginie,', 'TCP nie zwalnia'], tone: 'no' }, { code: 'RTT 20 → 300', lines: ['rozmowa', 'się rwie'], tone: 'no' }, { code: 'fq_codel', lines: ['krótka kolejka,', 'RTT znów małe'], tone: 'ok' }],
+      note: 'Większy bufor tylko wydłuży kolejkę.' }] },
+    { plik: 'podzial', pytania: [43, 67, 77, 78, 85, 93], svg: ['warstwy', {
+      title: 'Kto ile dostanie z łącza?',
+      alt: 'Łącze dzieli się na połączenia, a nie na programy.',
+      rows: [{ name: 'program A', desc: '1 połączenie', tag: 'ok. 1/5', tone: 'net' }, { name: 'program B', desc: '4 połączenia', tag: 'ok. 4/5', tone: 'host' }, { name: 'atak UDP', desc: 'nie zwalnia przy stratach', tag: 'ile zdoła', tone: 'no' }],
+      note: 'Każdy dokłada po trochu, a po stracie mocno zmniejsza okno.' }] },
+    { plik: 'wybor', pytania: [69, 70, 89, 92], svg: ['warstwy', {
+      title: 'Co wybrać do pobierania?',
+      alt: 'Jedno długie połączenie rozpędza się tylko raz.',
+      rows: [{ name: 'nowy klient co plik', desc: 'za każdym razem otwarcie i rozpędzanie', tag: 'najwolniej', tone: 'no' }, { name: 'HTTP/2', desc: 'jedno rozpędzone połączenie, strata wstrzymuje wszystko', tag: 'szybko', tone: 'host' }, { name: 'HTTP/3 (QUIC)', desc: 'strata wstrzymuje tylko jeden strumień', tag: 'szybko', tone: 'ok' }],
+      note: 'Nadal wolno? Sprawdź kolejno okno odbiorcy, straty i cwnd.' }] },
+  ],
 };

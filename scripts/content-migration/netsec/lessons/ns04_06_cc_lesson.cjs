@@ -17,7 +17,7 @@ const theory = [
     body:
 `Kontrola przepływu (lekcja 05) chroni **odbiorcę**. Ale między nadawcą a odbiorcą jest jeszcze **sieć** — routery z kolejkami, łącza współdzielone z tysiącami innych połączeń. Gdyby każdy wysyłał tyle, ile pozwala odbiorca, kolejki by się przepełniły, a Internet zatkałby się stratami (tak zdarzyło się w 1986 r. — „congestion collapse”). Dlatego nadawca utrzymuje drugie okno — **okno przeciążenia (cwnd)** — i ostrożnie sprawdza, ile sieć zniesie.
 
-Ma to bezpośredni, mierzalny skutek dla Twojej aplikacji. W labie (RTT 80 ms, łącze 100 Mb/s) to samo pobranie 10 MB trwało **ok. 1518 ms na nowym połączeniu** i **963 ms na rozgrzanym** (fizyczne minimum ≈ 920 ms). Różnica ok. 550 ms to **slow start**: nowe połączenie zaczyna od ok. 14 KB w locie i podwaja okno co RTT. Co więcej, po **2 sekundach bezczynności** Linux domyślnie resetuje okno — pobranie trwało znowu dłużej (1053 ms), chyba że wyłączysz \`tcp_slow_start_after_idle\`.
+Ma to bezpośredni, mierzalny skutek dla Twojej aplikacji. W labie (RTT 80 ms, łącze 100 Mb/s) to samo pobranie 10 MB trwało **ok. 1518 ms na nowym połączeniu** i **963 ms na rozgrzanym** (fizyczne minimum ≈ 920 ms). Różnica ok. 550 ms to **slow start**: nowe połączenie zaczyna od ok. 14 KB w locie i podwaja okno co RTT. Co więcej, po **2 sekundach bezczynności** Linux domyślnie zmniejsza okno — pobranie trwało znowu dłużej (1053 ms), chyba że wyłączysz \`tcp_slow_start_after_idle\`.
 
 W tej lekcji: cwnd vs rwnd, **slow start**, **congestion avoidance i AIMD**, reakcja na stratę (Reno ×0,5, CUBIC ×0,7), **CUBIC i BBR**, **ECN**, dlaczego pula połączeń i HTTP/2 przyspieszają duże odpowiedzi API, oraz **Performance Lab z planu**. Cele: Network+ N10-009 (wydajność, przeciążenie, QoS), CCNA v2 (TCP — mechanizmy), CySA+ (anomalie wydajności).` },
 
@@ -33,7 +33,7 @@ W tej lekcji: cwnd vs rwnd, **slow start**, **congestion avoidance i AIMD**, rea
 - **BBR (Bottleneck Bandwidth and RTT)** — algorytm Google oparty na modelu łącza: mierzy przepustowość wąskiego gardła i minimalne RTT, nie traktuje każdej straty jako sygnału przeciążenia; ogranicza kolejki (mniej bufferbloat).
 - **ECN (Explicit Congestion Notification, RFC 3168)** — router oznacza pakiet bitem CE zamiast go porzucać; odbiorca odsyła ECE, nadawca zmniejsza cwnd i potwierdza CWR.
 - **Bufferbloat** — zbyt duże bufory w urządzeniach: zamiast strat rośnie opóźnienie (setki ms). Leczy się aktywnym zarządzaniem kolejką (AQM: fq_codel, CAKE) i ECN.
-- **slow_start_after_idle** — Linux (\`net.ipv4.tcp_slow_start_after_idle=1\` domyślnie) zmniejsza cwnd po bezczynności dłuższej niż RTO — rozgrzane, ale bezczynne połączenie znowu „rusza od zera”.
+- **slow_start_after_idle** — Linux (\`net.ipv4.tcp_slow_start_after_idle=1\` domyślnie) zmniejsza cwnd po bezczynności dłuższej niż RTO: o połowę za każde RTO ciszy, najniżej do initcwnd. Rozgrzane połączenie musi się potem znowu rozpędzić.
 - **Pacing** — rozkładanie wysyłki w czasie zamiast paczek (BBR, qdisc fq) — mniej strat w płytkich buforach.` },
 
   { type: 'ANALOGY', heading: 'Nowy kierowca na nieznanej autostradzie', body:
@@ -52,7 +52,7 @@ W tej lekcji: cwnd vs rwnd, **slow start**, **congestion avoidance i AIMD**, rea
 `RTT nr | cwnd [seg] | wysłano łącznie [seg] | ≈ KB
 ${[1, 2, 3, 4, 5, 6, 7].map((k) => `${String(k).padStart(6)} | ${String(cwndAfter(k - 1)).padStart(10)} | ${String(ssSegmentsAfter(k)).padStart(21)} | ${Math.round(ssSegmentsAfter(k) * MSS / 1024)}`).join('\n')}
 
-Odpowiedź 20 KB (14 seg.) na nowym połączeniu: 2 RTT przesyłu (10 + 4 seg.) — stąd p50 43 ms przy RTT 20 ms w lekcji 04.
+Odpowiedź 20 KB (14 seg.) na nowym połączeniu: 2 RTT przesyłu (10 + 4 seg.) — stąd z handshake 3 RTT, czyli p50 64 ms przy RTT 20 ms w lekcji 04.
 Odpowiedź 100 KB (≈ 71 seg.): ${rttsToReach(71) + 1} RTT; przy RTT 80 ms to ok. ${(rttsToReach(71) + 1) * 80} ms samego przesyłu + handshake + TLS.
 
 Pomiar w labie (10 MB, RTT 80 ms, 100 Mb/s, CUBIC):
@@ -66,7 +66,7 @@ Pomiar w labie (10 MB, RTT 80 ms, 100 Mb/s, CUBIC):
     code:
 `sysctl net.ipv4.tcp_available_congestion_control   # w labie (WSL 6.6): reno cubic
 sysctl net.ipv4.tcp_congestion_control             # cubic
-sysctl net.ipv4.tcp_slow_start_after_idle          # 1 = reset cwnd po bezczynności
+sysctl net.ipv4.tcp_slow_start_after_idle          # 1 = zmniejsz cwnd po bezczynności
 sysctl net.ipv4.tcp_ecn                            # 2 = ECN, gdy druga strona poprosi
 
 # BBR (jeśli jądro ma moduł): zwykle razem z kolejką fq (pacing)
@@ -151,7 +151,7 @@ Semaphore parallel = new Semaphore(4);                           // nie zalewaj 
 List<CompletableFuture<Path>> all = reportKeys.stream().map(key -> {
     parallel.acquireUninterruptibly();
     HttpRequest req = HttpRequest.newBuilder(URI.create(storageUrl + key))
-            .header("Accept-Encoding", "gzip")                   // mniej bajtów = mniej RTT slow startu
+            .header("Accept-Encoding", "gzip")                   // mniej bajtów = mniej RTT; HttpClient sam nie rozpakuje: czytaj plik przez GZIPInputStream
             .timeout(Duration.ofMinutes(2)).build();
     return client.sendAsync(req, BodyHandlers.ofFile(tmp(key)))
             .thenApply(HttpResponse::body)
