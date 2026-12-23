@@ -327,4 +327,59 @@ module.exports = {
       rows: [{ name: 'nowy klient co plik', desc: 'za każdym razem otwarcie i rozpędzanie', tag: 'najwolniej', tone: 'no' }, { name: 'HTTP/2', desc: 'jedno rozpędzone połączenie, strata wstrzymuje wszystko', tag: 'szybko', tone: 'host' }, { name: 'HTTP/3 (QUIC)', desc: 'strata wstrzymuje tylko jeden strumień', tag: 'szybko', tone: 'ok' }],
       note: 'Nadal wolno? Sprawdź kolejno okno odbiorcy, straty i cwnd.' }] },
   ],
+  '07': [
+    { plik: 'timewait', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 44, 45, 67, 68, 69, 70, 71, 78, 79], svg: ['przeplyw', {
+      title: 'Ile gniazd czeka w TIME_WAIT?',
+      alt: 'Liczba zamknięć na sekundę razy 60 sekund czekania.',
+      steps: [{ code: '500 na sekundę', lines: ['tyle połączeń', 'zamykasz'], tone: 'net' }, { code: '× 60 s', lines: ['tyle trwa', 'TIME_WAIT'], tone: 'host' }, { code: '30 000', lines: ['gniazd czeka', 'naraz'], tone: 'no' }, { code: '28 232 porty', lines: ['klient ma mniej,', 'więc zabraknie'], tone: 'no' }],
+      note: 'Serwerowi to zwykle nie szkodzi. Klient potrzebuje puli połączeń.' }] },
+    { plik: 'wyciek', pytania: [9, 10, 11, 12, 13, 14, 46, 49, 77, 85, 97], svg: ['skala', {
+      title: 'Wyciek: 10 gniazd na minutę, limit 1024',
+      alt: 'CLOSE_WAIT nie znika, więc liczba gniazd rośnie aż do limitu.',
+      parts: [{ label: '300', sub: 'po 30 min', tone: 'ok' }, { label: '600', sub: 'po godzinie', tone: 'net' }, { label: '900', sub: 'po 1,5 h', tone: 'host' }, { label: '1024', sub: 'po 102 min', tone: 'no' }],
+      marks: [{ part: 1, at: 0.5, label: 'tu widać trend', tone: 'ok' }, { part: 3, at: 1, label: 'Too many open files', tone: 'no' }],
+      note: 'Czas do awarii = limit / liczba gubionych gniazd na minutę.' }] },
+    { plik: 'stany', pytania: [15, 16, 17, 18, 19, 25, 41, 89, 91, 92, 100], svg: ['osCzasu', {
+      title: 'Kto w jakim jest stanie?',
+      alt: 'TIME_WAIT ma ten, kto zamyka pierwszy, a CLOSE_WAIT ten, kto dostał FIN.',
+      actors: ['pierwszy', 'drugi'],
+      steps: [{ who: 0, text: 'FIN_WAIT_1', tone: 'net' }, { who: 1, text: 'CLOSE_WAIT', tone: 'no' }, { who: 0, text: 'FIN_WAIT_2', tone: 'net' }, { who: 1, text: 'LAST_ACK', tone: 'host' }, { who: 0, text: 'TIME_WAIT', tone: 'vio' }],
+      note: 'Z CLOSE_WAIT wychodzi się tylko przez close() w programie.' }] },
+    { plik: 'lab', pytania: [22, 23, 24, 35, 36, 37, 38, 39, 40, 27, 72], svg: ['warstwy', {
+      title: '200 żądań na trzy sposoby',
+      alt: 'Miejsce i rodzaj stanu mówią, kto nie zamknął połączenia.',
+      rows: [{ name: 'leak: klient', desc: 'brak close()', tag: '200 CLOSE-WAIT', tone: 'no' }, { name: 'leak: serwer', desc: 'czeka na FIN klienta', tag: '200 FIN-WAIT-2', tone: 'host' }, { name: 'fixed: klient', desc: 'zamknął poprawnie', tag: '0', tone: 'ok' }, { name: 'fixed: serwer', desc: 'zamykał pierwszy, zniknie po 60 s', tag: '200 TIME-WAIT', tone: 'vio' }, { name: 'linger: obie strony', desc: 'klient wysłał RST', tag: '0', tone: 'net' }],
+      note: 'Zero przy linger nie jest zaletą: niewysłane dane przepadają.' }] },
+    { plik: 'polowa', pytania: [33, 34, 42, 43, 51, 81, 82], svg: ['osCzasu', {
+      title: 'Skończyłem wysyłać, ale czytam dalej',
+      alt: 'FIN zamyka tylko jeden kierunek.',
+      actors: ['klient', 'serwer'],
+      steps: [{ who: 0, text: 'żądanie', tone: 'net' }, { who: 0, text: 'FIN', tone: 'host' }, { who: 1, text: 'liczy wynik', tone: 'brak' }, { who: 1, text: 'odpowiedź', tone: 'ok' }, { who: 1, text: 'FIN', tone: 'host' }],
+      note: 'W tym czasie serwer jest w CLOSE_WAIT i to jest w porządku.' }] },
+    { plik: 'rst', pytania: [21, 29, 52, 53, 54, 93, 94, 83, 84], svg: ['warstwy', {
+      title: 'Skąd bierze się RST?',
+      alt: 'RST kończy połączenie od razu, bez czekania i bez potwierdzenia.',
+      rows: [{ name: 'nieznane połączenie', desc: 'serwer po restarcie dostał stare dane', tag: 'RST', tone: 'host' }, { name: 'nieprzeczytane dane', desc: 'close() przed końcem odpowiedzi', tag: 'RST', tone: 'no' }, { name: 'SO_LINGER(0)', desc: 'program sam kazał zerwać', tag: 'RST', tone: 'no' }, { name: 'koniec wysyłania', desc: 'zwykłe close()', tag: 'FIN', tone: 'ok' }],
+      note: 'Odczyt po RST: „Connection reset”. Zapis: „Broken pipe”.' }] },
+    { plik: 'szukaj', pytania: [26, 31, 48, 50, 86, 87, 88, 98], svg: ['przeplyw', {
+      title: 'Jak znaleźć wyciek?',
+      alt: 'Od liczby gniazd przez numer procesu do miejsca w kodzie.',
+      steps: [{ code: 'ss -tan', lines: ['dużo', 'CLOSE-WAIT'], tone: 'no' }, { code: 'ss -tanp', lines: ['który proces,', 'jaki adres'], tone: 'net' }, { code: 'GC.heap_dump', lines: ['kto trzyma', 'obiekty Socket'], tone: 'vio' }, { code: 'try (…)', lines: ['zamyka też', 'po wyjątku'], tone: 'ok' }],
+      note: 'Restart usuwa gniazda, ale nie błąd.' }] },
+    { plik: 'zamykaj', pytania: [55, 56, 57, 58, 59, 60], svg: ['warstwy', {
+      title: 'Co zamykać w Javie?',
+      alt: 'Każda biblioteka ma inny obiekt, który trzyma połączenie.',
+      rows: [{ name: 'java.net.http', desc: 'strumień z ofInputStream()', tag: 'body().close()', tone: 'net' }, { name: 'OkHttp', desc: 'Response', tag: 'try (…)', tone: 'net' }, { name: 'Apache HttpClient', desc: 'przeczytaj treść i zamknij odpowiedź', tag: 'try (…)', tone: 'net' }, { name: 'JDBC', desc: 'oddaj połączenie do puli', tag: 'close()', tone: 'host' }, { name: 'pętla read()', desc: 'przerwij przy −1', tag: 'potem close()', tone: 'no' }],
+      note: 'Nie czekaj na GC: połączenie musi wrócić do puli od razu.' }] },
+    { plik: 'cisza', pytania: [28, 61, 62, 63, 90, 32, 66, 75], svg: ['warstwy', {
+      title: 'Kto powinien zamknąć pierwszy?',
+      alt: 'Klient zamyka przed serwerem i load balancerem.',
+      rows: [{ name: 'pula klienta', desc: 'zamyka po 50 s', tag: 'pierwsza', tone: 'ok' }, { name: 'serwer', desc: 'zamyka po 60 s', tag: 'później', tone: 'net' }, { name: 'AWS ALB', desc: 'zamyka po 60 s ciszy', tag: 'domyślnie', tone: 'host' }, { name: 'AWS NLB', desc: 'po 350 s zapomina, potem odsyła RST', tag: 'bez ostrzeżenia', tone: 'no' }],
+      note: 'RST od urządzenia po drodze ma zwykle inny TTL niż pakiety serwera.' }] },
+    { plik: 'koniec', pytania: [64, 65, 95, 99], svg: ['warstwy', {
+      title: 'Jak znika serwer?',
+      alt: 'Zwykłe zatrzymanie kończy żądania, a kill -9 urywa je w połowie.',
+      rows: [{ name: 'graceful shutdown', desc: 'kończy żądania, potem zamyka', tag: 'odpowiedź cała', tone: 'ok' }, { name: 'kill -9', desc: 'żądanie było przeczytane', tag: 'FIN, brak treści', tone: 'no' }, { name: 'kill -9', desc: 'coś zostało nieprzeczytane', tag: 'RST', tone: 'no' }, { name: 'preStop', desc: 'kilka sekund, zanim zniknie z Service', tag: 'Kubernetes', tone: 'net' }],
+      note: 'Od Spring Boot 3.4 graceful shutdown jest włączony domyślnie.' }] },
+  ],
 };
