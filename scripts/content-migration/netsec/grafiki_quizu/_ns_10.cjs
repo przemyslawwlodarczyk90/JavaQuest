@@ -275,4 +275,91 @@ module.exports = {
       rows: [{ name: 'depends_on', desc: 'kolejność startu', tag: 'tak', tone: 'ok' }, { name: 'depends_on', desc: 'wspólna sieć', tag: 'nie', tone: 'no' }, { name: 'networks', desc: 'wspólna sieć', tag: 'tak', tone: 'ok' }],
       note: 'Można na siebie czekać i się nie widzieć.' }] },
   ],
+  '04': [
+    { plik: 'wyscig', pytania: [1, 2, 3, 61, 62, 63, 77, 78, 81], svg: ['warstwy', {
+      title: 'Kto poczeka na bazę?',
+      alt: 'Baza ruszyła 4 s po aplikacji.',
+      rows: [{ name: '1 (domyślnie)', desc: 'jedna próba', tag: 'koniec po 4,7 s', tone: 'no' }, { name: '30000', desc: 'próbuje do 30 s', tag: 'OK po 14 s', tone: 'ok' }, { name: '−1', desc: 'wstaje bez bazy', tag: 'błędy 500', tone: 'host' }, { name: 'service_healthy', desc: 'start po bazie', tag: 'OK po 0,3 s', tone: 'ok' }],
+      note: 'initializationFailTimeout to milisekundy.' }] },
+    { plik: 'wyjatek', pytania: [4, 5, 6, 13, 14, 16, 17, 46, 47, 48, 55, 56, 57, 68, 93], svg: ['warstwy', {
+      title: 'Dokąd doszło połączenie?',
+      alt: 'Od najwcześniejszego błędu.',
+      rows: [{ name: 'UnknownHost', desc: 'nazwa, sieć', tag: 'nie ruszyło', tone: 'no' }, { name: 'Connection refused', desc: 'port, listen_addresses', tag: 'do kontenera', tone: 'host' }, { name: 'no pg_hba.conf entry', desc: 'adres', tag: 'do bazy', tone: 'ok' }, { name: 'password failed', desc: 'hasło', tag: 'do bazy', tone: 'ok' }],
+      note: 'FATAL pisze baza, więc sieć działa.' }] },
+    { plik: 'petla', pytania: [7, 8, 9], svg: ['przeplyw', {
+      title: 'Pętla restartów',
+      alt: 'restart: always',
+      steps: [{ code: 'start', lines: ['złe hasło', 'w konfiguracji'], tone: 'host' }, { code: 'błąd', lines: ['aplikacja', 'kończy się'], tone: 'no' }, { code: 'restart', lines: ['to samo', 'hasło'], tone: 'net' }, { code: 'log', lines: ['czytaj', 'pierwszy błąd'], tone: 'ok' }],
+      note: 'Restart nie poprawi konfiguracji.' }] },
+    { plik: 'sleep', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Czy 10 sekund wystarczy?',
+      alt: 'Start bazy, przykład.',
+      rows: [{ name: 'laptop', desc: 'baza gotowa po 3 s', tag: 'czeka 7 s na nic', tone: 'host' }, { name: 'zajęte CI', desc: 'baza gotowa po 14 s', tag: 'za wcześnie', tone: 'no' }, { name: 'healthcheck', desc: 'baza gotowa', tag: 'rusza od razu', tone: 'ok' }],
+      note: 'Czekaj na znak, a nie na zegar.' }] },
+    { plik: 'hba', pytania: [15, 69, 70, 83, 84], svg: ['warstwy', {
+      title: 'Który wiersz zadziała?',
+      alt: 'Od góry, klient 10.231.2.7 bez TLS.',
+      rows: [{ name: 'hostssl 10.231.2.0/24', desc: 'klient bez TLS', tag: 'nie pasuje', tone: 'host' }, { name: 'host 0.0.0.0/0 reject', desc: 'pasuje każdy', tag: 'odmowa', tone: 'no' }, { name: 'ten sam klient z TLS', desc: 'pasuje pierwszy', tag: 'pyta o hasło', tone: 'ok' }],
+      note: 'Reject na samej górze zablokuje wszystkich.' }] },
+    { plik: 'ssl', pytania: [19, 20, 21, 71, 72, 74, 80, 85, 86], svg: ['warstwy', {
+      title: 'Co sprawdza sslmode?',
+      alt: 'Szyfrowanie, urząd, nazwa.',
+      rows: [{ name: 'disable', desc: 'nic', tag: 'otwarty tekst', tone: 'no' }, { name: 'prefer', desc: 'szyfruje, jeśli się da', tag: 'domyślny', tone: 'no' }, { name: 'require', desc: 'szyfruje', tag: 'nie wie, z kim', tone: 'host' }, { name: 'verify-ca', desc: 'szyfruje, urząd', tag: 'bez nazwy', tone: 'host' }, { name: 'verify-full', desc: 'szyfruje, urząd, nazwa', tag: 'pełny', tone: 'ok' }],
+      note: 'pg_stat_ssl pokaże true już przy require.' }] },
+    { plik: 'ca', pytania: [22, 23, 24, 73, 94], svg: ['warstwy', {
+      title: 'Według czego sprawdzać?',
+      alt: 'sslmode=verify-full',
+      rows: [{ name: 'bez sslrootcert', desc: '~/.postgresql/root.crt', tag: 'brak pliku', tone: 'no' }, { name: 'cacerts Javy', desc: 'nie jest używany', tag: 'nic nie da', tone: 'no' }, { name: 'sslrootcert=…', desc: 'wskazany plik', tag: 'działa', tone: 'ok' }],
+      note: 'Ścieżka musi istnieć w kontenerze.' }] },
+    { plik: 'san', pytania: [25, 26, 27, 87, 88], svg: ['warstwy', {
+      title: 'Czy nazwa się zgadza?',
+      alt: 'Certyfikat: postgres.atlas.internal',
+      rows: [{ name: 'URL: db', desc: 'inna nazwa', tag: 'odrzucony', tone: 'no' }, { name: 'URL: ta sama nazwa', desc: 'alias w sieci', tag: 'działa', tone: 'ok' }, { name: 'nowy certyfikat z db', desc: 'URL: db', tag: 'działa', tone: 'ok' }, { name: 'bez sprawdzania', desc: 'każdy serwer', tag: 'groźne', tone: 'no' }],
+      note: 'openssl: dodaj -starttls postgres.' }] },
+    { plik: 'off', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Kto umie szyfrować?',
+      alt: 'SHOW ssl',
+      rows: [{ name: 'off, verify-full', desc: 'klient żąda', tag: 'nie połączy', tone: 'no' }, { name: 'off, prefer', desc: 'klient odpuszcza', tag: 'otwarty tekst', tone: 'host' }, { name: 'on, verify-full', desc: 'oba umieją', tag: 'działa', tone: 'ok' }],
+      note: 'Oficjalny obraz ma ssl wyłączone.' }] },
+    { plik: 'redis', pytania: [31, 32, 33, 34, 35, 36, 75, 76, 89, 90], svg: ['warstwy', {
+      title: 'Co odpowie Redis?',
+      alt: 'PING z innego kontenera.',
+      rows: [{ name: 'bez hasła', desc: 'PONG', tag: 'każdy wejdzie', tone: 'no' }, { name: 'requirepass, bez hasła', desc: 'NOAUTH', tag: 'stop', tone: 'ok' }, { name: 'requirepass, z hasłem', desc: 'PONG', tag: 'wszystko wolno', tone: 'host' }, { name: 'konto ACL', desc: 'PONG, bez FLUSHALL', tag: 'tyle, ile trzeba', tone: 'ok' }],
+      note: 'NOAUTH znaczy, że sieć działa.' }] },
+    { plik: 'trust', pytania: [18, 37, 38, 39], svg: ['warstwy', {
+      title: 'Dlaczego baza dalej wpuszcza?',
+      alt: 'Zmienne działają tylko raz.',
+      rows: [{ name: 'pierwszy start', desc: 'trust trafia do pg_hba', tag: 'zapisane', tone: 'host' }, { name: 'usunięta zmienna', desc: 'pg_hba bez zmian', tag: 'dalej trust', tone: 'no' }, { name: 'poprawiony pg_hba', desc: 'scram-sha-256', tag: 'pyta o hasło', tone: 'ok' }],
+      note: 'Tak samo jest ze zmianą POSTGRES_PASSWORD.' }] },
+    { plik: 'sondy', pytania: [40, 41, 42, 49, 50, 51, 99, 100], svg: ['warstwy', {
+      title: 'Co zrobi Kubernetes, gdy baza padnie?',
+      alt: 'Baza w której sondzie?',
+      rows: [{ name: 'w liveness', desc: 'restart wszystkich', tag: 'gorzej', tone: 'no' }, { name: 'w readiness', desc: 'brak ruchu, pod żyje', tag: 'poczeka', tone: 'ok' }, { name: 'w żadnej', desc: 'ruch dalej idzie', tag: 'błędy 500', tone: 'host' }],
+      note: 'Restart aplikacji nie naprawi bazy.' }] },
+    { plik: 'noc', pytania: [43, 44, 45, 95], svg: ['warstwy', {
+      title: 'Kto pierwszy zamknie połączenie?',
+      alt: 'Zapora zrywa po 60 min ciszy.',
+      rows: [{ name: 'maxLifetime 120 min', desc: 'zapora pierwsza', tag: 'reset rano', tone: 'no' }, { name: 'maxLifetime 25 min', desc: 'pula pierwsza', tag: 'działa', tone: 'ok' }, { name: 'keepalive co 5 min', desc: 'nie ma ciszy', tag: 'działa', tone: 'ok' }],
+      note: 'Liczby przykładowe.' }] },
+    { plik: 'health', pytania: [52, 53, 54, 79, 91, 92], svg: ['warstwy', {
+      title: 'Za wcześnie uznana za chorą',
+      alt: 'Baza wstaje 3 minuty.',
+      rows: [{ name: '5 s × 6 prób', desc: '30 s cierpliwości', tag: 'unhealthy', tone: 'no' }, { name: 'start_period 240 s', desc: 'próby się nie liczą', tag: 'healthy', tone: 'ok' }],
+      note: 'Po starcie zostaje krótka cierpliwość: 30 s.' }] },
+    { plik: 'dwarazy', pytania: [58, 59, 60, 97, 98], svg: ['przeplyw', {
+      title: 'Dlaczego „ready” jest dwa razy?',
+      alt: 'Obraz postgres, pierwszy start.',
+      steps: [{ code: 'start próbny', lines: ['tworzy', 'konta'], tone: 'host' }, { code: 'ready nr 1', lines: ['jeszcze', 'nie teraz'], tone: 'no' }, { code: 'restart', lines: ['baza', 'znika na chwilę'], tone: 'no' }, { code: 'ready nr 2', lines: ['teraz', 'można'], tone: 'ok' }],
+      note: 'pg_isready -h 127.0.0.1 nie da się nabrać.' }] },
+    { plik: 'czeka', pytania: [64, 65, 66, 67, 82], svg: ['warstwy', {
+      title: 'Kto na co czeka?',
+      alt: 'Nazwy łatwo pomylić.',
+      rows: [{ name: 'depends_on', desc: 'start kontenera', tag: 'Compose', tone: 'host' }, { name: 'service_healthy', desc: 'gotowa baza', tag: 'Compose', tone: 'ok' }, { name: 'connectionTimeout', desc: 'wolne połączenie', tag: 'pula, 30 s', tone: 'ok' }, { name: 'Kubernetes', desc: 'brak depends_on', tag: 'czeka aplikacja', tone: 'host' }],
+      note: 'Aplikacja i tak powinna umieć poczekać.' }] },
+    { plik: 'klucz', pytania: [96], svg: ['warstwy', {
+      title: 'Która nazwa zadziała?',
+      alt: 'Redis w Spring Boot 3 i nowszych.',
+      rows: [{ name: 'spring.redis.…', desc: 'stara nazwa', tag: 'pominięta', tone: 'no' }, { name: 'spring.data.redis.…', desc: 'nowa nazwa', tag: 'działa', tone: 'ok' }],
+      note: 'Zła nazwa nie daje błędu.' }] },
+  ],
 };

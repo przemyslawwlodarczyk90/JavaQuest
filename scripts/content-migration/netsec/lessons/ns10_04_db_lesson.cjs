@@ -36,7 +36,7 @@ const cases=[
 ['NOAUTH w aplikacji','Aplikacja: NOAUTH Authentication required.','Redis z hasłem, aplikacja bez','Konfiguracja spring.data.redis.password','Hasło z sekretów','Laboratorium.'],
 ['trust w produkcji','Kopia compose z laptopa trafiła na serwer z POSTGRES_HOST_AUTH_METHOD=trust.','Baza bez hasła dla wszystkich','Zmienne środowiskowe bazy','scram-sha-256 i sekrety','Środowiska.'],
 ['Pierwsze żądania błędne','Aplikacja z initializationFailTimeout=-1 wstaje, pierwsze żądania 500.','Start bez połączenia','Logi pierwszych żądań','Readiness zależna od bazy lub wartość > 1','Kompromis.'],
-['Zrywane połączenia po nocy','Rano pierwsze zapytania: connection reset.','maxLifetime dłuższy niż timeout pośrednika','09/03','maxLifetime < timeout, keepalive-time','Pula.'],
+['Zrywane połączenia po nocy','Rano pierwsze zapytania: connection reset.','maxLifetime dłuższy niż timeout pośrednika','tcpdump: kto wysyła RST i po ilu minutach ciszy','maxLifetime < timeout, keepalive-time','Pula.'],
 ['Port hosta w URL','jdbc:postgresql://db:15432 → refused.','Port opublikowany zamiast kontenera','compose ports','db:5432','10/02.'],
 ['Readiness = baza','Pody restartują się przy chwilowej awarii bazy.','Health bazy w liveness','Konfiguracja sond','Baza tylko w readiness','10/05.'],
 ['Wolny start bazy z dużym wolumenem','Po przywróceniu kopii baza startuje 3 minuty, healthcheck się poddaje.','Za mało retries / start_period','docker inspect Health','start_period i retries','Healthcheck.'],
