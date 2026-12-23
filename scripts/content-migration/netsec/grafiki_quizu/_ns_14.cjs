@@ -974,4 +974,111 @@ module.exports = {
       steps: [{ code: '1 s', lines: ['10¹⁰', 'bitów'], tone: 'net' }, { code: 'x 10⁻¹²', lines: ['0,01', 'błędu'], tone: 'net' }, { code: '100 s', lines: ['1', 'błąd'], tone: 'ok' }, { code: 'BER 10⁻⁷', lines: ['1000', 'na sekundę'], tone: 'no' }],
       note: 'Dlatego norma wymaga 10⁻¹² lub lepiej.' }] },
   ],
+  '11': [
+    { plik: 'pula', pytania: [1, 2, 3, 64, 81, 82], svg: ['warstwy', {
+      title: 'Trzy adresy, czterech chętnych',
+      alt: 'Pula 10.1.0.100–102.',
+      rows: [{ name: 'c1, c2, c3', desc: '.100, .101, .102', tag: 'mają', tone: 'ok' }, { name: 'c4', desc: '„no address available”', tag: 'nie ma', tone: 'no' }],
+      note: 'Stare komputery działają, a nowe nie.' }] },
+    { plik: 'dora', pytania: [61, 65], svg: ['przeplyw', {
+      title: 'Cztery słowa DHCP',
+      alt: 'Pierwsza oferta wygrywa.',
+      steps: [{ code: 'Discover', lines: ['„kto da', 'adres?”'], tone: 'net' }, { code: 'Offer', lines: ['„ja dam', '.135”'], tone: 'host' }, { code: 'Request', lines: ['„biorę', '.135”'], tone: 'net' }, { code: 'Ack', lines: ['„zapisane', 'na godzinę”'], tone: 'ok' }],
+      note: 'Klient nie wie, czy serwer jest prawdziwy.' }] },
+    { plik: 'rogue', pytania: [4, 5, 6, 66, 67, 83, 84], svg: ['warstwy', {
+      title: 'Dwie oferty naraz',
+      alt: 'Która dotrze pierwsza?',
+      rows: [{ name: 'od 10.1.0.2', desc: 'brama 10.1.0.1', tag: 'prawdziwa', tone: 'ok' }, { name: 'od 10.1.0.66', desc: 'brama 10.1.0.66', tag: 'intruz', tone: 'no' }],
+      note: 'Snooping wpuszcza oferty tylko z zaufanego portu.' }] },
+    { plik: 'cache', pytania: [7, 8, 9, 85], svg: ['warstwy', {
+      title: 'Kto pamięta stary adres?',
+      alt: 'app.lab po przeprowadzce.',
+      rows: [{ name: 'źródło', desc: '10.2.0.20, TTL 300', tag: 'nowy', tone: 'ok' }, { name: 'resolver', desc: '10.2.0.10, TTL 297', tag: 'stary', tone: 'no' }],
+      note: 'Malejący TTL znaczy: to z pamięci.' }] },
+    { plik: 'ttl', pytania: [68, 86], svg: ['przeplyw', {
+      title: 'Kiedy skrócić TTL?',
+      alt: 'Stary TTL to 1 dzień.',
+      steps: [{ code: '2 dni wcześniej', lines: ['TTL', '60 s'], tone: 'ok' }, { code: 'dzień później', lines: ['stare', 'wygasły'], tone: 'ok' }, { code: 'migracja', lines: ['nowy', 'adres'], tone: 'net' }, { code: 'po minucie', lines: ['wszyscy', 'na nowym'], tone: 'ok' }],
+      note: 'Skrócenie w dniu zmiany jest spóźnione.' }] },
+    { plik: 'split', pytania: [10, 11, 12, 69, 87, 88], svg: ['warstwy', {
+      title: 'Jedna nazwa, dwa adresy',
+      alt: 'portal.firma.lab',
+      rows: [{ name: 'DNS firmowy', desc: '10.2.0.30', tag: 'działa przez VPN', tone: 'ok' }, { name: 'DNS operatora', desc: '203.0.113.30', tag: 'nie działa', tone: 'no' }],
+      note: 'Przez VPN pytaj o firmowe nazwy firmowy DNS.' }] },
+    { plik: 'zegar', pytania: [13, 14, 15, 71, 72, 89], svg: ['warstwy', {
+      title: 'Ten sam certyfikat',
+      alt: 'Ważny 3 grudnia – 3 marca.',
+      rows: [{ name: 'zegar: 1 grudnia', desc: 'jeszcze nieważny', tag: 'curl 60', tone: 'no' }, { name: 'zegar: 3 grudnia', desc: 'ważny', tag: '200', tone: 'ok' }, { name: 'zegar: 2 kwietnia', desc: 'już nieważny', tag: 'curl 60', tone: 'no' }],
+      note: 'Popraw zegar, a nie certyfikat.' }] },
+    { plik: 'siedem', pytania: [16, 17, 18, 70, 90, 99, 100], svg: ['warstwy', {
+      title: 'Zegar myli się o 7 minut',
+      alt: 'Co przestanie działać?',
+      rows: [{ name: 'Kerberos', desc: 'wolno 5 minut', tag: 'odmowa', tone: 'no' }, { name: 'JWT', desc: 'wolno 1 minutę', tag: 'odmowa', tone: 'no' }, { name: 'świeży certyfikat', desc: 'sprzed 5 minut', tag: 'bywa odmowa', tone: 'host' }, { name: 'DHCP, ARP, STP', desc: 'nie patrzą na datę', tag: 'działa', tone: 'ok' }],
+      note: 'Hasło jest dobre, tylko godzina zła.' }] },
+    { plik: 'native', pytania: [19, 20, 21, 73, 74, 91], svg: ['przeplyw', {
+      title: 'Ramka zmienia VLAN w kablu',
+      alt: 'Native: 99 i 1.',
+      steps: [{ code: 'VLAN 99', lines: ['przełącznik', 'A'], tone: 'net' }, { code: 'trunk', lines: ['bez', 'znacznika'], tone: 'no' }, { code: 'przełącznik B', lines: ['„to pewnie', 'VLAN 1”'], tone: 'no' }, { code: 'VLAN 1', lines: ['obcy host', 'odpowiada'], tone: 'no' }],
+      note: 'Ustaw po obu stronach ten sam, pusty numer.' }] },
+    { plik: 'double', pytania: [92], svg: ['przeplyw', {
+      title: 'Dwa znaczniki',
+      alt: 'Native to VLAN 1.',
+      steps: [{ code: 'atakujący', lines: ['znaczniki', '1 i 20'], tone: 'no' }, { code: 'przełącznik A', lines: ['zdejmuje', '1'], tone: 'host' }, { code: 'przełącznik B', lines: ['widzi', '20'], tone: 'no' }, { code: 'VLAN 20', lines: ['ramka', 'doszła'], tone: 'no' }],
+      note: 'Nie zadziała, gdy nikt nie siedzi w native.' }] },
+    { plik: 'petla', pytania: [22, 23, 24, 75, 76, 93, 94], svg: ['przeplyw', {
+      title: 'Jeden kabel za dużo',
+      alt: 'Ramka nie ma licznika TTL.',
+      steps: [{ code: 'ARP', lines: ['1', 'ramka'], tone: 'net' }, { code: 'kółko', lines: ['krąży i', 'się mnoży'], tone: 'no' }, { code: 'po 2 s', lines: ['90 357', 'ramek'], tone: 'no' }, { code: 'STP', lines: ['zamyka', 'jedną drogę'], tone: 'ok' }],
+      note: 'Najpierw wyciągnij kabel, potem szukaj.' }] },
+    { plik: 'asym', pytania: [25, 26, 27, 78, 79, 95, 96], svg: ['przeplyw', {
+      title: 'Zapora widzi połowę',
+      alt: 'Odpowiedź wraca obok.',
+      steps: [{ code: 'klient', lines: ['SYN przez', 'zaporę'], tone: 'ok' }, { code: 'serwer', lines: ['odpowiada', 'przez r2'], tone: 'no' }, { code: 'klient', lines: ['dalszy', 'pakiet'], tone: 'net' }, { code: 'zapora', lines: ['„nie znam', 'rozmowy”'], tone: 'no' }],
+      note: 'Popraw trasę powrotną serwera.' }] },
+    { plik: 'relay', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'Prośba nie dociera do serwera',
+      alt: 'Nowy VLAN, serwer gdzie indziej.',
+      steps: [{ code: 'klient', lines: ['woła do', 'wszystkich'], tone: 'net' }, { code: 'router', lines: ['nie', 'przenosi'], tone: 'no' }, { code: 'helper', lines: ['przekaże', 'dalej'], tone: 'ok' }, { code: 'serwer', lines: ['da', 'adres'], tone: 'ok' }],
+      note: 'Ustaw ip helper-address na bramie VLAN-u.' }] },
+    { plik: 'trust', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Snooping zatrzymał wszystkich',
+      alt: 'Który port ma „trust”?',
+      rows: [{ name: 'żaden', desc: 'serwer też wygląda na intruza', tag: 'nikt nie dostaje', tone: 'no' }, { name: 'tylko uplink', desc: 'serwer może odpowiadać', tag: 'działa', tone: 'ok' }, { name: 'wszystkie', desc: 'intruz też może', tag: 'bez ochrony', tone: 'no' }],
+      note: 'Ustaw trust, zanim włączysz snooping.' }] },
+    { plik: 'dnswolno', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Pierwsza strona ładuje się 5 s',
+      alt: 'Dwa serwery DNS.',
+      steps: [{ code: 'serwer 1', lines: ['nie', 'odpowiada'], tone: 'no' }, { code: 'komputer', lines: ['czeka', 'kilka sekund'], tone: 'host' }, { code: 'serwer 2', lines: ['odpowiada', 'od razu'], tone: 'ok' }, { code: 'potem', lines: ['z pamięci,', 'szybko'], tone: 'ok' }],
+      note: 'Zapytaj każdy z serwerów osobno.' }] },
+    { plik: 'logi', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Co było pierwsze?',
+      alt: 'Ta sama chwila w trzech logach.',
+      rows: [{ name: 'zapora', desc: '14:02:10', tag: 'dobry zegar', tone: 'ok' }, { name: 'serwer', desc: '13:58:41', tag: 'spóźniony', tone: 'no' }, { name: 'AP', desc: '15:02:10', tag: 'inna strefa', tone: 'host' }],
+      note: 'Jeden czas i zapisana strefa.' }] },
+    { plik: 'stp', pytania: [40, 41, 42, 43, 44, 45, 77], svg: ['warstwy', {
+      title: 'Przełącznik na biurku',
+      alt: 'Dwie ochrony na brzegu.',
+      rows: [{ name: 'BPDU guard', desc: 'port dla komputera słyszy BPDU', tag: 'zamyka port', tone: 'ok' }, { name: 'root guard', desc: 'ktoś chce być rootem', tag: 'nie pozwala', tone: 'ok' }, { name: 'bez ochrony', desc: 'może przejąć ruch', tag: 'ryzyko', tone: 'no' }],
+      note: 'Rdzeniowi ustaw najniższy priorytet.' }] },
+    { plik: 'ptr', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Dwa kierunki, dwa rekordy',
+      alt: 'Zmieniono tylko jeden.',
+      rows: [{ name: 'nazwa na adres', desc: 'rekord A', tag: 'nowy', tone: 'ok' }, { name: 'adres na nazwę', desc: 'rekord PTR', tag: 'stary', tone: 'no' }],
+      note: 'dig -x sprawdza ten drugi.' }] },
+    { plik: 'jvm', pytania: [49, 50, 51, 80], svg: ['warstwy', {
+      title: 'Java nadal na starym serwerze',
+      alt: 'Gdzie jest zapamiętany?',
+      rows: [{ name: 'pamięć nazw', desc: 'networkaddress.cache.ttl', tag: '30 s', tone: 'ok' }, { name: 'otwarte połączenia', desc: 'maxLifetime puli', tag: '30 min', tone: 'host' }],
+      note: 'Krótki TTL nie zamknie otwartego połączenia.' }] },
+    { plik: 'opcje', pytania: [62, 63], svg: ['warstwy', {
+      title: 'Numery opcji DHCP',
+      alt: 'Te trafiają się najczęściej.',
+      rows: [{ name: '3', desc: 'brama', tag: '10.1.0.1', tone: 'net' }, { name: '6', desc: 'serwery DNS', tag: '10.1.0.2', tone: 'net' }, { name: '42', desc: 'serwery czasu', tag: 'NTP', tone: 'net' }, { name: '51', desc: 'czas dzierżawy', tag: '3600 s', tone: 'net' }],
+      note: 'Bez 3 działa tylko sieć lokalna, bez 6 nie ma nazw.' }] },
+    { plik: 'goscie', pytania: [97, 98], svg: ['warstwy', {
+      title: '180 gości dziennie',
+      alt: 'Ile adresów jest zajętych?',
+      rows: [{ name: 'dzierżawa 8 dni', desc: '5 dni roboczych po 180', tag: '900', tone: 'no' }, { name: 'dzierżawa 4 h', desc: 'najwyżej wszyscy z jednego dnia', tag: '180', tone: 'ok' }],
+      note: 'Druga liczba mieści się w /24.' }] },
+  ],
 };
