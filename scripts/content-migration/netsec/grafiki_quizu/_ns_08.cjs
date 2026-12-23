@@ -193,4 +193,101 @@ module.exports = {
       steps: [{ code: 'połączenie', lines: ['port 22,', 'ustalenie szyfru'], tone: 'net' }, { code: 'serwer', lines: ['pokazuje', 'klucz hosta'], tone: 'net' }, { code: 'Ty', lines: ['hasło, klucz', 'lub certyfikat'], tone: 'ok' }, { code: 'kanały', lines: ['powłoka, SFTP,', 'tunel'], tone: 'ok' }],
       note: 'Logujesz się już w szyfrze.' }] },
   ],
+  '03': [
+    { plik: 'hasla', pytania: [1, 2, 3, 52, 53, 54, 79, 89, 99], svg: ['warstwy', {
+      title: 'Co widać w podsłuchu?',
+      alt: 'Ten sam plik z numerami rachunków.',
+      rows: [{ name: 'FTP', desc: 'hasło, nazwa i treść', tag: 'wszystko', tone: 'no' }, { name: 'FTPS, PROT C', desc: 'treść pliku', tag: 'pół ochrony', tone: 'no' }, { name: 'FTPS, PROT P', desc: 'baner i AUTH TLS', tag: 'nic ważnego', tone: 'ok' }, { name: 'SFTP', desc: 'tylko baner SSH', tag: 'nic ważnego', tone: 'ok' }],
+      note: 'Dłuższe hasło w FTP nic nie zmienia.' }] },
+    { plik: 'tryby', pytania: [28, 29, 30, 61, 62, 63, 82, 84], svg: ['warstwy', {
+      title: 'Kto zaczyna drugie połączenie?',
+      alt: 'Polecenia zawsze idą na port 21.',
+      rows: [{ name: 'aktywny, PORT', desc: 'serwer dzwoni do klienta', tag: 'NAT blokuje', tone: 'no' }, { name: 'pasywny, PASV', desc: 'klient dzwoni do serwera', tag: 'zwykle działa', tone: 'ok' }, { name: 'SFTP', desc: 'drugiego nie ma', tag: 'działa', tone: 'ok' }],
+      note: 'Aktywny lub bierny jest tu serwer.' }] },
+    { plik: 'wisi', pytania: [4, 5, 6, 80, 85, 86], svg: ['przeplyw', {
+      title: 'Loguje się, ale lista wisi',
+      alt: 'Serwer jest za NAT.',
+      steps: [{ code: 'port 21', lines: ['logowanie', 'działa'], tone: 'ok' }, { code: 'serwer: 227', lines: ['„przyjdź na', '10.20.30.40”'], tone: 'no' }, { code: 'klient', lines: ['nie zna drogi,', 'czeka'], tone: 'no' }, { code: 'naprawa', lines: ['adres publiczny', 'i otwarte porty'], tone: 'ok' }],
+      note: 'Nowsze klienty same pomijają zły adres.' }] },
+    { plik: 'port227', pytania: [64, 81, 83], svg: ['przeplyw', {
+      title: 'Jak przeczytać 227 (127,0,0,1,201,112)?',
+      alt: 'Cztery liczby adresu, dwie portu.',
+      steps: [{ code: '127,0,0,1', lines: ['adres', '127.0.0.1'], tone: 'net' }, { code: '201', lines: ['201 × 256', '= 51456'], tone: 'net' }, { code: '112', lines: ['dodaj', '112'], tone: 'net' }, { code: 'port', lines: ['51456 + 112', '= 51568'], tone: 'ok' }],
+      note: 'Tak samo liczy się port w PORT.' }] },
+    { plik: 'ftpsfw', pytania: [7, 8, 9], svg: ['przeplyw', {
+      title: 'Dlaczego FTPS nie przechodzi przez zaporę?',
+      alt: 'Zapora straciła podpowiedź.',
+      steps: [{ code: 'FTP', lines: ['zapora czyta', '227 i otwiera'], tone: 'ok' }, { code: 'FTPS', lines: ['227 jest', 'w szyfrze'], tone: 'host' }, { code: 'zapora', lines: ['nie wie, co', 'otworzyć'], tone: 'no' }, { code: 'naprawa', lines: ['stały zakres', 'portów'], tone: 'ok' }],
+      note: 'Certyfikat i hasło są tu dobre.' }] },
+    { plik: 'prot', pytania: [10, 11, 12, 67, 87, 88], svg: ['przeplyw', {
+      title: 'FTPS krok po kroku',
+      alt: 'Dwa kanały, dwie zgody na szyfr.',
+      steps: [{ code: 'AUTH TLS', lines: ['jeszcze', 'jawne'], tone: 'host' }, { code: 'USER, PASS', lines: ['już', 'w szyfrze'], tone: 'ok' }, { code: 'PROT P', lines: ['pliki', 'w szyfrze'], tone: 'ok' }, { code: 'PROT C', lines: ['pliki', 'jawne'], tone: 'no' }],
+      note: 'Serwer powinien wymagać PROT P.' }] },
+    { plik: 'nazwy', pytania: [13, 14, 15, 46, 47, 48, 65, 66, 68, 69], svg: ['warstwy', {
+      title: 'Trzy różne „bezpieczne FTP”',
+      alt: 'Rozstrzyga numer portu.',
+      rows: [{ name: 'SFTP', desc: 'część SSH', tag: '22', tone: 'ok' }, { name: 'FTPS explicit', desc: 'prosi o TLS poleceniem', tag: '21', tone: 'net' }, { name: 'FTPS implicit', desc: 'TLS od pierwszego bajtu', tag: '990', tone: 'host' }],
+      note: 'Klient SFTP nie połączy się z FTPS.' }] },
+    { plik: 'czesc', pytania: [19, 20, 21, 96], svg: ['przeplyw', {
+      title: 'Plik zjedzony w połowie',
+      alt: 'Nazwa pojawia się przed końcem zapisu.',
+      steps: [{ code: '8:00', lines: ['partner', 'zaczyna zapis'], tone: 'net' }, { code: '8:01', lines: ['import bierze', 'połowę'], tone: 'no' }, { code: '.part', lines: ['import go', 'pomija'], tone: 'ok' }, { code: 'rename', lines: ['pełny plik,', 'jedna chwila'], tone: 'ok' }],
+      note: 'Obcięty CSV nie daje żadnego błędu.' }] },
+    { plik: 'tftp', pytania: [22, 23, 24, 58, 59, 60, 71, 73], svg: ['warstwy', {
+      title: 'Kto może pobrać plik przez TFTP?',
+      alt: 'UDP 69, bez hasła i szyfru.',
+      rows: [{ name: 'sieć zarządzania', desc: 'tylko urządzenia', tag: 'dobrze', tone: 'ok' }, { name: 'sieć biurowa', desc: 'każdy, kto zna nazwę pliku', tag: 'źle', tone: 'no' }, { name: 'Internet', desc: 'każdy, i może podmienić', tag: 'bardzo źle', tone: 'no' }],
+      note: 'Firmware dodatkowo podpisuj.' }] },
+    { plik: 'bloki', pytania: [72, 76, 77, 91, 92], svg: ['warstwy', {
+      title: 'Kiedy kończy się transfer TFTP?',
+      alt: 'Gdy przyjdzie blok krótszy niż 512 B.',
+      rows: [{ name: '1300 B', desc: '512 + 512 + 276', tag: '3 bloki', tone: 'ok' }, { name: '1024 B', desc: '512 + 512 + 0', tag: '3 bloki', tone: 'ok' }, { name: 'pakiety', desc: 'pytanie 1 + dane 3 + ACK 3', tag: '7', tone: 'net' }],
+      note: 'Przy równym podziale ostatni blok jest pusty.' }] },
+    { plik: 'konta', pytania: [25, 26, 27, 49, 50, 51, 97, 98], svg: ['warstwy', {
+      title: 'Co widzi partner po zalogowaniu?',
+      alt: 'Serwer SFTP dla kilku firm.',
+      rows: [{ name: 'wspólne konto', desc: 'pliki innych partnerów', tag: 'źle', tone: 'no' }, { name: 'konto bez chroot', desc: 'cały dysk serwera', tag: 'źle', tone: 'no' }, { name: 'chroot i internal-sftp', desc: 'swój katalog, bez powłoki', tag: 'dobrze', tone: 'ok' }],
+      note: 'Katalog główny chroot należy do roota.' }] },
+    { plik: 'klucz', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'allowUnknownKeys w Spring Integration',
+      alt: 'Co, gdy odpowie obcy serwer?',
+      rows: [{ name: 'true', desc: 'przyjmie go bez pytania', tag: 'pliki u obcego', tone: 'no' }, { name: 'false i known_hosts', desc: 'klucz się nie zgadza', tag: 'odmowa', tone: 'ok' }],
+      note: 'Klucz partnera weź inną drogą.' }] },
+    { plik: 'delta', pytania: [31, 32, 33, 74, 78, 93, 94, 100], svg: ['warstwy', {
+      title: '1 MiB, zmieniły się dwa bloki',
+      alt: '256 bloków po 4096 B.',
+      rows: [{ name: 'scp', desc: '256 bloków', tag: '1048576 B', tone: 'no' }, { name: 'rsync', desc: '2 bloki', tag: '8192 B', tone: 'ok' }],
+      note: 'Oszczędność 99,22%.' }] },
+    { plik: 'scp', pytania: [34, 35, 36, 70], svg: ['warstwy', {
+      title: 'Kto decyduje, co zapisać na Twoim dysku?',
+      alt: 'To samo polecenie scp.',
+      rows: [{ name: 'OpenSSH do 8.9', desc: 'serwer przysyła nazwy', tag: 'ryzyko', tone: 'no' }, { name: 'OpenSSH 9.0+', desc: 'klient, w środku SFTP', tag: 'dobrze', tone: 'ok' }, { name: 'scp -O', desc: 'wraca do starego sposobu', tag: 'ryzyko', tone: 'no' }],
+      note: 'Liczy się wersja po Twojej stronie.' }] },
+    { plik: 'zycie', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Życie pliku z PESEL',
+      alt: 'Każdy krok ma koniec.',
+      steps: [{ code: 'przyjęcie', lines: ['SFTP', 'w szyfrze'], tone: 'ok' }, { code: 'na dysku', lines: ['zaszyfrowany', 'plik'], tone: 'ok' }, { code: 'import', lines: ['dane', 'w bazie'], tone: 'net' }, { code: 'potem', lines: ['usuń', 'i zapisz to'], tone: 'ok' }],
+      note: 'Plik, którego nie ma, nie wycieknie.' }] },
+    { plik: 'pgp', pytania: [40, 41, 42, 55, 56, 57, 95], svg: ['warstwy', {
+      title: 'Co wykryje podmianę pliku?',
+      alt: 'Ktoś zmienił jedną cyfrę.',
+      rows: [{ name: 'rozmiar', desc: 'ten sam', tag: 'nie', tone: 'no' }, { name: 'suma obok pliku', desc: 'można podmienić razem', tag: 'przypadek', tone: 'host' }, { name: 'podpis PGP', desc: 'trzeba klucza banku', tag: 'tak', tone: 'ok' }],
+      note: 'Klucz PGP też ma datę końca.' }] },
+    { plik: 'brak', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Plik, który nie przyszedł',
+      alt: 'Brak błędu to nie spokój.',
+      steps: [{ code: '6:00', lines: ['bank zwykle', 'wysyła'], tone: 'net' }, { code: '7:00', lines: ['koniec', 'okna'], tone: 'host' }, { code: '7:15', lines: ['pliku nie ma:', 'alarm'], tone: 'ok' }, { code: 'bez alertu', lines: ['nikt nie wie', 'przez 3 dni'], tone: 'no' }],
+      note: 'Uwzględnij święta.' }] },
+    { plik: 'narzut', pytania: [90], svg: ['warstwy', {
+      title: 'Ile kosztuje SFTP?',
+      alt: 'Plik z laboratorium ma 2200 B.',
+      rows: [{ name: 'ruch razem', desc: 'zmierzony', tag: '10874 B', tone: 'net' }, { name: 'sam plik', desc: 'to, co chcesz wysłać', tag: '2200 B', tone: 'ok' }, { name: 'reszta', desc: 'klucze i logowanie, raz', tag: 'ok. 8,7 KB', tone: 'host' }],
+      note: 'Przy dużym pliku tego nie zauważysz.' }] },
+    { plik: 'spring', pytania: [75], svg: ['warstwy', {
+      title: 'Biblioteka pod Spring Integration SFTP',
+      alt: 'Wersja 6 zmieniła wnętrze.',
+      rows: [{ name: '5.x', desc: 'JSch, oryginał porzucony', tag: 'stara', tone: 'host' }, { name: '6.x', desc: 'Apache MINA SSHD', tag: 'rozwijana', tone: 'ok' }],
+      note: 'Przy przejściu zmienia się część kodu.' }] },
+  ],
 };
