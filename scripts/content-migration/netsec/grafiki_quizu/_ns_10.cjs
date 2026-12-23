@@ -556,4 +556,96 @@ module.exports = {
       rows: [{ name: 'TCP', desc: '1 podróż', tag: '40 ms', tone: 'host' }, { name: 'TLS', desc: '1 podróż', tag: '40 ms', tone: 'host' }, { name: 'żądanie', desc: '1 podróż', tag: '40 ms', tone: 'ok' }, { name: 'kontroler', desc: 'praca', tag: 'kilka ms', tone: 'ok' }],
       note: 'Następne żądanie płaci już tylko 40 ms.' }] },
   ],
+  '07': [
+    { plik: 'macierz', pytania: [1, 2, 3, 61, 76, 77, 78, 86], svg: ['warstwy', {
+      title: 'Kto do kogo dojdzie?',
+      alt: 'Wyniki z laboratorium po otwarciu dróg.',
+      rows: [{ name: 'frontend → api', desc: 'wpisane na listę', tag: 'tak', tone: 'ok' }, { name: 'api → db', desc: 'wpisane na listę', tag: 'tak', tone: 'ok' }, { name: 'prom → api', desc: 'namespace monitoring', tag: 'tak', tone: 'ok' }, { name: 'frontend → db', desc: 'brak zgody', tag: 'nie', tone: 'no' }, { name: 'intruz → api', desc: 'brak zgody', tag: 'nie', tone: 'no' }],
+      note: 'Bez polityk wszystkie pięć: tak.' }] },
+    { plik: 'dns', pytania: [4, 5, 6, 75, 81, 82], svg: ['przeplyw', {
+      title: 'Dlaczego UnknownHost?',
+      alt: 'Default deny bez wyjątku.',
+      steps: [{ code: 'aplikacja', lines: ['pyta o', 'nazwę api'], tone: 'net' }, { code: 'polityka', lines: ['wyjście', 'zabronione'], tone: 'no' }, { code: 'CoreDNS', lines: ['działa, ale', 'nic nie słyszy'], tone: 'host' }, { code: 'po 5 s', lines: ['brak', 'odpowiedzi'], tone: 'no' }],
+      note: 'Intruz z innego namespace nazwę poznał.' }] },
+    { plik: 'goscie', pytania: [7, 8, 9, 10, 11, 12, 28, 29, 30, 43, 44, 45], svg: ['warstwy', {
+      title: 'O kim łatwo zapomnieć?',
+      alt: 'Goście spoza namespace.',
+      rows: [{ name: 'kontroler Ingress', desc: 'port aplikacji', tag: '502', tone: 'no' }, { name: 'Prometheus', desc: 'port metryk', tag: 'brak metryk', tone: 'no' }, { name: 'API serwer', desc: 'webhook', tag: 'wdrożenia stoją', tone: 'no' }, { name: 'health check LB', desc: 'port węzła', tag: 'węzeł chory', tone: 'no' }],
+      note: 'Dopisz ich, zanim włączysz default deny.' }] },
+    { plik: 'cni', pytania: [13, 14, 15, 70, 71], svg: ['warstwy', {
+      title: 'Kto pilnuje polityki?',
+      alt: 'Ten sam plik, różne CNI.',
+      rows: [{ name: 'sam flannel', desc: 'nikt', tag: 'ruch przechodzi', tone: 'no' }, { name: 'k3s: kube-router', desc: 'program na węźle', tag: 'blokuje', tone: 'ok' }, { name: 'Calico, Cilium', desc: 'program na węźle', tag: 'blokuje', tone: 'ok' }],
+      note: 'Kubernetes przyjmie politykę także bez strażnika.' }] },
+    { plik: 'andor', pytania: [16, 17, 18, 66, 67, 83, 84, 87], svg: ['warstwy', {
+      title: 'Jeden myślnik różnicy',
+      alt: 'Namespace monitoring, etykieta frontend.',
+      rows: [{ name: 'jeden punkt (AND)', desc: 'frontend z monitoring', tag: 'wejdzie', tone: 'ok' }, { name: 'jeden punkt (AND)', desc: 'prom z monitoring', tag: 'nie wejdzie', tone: 'no' }, { name: 'dwa punkty (OR)', desc: 'prom z monitoring', tag: 'wejdzie', tone: 'host' }, { name: 'dwa punkty (OR)', desc: 'frontend z shop', tag: 'wejdzie', tone: 'host' }],
+      note: 'Dwa myślniki wpuszczają więcej osób.' }] },
+    { plik: 'etykieta', pytania: [19, 20, 21, 68], svg: ['warstwy', {
+      title: 'Kto wystawia przepustkę?',
+      alt: 'Etykieta namespace.',
+      rows: [{ name: 'team=payments', desc: 'dopisze ją zespół', tag: 'do podrobienia', tone: 'no' }, { name: 'kubernetes.io/…name', desc: 'wpisuje Kubernetes', tag: 'pewna', tone: 'ok' }],
+      note: 'Pełna nazwa: kubernetes.io/metadata.name.' }] },
+    { plik: 'egress', pytania: [22, 23, 24, 93, 94], svg: ['warstwy', {
+      title: 'Co zrobi przejęty pod?',
+      alt: 'Baza ma tylko politykę Ingress.',
+      rows: [{ name: 'obcy → baza', desc: 'Ingress', tag: 'zamknięte', tone: 'ok' }, { name: 'baza → Internet', desc: 'brak polityki Egress', tag: 'otwarte', tone: 'no' }, { name: 'po default deny egress', desc: 'baza → Internet', tag: 'zamknięte', tone: 'ok' }],
+      note: 'Wejście i wyjście to dwie osobne bramki.' }] },
+    { plik: 'odmowa', pytania: [25, 26, 27, 74, 89, 90], svg: ['warstwy', {
+      title: 'Jak wygląda zakaz?',
+      alt: 'Ta sama polityka.',
+      rows: [{ name: 'kube-router (k3s)', desc: 'odpowiada „nie”', tag: 'refused, 5 ms', tone: 'host' }, { name: 'Calico, Cilium', desc: 'milczy', tag: 'timeout', tone: 'no' }, { name: 'port bez usługi', desc: 'odpowiada „nie”', tag: 'refused', tone: 'host' }],
+      note: 'Refused nie zawsze znaczy: nikt nie słucha.' }] },
+    { plik: 'partner', pytania: [31, 32, 33, 72, 91, 100], svg: ['warstwy', {
+      title: 'Jak wpuścić partnera?',
+      alt: 'Adres spoza klastra.',
+      rows: [{ name: 'podSelector', desc: 'zna tylko pody', tag: 'nie pomoże', tone: 'no' }, { name: 'ipBlock', desc: '203.0.113.0/24, port 443', tag: 'stałe adresy', tone: 'ok' }, { name: 'toFQDNs (Cilium)', desc: 'api.stripe.com', tag: 'zmienne adresy', tone: 'ok' }],
+      note: 'Zwykła polityka nie zna nazw domen.' }] },
+    { plik: 'hostnet', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Kogo widzi polityka?',
+      alt: 'Adres poda i węzła.',
+      rows: [{ name: 'zwykły pod', desc: 'własny adres 10.42.0.12', tag: 'pilnowany', tone: 'ok' }, { name: 'hostNetwork: true', desc: 'adres węzła', tag: 'pominięty', tone: 'no' }],
+      note: 'Dla węzła potrzebna jest osobna ochrona.' }] },
+    { plik: 'nowy', pytania: [37, 38, 39, 62, 63], svg: ['warstwy', {
+      title: 'Co wolno w nowym namespace?',
+      alt: 'Polityka działa tylko u siebie.',
+      rows: [{ name: 'brak polityk', desc: 'wszystko', tag: 'otwarty', tone: 'no' }, { name: 'podSelector: {}', desc: 'bez reguł', tag: 'nic nie wolno', tone: 'ok' }, { name: 'szablon', desc: 'polityka od startu', tag: 'zamknięty', tone: 'ok' }],
+      note: '{} znaczy: każdy pod w tym namespace.' }] },
+    { plik: 'stan', pytania: [40, 41, 42, 65], svg: ['warstwy', {
+      title: 'Czy odpowiedź przejdzie?',
+      alt: 'Zgoda: api → db.',
+      rows: [{ name: 'api pyta db', desc: 'nowe połączenie', tag: 'wolno', tone: 'ok' }, { name: 'db odpowiada api', desc: 'ta sama rozmowa', tag: 'wolno', tone: 'ok' }, { name: 'db dzwoni do api', desc: 'nowe połączenie', tag: 'nie wolno', tone: 'no' }],
+      note: 'Nie dopisuj reguł dla odpowiedzi.' }] },
+    { plik: 'etykiety', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Dlaczego polityka jest martwa?',
+      alt: 'podSelector: app=api',
+      rows: [{ name: 'app=api', desc: 'pasuje', tag: 'chroniony', tone: 'ok' }, { name: 'app.kubernetes.io/name', desc: 'to inna etykieta', tag: 'bez ochrony', tone: 'no' }],
+      note: 'Brak pasujących podów nie daje błędu.' }] },
+    { plik: 'l7', pytania: [49, 50, 51, 73, 99], svg: ['warstwy', {
+      title: 'Co widzi strażnik?',
+      alt: 'DELETE /api/orders na port 8080.',
+      rows: [{ name: 'NetworkPolicy', desc: 'adres i port', tag: 'przepuści', tone: 'no' }, { name: 'CiliumNetworkPolicy', desc: 'także metodę i ścieżkę', tag: 'zatrzyma', tone: 'ok' }, { name: 'AuthorizationPolicy', desc: 'także metodę i ścieżkę', tag: 'zatrzyma', tone: 'ok' }],
+      note: 'Dozwolone miało być tylko GET.' }] },
+    { plik: 'tcp53', pytania: [52, 53, 54, 69, 95, 96], svg: ['przeplyw', {
+      title: 'Dlaczego tylko niektóre nazwy?',
+      alt: 'Otwarty jest tylko UDP 53.',
+      steps: [{ code: 'pytanie', lines: ['UDP', 'przechodzi'], tone: 'ok' }, { code: 'odpowiedź', lines: ['za duża,', 'ucięta (TC)'], tone: 'host' }, { code: 'ponowienie', lines: ['TCP 53', 'zamknięte'], tone: 'no' }, { code: 'aplikacja', lines: ['czeka', 'i błąd'], tone: 'no' }],
+      note: 'Zawsze otwieraj UDP i TCP.' }] },
+    { plik: 'ci', pytania: [55, 56, 57, 97, 98], svg: ['warstwy', {
+      title: 'Kiedy test ma być czerwony?',
+      alt: 'Oczekiwanie i wynik.',
+      rows: [{ name: 'ma działać, działa', desc: 'zgodnie z planem', tag: 'zielony', tone: 'ok' }, { name: 'ma być zakaz, jest', desc: 'zgodnie z planem', tag: 'zielony', tone: 'ok' }, { name: 'ma działać, stoi', desc: 'ktoś to zgłosi', tag: 'czerwony', tone: 'no' }, { name: 'ma być zakaz, działa', desc: 'nikt tego nie zgłosi', tag: 'czerwony', tone: 'no' }],
+      note: 'Test uruchom z poda o tych samych etykietach.' }] },
+    { plik: 'dwie', pytania: [58, 59, 60, 80, 85, 88], svg: ['przeplyw', {
+      title: 'Dwie bramki po drodze',
+      alt: 'frontend → db.',
+      steps: [{ code: 'frontend', lines: ['chce do', 'bazy'], tone: 'net' }, { code: 'egress', lines: ['wolno tylko', 'do api'], tone: 'no' }, { code: 'ingress', lines: ['baza wpuszcza', 'tylko api'], tone: 'no' }, { code: 'db', lines: ['nic nie', 'dostaje'], tone: 'host' }],
+      note: 'Sprawdź polityki źródła i celu.' }] },
+    { plik: 'suma', pytania: [64, 79, 92], svg: ['warstwy', {
+      title: 'Co daje sześć polityk?',
+      alt: 'Zgody się dodają, kolejność bez znaczenia.',
+      rows: [{ name: 'default-deny', desc: 'wybiera wszystkich', tag: 'zamyka', tone: 'no' }, { name: 'allow-dns', desc: 'port 53', tag: 'otwiera', tone: 'ok' }, { name: 'frontend-egress', desc: 'do api', tag: 'otwiera', tone: 'ok' }, { name: 'api-ingress, api-egress', desc: 'od frontend, do db', tag: 'otwiera', tone: 'ok' }, { name: 'db-ingress', desc: 'od api', tag: 'otwiera', tone: 'ok' }],
+      note: 'Wdrażając, zamknij dopiero na końcu.' }] },
+  ],
 };
