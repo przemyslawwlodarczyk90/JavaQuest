@@ -824,4 +824,101 @@ module.exports = {
       rows: [{ name: 's_client -showcerts', desc: 'co wysłał serwer', tag: 'sieć', tone: 'ok' }, { name: 'javax.net.debug', desc: 'co zrobiła z tym Java', tag: 'klient', tone: 'ok' }, { name: 'keytool -list', desc: 'co jest w pliku', tag: 'dysk', tone: 'host' }],
       note: 'W skryptach dodaj -verify_return_error.' }] },
   ],
+  '09': [
+    { plik: 'alerty', pytania: [1, 2, 3, 4, 5, 6, 10, 11, 12, 63, 64, 65, 66], svg: ['warstwy', {
+      title: 'Co było nie tak z certyfikatem klienta?',
+      alt: 'Każdy błąd ma własny alert.',
+      rows: [{ name: 'nic nie wysłał', desc: 'brak keystore albo nie to CA', tag: 'cert. required', tone: 'no' }, { name: 'obce CA', desc: 'serwer nie zna wystawcy', tag: 'unknown_ca', tone: 'no' }, { name: 'minęła data', desc: 'rotacja nie zadziałała', tag: 'cert. expired', tone: 'no' }, { name: 'tylko serverAuth', desc: 'zły cel', tag: 'unsupported_cert', tone: 'no' }],
+      note: 'Wyniki z laboratorium, TLS 1.3.' }] },
+    { plik: 'dwaprogi', pytania: [13, 14, 15, 73, 76, 77, 78, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92], svg: ['warstwy', {
+      title: 'Dwa progi: kto to i co mu wolno',
+      alt: 'Sześciu klientów z laboratorium.',
+      rows: [{ name: '4 złe certyfikaty', desc: 'nie przeszły TLS', tag: 'alert', tone: 'no' }, { name: 'billing', desc: 'przeszedł TLS, nie ma roli', tag: '403', tone: 'host' }, { name: 'reports', desc: 'przeszedł TLS, może czytać', tag: 'dostęp', tone: 'ok' }],
+      note: 'Aplikacja widzi tylko tych, którzy przeszli TLS.' }] },
+    { plik: 'rotacja', pytania: [7, 8, 9, 93, 94], svg: ['przeplyw', {
+      title: 'Certyfikat na 24 godziny',
+      alt: 'Zapas to 8 godzin.',
+      steps: [{ code: '0 h', lines: ['nowy', 'certyfikat'], tone: 'ok' }, { code: '16 h', lines: ['próba', 'odnowienia'], tone: 'net' }, { code: '16–24 h', lines: ['czas na', 'naprawę'], tone: 'host' }, { code: '24 h', lines: ['koniec:', 'odmowa'], tone: 'no' }],
+      note: '30 usług × 1,5 = 45 odnowień dziennie.' }] },
+    { plik: 'ktowejdzie', pytania: [16, 17, 18, 70, 95], svg: ['warstwy', {
+      title: 'Kogo wpuści truststore serwera?',
+      alt: 'Każde CA z listy może wpuścić, kogo chce.',
+      rows: [{ name: 'cacerts', desc: 'ponad 100 publicznych CA', tag: 'obcy wejdą', tone: 'no' }, { name: 'tylko CA usług', desc: 'jedno, Twoje', tag: 'tylko swoi', tone: 'ok' }],
+      note: 'Test z dobrym klientem tego nie wykryje.' }] },
+    { plik: 'tozsamosc', pytania: [19, 20, 21, 68, 69, 71, 75, 96], svg: ['warstwy', {
+      title: 'Skąd wziąć nazwę usługi?',
+      alt: 'Spring Security domyślnie bierze CN.',
+      rows: [{ name: 'CN=reports', desc: 'dowolny napis', tag: 'słabe', tone: 'no' }, { name: 'SAN URI', desc: 'spiffe://atlas.test/ns/app/sa/reports', tag: 'dobre', tone: 'ok' }, { name: 'nagłówek', desc: 'wpisuje sam klient', tag: 'nic nie warte', tone: 'no' }],
+      note: 'SPIFFE ID: domena, przestrzeń, konto.' }] },
+    { plik: 'tryby', pytania: [22, 23, 24, 67], svg: ['warstwy', {
+      title: 'Klient przychodzi bez certyfikatu',
+      alt: 'Zależy od client-auth.',
+      rows: [{ name: 'need', desc: 'serwer kończy w TLS', tag: 'odmowa', tone: 'ok' }, { name: 'want + reguła', desc: 'aplikacja wymaga tożsamości', tag: '401 lub 403', tone: 'ok' }, { name: 'want bez reguły', desc: 'nikt nie pyta', tag: 'otwarte', tone: 'no' }, { name: 'none', desc: 'serwer nawet nie prosi', tag: 'otwarte', tone: 'no' }],
+      note: 'Sprawdź: wywołaj adres bez certyfikatu.' }] },
+    { plik: 'naglowek', pytania: [25, 26, 27, 72, 97, 98], svg: ['przeplyw', {
+      title: 'Kto wpisał nagłówek?',
+      alt: 'Aplikacja tego nie odróżni.',
+      steps: [{ code: 'przez nginx', lines: ['sprawdza i', 'nadpisuje'], tone: 'ok' }, { code: 'aplikacja', lines: ['ufa', 'nagłówkowi'], tone: 'net' }, { code: 'z boku', lines: ['napastnik wpisuje', 'co chce'], tone: 'no' }, { code: 'zamknięte', lines: ['NetworkPolicy', 'lub mTLS'], tone: 'ok' }],
+      note: 'Trzeba i nadpisywać, i zamknąć boczną drogę.' }] },
+    { plik: 'zmianaca', pytania: [28, 29, 30, 79], svg: ['przeplyw', {
+      title: 'Jak zmienić CA usług?',
+      alt: 'Serwery pierwsze, usuwanie ostatnie.',
+      steps: [{ code: '1. serwery', lines: ['stare CA', '+ nowe CA'], tone: 'ok' }, { code: '2. klienci', lines: ['nowe certyfikaty', 'po kolei'], tone: 'net' }, { code: '3. serwery', lines: ['usuń', 'stare CA'], tone: 'ok' }, { code: 'za wcześnie', lines: ['stary klient:', 'unknown_ca'], tone: 'no' }],
+      note: 'Stare certyfikaty są wtedy nadal ważne.' }] },
+    { plik: 'przeladuj', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Kto zauważy nowy plik?',
+      alt: 'Spring Boot z reload-on-update.',
+      rows: [{ name: 'serwer Tomcat, Netty', desc: 'bierze nowy sam', tag: 'działa', tone: 'ok' }, { name: 'klient HTTP', desc: 'pamięta certyfikat ze startu', tag: 'stary', tone: 'no' }, { name: 'klient od nowa', desc: 'kod w addBundleUpdateHandler', tag: 'działa', tone: 'ok' }, { name: 'sidecar', desc: 'robi to poza aplikacją', tag: 'działa', tone: 'ok' }],
+      note: 'Klienta trzeba zbudować jeszcze raz.' }] },
+    { plik: 'slad', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Co zapisać w logu?',
+      alt: 'Szukamy, kto zatwierdził wypłatę.',
+      rows: [{ name: '10.244.3.17', desc: 'adres poda, już nie istnieje', tag: 'nic nie mówi', tone: 'no' }, { name: 'numer certyfikatu', desc: 'zmienia się przy rotacji', tag: 'trudne', tone: 'host' }, { name: 'SPIFFE ID', desc: 'zawsze to samo', tag: 'kto to był', tone: 'ok' }],
+      note: 'Dodaj pole przez MDC.' }] },
+    { plik: 'istio', pytania: [37, 38, 39, 74], svg: ['warstwy', {
+      title: 'Co przyjmie sidecar?',
+      alt: 'PeerAuthentication w Istio.',
+      rows: [{ name: 'PERMISSIVE', desc: 'mTLS i zwykły ruch', tag: 'na przejście', tone: 'host' }, { name: 'STRICT', desc: 'tylko mTLS', tag: 'cel', tone: 'ok' }, { name: 'DISABLE', desc: 'bez mTLS', tag: 'wyłączone', tone: 'no' }, { name: 'UNSET', desc: 'ustawienie z góry', tag: 'sprawdź', tone: 'net' }],
+      note: 'Ustawienie bliższe aplikacji wygrywa.' }] },
+    { plik: 'cicho', pytania: [40, 41, 42, 61, 99, 100], svg: ['przeplyw', {
+      title: 'Dlaczego klient nic nie wysłał?',
+      alt: 'Serwer mówi, jakie CA przyjmie.',
+      steps: [{ code: 'serwer', lines: ['chcę CA:', 'Partner Root'], tone: 'net' }, { code: 'klient', lines: ['mam od:', 'Atlas'], tone: 'host' }, { code: 'klient', lines: ['nie pasuje:', 'pusta lista'], tone: 'no' }, { code: 'serwer', lines: ['certificate_', 'required'], tone: 'no' }],
+      note: 'unknown_ca przyszłoby, gdyby coś wysłał.' }] },
+    { plik: 'klucze', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Jaki klucz jest dość długi?',
+      alt: 'Liczby RSA i EC to różne skale.',
+      rows: [{ name: 'RSA 1024', desc: 'za krótki', tag: 'wymień', tone: 'no' }, { name: 'RSA 2048', desc: 'minimum', tag: 'dobry', tone: 'ok' }, { name: 'EC P-256', desc: 'krótki, szybki, mocny', tag: 'dobry', tone: 'ok' }],
+      note: 'Klucza nie da się wydłużyć, trzeba nowy.' }] },
+    { plik: 'baza', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Cztery ustawienia sterownika PostgreSQL',
+      alt: 'Dwa mówią, kim jesteś. Dwa, komu ufasz.',
+      rows: [{ name: 'sslcert', desc: 'certyfikat aplikacji', tag: 'kim jestem', tone: 'ok' }, { name: 'sslkey', desc: 'klucz aplikacji (PK8)', tag: 'kim jestem', tone: 'ok' }, { name: 'sslrootcert', desc: 'CA bazy', tag: 'komu ufam', tone: 'net' }, { name: 'sslmode=verify-full', desc: 'sprawdź CA i nazwę', tag: 'komu ufam', tone: 'net' }],
+      note: 'Hasło nie zastąpi certyfikatu.' }] },
+    { plik: 'wspolny', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Pięć usług, jeden keystore',
+      alt: 'W logu wszystkie wyglądają tak samo.',
+      rows: [{ name: 'wspólny', desc: 'kto to zrobił?', tag: 'nie wiadomo', tone: 'no' }, { name: 'wspólny', desc: 'odebrać prawo jednej?', tag: 'nie da się', tone: 'no' }, { name: 'osobne', desc: 'kto to zrobił?', tag: 'wiadomo', tone: 'ok' }, { name: 'osobne', desc: 'odebrać prawo jednej?', tag: 'można', tone: 'ok' }],
+      note: 'Porównaj odciski certyfikatów.' }] },
+    { plik: 'kradziez', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Jak długo działa skradziony klucz?',
+      alt: 'Serwer nie sprawdza odwołań.',
+      rows: [{ name: 'certyfikat na 30 dni', desc: 'działa do końca', tag: 'do 30 dni', tone: 'no' }, { name: 'certyfikat na 24 h', desc: 'działa do końca', tag: 'do 24 h', tone: 'host' }, { name: 'blokada w aplikacji', desc: 'odmowa dla tej tożsamości', tag: 'od razu', tone: 'ok' }],
+      note: 'Odetnij też możliwość pobrania nowego.' }] },
+    { plik: 'wdwiestrony', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Czy sprawdzają się obie strony?',
+      alt: 'W klastrze wszyscy mają to samo CA.',
+      rows: [{ name: 'serwer pyta klienta', desc: 'kto to?', tag: 'jest', tone: 'ok' }, { name: 'klient pyta serwer', desc: 'kto podpisał?', tag: 'jest', tone: 'ok' }, { name: 'klient pyta serwer', desc: 'czy to ta usługa?', tag: 'brak', tone: 'no' }],
+      note: 'Podstaw serwer z inną nazwą i sprawdź.' }] },
+    { plik: 'testy', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Jakim klientem testować?',
+      alt: 'Zamek sprawdza się złym kluczem.',
+      rows: [{ name: 'dobry', desc: 'ma przejść', tag: '200', tone: 'net' }, { name: 'bez certyfikatu', desc: 'sprawdza need', tag: 'odmowa w TLS', tone: 'ok' }, { name: 'z obcego CA', desc: 'sprawdza truststore', tag: 'odmowa w TLS', tone: 'ok' }, { name: 'bez roli', desc: 'sprawdza uprawnienia', tag: '403', tone: 'ok' }],
+      note: 'Sam dobry klient przejdzie i przez otwarte drzwi.' }] },
+    { plik: 'przebieg', pytania: [62, 80], svg: ['przeplyw', {
+      title: 'Kiedy klient dowie się o odmowie?',
+      alt: 'W TLS 1.3 dopiero przy czytaniu.',
+      steps: [{ code: 'serwer', lines: ['prosi o', 'certyfikat'], tone: 'net' }, { code: 'klient', lines: ['certyfikat, podpis,', 'Finished'], tone: 'ok' }, { code: 'klient', lines: ['„gotowe”,', 'wysyła żądanie'], tone: 'host' }, { code: 'serwer', lines: ['odmowa', 'przy odczycie'], tone: 'no' }],
+      note: 'Podpis dowodzi, że klient ma klucz.' }] },
+  ],
 };
