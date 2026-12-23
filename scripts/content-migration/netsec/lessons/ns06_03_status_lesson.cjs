@@ -55,8 +55,10 @@ const statuses=[
  [503,'Usługa chwilowo niezdolna do obsługi','Serwer prowadzi prace albo jest czasowo przeciążony.','Ocenić dostępność usługi i ewentualny Retry-After'],
  [504,'Brama nie dostała terminowej odpowiedzi upstreamu','Pośrednik oczekiwał na odpowiedź potrzebnego serwera za bramą.','Porównać limit bramy, czasy upstreamu i stan operacji']
 ];
+// Kody, ktore naprawde sie myla: z nich powstaja bledne odpowiedzi.
+const podobne={200:[206,204,202],201:[200,202,204],202:[201,204,200],204:[200,201,202],206:[200,204,304],301:[307,303,304],303:[307,301,201],304:[204,206,200],307:[308,303,301],308:[307,301,303],400:[415,422,412],401:[403,404,400],403:[401,405,409],404:[405,403,400],405:[403,404,415],409:[412,422,400],412:[409,400,304],415:[400,422,405],422:[400,415,409],429:[503,403,409],500:[502,503,504],502:[504,500,503],503:[500,502,429],504:[502,503,500]};
 statuses.forEach(([code,meaning,scenario,next])=>{
- const others=column=>statuses.filter(row=>row[0]!==code).map(row=>row[column]);
+ const others=column=>podobne[code].map(inny=>statuses.find(row=>row[0]===inny)[column]);
  add(code+' — jakie znaczenie pasuje do kodu?',meaning,others(1),'Interpretacja statusu musi być powiązana z metodą i kontraktem.');
  add('Scenariusz statusu '+code+' — jaki kod najlepiej pasuje?',code,others(0),'W tym zadaniu opis odpowiada statusowi '+code+'.',scenario);
  const family=Math.floor(code/100)+'xx';

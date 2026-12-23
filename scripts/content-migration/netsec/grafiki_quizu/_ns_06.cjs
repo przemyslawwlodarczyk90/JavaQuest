@@ -160,4 +160,56 @@ module.exports = {
       steps: [{ code: '/delete-all', lines: ['zwykły link', 'w wiadomości'], tone: 'net' }, { code: 'robot', lines: ['otwiera go', 'dla podglądu'], tone: 'host' }, { code: 'serwer', lines: ['wykonuje', 'usuwanie'], tone: 'no' }, { code: 'poprawnie', lines: ['DELETE i', 'uprawnienia'], tone: 'ok' }],
       note: 'Log lub metryka przy GET jest dozwolona.' }] },
   ],
+  '03': [
+    { plik: 'klasy', pytania: [3, 7, 11, 15, 19, 23, 27, 31, 35, 39, 43, 47, 51, 55, 59, 63, 67, 71, 75, 79, 83, 87, 91, 95, 100], svg: ['warstwy', {
+      title: 'Co mówi pierwsza cyfra?',
+      alt: 'Pierwsza cyfra wskazuje, kto ma zrobić następny krok.',
+      rows: [{ name: '1xx', desc: 'właściwa odpowiedź jeszcze przyjdzie', tag: 'czekaj', tone: 'brak' }, { name: '2xx', desc: 'sukces, ale 202 to jeszcze nie koniec', tag: 'sprawdź wynik', tone: 'ok' }, { name: '3xx', desc: 'idź pod inny adres lub użyj kopii (304)', tag: 'jeszcze krok', tone: 'net' }, { name: '4xx', desc: 'problem w żądaniu', tag: 'popraw', tone: 'host' }, { name: '5xx', desc: 'zawiódł serwer lub brama', tag: 'szukaj w logach', tone: 'no' }],
+      note: '429 to wyjątek w 4xx: wystarczy poczekać.' }] },
+    { plik: 'sukces', pytania: [1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 16], svg: ['warstwy', {
+      title: 'Który to sukces?',
+      alt: 'Kody 2xx różnią się tym, co już się stało i co dostajesz.',
+      rows: [{ name: '200', desc: 'oto wynik', tag: 'czytaj treść', tone: 'ok' }, { name: '201', desc: 'powstało coś nowego', tag: 'weź Location', tone: 'ok' }, { name: '202', desc: 'przyjęte, jeszcze niezrobione', tag: 'pytaj o stan', tone: 'host' }, { name: '204', desc: 'zrobione, nic do pokazania', tag: 'nie czytaj', tone: 'brak' }],
+      note: 'Raport po 202 może jeszcze nie istnieć.' }] },
+    { plik: 'fragment', pytania: [17, 18, 20, 29, 30, 32], svg: ['warstwy', {
+      title: 'Całość, fragment czy własna kopia?',
+      alt: 'Odpowiedź zależy od tego, o co zapytał klient.',
+      rows: [{ name: 'zwykły GET', desc: 'cały plik', tag: '200', tone: 'ok' }, { name: 'GET z Range', desc: 'tylko wskazane bajty', tag: '206', tone: 'net' }, { name: 'GET z If-None-Match', desc: 'bez zmian, użyj kopii', tag: '304', tone: 'host' }],
+      note: 'Nie doklejaj odpowiedzi 200 do pobranego fragmentu.' }] },
+    { plik: 'przekierowania', pytania: [21, 22, 24, 25, 26, 28, 33, 34, 36, 37, 38, 40], svg: ['warstwy', {
+      title: 'Które przekierowanie?',
+      alt: 'Zadaj dwa pytania: na stałe czy na chwilę i czy POST ma zostać POST.',
+      rows: [{ name: '301', desc: 'na stałe, POST może zmienić się w GET', tag: 'stałe', tone: 'host' }, { name: '308', desc: 'na stałe, metoda zostaje', tag: 'stałe', tone: 'ok' }, { name: '307', desc: 'na chwilę, metoda zostaje', tag: 'chwilowe', tone: 'ok' }, { name: '303', desc: 'pobierz wynik przez GET', tag: 'po POST', tone: 'net' }],
+      note: 'Nowy adres jest zawsze w polu Location.' }] },
+    { plik: 'dostep', pytania: [45, 46, 48, 49, 50, 52, 53, 54, 56, 57, 58, 60], svg: ['warstwy', {
+      title: '401, 403, 404 czy 405?',
+      alt: 'Każdy kod mówi o innej przeszkodzie.',
+      rows: [{ name: '401', desc: 'nie wiem, kim jesteś', tag: 'zaloguj się', tone: 'host' }, { name: '403', desc: 'wiem, ale nie wolno', tag: 'uprawnienia', tone: 'no' }, { name: '404', desc: 'nic tu nie ma albo to ukrywam', tag: 'adres', tone: 'brak' }, { name: '405', desc: 'zła metoda, dobre są w Allow', tag: 'metoda', tone: 'net' }],
+      note: 'Ponowne logowanie pomaga tylko przy 401.' }] },
+    { plik: 'dane', pytania: [41, 42, 44, 69, 70, 72, 73, 74, 76], svg: ['warstwy', {
+      title: 'Co jest nie tak z danymi?',
+      alt: 'Serwer sprawdza kolejno: format, zapis i sens.',
+      rows: [{ name: '415', desc: 'XML zamiast JSON', tag: 'zły format', tone: 'host' }, { name: '400', desc: 'niedomknięty nawias', tag: 'zły zapis', tone: 'no' }, { name: '422', desc: 'wiek: −5', tag: 'zły sens', tone: 'net' }],
+      note: 'Dokumentacja API może używać 400 także dla złego sensu.' }] },
+    { plik: 'stan', pytania: [61, 62, 64, 65, 66, 68], svg: ['warstwy', {
+      title: '409 czy 412?',
+      alt: 'Przy 412 warunek postawił klient, a przy 409 kolizję zgłasza serwer.',
+      rows: [{ name: '409', desc: 'anuluj wysłane zamówienie', tag: 'zły moment', tone: 'host' }, { name: '412', desc: 'If-Match: v1, a jest już v2', tag: 'stara wersja', tone: 'no' }],
+      note: 'W obu wypadkach najpierw pobierz obecny stan.' }] },
+    { plik: 'limit', pytania: [77, 78, 80, 89, 90, 92], svg: ['warstwy', {
+      title: 'Zwolnić czy poczekać na naprawę?',
+      alt: 'Rozstrzyga, czy problem ma jeden klient, czy wszyscy.',
+      rows: [{ name: '429', desc: 'ty pytasz za często', tag: 'zwolnij', tone: 'host' }, { name: '503', desc: 'usługa nie obsłuży nikogo', tag: 'spróbuj później', tone: 'no' }],
+      note: 'Retry-After podaje czas czekania. Miej limit prób.' }] },
+    { plik: 'brama', pytania: [81, 82, 84, 85, 86, 88, 93, 94, 96], svg: ['przeplyw', {
+      title: '500, 502 czy 504?',
+      alt: 'Kod zależy od tego, co brama dostała od aplikacji.',
+      steps: [{ code: 'aplikacja', lines: ['własny błąd:', '500'], tone: 'no' }, { code: 'brama', lines: ['dostała złą', 'odpowiedź: 502'], tone: 'host' }, { code: 'brama', lines: ['nie doczekała się:', '504'], tone: 'host' }, { code: 'uwaga', lines: ['aplikacja mogła', 'dokończyć zapis'], tone: 'net' }],
+      note: 'Przy 502 i 504 zacznij od logu bramy.' }] },
+    { plik: 'bezkodu', pytania: [97, 98, 99], svg: ['przeplyw', {
+      title: 'Kiedy w ogóle jest kod?',
+      alt: 'Kod istnieje dopiero wtedy, gdy ktoś odpowiedział przez HTTP.',
+      steps: [{ code: 'DNS', lines: ['błąd nazwy:', 'brak kodu'], tone: 'no' }, { code: 'TCP i TLS', lines: ['brak połączenia:', 'brak kodu'], tone: 'no' }, { code: 'HTTP', lines: ['odpowiedź 404', 'też ma treść'], tone: 'ok' }, { code: '5xx po POST', lines: ['zapis mógł', 'się udać'], tone: 'host' }],
+      note: 'Wyjątek w programie nie zawsze znaczy brak odpowiedzi.' }] },
+  ],
 };
