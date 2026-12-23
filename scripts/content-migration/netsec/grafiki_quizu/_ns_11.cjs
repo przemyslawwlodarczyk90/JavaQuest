@@ -183,4 +183,86 @@ module.exports = {
       rows: [{ name: 'proxy i aplikacja', desc: 'dwa nagłówki', tag: 'odrzucone', tone: 'no' }, { name: 'tylko aplikacja', desc: 'jeden', tag: 'przyjęte', tone: 'ok' }, { name: 'tylko proxy', desc: 'jeden', tag: 'przyjęte', tone: 'ok' }],
       note: 'curl nie zgłosi błędu, przeglądarka tak.' }] },
   ],
+  '03': [
+    { plik: 'wolna', pytania: [1, 2, 3, 63, 64, 81, 82], svg: ['warstwy', {
+      title: 'Wolna instancja c',
+      alt: '120 żądań, c wolniejsza o 400 ms.',
+      rows: [{ name: 'round robin', desc: 'a 40, b 40, c 40', tag: '3,3 s', tone: 'no' }, { name: 'least_conn', desc: 'a 54, b 54, c 12', tag: '2,1 s', tone: 'ok' }],
+      note: 'least_conn patrzy, ile pracy trwa.' }] },
+    { plik: 'wdrozenie', pytania: [4, 5, 6, 7, 8, 9, 72, 73, 85, 86, 99, 100], svg: ['warstwy', {
+      title: 'Ile błędów przy wdrożeniu?',
+      alt: 'Pomiar pod obciążeniem.',
+      rows: [{ name: 'immediate', desc: 'urwane w połowie', tag: '4 błędy', tone: 'no' }, { name: 'graceful', desc: 'nowe trafiają na zamknięte', tag: '1 błąd', tone: 'host' }, { name: 'drain i graceful', desc: 'nikt nie puka', tag: '0 błędów', tone: 'ok' }],
+      note: 'Najpierw odetnij ruch, potem zatrzymuj.' }] },
+    { plik: 'czas', pytania: [10, 11, 12, 71, 77, 87, 88], svg: ['warstwy', {
+      title: 'Czy zdąży przed SIGKILL?',
+      alt: 'preStop 10 s, zamykanie do 20 s.',
+      rows: [{ name: 'grace period 5 s', desc: 'ucięte w preStop', tag: '137', tone: 'no' }, { name: 'grace period 30 s', desc: 'na styk', tag: 'bez zapasu', tone: 'host' }, { name: 'grace period 40 s', desc: '10 + 20 i zapas', tag: 'zdąży', tone: 'ok' }],
+      note: 'Zegar rusza już razem z preStop.' }] },
+    { plik: 'pid', pytania: [13, 14, 15, 97, 98], svg: ['warstwy', {
+      title: 'Kto dostanie SIGTERM?',
+      alt: 'Pomiar: proces numer 1.',
+      rows: [{ name: 'sh -c w 21-jre', desc: 'PID 1 to sh', tag: 'Java nie wie', tone: 'no' }, { name: 'sh -c w Alpine', desc: 'jedno polecenie: Java', tag: 'łagodnie', tone: 'host' }, { name: 'exec java', desc: 'PID 1 to Java', tag: 'łagodnie', tone: 'ok' }, { name: '["java", …]', desc: 'PID 1 to Java', tag: 'łagodnie', tone: 'ok' }],
+      note: 'Nie licz na powłokę, pisz exec.' }] },
+    { plik: 'hash', pytania: [16, 17, 18, 66, 67, 68, 83, 84], svg: ['warstwy', {
+      title: 'Dodajesz czwarty serwer',
+      alt: '300 kluczy, pomiar.',
+      rows: [{ name: 'hash modulo', desc: 'przeniesione 221', tag: '74%', tone: 'no' }, { name: 'hash consistent', desc: 'przeniesione 71', tag: '24%', tone: 'ok' }, { name: 'dokąd?', desc: 'wszystkie 71 do nowego', tag: 'reszta bez zmian', tone: 'net' }],
+      note: '74% przeniesionych to pusty cache.' }] },
+    { plik: 'grpc', pytania: [19, 20, 21, 61, 62, 93, 94], svg: ['warstwy', {
+      title: 'Nowe pody bez pracy',
+      alt: 'gRPC, jedno długie połączenie.',
+      rows: [{ name: 'L4', desc: 'wybór przy łączeniu', tag: 'stary pod', tone: 'no' }, { name: 'L4, maxConnectionAge', desc: 'łączy się co jakiś czas', tag: 'czasem nowy', tone: 'host' }, { name: 'L7', desc: 'wybór przy wywołaniu', tag: 'każdy pod', tone: 'ok' }],
+      note: 'L4 dzieli połączenia, L7 żądania.' }] },
+    { plik: 'sticky', pytania: [22, 23, 24, 25, 26, 27, 78, 89, 90], svg: ['warstwy', {
+      title: 'Gdzie trafi klient i jego sesja?',
+      alt: 'Trzy sposoby.',
+      rows: [{ name: 'ip_hash', desc: 'cała firma to jeden adres', tag: 'tłok', tone: 'no' }, { name: 'hash po ciasteczku', desc: 'każdy osobno', tag: 'do wdrożenia', tone: 'host' }, { name: 'sesja w Redis', desc: 'dowolna instancja', tag: 'przetrwa', tone: 'ok' }],
+      note: 'Najlepiej, gdy instancja nic nie pamięta.' }] },
+    { plik: 'sondy', pytania: [28, 29, 30, 31, 32, 33, 74, 75, 76, 91, 92], svg: ['warstwy', {
+      title: 'Baza padła. Co zrobi Kubernetes?',
+      alt: 'Gdzie sprawdzasz bazę?',
+      rows: [{ name: 'w liveness', desc: 'restart wszystkich', tag: 'gorzej', tone: 'no' }, { name: 'w readiness', desc: 'zabiera cały ruch', tag: '503', tone: 'host' }, { name: 'nigdzie', desc: 'część funkcji działa', tag: 'lepiej', tone: 'ok' }],
+      note: 'Liveness: czy restart coś naprawi?' }] },
+    { plik: 'zimny', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Pierwsze sekundy po starcie',
+      alt: 'Java musi się rozgrzać.',
+      steps: [{ code: 'start', lines: ['proces żyje', 'brak gotowości'], tone: 'net' }, { code: 'rozgrzewka', lines: ['własne żądania,', 'pula do bazy'], tone: 'host' }, { code: 'gotowa', lines: ['trochę', 'ruchu'], tone: 'ok' }, { code: 'pełny udział', lines: ['po chwili', '(slow start)'], tone: 'ok' }],
+      note: 'Bez tego pierwsi klienci czekają.' }] },
+    { plik: 'wagi', pytania: [37, 38, 39, 65], svg: ['warstwy', {
+      title: '80 żądań, wagi 3 i 1',
+      alt: 'Pomiar.',
+      rows: [{ name: 'a, weight=3', desc: '3 części po 20', tag: '60', tone: 'ok' }, { name: 'b, weight=1', desc: '1 część', tag: '20', tone: 'net' }],
+      note: 'Bez wag byłoby po 40.' }] },
+    { plik: 'sprawdzanie', pytania: [40, 41, 42, 79, 95, 96], svg: ['warstwy', {
+      title: 'Kto pierwszy zauważy awarię?',
+      alt: 'Dwa rodzaje sprawdzania.',
+      rows: [{ name: 'pasywne', desc: 'błąd klienta', tag: 'klient', tone: 'no' }, { name: 'aktywne', desc: 'pyta co kilka sekund', tag: 'load balancer', tone: 'ok' }],
+      note: 'Najlepiej mieć oba.' }] },
+    { plik: 'flap', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Jedna spóźniona odpowiedź',
+      alt: 'Pauza GC.',
+      rows: [{ name: 'próg 1', desc: 'wypada i zaraz wraca', tag: 'miganie', tone: 'no' }, { name: 'próg 3', desc: 'zostaje', tag: 'spokój', tone: 'ok' }, { name: 'próg 20', desc: 'awaria też zostaje', tag: 'za późno', tone: 'host' }],
+      note: 'Próg to wybór: spokój albo szybkość.' }] },
+    { plik: 'drain', pytania: [46, 47, 48, 49, 50, 51, 80], svg: ['warstwy', {
+      title: 'Jak długo czekać na koniec?',
+      alt: 'Instancja wyjęta z puli.',
+      rows: [{ name: '300 s, żądania po 1 s', desc: 'czeka bez powodu', tag: 'wolno', tone: 'host' }, { name: '0 s', desc: 'urywa rozmowy', tag: 'błędy', tone: 'no' }, { name: '35 s', desc: 'najdłuższe i zapas', tag: 'dobrze', tone: 'ok' }, { name: 'WebSocket', desc: 'sam się nie kończy', tag: 'potrzebny limit', tone: 'no' }],
+      note: 'Klient WebSocket ma łączyć się od nowa.' }] },
+    { plik: 'backup', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Kiedy wejdzie backup?',
+      alt: 'Główny serwer ma kłopot.',
+      rows: [{ name: 'główny wolny', desc: 'wciąż na liście', tag: 'nie wejdzie', tone: 'no' }, { name: 'główny daje 500', desc: 'wciąż na liście', tag: 'nie wejdzie', tone: 'no' }, { name: 'główny skreślony', desc: 'nie ma innych', tag: 'wejdzie', tone: 'ok' }],
+      note: 'Sprawdź to, zanim będzie potrzebny.' }] },
+    { plik: 'zone', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Kto zna prawdę o obciążeniu?',
+      alt: 'nginx z czterema procesami.',
+      rows: [{ name: 'bez zone', desc: 'każdy liczy swoje', tag: 'cztery zdania', tone: 'no' }, { name: 'z zone', desc: 'wspólna pamięć', tag: 'jedno zdanie', tone: 'ok' }, { name: 'dwa osobne nginx', desc: 'zone nie pomoże', tag: 'dwa zdania', tone: 'host' }],
+      note: 'zone działa w obrębie jednej maszyny.' }] },
+    { plik: 'powtorka', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: '„Bez błędów”, a dwa razy',
+      alt: 'Ponowienie przy wdrożeniu.',
+      steps: [{ code: 'instancja A', lines: ['zapisała', 'płatność'], tone: 'ok' }, { code: 'A znika', lines: ['odpowiedź', 'ginie'], tone: 'no' }, { code: 'nginx', lines: ['zleca to samo', 'instancji B'], tone: 'host' }, { code: 'klient', lines: ['widzi 200,', 'a są dwie'], tone: 'no' }],
+      note: 'Szukaj dwóch adresów w $upstream_addr.' }] },
+  ],
 };
