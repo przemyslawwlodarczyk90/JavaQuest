@@ -111,4 +111,111 @@ module.exports = {
       rows: [{ name: 'stały nonce', desc: 'x: 7be1…, x: 7be1…', tag: 'takie same', tone: 'no' }, { name: 'losowy nonce', desc: 'x: 7be1…, x: 02cd…', tag: 'różne', tone: 'ok' }],
       note: 'Test „tam i z powrotem” tego nie wykryje.' }] },
   ],
+  '02': [
+    { plik: 'mitm', pytania: [1, 2, 3, 63, 64, 65, 81, 82], svg: ['przeplyw', {
+      title: '100 zamienia się w 9100',
+      alt: 'Dwa osobne uściski dłoni.',
+      steps: [{ code: 'Alice', lines: ['przelew', '100 PLN'], tone: 'net' }, { code: 'Mallory', lines: ['ma klucz 1', 'i klucz 2'], tone: 'no' }, { code: 'Bob', lines: ['przelew', '9100 PLN'], tone: 'no' }, { code: 'z podpisem', lines: ['Mallory nie ma', 'ich kluczy'], tone: 'ok' }],
+      note: 'Szyfrowanie działało. Tylko nie z tą osobą.' }] },
+    { plik: 'fs', pytania: [4, 5, 6, 66, 67, 83, 84], svg: ['warstwy', {
+      title: 'Nagranie i klucz skradziony po roku',
+      alt: 'Co da się odczytać?',
+      rows: [{ name: 'transport RSA', desc: 'klucz sesji jest w nagraniu', tag: 'wszystko', tone: 'no' }, { name: 'ECDHE', desc: 'jednorazowej pary już nie ma', tag: 'nic', tone: 'ok' }],
+      note: 'W ECDHE klucz serwera tylko podpisuje.' }] },
+    { plik: 'koperta', pytania: [7, 8, 9, 75, 86], svg: ['przeplyw', {
+      title: 'Plik 5 MB dla odbiorcy',
+      alt: 'RSA-2048 zmieści 190 bajtów.',
+      steps: [{ code: 'losowy klucz', lines: ['AES,', '32 bajty'], tone: 'net' }, { code: 'AES-GCM', lines: ['zamyka', '5 MB'], tone: 'ok' }, { code: 'RSA-OAEP', lines: ['zamyka', '32 bajty'], tone: 'ok' }, { code: 'wysyłka', lines: ['klucz w kopercie', 'i plik'], tone: 'ok' }],
+      note: 'Każdy szyfr robi to, w czym jest dobry.' }] },
+    { plik: 'oaep', pytania: [10, 11, 12, 68, 69, 70, 85], svg: ['warstwy', {
+      title: 'Ile zjada dopełnienie?',
+      alt: 'RSA-2048, czyli 256 bajtów.',
+      rows: [{ name: 'PKCS#1 v1.5', desc: '256 − 11 = 245', tag: 'stare, atak', tone: 'no' }, { name: 'OAEP, SHA-256', desc: '256 − 64 − 2 = 190', tag: 'do szyfrowania', tone: 'ok' }, { name: 'PSS', desc: 'nie szyfruje', tag: 'do podpisu', tone: 'net' }],
+      note: 'Cipher.getInstance z samym „RSA” wybiera pierwsze.' }] },
+    { plik: 'sila', pytania: [13, 14, 15, 73, 74], svg: ['warstwy', {
+      title: 'Długość klucza to nie siła',
+      alt: 'Bity klucza i bity bezpieczeństwa.',
+      rows: [{ name: 'RSA-1024', desc: 'za mało', tag: 'ok. 80', tone: 'no' }, { name: 'RSA-2048', desc: 'jeszcze przyjmowane', tag: 'ok. 112', tone: 'host' }, { name: 'RSA-3072', desc: 'duży klucz', tag: 'ok. 128', tone: 'ok' }, { name: 'P-256, X25519', desc: 'mały klucz', tag: 'ok. 128', tone: 'ok' }],
+      note: '256 bitów krzywej robi tyle, co 3072 bity RSA.' }] },
+    { plik: 'kdf', pytania: [16, 17, 18, 76, 77, 92], svg: ['przeplyw', {
+      title: 'Od sekretu do klucza',
+      alt: 'HKDF-SHA256.',
+      steps: [{ code: 'sekret', lines: ['32 bajty', 'z X25519'], tone: 'net' }, { code: '+ transkrypt', lines: ['ta', 'rozmowa'], tone: 'host' }, { code: '+ etykieta', lines: ['do czego', 'klucz'], tone: 'host' }, { code: 'klucze', lines: ['osobny', 'na kierunek'], tone: 'ok' }],
+      note: 'Samo obcięcie sekretu tego nie robi.' }] },
+    { plik: 'powtorka', pytania: [19, 20, 21, 80], svg: ['warstwy', {
+      title: 'Dwa podpisy z tym samym r',
+      alt: 'ECDSA: podpis to para (r, s).',
+      rows: [{ name: 'umowa 1', desc: 'r = 5c1e…, s = 77ab…', tag: 'k', tone: 'net' }, { name: 'umowa 2', desc: 'r = 5c1e…, s = 09f3…', tag: 'to samo k!', tone: 'no' }, { name: 'Ed25519', desc: 'k liczone z klucza i treści', tag: 'bez losowania', tone: 'ok' }],
+      note: 'Z takiej pary liczy się klucz prywatny.' }] },
+    { plik: 'verify', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Podpis zły. I co dalej?',
+      alt: 'v.verify(sig) = false',
+      rows: [{ name: 'log.warn(…)', desc: 'i przetwarzamy dalej', tag: 'przeszło', tone: 'no' }, { name: 'throw', desc: 'danych nikt nie dotknął', tag: 'stop', tone: 'ok' }],
+      note: 'verify() niczego samo nie zatrzyma.' }] },
+    { plik: 'generowanie', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Ile trwa nowy klucz?',
+      alt: 'Pomiar z labu, w milisekundach.',
+      rows: [{ name: 'RSA-3072', desc: 'szuka wielkich liczb pierwszych', tag: '322,8', tone: 'no' }, { name: 'RSA-2048', desc: 'mniejsze liczby', tag: '92,7', tone: 'host' }, { name: 'P-256', desc: 'losuje jedną liczbę', tag: '14,5', tone: 'net' }, { name: 'Ed25519', desc: 'losuje 32 bajty', tag: '0,9', tone: 'ok' }],
+      note: 'Klucz robi się raz, a nie przy każdym starcie.' }] },
+    { plik: 'podpis', pytania: [28, 29, 30, 71, 72, 87, 88], svg: ['warstwy', {
+      title: 'Mały podpis czy szybkie sprawdzanie?',
+      alt: 'Pomiar z labu.',
+      rows: [{ name: 'RSA-3072', desc: 'podpis 384 B', tag: '15 946 na s', tone: 'host' }, { name: 'RSA-PSS 2048', desc: 'podpis 256 B', tag: '30 238 na s', tone: 'host' }, { name: 'ECDSA P-256', desc: 'podpis 71 B', tag: '1 722 na s', tone: 'net' }, { name: 'Ed25519', desc: 'podpis 64 B', tag: '1 682 na s', tone: 'ok' }],
+      note: 'Z prawej: ile podpisów sprawdzi w sekundę.' }] },
+    { plik: 'dwa', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Jeden klucz, dwa zamki',
+      alt: 'Klucz RSA wycieka.',
+      rows: [{ name: 'wspólny klucz', desc: 'fałszywe tokeny i dane klientów', tag: 'oba naraz', tone: 'no' }, { name: 'dwa klucze', desc: 'tylko jedno z dwojga', tag: 'drugie całe', tone: 'ok' }],
+      note: 'Osobny klucz do każdego zadania.' }] },
+    { plik: 'obraz', pytania: [34, 35, 36, 98], svg: ['warstwy', {
+      title: 'Czy usunięty plik zniknął?',
+      alt: 'Warstwy obrazu.',
+      rows: [{ name: 'warstwa 3', desc: 'COPY private.pem', tag: 'jest', tone: 'no' }, { name: 'warstwa 4', desc: 'RM private.pem', tag: 'nadal w 3', tone: 'no' }, { name: 'uruchomienie', desc: 'klucz z KMS lub sekretu', tag: 'poza obrazem', tone: 'ok' }],
+      note: 'Ten z obrazu trzeba wymienić.' }] },
+    { plik: 'wlasny', pytania: [37, 38, 39, 95], svg: ['warstwy', {
+      title: 'TLS, HPKE czy własny?',
+      alt: 'Czy obie strony są naraz?',
+      rows: [{ name: 'usługa i usługa', desc: 'rozmawiają na żywo', tag: 'mTLS', tone: 'ok' }, { name: 'kolejka', desc: 'odbiorca może spać', tag: 'HPKE', tone: 'ok' }, { name: 'własny protokół', desc: 'sprawdził go tylko zespół', tag: 'nie', tone: 'no' }],
+      note: 'TLS sprawdziły tysiące osób.' }] },
+    { plik: 'certyfikat', pytania: [40, 41, 42, 93], svg: ['warstwy', {
+      title: 'Kto jest po drugiej stronie?',
+      alt: 'Trzy ustawienia klienta.',
+      rows: [{ name: 'ufa wszystkiemu', desc: 'pośrednik też przejdzie', tag: 'MITM', tone: 'no' }, { name: 'zna urząd', desc: 'ale nie patrzy na nazwę', tag: 'cudzy przejdzie', tone: 'host' }, { name: 'urząd i nazwa', desc: 'certyfikat dla tego serwera', tag: 'dobrze', tone: 'ok' }],
+      note: 'Własny urząd dodaj do truststore.' }] },
+    { plik: 'punkt', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Punkt spoza krzywej',
+      alt: 'Klucz publiczny przysłał ktoś obcy.',
+      rows: [{ name: 'bez sprawdzenia', desc: 'liczy i odpowiada', tag: 'zdradza klucz', tone: 'no' }, { name: 'ze sprawdzeniem', desc: 'odrzuca przed liczeniem', tag: 'nic', tone: 'ok' }, { name: 'X25519', desc: 'atak nic nie daje', tag: 'z budowy', tone: 'ok' }],
+      note: 'Złośliwe dane do testów ma Wycheproof.' }] },
+    { plik: 'zakres', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Co obejmuje podpis?',
+      alt: 'Kwotę zmieniono z 100 na 900.',
+      rows: [{ name: 'tylko nagłówek', desc: 'kwoty nikt nie podpisał', tag: 'zgodny', tone: 'no' }, { name: 'cała treść', desc: 'jeden zapis, jedna kolejność', tag: 'niezgodny', tone: 'ok' }],
+      note: 'Czego nie ma w update(), to można zmieniać.' }] },
+    { plik: 'kwant', pytania: [52, 53, 54, 79, 94], svg: ['warstwy', {
+      title: 'Nagraj dziś, złam za lata',
+      alt: 'Jak długo dane mają być tajne?',
+      rows: [{ name: 'x25519', desc: 'komputer kwantowy złamie', tag: 'do odczytania', tone: 'no' }, { name: 'X25519MLKEM768', desc: 'trzeba złamać oba', tag: 'bezpieczne', tone: 'ok' }],
+      note: 'W JDK 25 ta grupa jest pierwsza.' }] },
+    { plik: 'nadawca', pytania: [55, 56, 57, 96], svg: ['warstwy', {
+      title: 'Tajne, ale od kogo?',
+      alt: 'Klucz publiczny ma każdy.',
+      rows: [{ name: 'HPKE, tryb Base', desc: 'mógł to wysłać każdy', tag: 'nie wiadomo', tone: 'no' }, { name: 'HPKE, tryb Auth', desc: 'dołożony klucz nadawcy', tag: 'wiadomo', tone: 'ok' }, { name: 'z podpisem', desc: 'podpisał nadawca', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Szyfrowanie nie mówi, kto zaszyfrował.' }] },
+    { plik: 'kolejnosc', pytania: [58, 59, 60, 89, 90], svg: ['warstwy', {
+      title: 'Mój, twój. Czyli czyj?',
+      alt: 'Skrót obu kluczy.',
+      rows: [{ name: 'A: mój + twój', desc: 'kluczA + kluczB', tag: 'skrót 1', tone: 'no' }, { name: 'B: mój + twój', desc: 'kluczB + kluczA', tag: 'skrót 2', tone: 'no' }, { name: 'kto zaczął', desc: 'kluczA + kluczB u obu', tag: 'ten sam', tone: 'ok' }],
+      note: 'Różny skrót to różny klucz.' }] },
+    { plik: 'nazwy', pytania: [61, 62, 78], svg: ['warstwy', {
+      title: 'X czy Ed?',
+      alt: 'Nazwy, które się mylą.',
+      rows: [{ name: 'X25519', desc: 'wspólny sekret', tag: 'uzgadnia', tone: 'net' }, { name: 'Ed25519', desc: 'potwierdza, kto to napisał', tag: 'podpisuje', tone: 'ok' }, { name: 'AES_256_GCM', desc: 'zamyka treść', tag: 'szyfruje', tone: 'host' }],
+      note: 'Krzywa ta sama, zadania różne.' }] },
+    { plik: 'test', pytania: [91, 99, 100], svg: ['warstwy', {
+      title: 'Połącz się dwa razy',
+      alt: 'Czy klucze są jednorazowe?',
+      rows: [{ name: 'stały klucz', desc: 'a1f0…, potem a1f0…', tag: 'takie same', tone: 'no' }, { name: 'jednorazowy', desc: 'a1f0…, potem 5d92…', tag: 'różne', tone: 'ok' }],
+      note: 'Wyniki do porównania weź z RFC i Wycheproof.' }] },
+  ],
 };
