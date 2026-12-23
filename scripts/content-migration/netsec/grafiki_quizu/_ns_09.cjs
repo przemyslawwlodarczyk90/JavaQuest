@@ -741,4 +741,121 @@ module.exports = {
       rows: [{ name: 'c1 10.88.0.11', desc: 'w podsieci', tag: 'tak', tone: 'ok' }, { name: 'c3 10.88.0.13', desc: 'w podsieci', tag: 'tak', tone: 'ok' }, { name: '10.89.0.5', desc: 'poza podsiecią', tag: 'nie', tone: 'no' }],
       note: 'Jedna reguła dla całej sieci.' }] },
   ],
+  '07': [
+    { plik: 'objawy', pytania: [1, 2, 4, 7, 66, 67, 68, 79, 81, 82], svg: ['warstwy', {
+      title: 'Jedna zapora, cztery odpowiedzi',
+      alt: 'Klient Java, limit 3 s.',
+      rows: [{ name: '.10 accept', desc: 'połączenie działa', tag: '15 ms', tone: 'ok' }, { name: '.20 drop', desc: 'Connect timed out', tag: '3012 ms', tone: 'no' }, { name: '.30 reject, RST', desc: 'Connection refused', tag: '9 ms', tone: 'host' }, { name: '.40 reject, ICMP', desc: 'NoRouteToHost', tag: '7 ms', tone: 'host' }],
+      note: 'Czas mówi tyle samo, co nazwa błędu.' }] },
+    { plik: 'liczniki', pytania: [5, 6, 57, 73, 78], svg: ['warstwy', {
+      title: 'Która reguła drgnęła?',
+      alt: 'Liczniki po próbie.',
+      rows: [{ name: 'nft reset counters', desc: 'reguła dalej ma 2', tag: 'bez zmian', tone: 'no' }, { name: 'nft reset rules', desc: 'reguła ma 0', tag: 'wyzerowane', tone: 'ok' }, { name: 'druga próba', desc: 'drgnie jedna', tag: 'winna', tone: 'ok' }],
+      note: 'Sprawdzone na nftables 1.1.3.' }] },
+    { plik: 'icmp', pytania: [8, 9], svg: ['warstwy', {
+      title: 'Czy to trasa, czy zapora?',
+      alt: 'No route to host.',
+      rows: [{ name: 'ip route get: brak', desc: 'nie ma drogi', tag: 'trasa', tone: 'host' }, { name: 'ICMP prohibited', desc: 'ktoś odmówił', tag: 'zapora', tone: 'no' }],
+      note: 'tcpdump icmp pokaże, kto odesłał.' }] },
+    { plik: 'syn', pytania: [10, 11, 12, 69, 83, 84], svg: ['warstwy', {
+      title: 'Jak długo system puka?',
+      alt: 'Zapora DROP, brak limitu w kodzie.',
+      rows: [{ name: '0, 1, 3, 7, 15, 31, 63', desc: 'klasycznie, 7 pukań', tag: '127 s', tone: 'no' }, { name: '0, 1, 2, 3, 4, 5, 7…', desc: 'jądro 6.6', tag: 'ponad 130 s', tone: 'no' }, { name: 'limit w kodzie', desc: 'connectTimeout', tag: '3 s', tone: 'ok' }],
+      note: 'Wątek stoi przez cały ten czas.' }] },
+    { plik: 'kolej', pytania: [13, 14, 15, 70, 71, 80, 87, 88], svg: ['warstwy', {
+      title: 'Czyja reguła wygra?',
+      alt: 'Klient 10.90.0.20, od góry.',
+      rows: [{ name: '1. drop port 8080', desc: 'pasuje, koniec', tag: 'wygrywa', tone: 'no' }, { name: '2. accept .20', desc: 'dopisana przez add', tag: 'za późno', tone: 'brak' }, { name: 'insert przed 1.', desc: 'accept .20', tag: 'wygrywa', tone: 'ok' }],
+      note: 'Pierwszy wyrok kończy sprawę.' }] },
+    { plik: 'ssh', pytania: [16, 17, 18, 95, 96], svg: ['przeplyw', {
+      title: 'Zmiana zapory bez zamknięcia drzwi',
+      alt: 'Praca przez SSH.',
+      steps: [{ code: 'kopia', lines: ['zegar: cofnij', 'za 5 minut'], tone: 'host' }, { code: 'nowe', lines: ['wczytaj', 'plik'], tone: 'net' }, { code: 'druga sesja', lines: ['czy się', 'otworzy?'], tone: 'ok' }, { code: 'tak', lines: ['wyłącz', 'zegar'], tone: 'ok' }],
+      note: 'Stara sesja działa zawsze, więc jej nie wierz.' }] },
+    { plik: 'flush', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Co kasuje flush ruleset?',
+      alt: 'Host z Dockerem.',
+      rows: [{ name: 'Twoja tabela', desc: 'znika', tag: 'tak miało być', tone: 'ok' }, { name: 'DOCKER, nat', desc: 'też znika', tag: 'brak sieci', tone: 'no' }, { name: 'restart Dockera', desc: 'reguły wracają', tag: 'działa', tone: 'ok' }],
+      note: 'Lepiej: flush table inet host.' }] },
+    { plik: 'droga', pytania: [22, 23, 24, 61, 62, 74, 93, 94], svg: ['przeplyw', {
+      title: 'Dwie drogi przez hosta',
+      alt: 'Po zmianie adresu.',
+      steps: [{ code: 'prerouting', lines: ['nowy adres', 'DNAT'], tone: 'host' }, { code: 'dla hosta?', lines: ['input,', 'tu jest ufw'], tone: 'net' }, { code: 'dla kontenera?', lines: ['forward,', 'DOCKER-USER'], tone: 'ok' }, { code: 'postrouting', lines: ['wyjście', 'z hosta'], tone: 'net' }],
+      note: 'Ruch do kontenera omija input.' }] },
+    { plik: 'rodzina', pytania: [25, 26, 27, 63], svg: ['warstwy', {
+      title: 'Kogo obejmuje tabela?',
+      alt: 'Słowo po table.',
+      rows: [{ name: 'ip', desc: 'IPv4', tag: 'IPv6 zapomniane', tone: 'no' }, { name: 'ip6', desc: 'IPv6', tag: 'IPv4 zapomniane', tone: 'no' }, { name: 'inet', desc: 'IPv4 i IPv6', tag: 'oba', tone: 'ok' }],
+      note: 'curl -4 i curl -6 to sprawdzi.' }] },
+    { plik: 'trwale', pytania: [28, 29, 30, 31, 32, 33, 76], svg: ['warstwy', {
+      title: 'Gdzie zapisać regułę?',
+      alt: 'Zależy, kto rządzi zaporą.',
+      rows: [{ name: 'nft add rule', desc: 'tylko pamięć', tag: 'znika', tone: 'no' }, { name: '/etc/nftables.conf', desc: 'bez nakładki', tag: 'zostaje', tone: 'ok' }, { name: 'ufw allow', desc: 'Ubuntu', tag: 'zostaje', tone: 'ok' }, { name: '--permanent, --reload', desc: 'firewalld, RHEL', tag: 'zostaje', tone: 'ok' }],
+      note: 'Jeden host, jedno narzędzie.' }] },
+    { plik: 'log', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Ile linii w dzienniku?',
+      alt: 'Skaner: 5000 pakietów na minutę.',
+      rows: [{ name: 'log bez limitu', desc: '5000 linii', tag: 'szum', tone: 'no' }, { name: 'limit rate 10/minute', desc: '10 linii', tag: 'czytelne', tone: 'ok' }, { name: 'licznik', desc: '5000 policzonych', tag: 'pełna liczba', tone: 'ok' }],
+      note: 'Liczby przykładowe.' }] },
+    { plik: 'ci', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Kto puka z CI?',
+      alt: 'Lista wpuszcza 10.20.0.0/16.',
+      rows: [{ name: 'biuro 10.20.4.8', desc: 'na liście', tag: 'działa', tone: 'ok' }, { name: 'runner 203.0.113.40', desc: 'spoza listy', tag: 'timeout', tone: 'no' }, { name: 'runner 203.0.113.41', desc: 'jutro inny adres', tag: 'timeout', tone: 'no' }],
+      note: 'Dodaj całą pulę albo własny runner.' }] },
+    { plik: 'est', pytania: [40, 41, 42, 65, 99, 100], svg: ['przeplyw', {
+      title: 'Dlaczego serwer „nie ma Internetu”?',
+      alt: 'Output otwarty, input drop.',
+      steps: [{ code: 'serwer', lines: ['pyta', 'port 443'], tone: 'ok' }, { code: 'Internet', lines: ['odpowiada na', 'port 41022'], tone: 'ok' }, { code: 'input', lines: ['nikt nie zna', '41022: drop'], tone: 'no' }, { code: 'established', lines: ['to odpowiedź:', 'wpuść'], tone: 'ok' }],
+      note: 'Klienci na 8080 działaliby dalej.' }] },
+    { plik: 'invalid', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Skąd ct state invalid?',
+      alt: 'Dwie różne drogi.',
+      steps: [{ code: 'pytanie', lines: ['drogą A,', 'obok zapory'], tone: 'net' }, { code: 'odpowiedź', lines: ['drogą B,', 'przez zaporę'], tone: 'host' }, { code: 'conntrack', lines: ['nie zna', 'początku'], tone: 'no' }, { code: 'drop', lines: ['dobry pakiet', 'odrzucony'], tone: 'no' }],
+      note: 'Najlepiej, gdy obie drogi są te same.' }] },
+    { plik: 'chmura', pytania: [46, 47, 48, 77, 97, 98], svg: ['przeplyw', {
+      title: 'Dwie zapory w AWS',
+      alt: 'Timeout do bazy.',
+      steps: [{ code: 'klient', lines: ['pukanie', 'wychodzi'], tone: 'net' }, { code: 'security group', lines: ['cicho', 'odrzuca'], tone: 'no' }, { code: 'zapora hosta', lines: ['nic nie', 'widzi'], tone: 'brak' }, { code: 'Flow Logs', lines: ['zapis:', 'REJECT'], tone: 'ok' }],
+      note: 'Refused w chmurze to zwykle sama aplikacja.' }] },
+    { plik: 'netpol', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Czego potrzebuje pod?',
+      alt: 'Polityki po obu stronach.',
+      rows: [{ name: 'api: wyjście do db', desc: 'egress 5432', tag: 'potrzebne', tone: 'ok' }, { name: 'db: wejście z api', desc: 'ingress 5432', tag: 'potrzebne', tone: 'ok' }, { name: 'api: wyjście do DNS', desc: 'port 53', tag: 'zapominane', tone: 'no' }],
+      note: 'Pierwsza polityka zamyka całą resztę.' }] },
+    { plik: 'skan', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Co widzi skaner?',
+      alt: '1000 portów.',
+      rows: [{ name: 'REJECT', desc: 'closed, od razu', tag: 'szybko', tone: 'no' }, { name: 'DROP', desc: 'filtered, czeka', tag: 'wolno', tone: 'ok' }, { name: 'wewnątrz firmy', desc: 'REJECT, jasny błąd', tag: 'wygodnie', tone: 'host' }],
+      note: 'Cisza spowalnia, ale nie chroni usługi.' }] },
+    { plik: 'trace', pytania: [55, 56, 72, 85, 86], svg: ['przeplyw', {
+      title: 'Droga pakietu od 10.90.0.20',
+      alt: 'nft monitor trace.',
+      steps: [{ code: 'nftrace', lines: ['oznacz', 'continue'], tone: 'net' }, { code: 'reguły .10 .30', lines: ['inne', 'adresy'], tone: 'brak' }, { code: 'licznik', lines: ['policz', 'continue'], tone: 'host' }, { code: 'policy', lines: ['nikt nie', 'zdecydował: drop'], tone: 'no' }],
+      note: 'continue znaczy: idź dalej.' }] },
+    { plik: 'legacy', pytania: [58, 59, 60, 75], svg: ['warstwy', {
+      title: 'Skąd dwie różne listy?',
+      alt: 'iptables w dwóch wersjach.',
+      rows: [{ name: 'iptables-nft', desc: 'zapisuje w nftables', tag: 'jedna lista', tone: 'ok' }, { name: 'iptables-legacy', desc: 'zapisuje osobno', tag: 'druga lista', tone: 'no' }],
+      note: 'iptables -V powie, którą masz.' }] },
+    { plik: 'polityka', pytania: [64], svg: ['warstwy', {
+      title: 'Kto nie pasuje do żadnej reguły?',
+      alt: 'Koniec łańcucha.',
+      rows: [{ name: 'policy accept', desc: 'wchodzi', tag: 'otwarte', tone: 'no' }, { name: 'policy drop', desc: 'odpada', tag: 'zamknięte', tone: 'ok' }],
+      note: 'Przy drop pamiętaj o SSH i odpowiedziach.' }] },
+    { plik: 'java', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Od czego zacząć?',
+      alt: 'Wyjątek w Javie.',
+      rows: [{ name: 'UnknownHost', desc: 'dig, getent', tag: 'nazwa', tone: 'net' }, { name: 'Connection refused', desc: 'ss -tlnp na serwerze', tag: 'port', tone: 'host' }, { name: 'Connect timed out', desc: 'tcpdump na serwerze', tag: 'cisza', tone: 'no' }, { name: 'NoRouteToHost', desc: 'ip route get, tcpdump icmp', tag: 'trasa, zapora', tone: 'host' }],
+      note: 'Błąd nazwy pojawia się najwcześniej.' }] },
+    { plik: 'nd', pytania: [91], svg: ['warstwy', {
+      title: 'Dlaczego IPv6 potrzebuje ICMP?',
+      alt: 'Sprawdzone przy policy drop.',
+      rows: [{ name: 'bez reguł nd-…', desc: 'nikt nie pozna MAC', tag: 'timeout', tone: 'no' }, { name: 'z regułami nd-…', desc: 'sąsiad odpowiada', tag: 'działa', tone: 'ok' }],
+      note: 'W IPv4 robi to ARP, poza tabelą inet.' }] },
+    { plik: 'check', pytania: [92], svg: ['warstwy', {
+      title: 'Co wykryje nft -c -f?',
+      alt: 'Sprawdzenie przed wczytaniem.',
+      rows: [{ name: 'literówka', desc: 'błąd składni', tag: 'wykryje', tone: 'ok' }, { name: 'brak reguły SSH', desc: 'składnia dobra', tag: 'nie wykryje', tone: 'no' }],
+      note: 'Dlatego i tak ustaw automatyczne cofnięcie.' }] },
+  ],
 };
