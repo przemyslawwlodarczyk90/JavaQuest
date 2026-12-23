@@ -228,4 +228,121 @@ module.exports = {
       rows: [{ name: 'techniczne', desc: '6 blokad i 4 inne', tag: '10', tone: 'net' }, { name: 'fizyczne', desc: '1 blokada i 1 inne', tag: '2', tone: 'net' }, { name: 'operacyjne', desc: '0 blokad i 2 inne', tag: '2', tone: 'net' }, { name: 'zarządcze', desc: '0 blokad i 2 inne', tag: '2', tone: 'net' }],
       note: 'Razem 7 blokad i tylko 3 wykrywające.' }] },
   ],
+  '03': [
+    { plik: 'bucket', pytania: [1, 2, 3, 75, 81, 82], svg: ['warstwy', {
+      title: 'Raporty dla partnera',
+      alt: 'Kto może je pobrać?',
+      rows: [{ name: 'odczyt publiczny', desc: 'każdy, kto zna adres', tag: '27', tone: 'no' }, { name: 'trudna nazwa', desc: 'każdy, kto zna adres', tag: '27', tone: 'no' }, { name: 'link na 15 minut', desc: 'ten, komu go dasz', tag: '9', tone: 'ok' }],
+      note: 'I sprawdź w logach, kto już pobrał.' }] },
+    { plik: 'actuator', pytania: [4, 5, 6, 71, 83, 84], svg: ['warstwy', {
+      title: 'Dwa porty tej samej aplikacji',
+      alt: 'Który jest groźniejszy?',
+      rows: [{ name: '443, API', desc: '3 x 3 x 1, pyta o token', tag: '9', tone: 'ok' }, { name: '8081, Actuator', desc: '3 x 2 x 3, nie pyta o nic', tag: '18', tone: 'no' }],
+      note: 'Actuator przenieś na port tylko wewnętrzny.' }] },
+    { plik: 'jenkins', pytania: [7, 8, 9, 90], svg: ['przeplyw', {
+      title: 'Kto znajdzie go pierwszy?',
+      alt: 'Jenkins 2.150 z 2018 roku.',
+      steps: [{ code: '2018', lines: ['ktoś go', 'postawił'], tone: 'host' }, { code: 'odszedł', lines: ['nikt nie', 'aktualizuje'], tone: 'no' }, { code: 'skaner', lines: ['szuka tej', 'wersji'], tone: 'no' }, { code: 'CMDB', lines: ['właściciel', 'albo koniec'], tone: 'ok' }],
+      note: 'Skanera nie obchodzi, czyja to firma.' }] },
+    { plik: 'mx', pytania: [10, 11, 12, 87, 88], svg: ['warstwy', {
+      title: 'Czy to błąd?',
+      alt: 'Port 25 nie pyta o hasło.',
+      rows: [{ name: 'list do nas', desc: 'od każdego serwera', tag: 'tak ma być', tone: 'ok' }, { name: 'list do kogoś innego', desc: 'otwarty relay', tag: 'błąd', tone: 'no' }],
+      note: 'Punkty mówią, co sprawdzić, a nie co zamknąć.' }] },
+    { plik: 'ct', pytania: [13, 14, 15, 68], svg: ['przeplyw', {
+      title: 'Certyfikat zdradza nazwę',
+      alt: 'Rejestr jest publiczny.',
+      steps: [{ code: 'zespół', lines: ['stawia', 'test-admin'], tone: 'host' }, { code: 'certyfikat', lines: ['trafia do', 'rejestru'], tone: 'net' }, { code: 'napastnik', lines: ['czyta', 'rejestr'], tone: 'no' }, { code: 'Ty', lines: ['masz alert', 'w tym dniu'], tone: 'ok' }],
+      note: 'Kto pierwszy przeczyta, ten ma przewagę.' }] },
+    { plik: 'insider', pytania: [16, 17, 18, 64, 100], svg: ['warstwy', {
+      title: 'Eksport z bazy klientów',
+      alt: 'Ten sam pracownik.',
+      rows: [{ name: 'wtorek', desc: '200 rekordów', tag: 'jak zwykle', tone: 'ok' }, { name: 'ostatni piątek', desc: '50 000 rekordów', tag: 'alarm', tone: 'no' }],
+      note: 'Wolno mu eksportować, więc patrz na ilość.' }] },
+    { plik: 'skan', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: '10 000 prób na VPN',
+      alt: 'Od czego zależy, co dalej?',
+      rows: [{ name: 'wersja z dziurą', desc: 'jedna próba wystarczy', tag: 'łataj dziś', tone: 'no' }, { name: 'wersja załatana', desc: 'żadna nie zadziała', tag: 'to tylko szum', tone: 'ok' }],
+      note: 'Blokowanie adresów nie ma końca.' }] },
+    { plik: 'aktorzy', pytania: [22, 23, 25, 61, 62, 63, 93, 94, 95], svg: ['warstwy', {
+      title: 'Po czym ich poznać?',
+      alt: 'Każdy chce czego innego.',
+      rows: [{ name: 'państwo', desc: 'cicho, miesiącami', tag: 'tajemnic', tone: 'no' }, { name: 'przestępcy', desc: 'szybko, z żądaniem', tag: 'pieniędzy', tone: 'no' }, { name: 'haktywiści', desc: 'głośno, po wypowiedzi', tag: 'rozgłosu', tone: 'host' }, { name: 'insider', desc: 'ma już dostęp', tag: 'różnie', tone: 'host' }, { name: 'bez umiejętności', desc: 'gotowe narzędzia', tag: 'efektu', tone: 'net' }],
+      note: 'Zapytaj: co chce zyskać i czy się chowa?' }] },
+    { plik: 'ddos', pytania: [24], svg: ['przeplyw', {
+      title: 'Gdzie zatrzymać DDoS?',
+      alt: 'Łącze firmy: 1 Gb/s.',
+      steps: [{ code: 'atak', lines: ['50 Gb/s', 'z sieci'], tone: 'no' }, { code: 'dostawca', lines: ['tu się', 'zmieści'], tone: 'ok' }, { code: 'łącze', lines: ['1 Gb/s', 'jest pełne'], tone: 'no' }, { code: 'zapora', lines: ['już za', 'późno'], tone: 'host' }],
+      note: 'Umowę z dostawcą podpisz wcześniej.' }] },
+    { plik: 'apt', pytania: [26, 27], svg: ['warstwy', {
+      title: 'Zmieniono jedno hasło',
+      alt: 'Napastnik był 9 miesięcy.',
+      rows: [{ name: 'konto w R&D', desc: 'nowe hasło', tag: 'zamknięte', tone: 'ok' }, { name: 'reguła w poczcie', desc: 'kopia listów na zewnątrz', tag: 'działa dalej', tone: 'no' }, { name: 'drugie konto', desc: 'założone w marcu', tag: 'działa dalej', tone: 'no' }],
+      note: 'Najpierw znajdź wszystko, potem zamykaj razem.' }] },
+    { plik: 'grafana', pytania: [28, 29, 30, 78], svg: ['warstwy', {
+      title: 'Dwa problemy, dwie poprawki',
+      alt: 'Grafana, admin/admin.',
+      rows: [{ name: 'jak jest', desc: 'Internet 3 x 2 x słabe 2', tag: '12', tone: 'no' }, { name: 'nowe hasło', desc: 'Internet 3 x 2 x silne 1', tag: '6', tone: 'host' }, { name: 'także w sieci', desc: 'wewnątrz 1 x 2 x silne 1', tag: '2', tone: 'ok' }],
+      note: 'Schowaj i dopiero wtedy daj logowanie.' }] },
+    { plik: 'dostawca', pytania: [31, 32, 33, 67], svg: ['warstwy', {
+      title: 'Przejęto komputer serwisanta',
+      alt: 'Dokąd sięga jego VPN?',
+      rows: [{ name: 'cała sieć, zawsze', desc: '400 serwerów', tag: 'źle', tone: 'no' }, { name: '2 serwery, 4 godziny', desc: 'tylko w czasie pracy', tag: 'lepiej', tone: 'ok' }],
+      note: 'Ich bezpieczeństwo jest częścią Twojego.' }] },
+    { plik: 'jdwp', pytania: [34, 35, 36, 80], svg: ['przeplyw', {
+      title: 'Port 5005',
+      alt: 'Debugger w produkcji.',
+      steps: [{ code: 'napastnik', lines: ['łączy się', 'z 5005'], tone: 'no' }, { code: 'JDWP', lines: ['nie pyta', 'o hasło'], tone: 'no' }, { code: 'JVM', lines: ['wykonuje', 'jego kod'], tone: 'no' }, { code: 'aplikacja', lines: ['jest', 'jego'], tone: 'no' }],
+      note: 'Na produkcji ten port ma nie istnieć.' }] },
+    { plik: 'zgoda', pytania: [37, 38, 39, 70], svg: ['warstwy', {
+      title: 'Czy wolno skanować?',
+      alt: 'Ten sam program, różne adresy.',
+      rows: [{ name: 'własne serwery', desc: 'Twoja firma', tag: 'tak', tone: 'ok' }, { name: 'partner, pismo', desc: 'zakres i termin', tag: 'tak, w zakresie', tone: 'ok' }, { name: 'partner, „żeby pomóc”', desc: 'bez zgody', tag: 'nie', tone: 'no' }],
+      note: 'Po drugiej stronie wygląda to jak atak.' }] },
+    { plik: 'cmdb', pytania: [40, 41, 42, 65, 76, 89], svg: ['warstwy', {
+      title: 'Co widzi skan, a co spis?',
+      alt: 'Dziewięć nazw Atlasu.',
+      rows: [{ name: 'www, api, vpn, mail', desc: 'skan: tak, spis: tak', tag: 'pilnowane', tone: 'ok' }, { name: 'sftp, db-replica', desc: 'skan: tak, spis: tak', tag: 'pilnowane', tone: 'ok' }, { name: 'files, grafana', desc: 'skan: tak, spis: nie', tag: 'niczyje', tone: 'no' }, { name: 'jenkins-old', desc: 'skan: tak, spis: nie', tag: 'niczyje', tone: 'no' }],
+      note: 'Różnica między listami to shadow IT.' }] },
+    { plik: 'swagger', pytania: [43, 44, 45, 99], svg: ['warstwy', {
+      title: 'Mapa czy zamek?',
+      alt: 'Swagger UI na produkcji.',
+      rows: [{ name: 'Swagger publiczny', desc: 'mapa dla każdego', tag: 'szybki atak', tone: 'no' }, { name: 'Swagger wyłączony', desc: 'bez mapy', tag: 'wolniejszy atak', tone: 'host' }, { name: 'autoryzacja w API', desc: 'sprawdza każde żądanie', tag: 'odmowa', tone: 'ok' }],
+      note: 'Zabierz mapę, ale nie zapomnij o zamku.' }] },
+    { plik: 'port', pytania: [46, 47, 48, 69], svg: ['przeplyw', {
+      title: 'Skąd nowy port?',
+      alt: 'Skan w piątek pokazał 9000.',
+      steps: [{ code: 'czwartek', lines: ['porty:', '443'], tone: 'ok' }, { code: 'wdrożenie', lines: ['dopisało', '9000'], tone: 'host' }, { code: 'piątek', lines: ['porty:', '443, 9000'], tone: 'no' }, { code: 'przegląd', lines: ['kto go', 'potrzebuje?'], tone: 'ok' }],
+      note: 'Pytaj „co to otwiera?” przed wdrożeniem.' }] },
+    { plik: 'niedbaly', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Chciał popracować w domu',
+      alt: 'Co zrobi następnym razem?',
+      rows: [{ name: 'sam zakaz', desc: 'weźmie pendrive', tag: 'gorzej', tone: 'no' }, { name: 'zakaz i laptop z VPN', desc: 'nie musi kombinować', tag: 'dobrze', tone: 'ok' }],
+      note: 'Daj ludziom wygodną i bezpieczną drogę.' }] },
+    { plik: 'biblioteka', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Złośliwa wersja 2.4.1',
+      alt: 'Wydano ją dziś rano.',
+      rows: [{ name: 'zawsze najnowsza', desc: 'pobierze 2.4.1', tag: 'masz ją', tone: 'no' }, { name: 'przypięta 2.4.0', desc: 'zostaje przy swojej', tag: 'nie masz jej', tone: 'ok' }, { name: 'SBOM', desc: 'pokaże, gdzie jest', tag: 'wiesz', tone: 'ok' }],
+      note: 'Własna zapora nic tu nie pomoże.' }] },
+    { plik: 'kev', pytania: [55, 56, 57, 72], svg: ['warstwy', {
+      title: 'Od której zacząć?',
+      alt: 'Trzy z 200 podatności.',
+      rows: [{ name: 'CVSS 9,8', desc: 'odcięty serwer, nikt nie atakuje', tag: '3.', tone: 'net' }, { name: 'CVSS 8,1', desc: 'Internet, nikt nie atakuje', tag: '2.', tone: 'host' }, { name: 'CVSS 7,5', desc: 'Internet, jest na KEV', tag: '1.', tone: 'no' }],
+      note: 'Liczy się, czy ktoś dojdzie i czy już próbuje.' }] },
+    { plik: 'wyciek', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Dane klientów w sieci',
+      alt: '72 godziny od chwili, gdy wiesz.',
+      steps: [{ code: 'które pola?', lines: ['z jakiego', 'systemu'], tone: 'net' }, { code: 'źródło', lines: ['zamknij', 'od razu'], tone: 'no' }, { code: 'UODO', lines: ['do', '72 godzin'], tone: 'host' }, { code: 'klienci', lines: ['powiedz', 'wprost'], tone: 'ok' }],
+      note: 'Na koniec śledztwa nie wolno czekać.' }] },
+    { plik: 'wynik', pytania: [73, 74, 79, 85, 86, 97, 98], svg: ['warstwy', {
+      title: 'Trzy liczby do pomnożenia',
+      alt: 'Skąd widać x jakie dane x jakie logowanie.',
+      rows: [{ name: 'API', desc: '3 x 3 x 1', tag: '9', tone: 'ok' }, { name: 'SFTP, hasło', desc: '2 x 3 x 2', tag: '12', tone: 'no' }, { name: 'SFTP, klucz', desc: '2 x 3 x 1', tag: '6', tone: 'ok' }, { name: 'replika bazy', desc: '1 x 4 x 2', tag: '8', tone: 'host' }],
+      note: 'Replikę zobaczy tylko ktoś, kto już jest w środku.' }] },
+    { plik: 'plan', pytania: [77, 91, 92, 96], svg: ['warstwy', {
+      title: '152 punkty przed planem',
+      alt: 'Cztery zmiany.',
+      rows: [{ name: 'Actuator zamknięty', desc: '18 na 0', tag: '134', tone: 'ok' }, { name: 'Jenkins wyłączony', desc: '18 na 0', tag: '116', tone: 'ok' }, { name: 'bucket prywatny', desc: '27 na 9', tag: '98', tone: 'ok' }, { name: 'Grafana za SSO', desc: '12 na 2', tag: '88', tone: 'ok' }],
+      note: '64 : 152 = 42,1% mniej.' }] },
+  ],
 };
