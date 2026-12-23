@@ -713,4 +713,116 @@ module.exports = {
       rows: [{ name: 'kredyt strumienia', desc: 'wystarcza', tag: '16000 B', tone: 'brak' }, { name: 'kredyt połączenia', desc: 'najmniejszy', tag: '12000 B', tone: 'ok' }, { name: 'gotowa treść', desc: 'część poczeka: 2000 B', tag: '14000 B', tone: 'brak' }],
       note: 'Ramek: 12. Razem 12000 + 12 × 9 = 12108 B.' }] },
   ],
+  '09': [
+    { plik: 'odkrycie', pytania: [4, 5, 6, 55, 56, 57, 66, 69], svg: ['przeplyw', {
+      title: 'Skąd klient wie o h3?',
+      alt: 'Alt-Svc działa od drugiego połączenia, a rekord DNS już od pierwszego.',
+      steps: [{ code: '1. wejście', lines: ['TCP, h2', 'klient nie wie'], tone: 'net' }, { code: 'odpowiedź', lines: ['Alt-Svc:', 'h3=":443"'], tone: 'host' }, { code: '2. wejście', lines: ['UDP, QUIC', 'h3'], tone: 'ok' }, { code: 'rekord HTTPS', lines: ['alpn="h3":', 'h3 od razu'], tone: 'ok' }],
+      note: 'Otwarty port bez ogłoszenia nic nie da.' }] },
+    { plik: 'udp', pytania: [1, 2, 3, 7, 8, 9, 37, 38, 39, 62, 63], svg: ['warstwy', {
+      title: 'Port 443 otwarty, a h3 nie działa',
+      alt: 'TCP/443 i UDP/443 to dwie osobne reguły zapory.',
+      rows: [{ name: 'TCP/443', desc: 'HTTP/1.1 i h2', tag: 'otwarte', tone: 'ok' }, { name: 'UDP/443', desc: 'QUIC i h3', tag: 'często blokada', tone: 'no' }, { name: 'przeglądarka', desc: 'próbuje UDP, potem wraca do TCP', tag: 'działa h2', tone: 'host' }],
+      note: 'Blokada bywa celowa. Zapisz ją w zasadach firmy.' }] },
+    { plik: 'migracja', pytania: [10, 11, 12, 76], svg: ['przeplyw', {
+      title: 'Telefon zmienia Wi-Fi na LTE',
+      alt: 'Adres się zmienia, a rozmowę rozpoznaje Connection ID.',
+      steps: [{ code: 'Wi-Fi', lines: ['adres A', 'serwer 1'], tone: 'ok' }, { code: 'LTE', lines: ['adres B', 'to samo ID'], tone: 'net' }, { code: 'LB po adresie', lines: ['wybiera', 'serwer 2: błąd'], tone: 'no' }, { code: 'LB po ID', lines: ['wybiera', 'serwer 1: działa'], tone: 'ok' }],
+      note: 'W TCP zmiana adresu zawsze zrywa połączenie.' }] },
+    { plik: 'zerortt', pytania: [13, 14, 15, 16, 17, 18, 73, 74, 75], svg: ['przeplyw', {
+      title: 'Skąd druga płatność?',
+      alt: 'Dane 0-RTT można wysłać ponownie, więc zapis trzeba odrzucić.',
+      steps: [{ code: 'klient', lines: ['POST /payments', 'w 0-RTT'], tone: 'net' }, { code: 'napastnik', lines: ['wysyła paczkę', 'drugi raz'], tone: 'no' }, { code: 'krawędź', lines: ['dopisuje', 'Early-Data: 1'], tone: 'host' }, { code: 'aplikacja', lines: ['zapis:', '425'], tone: 'ok' }],
+      note: 'Dodatkowo chroni klucz idempotencji.' }] },
+    { plik: 'qpack', pytania: [19, 20, 21, 65, 80], svg: ['przeplyw', {
+      title: 'Jedno żądanie czeka, drugie idzie',
+      alt: 'Czekają tylko te żądania, które potrzebują zgubionego wpisu.',
+      steps: [{ code: 'wpis 62', lines: ['do tabeli', 'zgubiony'], tone: 'no' }, { code: 'strumień 0', lines: ['używa 62', 'czeka'], tone: 'host' }, { code: 'strumień 4', lines: ['nie używa 62', 'idzie dalej'], tone: 'ok' }, { code: 'ponowienie', lines: ['wpis 62 jest:', '0 rusza'], tone: 'ok' }],
+      note: 'W HTTP/2 zgubiony pakiet zatrzymałby wszystkie.' }] },
+    { plik: 'ma', pytania: [22, 23, 24, 58, 59, 60, 67, 68], svg: ['przeplyw', {
+      title: 'Jak wycofać h3?',
+      alt: 'Klienci pamiętają ogłoszenie, więc najpierw trzeba je skrócić.',
+      steps: [{ code: 'dziś', lines: ['ma=86400', 'pamięć na dobę'], tone: 'host' }, { code: 'krok 1', lines: ['ma=60', 'albo clear'], tone: 'net' }, { code: 'krok 2', lines: ['odczekaj', 'starą dobę'], tone: 'net' }, { code: 'krok 3', lines: ['zamknij', 'UDP/443'], tone: 'ok' }],
+      note: 'Zrób to osobno dla każdego adresu strony.' }] },
+    { plik: 'odcinki', pytania: [25, 26, 27, 34, 35, 36, 49, 50, 51], svg: ['przeplyw', {
+      title: 'CDN ma h3. A Spring?',
+      alt: 'Każdy odcinek ma swoją wersję i swój log.',
+      steps: [{ code: 'przeglądarka', lines: ['h3', 'przez UDP'], tone: 'ok' }, { code: 'CDN', lines: ['kończy', 'QUIC'], tone: 'host' }, { code: 'drugi odcinek', lines: ['h2 lub HTTP/1.1', 'przez TCP'], tone: 'net' }, { code: 'Spring', lines: ['nie widzi', 'h3'], tone: 'net' }],
+      note: 'Zapisuj wersję w logu na obu odcinkach.' }] },
+    { plik: 'zysk', pytania: [28, 29, 30, 52, 53, 54], svg: ['warstwy', {
+      title: 'Kiedy h3 pomaga?',
+      alt: 'Zysk zależy od sieci użytkownika.',
+      rows: [{ name: 'serwerownia', desc: 'nic nie ginie, więcej pracy procesora', tag: 'bez zysku', tone: 'no' }, { name: 'domowe łącze', desc: 'mało strat', tag: 'mały zysk', tone: 'host' }, { name: 'telefon w pociągu', desc: 'straty i zmiany sieci', tag: 'duży zysk', tone: 'ok' }],
+      note: 'Decyduj po pomiarach prawdziwych użytkowników.' }] },
+    { plik: 'cert', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Jaki certyfikat pod innym adresem?',
+      alt: 'Zmienia się miejsce, a nie tożsamość strony.',
+      rows: [{ name: 'strona', desc: 'atlas.example', tag: 'tego chce klient', tone: 'net' }, { name: 'Alt-Svc', desc: 'alt.atlas.example', tag: 'tylko adres', tone: 'host' }, { name: 'cert dla atlas', desc: 'nazwa strony się zgadza', tag: 'przyjęty', tone: 'ok' }, { name: 'cert dla alt', desc: 'inna nazwa', tag: 'odrzucony', tone: 'no' }],
+      note: 'Inaczej każdy mógłby przejąć ruch.' }] },
+    { plik: 'retry', pytania: [43, 44, 45, 46, 47, 48], svg: ['warstwy', {
+      title: 'Błąd na strumieniu. Powtórzyć?',
+      alt: 'Najpierw ustal, czy serwer mógł już coś zrobić.',
+      rows: [{ name: 'GOAWAY, wyższy numer', desc: 'serwer nie ruszył', tag: 'powtórz', tone: 'ok' }, { name: 'REQUEST_REJECTED', desc: 'serwer nie ruszył', tag: 'powtórz', tone: 'ok' }, { name: 'inny reset, GET', desc: 'odczyt nic nie zmienia', tag: 'powtórz', tone: 'ok' }, { name: 'inny reset, POST', desc: 'zapis mógł się wykonać', tag: 'tylko z kluczem', tone: 'no' }],
+      note: 'Klucz idempotencji pozwala rozpoznać powtórkę.' }] },
+    { plik: 'wersje', pytania: [61, 64, 70, 71, 72, 79], svg: ['warstwy', {
+      title: 'Co się zmieniło od HTTP/2?',
+      alt: 'Część zadań HTTP przejął QUIC.',
+      rows: [{ name: 'transport', desc: 'było TCP', tag: 'UDP + QUIC', tone: 'net' }, { name: 'szyfrowanie', desc: 'było osobno', tag: 'TLS 1.3 w QUIC', tone: 'net' }, { name: 'numery żądań', desc: 'było 1, 3, 5', tag: '0, 4, 8', tone: 'host' }, { name: 'kredyt', desc: 'było WINDOW_UPDATE', tag: 'robi to QUIC', tone: 'net' }],
+      note: 'Metody i statusy zostały te same.' }] },
+    { plik: 'limit', pytania: [31, 32, 33, 77, 78], svg: ['przeplyw', {
+      title: 'Po co limit 3 razy?',
+      alt: 'Bez limitu serwer mógłby zalać cudzy komputer.',
+      steps: [{ code: 'klient', lines: ['1200 B', 'adres niepewny'], tone: 'net' }, { code: 'serwer', lines: ['najwyżej', '3600 B'], tone: 'host' }, { code: 'klient', lines: ['potwierdza', 'adres'], tone: 'ok' }, { code: 'serwer', lines: ['wysyła', 'bez limitu 3×'], tone: 'ok' }],
+      note: 'Zbyt ostry limit UDP na zaporze zepsuje powitanie.' }] },
+    { plik: 'amp1', pytania: [81, 82], svg: ['warstwy', {
+      title: 'Amplifikacja 1: czy lot się zmieści?',
+      alt: 'Przyszło 1200 B, więc przed sprawdzeniem adresu wolno wysłać 3600 B.',
+      rows: [{ name: 'wolno', desc: '3 × 1200', tag: '3600 B', tone: 'net' }, { name: 'lot serwera', desc: 'certyfikat i reszta powitania', tag: '3000 B', tone: 'ok' }, { name: 'czeka', desc: 'cały lot mieści się w limicie', tag: '0 B', tone: 'ok' }],
+      note: 'Zapas: 600 B.' }] },
+    { plik: 'amp2', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Amplifikacja 2: czy lot się zmieści?',
+      alt: 'Przyszło 2400 B, więc przed sprawdzeniem adresu wolno wysłać 7200 B.',
+      rows: [{ name: 'wolno', desc: '3 × 2400', tag: '7200 B', tone: 'net' }, { name: 'lot serwera', desc: 'certyfikat i reszta powitania', tag: '9000 B', tone: 'host' }, { name: 'czeka', desc: '9000 − 7200', tag: '1800 B', tone: 'no' }],
+      note: 'Reszta poczeka na potwierdzenie adresu.' }] },
+    { plik: 'amp3', pytania: [85, 86], svg: ['warstwy', {
+      title: 'Amplifikacja 3: czy lot się zmieści?',
+      alt: 'Przyszło 1200 B, więc przed sprawdzeniem adresu wolno wysłać 3600 B.',
+      rows: [{ name: 'wolno', desc: '3 × 1200', tag: '3600 B', tone: 'net' }, { name: 'lot serwera', desc: 'certyfikat i reszta powitania', tag: '5200 B', tone: 'host' }, { name: 'czeka', desc: '5200 − 3600', tag: '1600 B', tone: 'no' }],
+      note: 'Reszta poczeka na potwierdzenie adresu.' }] },
+    { plik: 'amp4', pytania: [87, 88], svg: ['warstwy', {
+      title: 'Amplifikacja 4: czy lot się zmieści?',
+      alt: 'Przyszło 1350 B, więc przed sprawdzeniem adresu wolno wysłać 4050 B.',
+      rows: [{ name: 'wolno', desc: '3 × 1350', tag: '4050 B', tone: 'net' }, { name: 'lot serwera', desc: 'certyfikat i reszta powitania', tag: '4000 B', tone: 'ok' }, { name: 'czeka', desc: 'cały lot mieści się w limicie', tag: '0 B', tone: 'ok' }],
+      note: 'Zapas: 50 B.' }] },
+    { plik: 'amp5', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Amplifikacja 5: czy lot się zmieści?',
+      alt: 'Przyszło 3600 B, więc przed sprawdzeniem adresu wolno wysłać 10800 B.',
+      rows: [{ name: 'wolno', desc: '3 × 3600', tag: '10800 B', tone: 'net' }, { name: 'lot serwera', desc: 'certyfikat i reszta powitania', tag: '8000 B', tone: 'ok' }, { name: 'czeka', desc: 'cały lot mieści się w limicie', tag: '0 B', tone: 'ok' }],
+      note: 'Zapas: 2800 B.' }] },
+    { plik: 'amp6', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Amplifikacja 6: czy lot się zmieści?',
+      alt: 'Przyszło 1200 B, więc przed sprawdzeniem adresu wolno wysłać 3600 B.',
+      rows: [{ name: 'wolno', desc: '3 × 1200', tag: '3600 B', tone: 'net' }, { name: 'lot serwera', desc: 'certyfikat i reszta powitania', tag: '3600 B', tone: 'ok' }, { name: 'czeka', desc: 'cały lot mieści się w limicie', tag: '0 B', tone: 'ok' }],
+      note: 'Zapas: 0 B.' }] },
+    { plik: 'amp7', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Amplifikacja 7: czy lot się zmieści?',
+      alt: 'Przyszło 2400 B, więc przed sprawdzeniem adresu wolno wysłać 7200 B.',
+      rows: [{ name: 'wolno', desc: '3 × 2400', tag: '7200 B', tone: 'net' }, { name: 'lot serwera', desc: 'certyfikat i reszta powitania', tag: '7300 B', tone: 'host' }, { name: 'czeka', desc: '7300 − 7200', tag: '100 B', tone: 'no' }],
+      note: 'Reszta poczeka na potwierdzenie adresu.' }] },
+    { plik: 'amp8', pytania: [95, 96], svg: ['warstwy', {
+      title: 'Amplifikacja 8: czy lot się zmieści?',
+      alt: 'Przyszło 1500 B, więc przed sprawdzeniem adresu wolno wysłać 4500 B.',
+      rows: [{ name: 'wolno', desc: '3 × 1500', tag: '4500 B', tone: 'net' }, { name: 'lot serwera', desc: 'certyfikat i reszta powitania', tag: '6000 B', tone: 'host' }, { name: 'czeka', desc: '6000 − 4500', tag: '1500 B', tone: 'no' }],
+      note: 'Reszta poczeka na potwierdzenie adresu.' }] },
+    { plik: 'amp9', pytania: [97, 98], svg: ['warstwy', {
+      title: 'Amplifikacja 9: czy lot się zmieści?',
+      alt: 'Przyszło 4800 B, więc przed sprawdzeniem adresu wolno wysłać 14400 B.',
+      rows: [{ name: 'wolno', desc: '3 × 4800', tag: '14400 B', tone: 'net' }, { name: 'lot serwera', desc: 'certyfikat i reszta powitania', tag: '12000 B', tone: 'ok' }, { name: 'czeka', desc: 'cały lot mieści się w limicie', tag: '0 B', tone: 'ok' }],
+      note: 'Zapas: 2400 B.' }] },
+    { plik: 'amp10', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Amplifikacja 10: czy lot się zmieści?',
+      alt: 'Przyszło 1252 B, więc przed sprawdzeniem adresu wolno wysłać 3756 B.',
+      rows: [{ name: 'wolno', desc: '3 × 1252', tag: '3756 B', tone: 'net' }, { name: 'lot serwera', desc: 'certyfikat i reszta powitania', tag: '3756 B', tone: 'ok' }, { name: 'czeka', desc: 'cały lot mieści się w limicie', tag: '0 B', tone: 'ok' }],
+      note: 'Zapas: 0 B.' }] },
+  ],
 };
