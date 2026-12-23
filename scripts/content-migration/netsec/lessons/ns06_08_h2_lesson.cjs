@@ -61,6 +61,8 @@ const facts=[
 ['Co zachowuje znaczenie przy migracji HTTP/1.1 do HTTP/2?','Semantyka metod i statusów','Tekstowa linia statusu na drucie','Transfer-Encoding: chunked','Wymóg jednego żądania na połączenie','Reprezentacja transportowa i semantyka to odrębne warstwy.']
 ];
 const inputs=[[1000,500,800],[0,1200,700],[700,0,700],[16384,65535,20000],[4096,2048,8192],[300,900,120],[65535,65535,10],[1024,1024,1024],[5000,4000,9000],[16000,12000,14000]];
+// Bledne odpowiedzi to wyniki typowych pomylek: zle okno, jeden naglowek zamiast kilku, pominieta ostatnia ramka.
+const pomylki=(ok,lista)=>[...new Set(lista)].filter(x=>x!==ok).slice(0,3);
 const drills=inputs.map(([stream,connection,available],i)=>{
  const send=Math.min(stream,connection,available);
  const frames=send===0?0:Math.ceil(send/1000);
@@ -70,8 +72,8 @@ const drills=inputs.map(([stream,connection,available],i)=>{
   hint:'Najpierw minimum trzech wartości; potem ceil(DATA/1000) i 9 B na ramkę.',
   solution:'Można wysłać '+send+' B DATA. Liczba ramek '+frames+'. Łącznie z ich nagłówkami '+wire+' B. Pozostanie kredytu strumienia '+(stream-send)+' B i połączenia '+(connection-send)+' B. To model liczbowy, nie ślad wygenerowany przez bibliotekę.',
   questions:[
-   ['Kredyt '+(i+1)+' — ile bajtów DATA można wysłać teraz?',send,[send+1,send+100,send+1000],'Oba okna i dostępne body ograniczają wysyłkę.'],
-   ['Kredyt '+(i+1)+' — ile bajtów zajmą wysłane ramki DATA z ich nagłówkami?',wire,[wire+9,wire+100,wire+1000],'Dodaj 9 B na każdą niepustą ramkę modelu. Przy zerowej wysyłce jest zero ramek.']
+   ['Kredyt '+(i+1)+' — ile bajtów DATA można wysłać teraz?',send,pomylki(send,[stream,connection,available,stream+connection,Math.max(stream,connection,available)+9,Math.floor(send/1000)*1000,9]),'Oba okna i dostępne body ograniczają wysyłkę.'],
+   ['Kredyt '+(i+1)+' — ile bajtów zajmą wysłane ramki DATA z ich nagłówkami?',wire,pomylki(wire,[send,send+9,send+9*Math.floor(send/1000),9*frames,send+8*frames,9,available+9,available]),'Dodaj 9 B na każdą niepustą ramkę modelu. Przy zerowej wysyłce jest zero ramek.']
   ]
  };
 });
