@@ -610,4 +610,106 @@ module.exports = {
       rows: [{ name: 'ClientHello', desc: 'SNI i lista ALPN', tag: 'jawne', tone: 'no' }, { name: 'ServerHello', desc: 'połowa klucza', tag: 'jawne', tone: 'no' }, { name: 'EncryptedExtensions', desc: 'wybrany ALPN', tag: 'ukryte', tone: 'ok' }, { name: 'Certificate', desc: 'certyfikat', tag: 'ukryte', tone: 'ok' }],
       note: 'W TLS 1.2 wybór ALPN i certyfikat są jawne.' }] },
   ],
+  '07': [
+    { plik: 'dwapliki', pytania: [61, 62, 66, 91, 92], svg: ['warstwy', {
+      title: 'Keystore czy truststore?',
+      alt: 'Kim jestem, a komu ufam.',
+      rows: [{ name: 'keystore', desc: 'klucz prywatny i certyfikat', tag: 'kim jestem', tone: 'no' }, { name: 'truststore', desc: 'certyfikaty CA', tag: 'komu ufam', tone: 'ok' }, { name: 'PrivateKeyEntry', desc: 'wpis z kluczem', tag: 'w keystore', tone: 'no' }, { name: 'trustedCertEntry', desc: 'wpis bez klucza', tag: 'w truststore', tone: 'ok' }],
+      note: 'Keystore jest tajny, truststore nie.' }] },
+    { plik: 'ca', pytania: [1, 2, 3, 75, 81, 82], svg: ['warstwy', {
+      title: 'Czy cacerts zna wystawcę?',
+      alt: 'Wystawca: Atlas Internal CA.',
+      rows: [{ name: 'cacerts', desc: 'same publiczne CA', tag: 'nie zna', tone: 'no' }, { name: 'app-trust.p12', desc: 'Atlas Internal CA', tag: 'zna', tone: 'ok' }],
+      note: 'Certyfikat serwera jest w porządku.' }] },
+    { plik: 'rotacja', pytania: [4, 5, 6, 76, 87, 88, 95, 96], svg: ['przeplyw', {
+      title: 'Kto przeżyje wymianę certyfikatu?',
+      alt: 'Wynik z laboratorium.',
+      steps: [{ code: 'przed: liść', lines: ['klient zna', 'ten certyfikat'], tone: 'host' }, { code: 'po: liść', lines: ['nowy certyfikat:', 'nie zna'], tone: 'no' }, { code: 'przed: CA', lines: ['zna', 'wystawcę'], tone: 'ok' }, { code: 'po: CA', lines: ['ten sam wystawca:', 'zna'], tone: 'ok' }],
+      note: 'Różnicy nie widać aż do dnia wymiany.' }] },
+    { plik: 'zastapil', pytania: [7, 8, 9, 84, 97], svg: ['warstwy', {
+      title: 'Własny truststore zastępuje domyślny',
+      alt: 'Nie dodaje się do niego.',
+      rows: [{ name: 'tylko cacerts', desc: '118 publicznych', tag: 'Internet', tone: 'host' }, { name: 'tylko plik firmy', desc: '1 firmowe', tag: 'usługi firmowe', tone: 'host' }, { name: 'połączony', desc: '118 + 1 = 119', tag: 'wszystko', tone: 'ok' }],
+      note: 'Bezpieczniej: osobny zbiór dla każdej integracji.' }] },
+    { plik: 'setdefault', pytania: [10, 11, 12, 79], svg: ['warstwy', {
+      title: 'Jedna biblioteka, cała Java',
+      alt: 'SSLContext.setDefault działa na wszystkich.',
+      rows: [{ name: 'biblioteka HTTP', desc: 'ustawia „ufaj każdemu”', tag: 'źródło', tone: 'no' }, { name: 'klient banku', desc: 'bierze ustawienie domyślne', tag: 'nie sprawdza', tone: 'no' }, { name: 'klient z własnym', desc: 'ma swój SSLContext', tag: 'sprawdza', tone: 'ok' }],
+      note: 'Szukaj setDefault i pustego checkServerTrusted.' }] },
+    { plik: 'obraz', pytania: [13, 14, 15, 73], svg: ['przeplyw', {
+      title: 'Dlaczego CA zniknęło?',
+      alt: 'cacerts należy do JDK.',
+      steps: [{ code: 'obraz 1', lines: ['cacerts', '+ CA firmy'], tone: 'ok' }, { code: 'nowe JDK', lines: ['czysty', 'cacerts'], tone: 'host' }, { code: 'obraz 2', lines: ['CA firmy', 'nie ma'], tone: 'no' }, { code: 'osobny plik', lines: ['JDK go', 'nie rusza'], tone: 'ok' }],
+      note: 'Osobny plik dołącz z konfiguracji.' }] },
+    { plik: 'lancuch', pytania: [19, 20, 21, 70, 99, 100], svg: ['przeplyw', {
+      title: 'Co wyśle serwer?',
+      alt: 'Dokładnie to, co ma przy kluczu.',
+      steps: [{ code: 'długość 1', lines: ['sam', 'liść'], tone: 'no' }, { code: 'klient', lines: ['zna root,', 'brak środka'], tone: 'no' }, { code: '-certfile', lines: ['dodaje', 'pośredni'], tone: 'net' }, { code: 'długość 2', lines: ['łańcuch', 'jest pełny'], tone: 'ok' }],
+      note: 'Sprawdź: keytool -list -v' }] },
+    { plik: 'haslo', pytania: [16, 17, 18, 22, 23, 24, 64, 65], svg: ['warstwy', {
+      title: 'Kiedy hasło ma znaczenie?',
+      alt: 'Zależy, co jest w pliku.',
+      rows: [{ name: 'cacerts', desc: 'jawne certyfikaty CA', tag: 'bez hasła', tone: 'ok' }, { name: 'keystore, changeit', desc: 'klucz prywatny', tag: 'każdy otworzy', tone: 'no' }, { name: 'hasło w repozytorium', desc: 'klucz prywatny', tag: 'każdy otworzy', tone: 'no' }, { name: 'hasło z sekretów', desc: 'klucz prywatny', tag: 'chroni', tone: 'ok' }],
+      note: 'Od JDK 9 domyślny format to PKCS12.' }] },
+    { plik: 'ktory', pytania: [25, 26, 27, 68, 93, 94], svg: ['przeplyw', {
+      title: 'Który plik naprawdę otwiera Java?',
+      alt: 'Zespół poprawił nie ten.',
+      steps: [{ code: 'zespół', lines: ['dodał CA do', '/app/trust.p12'], tone: 'host' }, { code: 'zmienna', lines: ['wskazuje', '/etc/ca/…'], tone: 'no' }, { code: 'debug', lines: ['trustStore is:', '/etc/ca/…'], tone: 'net' }, { code: 'naprawa', lines: ['jedno miejsce', 'z ustawieniem'], tone: 'ok' }],
+      note: 'W logu szukaj „Picked up JAVA_TOOL_OPTIONS”.' }] },
+    { plik: 'biblioteki', pytania: [28, 29, 30, 31, 32, 33], svg: ['warstwy', {
+      title: 'Skąd bierze CA każda biblioteka?',
+      alt: 'Ustawienie Javy nie działa na wszystkich.',
+      rows: [{ name: 'HttpClient', desc: 'javax.net.ssl.trustStore', tag: 'ustawienie Javy', tone: 'ok' }, { name: 'PostgreSQL', desc: 'sslrootcert w adresie bazy', tag: 'własne', tone: 'host' }, { name: 'Kafka', desc: 'ssl.truststore.location', tag: 'własne', tone: 'host' }],
+      note: 'Sprawdź dokumentację każdego sterownika.' }] },
+    { plik: 'przeladuj', pytania: [34, 35, 36, 72], svg: ['przeplyw', {
+      title: 'Nowy plik to nie nowy certyfikat',
+      alt: 'Aplikacja czyta go przy starcie.',
+      steps: [{ code: 'start', lines: ['wczytuje', 'stary plik'], tone: 'net' }, { code: 'dzień 30', lines: ['na dysku', 'jest nowy'], tone: 'host' }, { code: 'bez zmian', lines: ['klient widzi', 'stary'], tone: 'no' }, { code: 'reload', lines: ['serwer bierze', 'nowy'], tone: 'ok' }],
+      note: 'Działa dla serwerów Tomcat i Netty.' }] },
+    { plik: 'nazwa', pytania: [37, 38, 39, 74], svg: ['warstwy', {
+      title: 'Dwa osobne pytania',
+      alt: 'Certyfikat dla old.atlas.test, zaufane CA.',
+      rows: [{ name: 'kto podpisał?', desc: 'SSLSocket pyta sam', tag: 'zgoda', tone: 'ok' }, { name: 'dla kogo?', desc: 'SSLSocket sam nie pyta', tag: 'pominięte', tone: 'no' }, { name: 'dla kogo?', desc: 'po ustawieniu "HTTPS"', tag: 'odmowa', tone: 'ok' }],
+      note: 'HttpClient zadaje oba pytania sam.' }] },
+    { plik: 'warstwy', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Czy klucz zniknął z obrazu?',
+      alt: 'Każda warstwa zostaje w rejestrze.',
+      rows: [{ name: 'warstwa 3', desc: 'rm server.p12', tag: 'ukrywa', tone: 'host' }, { name: 'warstwa 2', desc: 'COPY server.p12', tag: 'nadal jest', tone: 'no' }, { name: 'warstwa 1', desc: 'system i JDK', tag: 'bez kluczy', tone: 'net' }],
+      note: 'Klucz podaj dopiero przy starcie.' }] },
+    { plik: 'osobno', pytania: [43, 44, 45, 98], svg: ['warstwy', {
+      title: 'Kto może udawać bank?',
+      alt: 'Każde CA z listy może podpisać każdą nazwę.',
+      rows: [{ name: 'jeden wspólny plik', desc: 'CA partnera działa wszędzie', tag: 'partner może', tone: 'no' }, { name: 'pakiet partnera', desc: 'tylko klient partnera', tag: 'nie może', tone: 'ok' }, { name: 'pakiet banku', desc: 'tylko klient banku', tag: 'bez partnera', tone: 'ok' }],
+      note: 'Mniej zaufanych to mniejsza szkoda.' }] },
+    { plik: 'noweca', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Jak zmienić CA bez awarii?',
+      alt: 'Najpierw klienci, potem serwer.',
+      steps: [{ code: '1. klienci', lines: ['stare CA', '+ nowe CA'], tone: 'ok' }, { code: '2. serwer', lines: ['certyfikat', 'z nowego CA'], tone: 'net' }, { code: '3. klienci', lines: ['usuwają', 'stare CA'], tone: 'ok' }, { code: 'odwrotnie', lines: ['klienci nie', 'znają nowego'], tone: 'no' }],
+      note: 'Porównuj odcisk, bo nazwy mogą być te same.' }] },
+    { plik: 'testy', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Co wykryje test?',
+      alt: 'Produkcja nie zna CA firmy.',
+      rows: [{ name: 'trust all', desc: 'przyjmie każdy certyfikat', tag: 'nic nie wykryje', tone: 'no' }, { name: 'dobre CA', desc: 'ma się połączyć', tag: 'sprawdza drogę', tone: 'ok' }, { name: 'obce CA', desc: 'ma odmówić', tag: 'sprawdza ochronę', tone: 'ok' }],
+      note: 'Potrzebne są oba testy: zgoda i odmowa.' }] },
+    { plik: 'odcisk', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Czy to na pewno nasze CA?',
+      alt: 'Drugi kanał musi być niezależny.',
+      steps: [{ code: 'Wi-Fi', lines: ['plik mógł ktoś', 'podmienić'], tone: 'no' }, { code: 'SHA-256', lines: ['policz', 'odcisk'], tone: 'net' }, { code: 'telefon', lines: ['porównaj', 'z kimś z CA'], tone: 'host' }, { code: 'zapis', lines: ['odcisk, data,', 'kto sprawdził'], tone: 'ok' }],
+      note: 'Odcisk z tej samej strony nic nie daje.' }] },
+    { plik: 'lista', pytania: [55, 56, 57, 77, 78], svg: ['warstwy', {
+      title: 'Kogo zostawić na liście?',
+      alt: 'Lista jest tak dobra jak najsłabszy wpis.',
+      rows: [{ name: 'CA firmy', desc: 'usługi wewnętrzne', tag: 'zostaw', tone: 'ok' }, { name: 'publiczne CA', desc: 'tylko gdy łączysz się z Internetem', tag: 'sprawdź', tone: 'host' }, { name: 'CA testowe', desc: 'słabo strzeżone', tag: 'usuń', tone: 'no' }],
+      note: 'Liczba publicznych CA zależy od wydania JDK.' }] },
+    { plik: 'jfr', pytania: [58, 59, 60, 80], svg: ['warstwy', {
+      title: 'Co zapisze JFR?',
+      alt: 'Te zdarzenia są domyślnie wyłączone.',
+      rows: [{ name: 'jdk.TLSHandshake', desc: 'adres, wersja, szyfr', tag: 'połączenie', tone: 'ok' }, { name: 'jdk.X509Certificate', desc: 'wystawca, data ważności', tag: 'certyfikat', tone: 'ok' }, { name: 'jdk.SocketRead', desc: 'czas czytania', tag: 'nie o TLS', tone: 'brak' }],
+      note: 'Oba łączy pole certificateId.' }] },
+    { plik: 'klienci', pytania: [83, 85, 86, 89, 90], svg: ['warstwy', {
+      title: 'Skąd klient wie, komu ufać?',
+      alt: 'Czterej klienci, którym się udało.',
+      rows: [{ name: '-D…trustStore', desc: 'plik wskazany opcją', tag: 'cała Java', tone: 'host' }, { name: 'app-trust.p12 w kodzie', desc: 'plik wczytany w kodzie', tag: 'jeden klient', tone: 'ok' }, { name: 'merged', desc: 'cacerts + CA firmy w pamięci', tag: 'jeden klient', tone: 'ok' }, { name: 'sam liść', desc: 'jeden certyfikat', tag: 'do rotacji', tone: 'no' }],
+      note: 'Opcja -D nie działa na klienta z własnym plikiem.' }] },
+  ],
 };
