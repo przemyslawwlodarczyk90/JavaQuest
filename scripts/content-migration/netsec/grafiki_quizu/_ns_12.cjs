@@ -290,4 +290,106 @@ module.exports = {
       rows: [{ name: 'zegar w pętli', desc: 'tylko obsługa', tag: '2 ms', tone: 'no' }, { name: 'zegar od wysłania', desc: 'czekanie i obsługa', tag: '42 ms', tone: 'ok' }],
       note: 'Podawaj p50 i p99, nie samą średnią.' }] },
   ],
+  '04': [
+    { plik: 'blok', pytania: [1, 2, 3, 4, 5, 6, 67, 68, 69, 70, 81], svg: ['warstwy', {
+      title: '/fast, które nic nie robi',
+      alt: 'p50, dwie pętle.',
+      rows: [{ name: 'samo /fast', desc: 'nikt nie przeszkadza', tag: '8,7 ms', tone: 'ok' }, { name: 'obok sleep w pętli', desc: 'czeka za cudzym snem', tag: '604,5 ms', tone: 'no' }, { name: 'obok sleep poza pętlą', desc: 'śpi inny wątek', tag: '3 ms', tone: 'ok' }],
+      note: 'Przy tym wszystkim CPU jest niskie.' }] },
+    { plik: 'refcnt', pytania: [7, 8, 9, 72, 73, 74, 75], svg: ['przeplyw', {
+      title: 'Kto odda bufor?',
+      alt: 'Licznik użyć.',
+      steps: [{ code: 'utworzenie', lines: ['refCnt', '1'], tone: 'net' }, { code: 'retain()', lines: ['ktoś jeszcze', '2'], tone: 'host' }, { code: 'release() ×2', lines: ['oba oddane', '0, wraca'], tone: 'ok' }, { code: 'bez release()', lines: ['GC zabrał obiekt', 'LEAK'], tone: 'no' }],
+      note: 'Oddaje ten, kto używa ostatni.' }] },
+    { plik: 'podwojne', pytania: [10, 11, 12, 85], svg: ['przeplyw', {
+      title: 'Dwa razy oddany bufor',
+      alt: 'IllegalReferenceCountException.',
+      steps: [{ code: 'handler 1', lines: ['przekazuje', 'dalej'], tone: 'net' }, { code: 'handler 1', lines: ['i oddaje', 'refCnt = 0'], tone: 'no' }, { code: 'handler 2', lines: ['chce', 'czytać'], tone: 'host' }, { code: 'handler 2', lines: ['dostaje', 'wyjątek'], tone: 'no' }],
+      note: 'Po fireChannelRead bufor nie jest Twój.' }] },
+    { plik: 'body', pytania: [13, 14, 15, 86, 89, 90], svg: ['warstwy', {
+      title: 'Kiedy połączenie wraca do puli?',
+      alt: 'WebClient.',
+      rows: [{ name: 'tylko status', desc: 'ciało nieprzeczytane', tag: 'zajęte', tone: 'no' }, { name: 'bodyToMono', desc: 'przeczytane', tag: 'wraca', tone: 'ok' }, { name: 'releaseBody()', desc: 'wyrzucone', tag: 'wraca', tone: 'ok' }],
+      note: 'Większa pula tylko dłużej się napełnia.' }] },
+    { plik: 'zapis', pytania: [16, 17, 18, 78], svg: ['warstwy', {
+      title: 'Klient odbiera 1 MB/s, Ty piszesz 10',
+      alt: 'Po 60 sekundach.',
+      rows: [{ name: 'bez isWritable()', desc: '540 MB w pamięci', tag: 'OOM', tone: 'no' }, { name: 'z isWritable()', desc: 'piszesz, gdy jest miejsce', tag: 'stała pamięć', tone: 'ok' }],
+      note: 'Progi tylko dają znak, zatrzymać się musisz sam.' }] },
+    { plik: 'blpop', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'BLPOP na wspólnym połączeniu',
+      alt: 'Jedno połączenie, wiele wątków.',
+      rows: [{ name: 'BLPOP 30 s', desc: 'czeka na element', tag: '30 s', tone: 'host' }, { name: 'GET za nim', desc: 'czeka w kolejce', tag: 'do 30 s', tone: 'no' }, { name: 'BLPOP osobno', desc: 'GET idzie od razu', tag: '1 ms', tone: 'ok' }],
+      note: 'Redis się w tym czasie nudzi.' }] },
+    { plik: 'grupy', pytania: [22, 23, 24, 46, 47, 48], svg: ['warstwy', {
+      title: 'Ile wątków po 1000 żądań?',
+      alt: 'Grupa po 8 wątków.',
+      rows: [{ name: 'nowa za każdym razem', desc: '8 × 1000', tag: '8000', tone: 'no' }, { name: 'jedna wspólna', desc: 'zawsze te same', tag: '8', tone: 'ok' }],
+      note: 'Na koniec zawołaj shutdownGracefully().' }] },
+    { plik: 'tlocal', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Cudze dane w wątku pętli',
+      alt: 'ThreadLocal.',
+      steps: [{ code: 'Alicja', lines: ['zapis:', 'user = Alicja'], tone: 'net' }, { code: 'Alicja', lines: ['czeka', 'na bazę'], tone: 'host' }, { code: 'Bob', lines: ['ten sam', 'wątek'], tone: 'net' }, { code: 'Bob', lines: ['odczyt:', 'Alicja'], tone: 'no' }],
+      note: 'Zapisuj przy kanale, a nie przy wątku.' }] },
+    { plik: 'idle', pytania: [28, 29, 30, 79, 93], svg: ['warstwy', {
+      title: 'Cisza przez 60 sekund',
+      alt: 'Kto zamknie połączenie?',
+      rows: [{ name: 'nic nie ustawiono', desc: 'nikt', tag: 'zostaje', tone: 'no' }, { name: 'IdleStateHandler', desc: 'tylko daje znać', tag: 'zostaje', tone: 'host' }, { name: 'i ctx.close()', desc: 'Twoja obsługa zdarzenia', tag: 'zamknięte', tone: 'ok' }],
+      note: 'Sam handler nie wystarczy.' }] },
+    { plik: 'future', pytania: [31, 32, 33, 84], svg: ['warstwy', {
+      title: 'Gdzie podział się błąd zapisu?',
+      alt: 'writeAndFlush().',
+      rows: [{ name: 'try/catch', desc: 'błąd przychodzi później', tag: 'nic', tone: 'no' }, { name: 'addListener', desc: 'czeka na wynik', tag: 'przyczyna w logu', tone: 'ok' }],
+      note: 'write() oddaje obietnicę, nie wynik.' }] },
+    { plik: 'agregator', pytania: [34, 35, 36, 66], svg: ['warstwy', {
+      title: '100 osób wysyła pliki po 200 MB',
+      alt: 'Ile pamięci?',
+      rows: [{ name: 'agregator, 200 MB', desc: '100 × 200 MB', tag: '20 GB', tone: 'no' }, { name: 'kawałkami na dysk', desc: '100 × 64 KB', tag: '6 MB', tone: 'ok' }, { name: 'limit 64 KB', desc: 'za duże', tag: '413', tone: 'host' }],
+      note: 'Licz zawsze najgorszy przypadek.' }] },
+    { plik: 'grpc', pytania: [37, 38, 39, 97, 98], svg: ['przeplyw', {
+      title: 'Jak zaprosić ruch na nowe pody?',
+      alt: 'maxConnectionAge 5 min.',
+      steps: [{ code: 'klient', lines: ['trzyma', 'stary pod'], tone: 'host' }, { code: 'serwer', lines: ['po 5 min', 'GOAWAY'], tone: 'net' }, { code: 'klient', lines: ['łączy się', 'od nowa'], tone: 'net' }, { code: 'NLB', lines: ['wybiera', 'także nowe'], tone: 'ok' }],
+      note: 'NLB wybiera tylko przy łączeniu.' }] },
+    { plik: 'rodzaj', pytania: [40, 41, 42, 43, 44, 45, 87], svg: ['warstwy', {
+      title: 'Czeka czy liczy?',
+      alt: 'Oba zatrzymują pętlę.',
+      rows: [{ name: 'czeka: JDBC, plik', desc: 'CPU niskie', tag: 'boundedElastic', tone: 'host' }, { name: 'liczy: kompresja', desc: 'CPU wysokie', tag: 'parallel', tone: 'no' }],
+      note: 'BlockHound znajdzie tylko czekanie.' }] },
+    { plik: 'natywny', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Epoll nie działa w obrazie',
+      alt: 'Co się stanie?',
+      rows: [{ name: 'zły procesor lub libc', desc: 'nie wczyta biblioteki', tag: 'NIO', tone: 'host' }, { name: 'dobra wersja', desc: 'wczyta', tag: 'epoll', tone: 'ok' }],
+      note: 'Aplikacja działa w obu przypadkach.' }] },
+    { plik: 'kolejka', pytania: [52, 53, 54, 99, 100], svg: ['warstwy', {
+      title: 'Zadania czekają na pętlę',
+      alt: 'Co mówi CPU?',
+      rows: [{ name: 'CPU niskie', desc: 'ktoś blokuje', tag: 'przenieś go', tone: 'no' }, { name: 'CPU wysokie', desc: 'za dużo pracy', tag: 'dołóż mocy', tone: 'host' }, { name: 'kolejka pusta', desc: 'zadanie w < 1 ms', tag: 'zdrowo', tone: 'ok' }],
+      note: 'Krótkie skoki kolejki są normalne.' }] },
+    { plik: 'petle', pytania: [55, 56, 57, 82], svg: ['warstwy', {
+      title: '4 z klientów śpią w pętli',
+      alt: 'Ilu innych ucierpi?',
+      rows: [{ name: '2 pętle', desc: 'obie zajęte', tag: 'wszyscy', tone: 'no' }, { name: '8 pętli', desc: 'do 4 zajętych', tag: 'do połowy', tone: 'host' }, { name: 'praca poza pętlą', desc: 'żadna', tag: 'nikt', tone: 'ok' }],
+      note: 'Więcej pętli zmniejsza pecha, nie błąd.' }] },
+    { plik: 'test', pytania: [58, 59, 60, 76, 88], svg: ['warstwy', {
+      title: 'Który test wykryje blokowanie?',
+      alt: 'Ten sam błąd w kodzie.',
+      rows: [{ name: 'jeden klient', desc: 'nikt inny nie czeka', tag: 'zielony', tone: 'no' }, { name: 'BlockHound', desc: 'widzi czekanie', tag: 'wskaże linię', tone: 'ok' }, { name: 'szybkie obok wolnych', desc: 'p99 szybkich rośnie', tag: 'pokaże skutek', tone: 'ok' }],
+      note: 'Najlepiej mieć oba.' }] },
+    { plik: 'potok', pytania: [61, 62, 63, 64, 65, 94], svg: ['przeplyw', {
+      title: 'Droga żądania przez potok',
+      alt: 'Od głowy do ogona.',
+      steps: [{ code: 'głowa', lines: ['bajty', 'z sieci'], tone: 'net' }, { code: 'codec', lines: ['części', 'HTTP'], tone: 'net' }, { code: 'aggregator', lines: ['całe', 'żądanie'], tone: 'net' }, { code: 'app', lines: ['Twój', 'kod'], tone: 'ok' }],
+      note: 'Odpowiedź wraca w drugą stronę.' }] },
+    { plik: 'indeksy', pytania: [71], svg: ['warstwy', {
+      title: 'Dwa znaczniki zamiast jednego',
+      alt: 'Zapisano 5 bajtów, przeczytano 2.',
+      rows: [{ name: 'ByteBuffer', desc: 'jeden position', tag: 'potrzebny flip()', tone: 'host' }, { name: 'ByteBuf', desc: 'reader = 2, writer = 5', tag: 'bez flip()', tone: 'ok' }],
+      note: 'Najczęstszy błąd NIO tu znika.' }] },
+    { plik: 'wybor', pytania: [80, 91, 92, 95, 96], svg: ['warstwy', {
+      title: 'Na czym to napisać?',
+      alt: 'Zależnie od zadania.',
+      rows: [{ name: 'brama API', desc: 'Spring Cloud Gateway', tag: 'gotowe filtry', tone: 'ok' }, { name: 'usługa z JDBC', desc: 'MVC, wątki wirtualne', tag: 'prosty kod', tone: 'ok' }, { name: 'własny protokół', desc: 'Netty', tag: 'pełna kontrola', tone: 'net' }, { name: 'surowe NIO', desc: 'do nauki', tag: 'dużo pracy', tone: 'host' }],
+      note: 'JDBC w WebFlux to zwykle zły wybór.' }] },
+  ],
 };
