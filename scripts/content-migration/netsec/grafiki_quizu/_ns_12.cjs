@@ -392,4 +392,106 @@ module.exports = {
       rows: [{ name: 'brama API', desc: 'Spring Cloud Gateway', tag: 'gotowe filtry', tone: 'ok' }, { name: 'usługa z JDBC', desc: 'MVC, wątki wirtualne', tag: 'prosty kod', tone: 'ok' }, { name: 'własny protokół', desc: 'Netty', tag: 'pełna kontrola', tone: 'net' }, { name: 'surowe NIO', desc: 'do nauki', tag: 'dużo pracy', tone: 'host' }],
       note: 'JDBC w WebFlux to zwykle zły wybór.' }] },
   ],
+  '05': [
+    { plik: 'limity', pytania: [1, 2, 3, 61, 62, 63, 89, 99], svg: ['warstwy', {
+      title: 'Co pilnuje którego etapu?',
+      alt: 'JDK HttpClient.',
+      rows: [{ name: 'łączenie', desc: 'connectTimeout', tag: 'domyślnie brak', tone: 'net' }, { name: 'czekanie na nagłówki', desc: 'timeout żądania', tag: 'domyślnie brak', tone: 'host' }, { name: 'ciało', desc: 'limit na całość', tag: 'domyślnie brak', tone: 'no' }],
+      note: 'Bez ustawień klient czeka bez końca.' }] },
+    { plik: 'cialo', pytania: [4, 5, 6, 64, 65], svg: ['warstwy', {
+      title: 'Ciało płynie 4 s, limit wynosi 1 s',
+      alt: 'Kto to przerwie?',
+      rows: [{ name: 'timeout żądania', desc: 'stop na nagłówkach', tag: '200 po 4 s', tone: 'no' }, { name: 'limit na całość', desc: 'liczy też ciało', tag: 'przerwane', tone: 'ok' }, { name: 'JDK 26 i nowsze', desc: 'timeout liczy też ciało', tag: 'przerwane', tone: 'ok' }],
+      note: 'Timeout działa, tylko mierzy co innego.' }] },
+    { plik: 'anuluj', pytania: [66, 82], svg: ['warstwy', {
+      title: 'Limit minął. Co z pobieraniem?',
+      alt: 'Pomiar na JDK 21 i 25.',
+      rows: [{ name: 'orTimeout', desc: 'przestajesz czekać', tag: 'trwa w tle', tone: 'no' }, { name: 'get + cancel(true)', desc: 'zrywa połączenie', tag: 'koniec', tone: 'ok' }],
+      note: 'Oba zwolnią Twój wątek.' }] },
+    { plik: 'status', pytania: [7, 8, 9, 67, 83, 84], svg: ['warstwy', {
+      title: 'Co zwraca send()?',
+      alt: 'Wyjątek czy odpowiedź?',
+      rows: [{ name: '200', desc: 'odpowiedź', tag: 'czytaj', tone: 'ok' }, { name: '503', desc: 'też odpowiedź', tag: 'ponów później', tone: 'host' }, { name: '400', desc: 'też odpowiedź', tag: 'nie ponawiaj', tone: 'no' }, { name: 'zerwane połączenie', desc: 'IOException', tag: 'ponów GET', tone: 'host' }],
+      note: 'Najpierw kod, dopiero potem treść.' }] },
+    { plik: 'klient', pytania: [10, 11, 12, 75], svg: ['warstwy', {
+      title: '1000 żądań',
+      alt: 'Ile kosztuje klient?',
+      rows: [{ name: 'nowy za każdym razem', desc: '1000 razy TCP i TLS', tag: 'wątki rosną', tone: 'no' }, { name: 'jeden wspólny', desc: 'zna otwarte połączenia', tag: 'stała liczba', tone: 'ok' }],
+      note: 'Numer w HttpClient-N zdradza winnego.' }] },
+    { plik: 'redirect', pytania: [13, 14, 15, 68, 69], svg: ['warstwy', {
+      title: 'Partner odpowiada 302',
+      alt: 'Co zrobi klient?',
+      rows: [{ name: 'NEVER (domyślne)', desc: 'oddaje 302', tag: 'puste ciało', tone: 'host' }, { name: 'NORMAL', desc: 'idzie, ale nie z https na http', tag: 'dane', tone: 'ok' }, { name: 'ALWAYS', desc: 'idzie wszędzie', tag: 'niebezpieczne', tone: 'no' }],
+      note: 'Przeglądarka idzie sama, więc „działa”.' }] },
+    { plik: 'klucz', pytania: [16, 17, 18, 93, 94], svg: ['warstwy', {
+      title: 'Przekierowanie na obcy host',
+      alt: 'Pomiar na JDK 21 i 25.',
+      rows: [{ name: 'Authorization', desc: 'JDK usuwa', tag: 'nie dotrze', tone: 'ok' }, { name: 'X-Api-Key', desc: 'JDK go nie zna', tag: 'dotrze', tone: 'no' }],
+      note: 'Idź tylko do hostów, które znasz.' }] },
+    { plik: 'cisza', pytania: [19, 20, 21, 76, 78, 95, 96], svg: ['przeplyw', {
+      title: 'Kto zamknie pierwszy?',
+      alt: 'Partner trzyma 20 s, klient 30 s.',
+      steps: [{ code: '0 s', lines: ['ostatnie', 'żądanie'], tone: 'net' }, { code: '20 s', lines: ['partner', 'zamyka'], tone: 'host' }, { code: 'ok. 20 s', lines: ['klient wysyła', 'w to samo'], tone: 'net' }, { code: 'wynik', lines: ['brak', 'odpowiedzi'], tone: 'no' }],
+      note: 'Ustaw u siebie mniej, na przykład 15 s.' }] },
+    { plik: 'tempo', pytania: [22, 23, 24, 70, 71, 72, 80, 87], svg: ['warstwy', {
+      title: '20 żądań po 300 ms',
+      alt: 'Pomiar z laboratorium.',
+      rows: [{ name: 'po kolei', desc: '1 naraz', tag: '6198 ms', tone: 'no' }, { name: 'semafor 5', desc: '5 naraz', tag: '1258 ms', tone: 'ok' }, { name: 'bez limitu', desc: '20 naraz', tag: '341 ms', tone: 'host' }],
+      note: 'Najszybciej nie znaczy najlepiej dla partnera.' }] },
+    { plik: 'pamiec', pytania: [25, 26, 27, 77], svg: ['warstwy', {
+      title: '10 raportów po 300 MB naraz',
+      alt: 'Ile sterty?',
+      rows: [{ name: 'ofString', desc: 'cały w pamięci', tag: 'ponad 3 GB', tone: 'no' }, { name: 'ofFile', desc: 'prosto na dysk', tag: 'prawie nic', tone: 'ok' }],
+      note: 'Licz rozmiar razy liczba naraz.' }] },
+    { plik: 'strumien', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Kiedy połączenie jest wolne?',
+      alt: 'ofInputStream.',
+      rows: [{ name: 'porzucony strumień', desc: 'nikt go nie zamknął', tag: 'zajęte', tone: 'no' }, { name: 'try-with-resources', desc: 'zamyka też po wyjątku', tag: 'wolne', tone: 'ok' }],
+      note: 'Klient bez limitu po prostu otworzy następne.' }] },
+    { plik: 'h2', pytania: [31, 32, 33, 91, 92], svg: ['warstwy', {
+      title: 'NLB i 6 instancji partnera',
+      alt: 'Sto żądań naraz.',
+      rows: [{ name: 'HTTP/2', desc: '1 połączenie', tag: '1 instancja', tone: 'no' }, { name: 'HTTP/1.1', desc: 'do 100 połączeń', tag: 'wszystkie', tone: 'ok' }],
+      note: 'NLB rozdziela połączenia, a nie żądania.' }] },
+    { plik: 'zaufanie', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Certyfikat z firmowego urzędu',
+      alt: 'Trzy ustawienia.',
+      rows: [{ name: 'domyślna lista JDK', desc: 'nie zna urzędu', tag: 'PKIX', tone: 'no' }, { name: 'dodany urząd', desc: 'zna i sprawdza', tag: 'działa', tone: 'ok' }, { name: 'bez sprawdzania', desc: 'ufa każdemu', tag: 'groźne', tone: 'no' }],
+      note: 'Przeglądarka ma często własną listę.' }] },
+    { plik: 'pierwsze', pytania: [37, 38, 39, 74], svg: ['przeplyw', {
+      title: 'Dlaczego pierwsze żądanie trwa dłużej?',
+      alt: 'Każdy krok to czas.',
+      steps: [{ code: 'DNS', lines: ['znajdź', 'adres'], tone: 'net' }, { code: 'TCP', lines: ['połącz', 'się'], tone: 'net' }, { code: 'TLS', lines: ['ustal', 'szyfrowanie'], tone: 'net' }, { code: 'żądanie', lines: ['następne', 'od tego miejsca'], tone: 'ok' }],
+      note: 'Jedno żądanie przy starcie i keep-alive.' }] },
+    { plik: 'przerwij', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'Zgubiona prośba o koniec',
+      alt: 'InterruptedException.',
+      steps: [{ code: 'interrupt()', lines: ['prośba', 'flaga = true'], tone: 'net' }, { code: 'sleep, send', lines: ['wyjątek', 'flaga = false'], tone: 'host' }, { code: 'pusty catch', lines: ['nikt', 'nie wie'], tone: 'no' }, { code: 'interrupt()', lines: ['flaga', '= true'], tone: 'ok' }],
+      note: 'Po ustawieniu flagi zakończ pracę.' }] },
+    { plik: 'reaktor', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Klient JDK w WebFlux',
+      alt: 'Czy wątek pętli jest wolny?',
+      rows: [{ name: 'sendAsync().join()', desc: 'czeka', tag: 'zablokowany', tone: 'no' }, { name: 'Mono.fromFuture', desc: 'wróci, gdy przyjdzie', tag: 'wolny', tone: 'ok' }],
+      note: 'Nazwa „async” nic nie da, gdy zaraz czekasz.' }] },
+    { plik: 'duplikat', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Skąd drugie zamówienie?',
+      alt: 'POST bez klucza.',
+      steps: [{ code: 'POST', lines: ['partner', 'zapisuje'], tone: 'net' }, { code: 'odpowiedź', lines: ['ginie', 'po drodze'], tone: 'host' }, { code: 'klient', lines: ['wysyła', 'jeszcze raz'], tone: 'net' }, { code: 'partner', lines: ['zapisuje', 'drugie'], tone: 'no' }],
+      note: 'Klucz idempotencji pozwala poznać powtórkę.' }] },
+    { plik: 'awarie', pytania: [55, 56, 57, 85, 86, 100], svg: ['warstwy', {
+      title: 'Co udaje WireMock?',
+      alt: 'Trzy różne awarie.',
+      rows: [{ name: 'withFixedDelay', desc: 'cisza, potem całość', tag: 'timeout żądania', tone: 'net' }, { name: 'ChunkedDribbleDelay', desc: 'ciało po kawałku', tag: 'limit na całość', tone: 'host' }, { name: 'withFault', desc: 'zerwane połączenie', tag: 'IOException', tone: 'no' }],
+      note: 'Mockito nie ma sieci, więc tego nie pokaże.' }] },
+    { plik: 'budzik', pytania: [81], svg: ['warstwy', {
+      title: 'Limit czasu w onNext',
+      alt: 'Serwer milczy w połowie ciała.',
+      rows: [{ name: 'sprawdzanie w onNext', desc: 'nikt nie zawoła', tag: 'czeka bez końca', tone: 'no' }, { name: 'osobny budzik', desc: 'zadzwoni sam', tag: 'przerwane', tone: 'ok' }],
+      note: 'Potrzebny budzik, a nie zegarek.' }] },
+    { plik: 'spring', pytania: [52, 53, 54, 90], svg: ['warstwy', {
+      title: 'setReadTimeout(1 s), ciało 4 s',
+      alt: 'Spring na JDK HttpClient, pomiar.',
+      rows: [{ name: 'Spring 6.1.3', desc: 'tylko nagłówki', tag: '200 po 4 s', tone: 'no' }, { name: 'Spring 6.2.5', desc: 'także ciało', tag: 'błąd po 1 s', tone: 'ok' }],
+      note: 'Metryki dostajesz w RestClient z Boota.' }] },
+  ],
 };

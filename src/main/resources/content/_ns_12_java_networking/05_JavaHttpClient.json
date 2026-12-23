@@ -9,10 +9,10 @@
     {
       "type": "DEFINITION",
       "heading": "Dwa timeouty i to, czego nie mierzą",
-      "body": "HttpClient.Builder.connectTimeout ogranicza nawiązanie połączenia TCP (i TLS) — laboratorium: „HttpConnectTimeoutException: HTTP connect timed out po 1043 ms”. Bez niego connect do adresu bez odpowiedzi czeka na systemowe ponowienia SYN (12/01). HttpRequest.Builder.timeout ogranicza czas do otrzymania nagłówków odpowiedzi — „HttpTimeoutException: request timed out po 1002 ms” dla odpowiedzi po 3 s.\n\nTen drugi timeout nie obejmuje czytania ciała: WireMock wysłał nagłówki od razu, a 40 bajtów ciała sączył przez 4 s — przy timeout 1 s wynik to „200 po 4024 ms, body=40 B”. Wolny lub zawieszony serwer w środku ciała zatrzyma wątek bez limitu. Na całą operację potrzebny jest deadline: sendAsync(...).orTimeout(...) — „TimeoutException po 1503 ms” — albo BodyHandler z własnym limitem czasu/rozmiaru. Brak domyślnych wartości oznacza: bez jawnych timeoutów klient czeka w nieskończoność.",
+      "body": "HttpClient.Builder.connectTimeout ogranicza nawiązanie połączenia TCP (i TLS) — laboratorium: „HttpConnectTimeoutException: HTTP connect timed out po 1043 ms”. Bez niego connect do adresu bez odpowiedzi czeka na systemowe ponowienia SYN (12/01). HttpRequest.Builder.timeout ogranicza czas do otrzymania nagłówków odpowiedzi — „HttpTimeoutException: request timed out po 1002 ms” dla odpowiedzi po 3 s.\n\nTen drugi timeout do JDK 25 nie obejmuje czytania ciała (od JDK 26 obejmuje całą odpowiedź): WireMock wysłał nagłówki od razu, a 40 bajtów ciała sączył przez 4 s — przy timeout 1 s wynik to „200 po 4024 ms, body=40 B”. Wolny lub zawieszony serwer w środku ciała zatrzyma wątek bez limitu. Na całą operację potrzebny jest deadline: sendAsync(...).orTimeout(...) — „TimeoutException po 1503 ms” — albo BodyHandler z własnym limitem czasu/rozmiaru. Uwaga: orTimeout kończy tylko Twoje czekanie, a pobieranie trwa w tle dalej (zmierzone na JDK 21 i 25: serwer wysłał całe ciało). Żeby zerwać połączenie, użyj cf.get(limit) i po TimeoutException zawołaj cf.cancel(true). Brak domyślnych wartości oznacza: bez jawnych timeoutów klient czeka w nieskończoność.",
       "code": null,
       "image": "netsec/ns12-05-1.svg",
-      "imageAlt": "Timeouty HttpClient. connectTimeout: TCP + TLS: HttpConnectTimeoutException: domyślnie brak. timeout żądania: do nagłówków: HttpTimeoutException: nie obejmuje ciała. Deadline: orTimeout na całość: TimeoutException: limit rozmiaru. Laboratorium: JDK 25 i WireMock 3.13."
+      "imageAlt": "Timeouty HttpClient. connectTimeout: TCP + TLS: HttpConnectTimeoutException: domyślnie brak. timeout żądania: do nagłówków: HttpTimeoutException: do JDK 25 bez ciała. Deadline: orTimeout na całość: TimeoutException: limit rozmiaru. Laboratorium: JDK 25 i WireMock 3.13."
     },
     {
       "type": "ANALOGY",
@@ -32,7 +32,7 @@
       "type": "CODE_BASIC",
       "heading": "Klient z timeoutami i obsługą błędów",
       "body": "Jeden współdzielony HttpClient, timeouty na każdym poziomie, sprawdzanie statusu, deadline na całość.",
-      "code": "private static final HttpClient HTTP = HttpClient.newBuilder()       // jeden na aplikację: pula połączeń, wątki\n    .connectTimeout(Duration.ofSeconds(2))\n    .followRedirects(HttpClient.Redirect.NORMAL)                       // NEVER domyślnie; NORMAL nie przechodzi https → http\n    .version(HttpClient.Version.HTTP_2)                                // z fallbackiem do 1.1\n    .build();\n\nPartnerOrder fetch(String id) throws IOException, InterruptedException {\n  HttpRequest req = HttpRequest.newBuilder(URI.create(BASE + \"/orders/\" + id))\n      .timeout(Duration.ofSeconds(3))                                    // do nagłówków\n      .header(\"Accept\", \"application/json\").GET().build();\n  HttpResponse<String> r;\n  try {\n    r = HTTP.sendAsync(req, HttpResponse.BodyHandlers.ofString())\n            .orTimeout(5, TimeUnit.SECONDS).join();                     // deadline na całość z ciałem\n  } catch (CompletionException e) { throw unwrap(e); }\n  return switch (r.statusCode() / 100) {\n    case 2 -> parse(r.body());\n    case 4 -> throw new PartnerClientError(r.statusCode(), r.body());  // nie ponawiaj\n    default -> throw new PartnerUnavailable(r.statusCode(), r.headers().firstValue(\"retry-after\"));\n  };\n}"
+      "code": "private static final HttpClient HTTP = HttpClient.newBuilder()       // jeden na aplikację: pula połączeń, wątki\n    .connectTimeout(Duration.ofSeconds(2))\n    .followRedirects(HttpClient.Redirect.NORMAL)                       // NEVER domyślnie; NORMAL nie przechodzi https → http\n    .version(HttpClient.Version.HTTP_2)                                // z fallbackiem do 1.1\n    .build();\n\nPartnerOrder fetch(String id) throws IOException, InterruptedException {\n  HttpRequest req = HttpRequest.newBuilder(URI.create(BASE + \"/orders/\" + id))\n      .timeout(Duration.ofSeconds(3))                                    // do nagłówków\n      .header(\"Accept\", \"application/json\").GET().build();\n  HttpResponse<String> r;\n  var cf = HTTP.sendAsync(req, HttpResponse.BodyHandlers.ofString());\n  try {\n    r = cf.get(5, TimeUnit.SECONDS);                                    // deadline na całość z ciałem\n  } catch (TimeoutException e) { cf.cancel(true); throw new HttpTimeoutException(\"deadline 5 s\"); }  // cancel zrywa połączenie\n  catch (ExecutionException e) { throw unwrap(e); }\n  return switch (r.statusCode() / 100) {\n    case 2 -> parse(r.body());\n    case 4 -> throw new PartnerClientError(r.statusCode(), r.body());  // nie ponawiaj\n    default -> throw new PartnerUnavailable(r.statusCode(), r.headers().firstValue(\"retry-after\"));\n  };\n}"
     },
     {
       "type": "CODE_PRACTICAL",
@@ -43,13 +43,13 @@
     {
       "type": "STEP_BY_STEP",
       "heading": "Integracja z zewnętrznym API krok po kroku",
-      "body": "1. Jeden HttpClient na aplikację (lub na partnera) — tworzenie per żądanie to nowa pula, nowe wątki selektora i nowe handshake’i TLS.\n2. connectTimeout (1–3 s), timeout żądania (do nagłówków) i deadline na całą operację (orTimeout lub limit w BodyHandler).\n3. Status: 2xx — sukces; 4xx — błąd klienta, nie ponawiaj (poza 408/429); 5xx i wyjątki I/O — kandydaci do ponowienia z backoffem (12/08) tylko dla operacji idempotentnych.\n4. Limit ciała: BodyHandlers.ofInputStream z ograniczeniem, ofString tylko dla małych odpowiedzi; duże — ofFile/strumieniowanie.\n5. Współbieżność: sendAsync lub wątki wirtualne, ale z limitem (semafor) — partner ma swoje limity (11/06).\n6. Przekierowania: świadomie (NORMAL), uważaj na przekierowania między hostami z nagłówkiem Authorization.\n7. Obserwowalność: czas, status, rozmiar, partner; w Springu RestClient z JdkClientHttpRequestFactory i metrykami http.client.requests.\n8. Testy na WireMock (opóźnienia, sączenie, fault) i Toxiproxy (09/08), nie tylko szczęśliwa ścieżka.",
+      "body": "1. Jeden HttpClient na aplikację (lub na partnera) — tworzenie per żądanie to nowa pula, nowe wątki selektora i nowe handshake’i TLS.\n2. connectTimeout (1–3 s), timeout żądania (do nagłówków) i deadline na całą operację (get z limitem i cancel(true) lub limit w BodyHandler).\n3. Status: 2xx — sukces; 4xx — błąd klienta, nie ponawiaj (poza 408/429); 5xx i wyjątki I/O — kandydaci do ponowienia z backoffem (12/08) tylko dla operacji idempotentnych.\n4. Limit ciała: BodyHandlers.ofInputStream z ograniczeniem, ofString tylko dla małych odpowiedzi; duże — ofFile/strumieniowanie.\n5. Współbieżność: sendAsync lub wątki wirtualne, ale z limitem (semafor) — partner ma swoje limity (11/06).\n6. Przekierowania: świadomie (NORMAL), uważaj na przekierowania między hostami z kluczem w nagłówku (JDK 21 i 25 usuwa wtedy Authorization, ale własnych nagłówków, np. X-Api-Key, już nie — zmierzone).\n7. Obserwowalność: czas, status, rozmiar, partner; w Springu RestClient z JdkClientHttpRequestFactory i metrykami http.client.requests.\n8. Testy na WireMock (opóźnienia, sączenie, fault) i Toxiproxy (09/08), nie tylko szczęśliwa ścieżka.",
       "code": null
     },
     {
       "type": "DEFINITION",
       "heading": "send, sendAsync i współbieżność",
-      "body": "send blokuje bieżący wątek do otrzymania odpowiedzi (i ciała zgodnie z BodyHandler); sendAsync zwraca CompletableFuture<HttpResponse<T>> i realizuje I/O na wewnętrznym SelectorManager i executorze klienta (domyślnie pula wątków demona; własny przez Builder.executor). W laboratorium 20 żądań po 300 ms: sekwencyjnie 6198 ms, sendAsync wszystkie naraz 341 ms (kody: 200), a z semaforem 5 na wątkach wirtualnych 1258 ms — dokładnie 4 tury po ok. 300 ms.\n\nNieograniczony sendAsync łatwo zamienia się w atak na partnera i na własną pamięć (tysiące oczekujących przyszłości). Na wątkach wirtualnych (12/10) blokujący send jest równie skalowalny i prostszy do czytania; limit współbieżności zapewnia semafor lub Bulkhead (12/09). Pula połączeń HTTP/1.1 jest nieograniczona (jdk.httpclient.connectionPoolSize=0 = bez limitu), bezczynne połączenia wygasają po jdk.httpclient.keepalive.timeout (domyślnie 30 s).",
+      "body": "send blokuje bieżący wątek do otrzymania odpowiedzi (i ciała zgodnie z BodyHandler); sendAsync zwraca CompletableFuture<HttpResponse<T>> i realizuje I/O na wewnętrznym SelectorManager i executorze klienta (domyślnie pula wątków demona; własny przez Builder.executor). W laboratorium 20 żądań po 300 ms: sekwencyjnie 6198 ms, sendAsync wszystkie naraz 341 ms (kody: 200), a z semaforem 5 na wątkach wirtualnych 1258 ms — dokładnie 4 tury po ok. 300 ms.\n\nNieograniczony sendAsync łatwo zamienia się w atak na partnera i na własną pamięć (tysiące oczekujących przyszłości). Na wątkach wirtualnych (12/10) blokujący send jest równie skalowalny i prostszy do czytania; limit współbieżności zapewnia semafor lub Bulkhead (12/09). Pula połączeń HTTP/1.1 jest nieograniczona (jdk.httpclient.connectionPoolSize=0 = bez limitu), bezczynne połączenia wygasają po jdk.httpclient.keepalive.timeout (domyślnie 30 s, a do JDK 19 było 1200 s).",
       "code": null,
       "image": "netsec/ns12-05-3.svg",
       "imageAlt": "Współbieżność. send ×20: ~6 s: sekwencyjnie: blokuje wątek. sendAsync ×20: ~0,3 s: wszystkie naraz: ryzyko dla partnera. Semafor 5: ~1,2 s: 4 tury: wątki wirtualne. Jeden współdzielony klient."
@@ -71,7 +71,7 @@
     {
       "type": "NOTE",
       "heading": "HttpClient w Springu i alternatywy",
-      "body": "Spring Framework 6.1+: RestClient.builder().requestFactory(new JdkClientHttpRequestFactory(httpClient)) — wtedy timeouty ustawiasz na HttpClient (connect) i fabryce (setReadTimeout = timeout żądania), a metryki i tracing dostajesz z ObservationRegistry. Spring Boot 3.4 ma właściwości spring.http.client.* (factory, connect-timeout, read-timeout, redirects). Alternatywy: Apache HttpClient 5 (bogata konfiguracja puli: maxTotal, maxPerRoute, timeouty na każdym etapie, retry strategy), Jetty HttpClient, Reactor Netty (WebClient), OkHttp.\n\nKryteria wyboru: limity puli per host (JDK nie ma maxPerRoute — trzeba semafora), kontrola nad timeoutami poszczególnych faz, wsparcie HTTP/2 i (od JDK 26) HTTP/3, zależności. Dla większości integracji REST JDK HttpClient z jawnymi timeoutami, deadline’em i semaforem w zupełności wystarcza.",
+      "body": "Spring Framework 6.1+: RestClient.builder().requestFactory(new JdkClientHttpRequestFactory(httpClient)) — wtedy timeouty ustawiasz na HttpClient (connect) i fabryce (setReadTimeout = timeout żądania; w Springu 6.1.3 tylko do nagłówków, w 6.2.5 i 6.2.19 także na ciało — zmierzone), a metryki i tracing dostajesz z ObservationRegistry. Spring Boot 3.4 ma właściwości spring.http.client.* (factory, connect-timeout, read-timeout, redirects). Alternatywy: Apache HttpClient 5 (bogata konfiguracja puli: maxTotal, maxPerRoute, timeouty na każdym etapie, retry strategy), Jetty HttpClient, Reactor Netty (WebClient), OkHttp.\n\nKryteria wyboru: limity puli per host (JDK nie ma maxPerRoute — trzeba semafora), kontrola nad timeoutami poszczególnych faz, wsparcie HTTP/2 i (od JDK 26) HTTP/3, zależności. Dla większości integracji REST JDK HttpClient z jawnymi timeoutami, deadline’em i semaforem w zupełności wystarcza.",
       "code": null
     },
     {
@@ -84,12 +84,12 @@
       "type": "CODE_RIGHT",
       "heading": "Klient z deadline’em i limitem",
       "body": "Współdzielony klient, timeouty, deadline, status, semafor, obsługa przerwania.",
-      "code": "static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();\nstatic final Semaphore PARTNER_LIMIT = new Semaphore(20);\n\nOptional<Order> getOrder(String id) throws IOException, InterruptedException {\n  if (!PARTNER_LIMIT.tryAcquire(200, TimeUnit.MILLISECONDS)) throw new PartnerBusy();\n  try {\n    HttpRequest r = HttpRequest.newBuilder(URI.create(BASE + id)).timeout(Duration.ofSeconds(2)).build();\n    HttpResponse<String> resp = HTTP.sendAsync(r, HttpResponse.BodyHandlers.ofString())\n        .orTimeout(4, TimeUnit.SECONDS).join();\n    if (resp.statusCode() == 404) return Optional.empty();\n    if (resp.statusCode() >= 400) throw new PartnerError(resp.statusCode());\n    return Optional.of(parse(resp.body()));\n  } catch (CompletionException e) {\n    if (e.getCause() instanceof IOException io) throw io;\n    if (e.getCause() instanceof TimeoutException) throw new HttpTimeoutException(\"deadline 4 s\");\n    throw e;\n  } finally { PARTNER_LIMIT.release(); }\n}\n// wywołania: wątki wirtualne (Executors.newVirtualThreadPerTaskExecutor()) + semafor\n// testy: WireMock z fixedDelay, chunkedDribbleDelay i fault — jak w laboratorium"
+      "code": "static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();\nstatic final Semaphore PARTNER_LIMIT = new Semaphore(20);\n\nOptional<Order> getOrder(String id) throws IOException, InterruptedException {\n  if (!PARTNER_LIMIT.tryAcquire(200, TimeUnit.MILLISECONDS)) throw new PartnerBusy();\n  try {\n    HttpRequest r = HttpRequest.newBuilder(URI.create(BASE + id)).timeout(Duration.ofSeconds(2)).build();\n    var cf = HTTP.sendAsync(r, HttpResponse.BodyHandlers.ofString());\n    HttpResponse<String> resp;\n    try { resp = cf.get(4, TimeUnit.SECONDS); }\n    catch (TimeoutException e) { cf.cancel(true); throw new HttpTimeoutException(\"deadline 4 s\"); }   // cancel zrywa połączenie\n    if (resp.statusCode() == 404) return Optional.empty();\n    if (resp.statusCode() >= 400) throw new PartnerError(resp.statusCode());\n    return Optional.of(parse(resp.body()));\n  } catch (ExecutionException e) {\n    if (e.getCause() instanceof IOException io) throw io;\n    throw new IllegalStateException(e.getCause());\n  } finally { PARTNER_LIMIT.release(); }\n}\n// wywołania: wątki wirtualne (Executors.newVirtualThreadPerTaskExecutor()) + semafor\n// testy: WireMock z fixedDelay, chunkedDribbleDelay i fault — jak w laboratorium"
     },
     {
       "type": "SUMMARY",
       "heading": "Najważniejsze fakty",
-      "body": "HttpClient nie ma domyślnych timeoutów. connectTimeout → HttpConnectTimeoutException; timeout żądania → HttpTimeoutException, ale tylko do nagłówków — sączone ciało trwało 4 s przy timeout 1 s; deadline na całość: sendAsync().orTimeout(). 4xx/5xx to zwykłe odpowiedzi (sprawdzaj statusCode). Zerwane połączenie → IOException („header parser received no bytes”). Przekierowania domyślnie NEVER. send sekwencyjnie 20 × 300 ms = 6198 ms, sendAsync 341 ms, semafor 5 → 1258 ms. Jeden klient na aplikację, limit współbieżności, testy na WireMock.\n\nŹródła:\nJava SE 25: java.net.http.HttpClient — https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/HttpClient.html\nJava SE 25: HttpRequest.Builder.timeout — https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/HttpRequest.Builder.html#timeout(java.time.Duration)\nJava SE 25: java.net.http — właściwości jdk.httpclient.* — https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/module-summary.html\nWireMock: Simulating Faults — https://wiremock.org/docs/simulating-faults/\nSpring Framework: REST Clients (RestClient, request factories) — https://docs.spring.io/spring-framework/reference/integration/rest-clients.html\nJEP 321: HTTP Client — https://openjdk.org/jeps/321\nJEP 517: HTTP/3 for the HTTP Client API — https://openjdk.org/jeps/517",
+      "body": "HttpClient nie ma domyślnych timeoutów. connectTimeout → HttpConnectTimeoutException; timeout żądania → HttpTimeoutException, ale do JDK 25 tylko do nagłówków — sączone ciało trwało 4 s przy timeout 1 s; deadline na całość: sendAsync().orTimeout(). 4xx/5xx to zwykłe odpowiedzi (sprawdzaj statusCode). Zerwane połączenie → IOException („header parser received no bytes”). Przekierowania domyślnie NEVER. send sekwencyjnie 20 × 300 ms = 6198 ms, sendAsync 341 ms, semafor 5 → 1258 ms. Jeden klient na aplikację, limit współbieżności, testy na WireMock.\n\nŹródła:\nJava SE 25: java.net.http.HttpClient — https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/HttpClient.html\nJava SE 25: HttpRequest.Builder.timeout — https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/HttpRequest.Builder.html#timeout(java.time.Duration)\nJava SE 25: java.net.http — właściwości jdk.httpclient.* — https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/module-summary.html\nWireMock: Simulating Faults — https://wiremock.org/docs/simulating-faults/\nSpring Framework: REST Clients (RestClient, request factories) — https://docs.spring.io/spring-framework/reference/integration/rest-clients.html\nJEP 321: HTTP Client — https://openjdk.org/jeps/321\nJEP 517: HTTP/3 for the HTTP Client API — https://openjdk.org/jeps/517",
       "code": null
     }
   ],
@@ -120,9 +120,9 @@
       "solution": "Wniosek: Domyślna polityka NEVER.\nSprawdzenie: Status i Location.\nOdbiór: Redirect.NORMAL lub obsługa.\nNie zastępuj dowodu samym brakiem błędu w logu."
     },
     {
-      "prompt": "Wyciek tokenu przy przekierowaniu — przygotuj analizę i test poprawki.\nToken trafia do obcego hosta.",
+      "prompt": "Wyciek tokenu przy przekierowaniu — przygotuj analizę i test poprawki.\nKlucz z nagłówka X-Api-Key trafia do obcego hosta.",
       "hint": "Bezpieczeństwo. Zacznij od tego: Logi partnera. Jaki wynik potwierdzi Twoje przypuszczenie, a jaki je obali?",
-      "solution": "Wniosek: Przekierowanie z nagłówkiem Authorization.\nSprawdzenie: Logi partnera.\nOdbiór: Kontrola przekierowań między hostami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+      "solution": "Wniosek: Przekierowanie z kluczem we własnym nagłówku.\nSprawdzenie: Logi partnera.\nOdbiór: Kontrola przekierowań między hostami.\nNie zastępuj dowodu samym brakiem błędu w logu."
     },
     {
       "prompt": "header parser received no bytes — przygotuj analizę i test poprawki.\nSporadyczne IOException przy keep-alive.",
@@ -217,7 +217,7 @@
     {
       "prompt": "Skonfiguruj Spring RestClient na JdkClientHttpRequestFactory z tymi samymi timeoutami co w laboratorium i z metrykami. Gdzie ustawisz który timeout?",
       "hint": "Fabryka vs HttpClient.",
-      "solution": "HttpClient jdk = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build(); var f = new JdkClientHttpRequestFactory(jdk); f.setReadTimeout(Duration.ofSeconds(1)); RestClient.builder().requestFactory(f).baseUrl(BASE).observationRegistry(registry).build(); connect — w HttpClient, read (= HttpRequest.timeout do nagłówków) — w fabryce; deadline całości — nadal osobno (np. TimeLimiter Resilience4j lub limit rozmiaru/strumieniowanie). W Boot 3.4: spring.http.client.factory=jdk, connect-timeout, read-timeout."
+      "solution": "HttpClient jdk = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build(); var f = new JdkClientHttpRequestFactory(jdk); f.setReadTimeout(Duration.ofSeconds(1)); RestClient.builder().requestFactory(f).baseUrl(BASE).observationRegistry(registry).build(); connect — w HttpClient, read — w fabryce (Spring 6.1.3 pilnuje tylko nagłówków, 6.2.5 i 6.2.19 także ciała — zmierzone); na starszym Springu deadline całości osobno (np. TimeLimiter Resilience4j lub limit rozmiaru/strumieniowanie). W Boot 3.4: spring.http.client.factory=jdk, connect-timeout, read-timeout."
     },
     {
       "prompt": "Po migracji na HTTP/2 klient JDK wysyła cały ruch do jednej z 6 instancji partnera za NLB. Wyjaśnij i zaproponuj trzy rozwiązania.",
@@ -225,9 +225,9 @@
       "solution": "HTTP/2 multipleksuje wszystkie żądania w jednym połączeniu na host; NLB (L4) przypisał to połączenie do jednej instancji. Rozwiązania: wrócić do HTTP/1.1 (pula wielu połączeń), wymusić rotację połączeń (partner: GOAWAY po czasie / maxConnectionAge; klient: okresowo nowy HttpClient — kosztowne), poprosić partnera o L7 LB rozumiejący HTTP/2 (ALB, Envoy)."
     },
     {
-      "prompt": "Klient przechodzi przez przekierowanie z https://api.partner.example na https://cdn.other.example z nagłówkiem Authorization ustawionym ręcznie. Oceń ryzyko i zaprojektuj bezpieczną obsługę.",
+      "prompt": "Klient przechodzi przez przekierowanie z https://api.partner.example na https://cdn.other.example z nagłówkami Authorization i X-Api-Key ustawionymi ręcznie. Oceń ryzyko i zaprojektuj bezpieczną obsługę.",
       "hint": "Przekierowania między hostami.",
-      "solution": "Ręcznie dodany nagłówek może zostać przesłany do innego hosta — wyciek tokenu. Bezpiecznie: Redirect.NEVER i własna obsługa — śledzić tylko w obrębie dozwolonych hostów, przy zmianie hosta usuwać Authorization i inne poufne nagłówki, limit liczby przekierowań, odrzucać przejście na http; albo Authenticator (JDK sam zarządza poświadczeniami dla właściwego hosta)."
+      "solution": "JDK 21 i 25 usuwa Authorization przy zmianie hosta, ale X-Api-Key i inne własne nagłówki przesyła dalej (zmierzone) — wyciek klucza; w starszych wersjach i innych klientach sprawdź to sam. Bezpiecznie: Redirect.NEVER i własna obsługa — śledzić tylko w obrębie dozwolonych hostów, przy zmianie hosta usuwać Authorization i inne poufne nagłówki, limit liczby przekierowań, odrzucać przejście na http; albo Authenticator (JDK sam zarządza poświadczeniami dla właściwego hosta)."
     },
     {
       "prompt": "Logi pokazują sporadyczne „IOException: HTTP/1.1 header parser received no bytes” po okresach ciszy (partner: keep-alive timeout 20 s). Wyjaśnij przyczynę i dwie poprawki po stronie klienta.",
@@ -255,8 +255,10 @@
         "D": "Domyślna polityka NEVER"
       },
       "correct": "A",
-      "explanation": "Domyślnie nieskończone. Wniosek potwierdza to sprawdzenie: Thread dump. W teorii („Pułapki HttpClient”): Brak sprawdzania statusu — 503 „przechodzi” do parsowania JSON. Nowy HttpClient na każde żądanie (wątki, pula, TLS). Inne odpowiedzi pasują do innych sytuacji: B — „Restricted header”; C — „Wolne pierwsze żądanie”; D — „302 zamiast danych”.",
-      "code": "Wątki aplikacji zawieszone w HttpClient.send."
+      "explanation": "HttpClient sam z siebie czeka bez końca. Partner przestał odpowiadać, więc kolejne wątki zostają u niego na stałe, a w logu nie ma żadnego błędu.",
+      "code": "Wątki aplikacji zawieszone w HttpClient.send.",
+      "image": "netsec/ns12-05-q-limity.svg",
+      "imageAlt": "JDK HttpClient."
     },
     {
       "question": "Wątki wiszą na partnerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -267,8 +269,10 @@
         "D": "Konfiguracja"
       },
       "correct": "B",
-      "explanation": "Domyślnie nieskończone. Przypuszczenie do potwierdzenia lub odrzucenia: Brak timeoutów. Inne odpowiedzi pasują do innych sytuacji: A — „Wolne pierwsze żądanie”; C — „join w event loop”; D — „Proxy korporacyjne”.",
-      "code": "Wątki aplikacji zawieszone w HttpClient.send."
+      "explanation": "Zrzut pokaże wiele wątków zatrzymanych w HttpClient.send. Wykres CPU będzie spokojny, bo czekanie nic nie kosztuje.",
+      "code": "Wątki aplikacji zawieszone w HttpClient.send.",
+      "image": "netsec/ns12-05-q-limity.svg",
+      "imageAlt": "JDK HttpClient."
     },
     {
       "question": "Wątki wiszą na partnerze — jakie kryterium odbioru odpowiada problemowi?",
@@ -279,8 +283,10 @@
         "D": "RestClient z ObservationRegistry"
       },
       "correct": "C",
-      "explanation": "Domyślnie nieskończone. Problem, który ma zniknąć: Brak timeoutów. Inne odpowiedzi pasują do innych sytuacji: A — „Parser JSON pada na 503”; B — „Przerwanie zgubione”; D — „Brak metryk”.",
-      "code": "Wątki aplikacji zawieszone w HttpClient.send."
+      "explanation": "Ustaw limit na łączenie, limit na odpowiedź i limit na całość. Sam connectTimeout nie pomoże, gdy partner przyjął połączenie i milczy.",
+      "code": "Wątki aplikacji zawieszone w HttpClient.send.",
+      "image": "netsec/ns12-05-q-limity.svg",
+      "imageAlt": "JDK HttpClient."
     },
     {
       "question": "Timeout nie działa — jaki wniosek wynika z obserwacji?",
@@ -291,8 +297,10 @@
         "D": "Serwer sączy ciało po nagłówkach"
       },
       "correct": "D",
-      "explanation": "Laboratorium: dribble. Wniosek potwierdza to sprawdzenie: Pomiar czasu do nagłówków vs całości. Inne odpowiedzi pasują do innych sytuacji: A — „OOM przy dużych plikach”; B — „Przerwanie zgubione”; C — „Testy tylko szczęśliwe”.",
-      "code": "Mimo timeout 2 s wywołania trwają minutę."
+      "explanation": "Zegar zatrzymuje się na nagłówkach, a ciało może potem płynąć bez końca. Timeout działa, tylko mierzy nie to, czego się spodziewasz. Od JDK 26 liczy też ciało.",
+      "code": "Mimo timeout 2 s wywołania trwają minutę.",
+      "image": "netsec/ns12-05-q-cialo.svg",
+      "imageAlt": "Kto to przerwie?"
     },
     {
       "question": "Timeout nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -303,20 +311,24 @@
         "D": "Czas od poprzedniego żądania"
       },
       "correct": "C",
-      "explanation": "Laboratorium: dribble. Przypuszczenie do potwierdzenia lub odrzucenia: Serwer sączy ciało po nagłówkach. Inne odpowiedzi pasują do innych sytuacji: A — „PKIX z własnym CA”; B — „Za dużo wątków”; D — „header parser received no bytes”.",
-      "code": "Mimo timeout 2 s wywołania trwają minutę."
+      "explanation": "Zmierz dwie chwile: kiedy przyszły nagłówki i kiedy koniec ciała. Jeśli pierwsza jest szybka, a druga po minucie, znasz przyczynę.",
+      "code": "Mimo timeout 2 s wywołania trwają minutę.",
+      "image": "netsec/ns12-05-q-cialo.svg",
+      "imageAlt": "Kto to przerwie?"
     },
     {
       "question": "Timeout nie działa — jakie kryterium odbioru odpowiada problemowi?",
       "options": {
-        "A": "connectTimeout, timeout, deadline",
+        "A": "try-with-resources",
         "B": "Redirect.NORMAL lub obsługa",
         "C": "Builder.proxy / właściwości",
         "D": "orTimeout / limit w BodyHandler"
       },
       "correct": "D",
-      "explanation": "Laboratorium: dribble. Problem, który ma zniknąć: Serwer sączy ciało po nagłówkach. Inne odpowiedzi pasują do innych sytuacji: A — „Wątki wiszą na partnerze”; B — „302 zamiast danych”; C — „Proxy korporacyjne”.",
-      "code": "Mimo timeout 2 s wywołania trwają minutę."
+      "explanation": "Potrzebny jest limit na całość razem z ciałem. Krótszy timeout żądania nic nie zmieni, bo przestaje liczyć, zanim ciało zacznie płynąć.",
+      "code": "Mimo timeout 2 s wywołania trwają minutę.",
+      "image": "netsec/ns12-05-q-cialo.svg",
+      "imageAlt": "Kto to przerwie?"
     },
     {
       "question": "Parser JSON pada na 503 — jaki wniosek wynika z obserwacji?",
@@ -327,20 +339,24 @@
         "D": "Nowy HttpClient per żądanie"
       },
       "correct": "A",
-      "explanation": "Laboratorium: 503. Wniosek potwierdza to sprawdzenie: Log body. W teorii („Pułapki HttpClient”): Brak sprawdzania statusu — 503 „przechodzi” do parsowania JSON. Nowy HttpClient na każde żądanie (wątki, pula, TLS). Inne odpowiedzi pasują do innych sytuacji: B — „Partner nas blokuje”; C — „join w event loop”; D — „Za dużo wątków”.",
-      "code": "JsonParseException przy awarii partnera."
+      "explanation": "503 to dla klienta zwykła odpowiedź, więc wyjątku nie ma. Kod bierze stronę błędu i próbuje ją czytać jak zamówienie.",
+      "code": "JsonParseException przy awarii partnera.",
+      "image": "netsec/ns12-05-q-status.svg",
+      "imageAlt": "Wyjątek czy odpowiedź?"
     },
     {
       "question": "Parser JSON pada na 503 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
       "options": {
         "A": "Rozmiar",
         "B": "Log body",
-        "C": "Komunikat",
+        "C": "Pomiar faz",
         "D": "Dashboard"
       },
       "correct": "B",
-      "explanation": "Laboratorium: 503. Przypuszczenie do potwierdzenia lub odrzucenia: Brak sprawdzania statusu. Inne odpowiedzi pasują do innych sytuacji: A — „OOM przy dużych plikach”; C — „Restricted header”; D — „Brak metryk”.",
-      "code": "JsonParseException przy awarii partnera."
+      "explanation": "Zobacz, co naprawdę przyszło. Zamiast zamówienia będzie tam strona HTML albo opis awarii, i od razu wiadomo, że to nie wina parsera.",
+      "code": "JsonParseException przy awarii partnera.",
+      "image": "netsec/ns12-05-q-status.svg",
+      "imageAlt": "Wyjątek czy odpowiedź?"
     },
     {
       "question": "Parser JSON pada na 503 — jakie kryterium odbioru odpowiada problemowi?",
@@ -351,8 +367,10 @@
         "D": "HTTP/1.1 lub wiele klientów/połączeń"
       },
       "correct": "A",
-      "explanation": "Laboratorium: 503. Problem, który ma zniknąć: Brak sprawdzania statusu. Inne odpowiedzi pasują do innych sytuacji: B — „Timeout nie działa”; C — „Wyciek tokenu przy przekierowaniu”; D — „HTTP/2 na jednej instancji”.",
-      "code": "JsonParseException przy awarii partnera."
+      "explanation": "Najpierw kod odpowiedzi, dopiero potem treść. Łapanie wyjątku parsera ukryje prawdziwy powód: awarię partnera.",
+      "code": "JsonParseException przy awarii partnera.",
+      "image": "netsec/ns12-05-q-status.svg",
+      "imageAlt": "Wyjątek czy odpowiedź?"
     },
     {
       "question": "Za dużo wątków — jaki wniosek wynika z obserwacji?",
@@ -363,8 +381,10 @@
         "D": "Nowy HttpClient per żądanie"
       },
       "correct": "D",
-      "explanation": "Wniosek potwierdza to sprawdzenie: Thread dump (HttpClient-N-SelectorManager). Inne odpowiedzi pasują do innych sytuacji: A — „HTTP/2 na jednej instancji”; B — „Parser JSON pada na 503”; C — „Timeout nie działa”.",
-      "code": "Liczba wątków rośnie z ruchem."
+      "explanation": "Każdy klient ma własny wątek i własną pulę. Tworzony przy każdym żądaniu zostawia je po sobie, zanim posprząta je GC.",
+      "code": "Liczba wątków rośnie z ruchem.",
+      "image": "netsec/ns12-05-q-klient.svg",
+      "imageAlt": "Ile kosztuje klient?"
     },
     {
       "question": "Za dużo wątków — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -375,8 +395,10 @@
         "D": "Liczba równoległych żądań"
       },
       "correct": "B",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: Nowy HttpClient per żądanie. Inne odpowiedzi pasują do innych sytuacji: A — „Timeout nie działa”; C — „HTTP/2 na jednej instancji”; D — „Partner nas blokuje”.",
-      "code": "Liczba wątków rośnie z ruchem."
+      "explanation": "Szukaj wątków HttpClient-1-SelectorManager, -2, -3 i dalej. Rosnący numer znaczy, że wciąż ktoś tworzy nowego klienta.",
+      "code": "Liczba wątków rośnie z ruchem.",
+      "image": "netsec/ns12-05-q-klient.svg",
+      "imageAlt": "Ile kosztuje klient?"
     },
     {
       "question": "Za dużo wątków — jakie kryterium odbioru odpowiada problemowi?",
@@ -387,8 +409,10 @@
         "D": "Mono.fromFuture bez join"
       },
       "correct": "C",
-      "explanation": "Problem, który ma zniknąć: Nowy HttpClient per żądanie. Inne odpowiedzi pasują do innych sytuacji: A — „PKIX z własnym CA”; B — „OOM przy dużych plikach”; D — „join w event loop”.",
-      "code": "Liczba wątków rośnie z ruchem."
+      "explanation": "Jeden klient obsłuży wszystkie wątki naraz i pamięta otwarte połączenia. Zamykanie go po każdym żądaniu też usunie wyciek, ale za każdym razem zapłacisz za TLS.",
+      "code": "Liczba wątków rośnie z ruchem.",
+      "image": "netsec/ns12-05-q-klient.svg",
+      "imageAlt": "Ile kosztuje klient?"
     },
     {
       "question": "302 zamiast danych — jaki wniosek wynika z obserwacji?",
@@ -399,8 +423,10 @@
         "D": "Brak timeoutów"
       },
       "correct": "A",
-      "explanation": "Wniosek potwierdza to sprawdzenie: Status i Location. Inne odpowiedzi pasują do innych sytuacji: B — „PKIX z własnym CA”; C — „Proxy korporacyjne”; D — „Wątki wiszą na partnerze”.",
-      "code": "Kod dostaje 302 z pustym ciałem."
+      "explanation": "Domyślnie JDK nie idzie za przekierowaniem, tylko oddaje je Tobie. Przeglądarka i curl -L idą same, dlatego u nich „działa”.",
+      "code": "Kod dostaje 302 z pustym ciałem.",
+      "image": "netsec/ns12-05-q-redirect.svg",
+      "imageAlt": "Co zrobi klient?"
     },
     {
       "question": "302 zamiast danych — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -411,8 +437,10 @@
         "D": "Thread dump"
       },
       "correct": "B",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: Domyślna polityka NEVER. Inne odpowiedzi pasują do innych sytuacji: A — „Wyciek połączeń”; C — „Wyciek tokenu przy przekierowaniu”; D — „Wątki wiszą na partnerze”.",
-      "code": "Kod dostaje 302 z pustym ciałem."
+      "explanation": "Location mówi, dokąd partner odsyła. Często to tylko ukośnik na końcu albo http zamiast https, i wystarczy poprawić adres.",
+      "code": "Kod dostaje 302 z pustym ciałem.",
+      "image": "netsec/ns12-05-q-redirect.svg",
+      "imageAlt": "Co zrobi klient?"
     },
     {
       "question": "302 zamiast danych — jakie kryterium odbioru odpowiada problemowi?",
@@ -423,8 +451,10 @@
         "D": "Rozgrzewka, keep-alive"
       },
       "correct": "C",
-      "explanation": "Problem, który ma zniknąć: Domyślna polityka NEVER. Inne odpowiedzi pasują do innych sytuacji: A — „Za dużo wątków”; B — „Partner nas blokuje”; D — „Wolne pierwsze żądanie”.",
-      "code": "Kod dostaje 302 z pustym ciałem."
+      "explanation": "NORMAL pójdzie dalej, ale nigdy z https na http. ALWAYS poszedłby nawet tam i mógłby wysłać dane otwartym tekstem.",
+      "code": "Kod dostaje 302 z pustym ciałem.",
+      "image": "netsec/ns12-05-q-redirect.svg",
+      "imageAlt": "Co zrobi klient?"
     },
     {
       "question": "Wyciek tokenu przy przekierowaniu — jaki wniosek wynika z obserwacji?",
@@ -432,23 +462,27 @@
         "A": "Niezamknięty InputStream z ofInputStream",
         "B": "Surowy HttpClient bez obserwowalności",
         "C": "Serwer zamknął bezczynne połączenie",
-        "D": "Przekierowanie z nagłówkiem Authorization"
+        "D": "Przekierowanie z kluczem we własnym nagłówku"
       },
       "correct": "D",
-      "explanation": "Bezpieczeństwo. Wniosek potwierdza to sprawdzenie: Logi partnera. W teorii („Integracja z zewnętrznym API krok po kroku”): Przekierowania: świadomie (NORMAL), uważaj na przekierowania między hostami z nagłówkiem Authorization. Inne odpowiedzi pasują do innych sytuacji: A — „Wyciek połączeń”; B — „Brak metryk”; C — „header parser received no bytes”.",
-      "code": "Token trafia do obcego hosta."
+      "explanation": "JDK usuwa Authorization, gdy zmienia się host, ale o Twoim X-Api-Key nic nie wie i wysyła go dalej. Tak wyszło w pomiarze na JDK 21 i 25.",
+      "code": "Klucz z nagłówka X-Api-Key trafia do obcego hosta.",
+      "image": "netsec/ns12-05-q-klucz.svg",
+      "imageAlt": "Pomiar na JDK 21 i 25."
     },
     {
       "question": "Wyciek tokenu przy przekierowaniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
       "options": {
         "A": "Logi partnera",
-        "B": "Status i Location",
+        "B": "Rozmiar",
         "C": "Log body",
         "D": "Testy"
       },
       "correct": "A",
-      "explanation": "Bezpieczeństwo. Przypuszczenie do potwierdzenia lub odrzucenia: Przekierowanie z nagłówkiem Authorization. Inne odpowiedzi pasują do innych sytuacji: B — „302 zamiast danych”; C — „Parser JSON pada na 503”; D — „Testy tylko szczęśliwe”.",
-      "code": "Token trafia do obcego hosta."
+      "explanation": "Tylko druga strona zobaczy, co do niej dotarło. U siebie włącz logi z nagłówkami i sprawdź każdy adres po drodze, nie tylko pierwszy.",
+      "code": "Klucz z nagłówka X-Api-Key trafia do obcego hosta.",
+      "image": "netsec/ns12-05-q-klucz.svg",
+      "imageAlt": "Pomiar na JDK 21 i 25."
     },
     {
       "question": "Wyciek tokenu przy przekierowaniu — jakie kryterium odbioru odpowiada problemowi?",
@@ -459,20 +493,24 @@
         "D": "WireMock fault i delay"
       },
       "correct": "B",
-      "explanation": "Bezpieczeństwo. Problem, który ma zniknąć: Przekierowanie z nagłówkiem Authorization. Inne odpowiedzi pasują do innych sytuacji: A — „Restricted header”; C — „Retry na POST”; D — „Testy tylko szczęśliwe”.",
-      "code": "Token trafia do obcego hosta."
+      "explanation": "Idź tylko do hostów, które znasz, a przy zmianie hosta usuń klucze. HTTPS nie pomoże, bo klucz dotrze bezpiecznie, tylko nie tam, gdzie trzeba.",
+      "code": "Klucz z nagłówka X-Api-Key trafia do obcego hosta.",
+      "image": "netsec/ns12-05-q-klucz.svg",
+      "imageAlt": "Pomiar na JDK 21 i 25."
     },
     {
       "question": "header parser received no bytes — jaki wniosek wynika z obserwacji?",
       "options": {
-        "A": "Przekierowanie z nagłówkiem Authorization",
+        "A": "Przekierowanie z kluczem we własnym nagłówku",
         "B": "Automatyczne ponowienie nieidempotentnego żądania",
         "C": "Serwer zamknął bezczynne połączenie",
         "D": "Surowy HttpClient bez obserwowalności"
       },
       "correct": "C",
-      "explanation": "Laboratorium: fault. Wniosek potwierdza to sprawdzenie: Czas od poprzedniego żądania. Inne odpowiedzi pasują do innych sytuacji: A — „Wyciek tokenu przy przekierowaniu”; B — „Retry na POST”; D — „Brak metryk”.",
-      "code": "Sporadyczne IOException przy keep-alive."
+      "explanation": "Partner zamknął ciche połączenie, a klient właśnie po nie sięgnął. Odpowiedzi nie ma, bo nikt już nie słuchał. Dlatego błąd zdarza się po przerwach.",
+      "code": "Sporadyczne IOException przy keep-alive.",
+      "image": "netsec/ns12-05-q-cisza.svg",
+      "imageAlt": "Partner trzyma 20 s, klient 30 s."
     },
     {
       "question": "header parser received no bytes — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -483,20 +521,24 @@
         "D": "Czas od poprzedniego żądania"
       },
       "correct": "D",
-      "explanation": "Laboratorium: fault. Przypuszczenie do potwierdzenia lub odrzucenia: Serwer zamknął bezczynne połączenie. Inne odpowiedzi pasują do innych sytuacji: A — „Retry na POST”; B — „Przerwanie zgubione”; C — „HTTP/2 na jednej instancji”.",
-      "code": "Sporadyczne IOException przy keep-alive."
+      "explanation": "Policz, ile sekund było cicho przed błędem. Jeśli zawsze tyle, ile wynosi keep-alive partnera, wszystko jest jasne.",
+      "code": "Sporadyczne IOException przy keep-alive.",
+      "image": "netsec/ns12-05-q-cisza.svg",
+      "imageAlt": "Partner trzyma 20 s, klient 30 s."
     },
     {
       "question": "header parser received no bytes — jakie kryterium odbioru odpowiada problemowi?",
       "options": {
         "A": "try-with-resources",
         "B": "Nie ustawiaj / allowRestrictedHeaders świadomie",
-        "C": "Retry tylko idempotentnych / klucz idempotencji",
+        "C": "sslContext z dodatkowym CA",
         "D": "Ponowienie idempotentnych, keepalive.timeout < serwera"
       },
       "correct": "D",
-      "explanation": "Laboratorium: fault. Problem, który ma zniknąć: Serwer zamknął bezczynne połączenie. Inne odpowiedzi pasują do innych sytuacji: A — „Wyciek połączeń”; B — „Restricted header”; C — „Retry na POST”.",
-      "code": "Sporadyczne IOException przy keep-alive."
+      "explanation": "Zamykaj ciche połączenia wcześniej niż partner, a zwykły GET po prostu powtórz. POST powtarzaj tylko z kluczem idempotencji.",
+      "code": "Sporadyczne IOException przy keep-alive.",
+      "image": "netsec/ns12-05-q-cisza.svg",
+      "imageAlt": "Partner trzyma 20 s, klient 30 s."
     },
     {
       "question": "Partner nas blokuje — jaki wniosek wynika z obserwacji?",
@@ -507,8 +549,10 @@
         "D": "join() w wątku reaktywnym"
       },
       "correct": "B",
-      "explanation": "Laboratorium: semafor. Wniosek potwierdza to sprawdzenie: Liczba równoległych żądań. Inne odpowiedzi pasują do innych sytuacji: A — „Parser JSON pada na 503”; C — „302 zamiast danych”; D — „join w event loop”.",
-      "code": "Partner zwraca 429 po wdrożeniu asynchronicznym."
+      "explanation": "sendAsync nie czeka, więc pętla wyśle wszystko w jednej chwili. Dla partnera wygląda to jak atak, i słusznie się broni.",
+      "code": "Partner zwraca 429 po wdrożeniu asynchronicznym.",
+      "image": "netsec/ns12-05-q-tempo.svg",
+      "imageAlt": "Pomiar z laboratorium."
     },
     {
       "question": "Partner nas blokuje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -519,8 +563,10 @@
         "D": "Status i Location"
       },
       "correct": "C",
-      "explanation": "Laboratorium: semafor. Przypuszczenie do potwierdzenia lub odrzucenia: Nieograniczony sendAsync. Inne odpowiedzi pasują do innych sytuacji: A — „header parser received no bytes”; B — „PKIX z własnym CA”; D — „302 zamiast danych”.",
-      "code": "Partner zwraca 429 po wdrożeniu asynchronicznym."
+      "explanation": "Zmierz, ile żądań trwa naraz, a nie ile idzie na sekundę. Przy wolnym partnerze ta sama liczba na sekundę daje ich znacznie więcej.",
+      "code": "Partner zwraca 429 po wdrożeniu asynchronicznym.",
+      "image": "netsec/ns12-05-q-tempo.svg",
+      "imageAlt": "Pomiar z laboratorium."
     },
     {
       "question": "Partner nas blokuje — jakie kryterium odbioru odpowiada problemowi?",
@@ -531,8 +577,10 @@
         "D": "WireMock fault i delay"
       },
       "correct": "A",
-      "explanation": "Laboratorium: semafor. Problem, który ma zniknąć: Nieograniczony sendAsync. Inne odpowiedzi pasują do innych sytuacji: B — „header parser received no bytes”; C — „Wolne pierwsze żądanie”; D — „Testy tylko szczęśliwe”.",
-      "code": "Partner zwraca 429 po wdrożeniu asynchronicznym."
+      "explanation": "Semafor pilnuje, ile trwa naraz, a rate limiter, ile rusza na sekundę. Ponawianie po 429 bez zwolnienia tylko pogorszy sprawę.",
+      "code": "Partner zwraca 429 po wdrożeniu asynchronicznym.",
+      "image": "netsec/ns12-05-q-tempo.svg",
+      "imageAlt": "Pomiar z laboratorium."
     },
     {
       "question": "OOM przy dużych plikach — jaki wniosek wynika z obserwacji?",
@@ -543,8 +591,10 @@
         "D": "Jedno połączenie HTTP/2 za L4"
       },
       "correct": "A",
-      "explanation": "Wniosek potwierdza to sprawdzenie: Rozmiar. Inne odpowiedzi pasują do innych sytuacji: B — „Przerwanie zgubione”; C — „Testy tylko szczęśliwe”; D — „HTTP/2 na jednej instancji”.",
-      "code": "OutOfMemoryError przy pobieraniu raportów."
+      "explanation": "ofString trzyma cały raport w pamięci, i to razem z kopią przy zamianie na tekst. Kilka raportów naraz i sterta pełna.",
+      "code": "OutOfMemoryError przy pobieraniu raportów.",
+      "image": "netsec/ns12-05-q-pamiec.svg",
+      "imageAlt": "Ile sterty?"
     },
     {
       "question": "OOM przy dużych plikach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -555,8 +605,10 @@
         "D": "Dashboard"
       },
       "correct": "C",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: ofString dla dużych odpowiedzi. Inne odpowiedzi pasują do innych sytuacji: A — „Parser JSON pada na 503”; B — „Restricted header”; D — „Brak metryk”.",
-      "code": "OutOfMemoryError przy pobieraniu raportów."
+      "explanation": "Sprawdź rozmiar odpowiedzi i pomnóż przez liczbę równoczesnych pobrań. To powie więcej niż zgadywanie, ile dać pamięci.",
+      "code": "OutOfMemoryError przy pobieraniu raportów.",
+      "image": "netsec/ns12-05-q-pamiec.svg",
+      "imageAlt": "Ile sterty?"
     },
     {
       "question": "OOM przy dużych plikach — jakie kryterium odbioru odpowiada problemowi?",
@@ -567,20 +619,24 @@
         "D": "Semafor / rate limiter"
       },
       "correct": "B",
-      "explanation": "Problem, który ma zniknąć: ofString dla dużych odpowiedzi. Inne odpowiedzi pasują do innych sytuacji: A — „join w event loop”; C — „Za dużo wątków”; D — „Partner nas blokuje”.",
-      "code": "OutOfMemoryError przy pobieraniu raportów."
+      "explanation": "Zapisuj prosto na dysk albo czytaj kawałkami. Większa sterta pomoże do czasu, aż raport znowu urośnie.",
+      "code": "OutOfMemoryError przy pobieraniu raportów.",
+      "image": "netsec/ns12-05-q-pamiec.svg",
+      "imageAlt": "Ile sterty?"
     },
     {
       "question": "Wyciek połączeń — jaki wniosek wynika z obserwacji?",
       "options": {
-        "A": "Przekierowanie z nagłówkiem Authorization",
+        "A": "Przekierowanie z kluczem we własnym nagłówku",
         "B": "Serwer zamknął bezczynne połączenie",
         "C": "Serwer sączy ciało po nagłówkach",
         "D": "Niezamknięty InputStream z ofInputStream"
       },
       "correct": "D",
-      "explanation": "Wniosek potwierdza to sprawdzenie: Liczba połączeń. Inne odpowiedzi pasują do innych sytuacji: A — „Wyciek tokenu przy przekierowaniu”; B — „header parser received no bytes”; C — „Timeout nie działa”.",
-      "code": "Pula rośnie, połączenia nie wracają."
+      "explanation": "Połączenie jest zajęte, dopóki ktoś czyta strumień albo go nie zamknie. Porzucony w połowie trzyma je dalej, a klient otwiera następne.",
+      "code": "Pula rośnie, połączenia nie wracają.",
+      "image": "netsec/ns12-05-q-strumien.svg",
+      "imageAlt": "ofInputStream."
     },
     {
       "question": "Wyciek połączeń — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -591,8 +647,10 @@
         "D": "Thread dump"
       },
       "correct": "A",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: Niezamknięty InputStream z ofInputStream. Inne odpowiedzi pasują do innych sytuacji: B — „Wyciek tokenu przy przekierowaniu”; C — „Proxy korporacyjne”; D — „Wątki wiszą na partnerze”.",
-      "code": "Pula rośnie, połączenia nie wracają."
+      "explanation": "Licz połączenia do partnera przez ss. Jeśli rosną, choć ruch stoi w miejscu, ktoś ich nie oddaje.",
+      "code": "Pula rośnie, połączenia nie wracają.",
+      "image": "netsec/ns12-05-q-strumien.svg",
+      "imageAlt": "ofInputStream."
     },
     {
       "question": "Wyciek połączeń — jakie kryterium odbioru odpowiada problemowi?",
@@ -603,8 +661,10 @@
         "D": "Redirect.NORMAL lub obsługa"
       },
       "correct": "B",
-      "explanation": "Problem, który ma zniknąć: Niezamknięty InputStream z ofInputStream. Inne odpowiedzi pasują do innych sytuacji: A — „OOM przy dużych plikach”; C — „PKIX z własnym CA”; D — „302 zamiast danych”.",
-      "code": "Pula rośnie, połączenia nie wracają."
+      "explanation": "Zamknie strumień także wtedy, gdy w środku poleci wyjątek. close() napisany na końcu metody właśnie wtedy by się nie wykonał.",
+      "code": "Pula rośnie, połączenia nie wracają.",
+      "image": "netsec/ns12-05-q-strumien.svg",
+      "imageAlt": "ofInputStream."
     },
     {
       "question": "HTTP/2 na jednej instancji — jaki wniosek wynika z obserwacji?",
@@ -615,8 +675,10 @@
         "D": "Jedno połączenie HTTP/2 za L4"
       },
       "correct": "D",
-      "explanation": "11/03. Wniosek potwierdza to sprawdzenie: Rozkład po stronie partnera. W teorii („HTTP/2, BodyHandlers, WebSocket, SSLContext”): HTTP/2 multipleksuje wiele żądań w jednym połączeniu (mniej handshake’ów, ale jedno połączenie do instancji za L4 — 11/03); jdk.httpclient.maxstreams i okna kontroli przepływu ograniczają równoległość. Inne odpowiedzi pasują do innych sytuacji: A — „OOM przy dużych plikach”; B — „Za dużo wątków”; C — „Partner nas blokuje”.",
-      "code": "Cały ruch klienta trafia do jednej instancji partnera."
+      "explanation": "HTTP/2 wysyła wszystko jednym połączeniem, a NLB wybiera instancję tylko przy łączeniu. Reszta instancji stoi pusta, choć jest zdrowa.",
+      "code": "Cały ruch klienta trafia do jednej instancji partnera.",
+      "image": "netsec/ns12-05-q-h2.svg",
+      "imageAlt": "Sto żądań naraz."
     },
     {
       "question": "HTTP/2 na jednej instancji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -624,11 +686,13 @@
         "A": "Liczba równoległych żądań",
         "B": "Pomiar czasu do nagłówków vs całości",
         "C": "Rozkład po stronie partnera",
-        "D": "Liczba połączeń"
+        "D": "Komunikat SSLHandshakeException"
       },
       "correct": "C",
-      "explanation": "11/03. Przypuszczenie do potwierdzenia lub odrzucenia: Jedno połączenie HTTP/2 za L4. Inne odpowiedzi pasują do innych sytuacji: A — „Partner nas blokuje”; B — „Timeout nie działa”; D — „Wyciek połączeń”.",
-      "code": "Cały ruch klienta trafia do jednej instancji partnera."
+      "explanation": "Partner powie, ile żądań dostaje każda jego instancja. Sto procent na jednej potwierdza sprawę. U siebie zobaczysz tylko adres NLB.",
+      "code": "Cały ruch klienta trafia do jednej instancji partnera.",
+      "image": "netsec/ns12-05-q-h2.svg",
+      "imageAlt": "Sto żądań naraz."
     },
     {
       "question": "HTTP/2 na jednej instancji — jakie kryterium odbioru odpowiada problemowi?",
@@ -639,8 +703,10 @@
         "D": "connectTimeout, timeout, deadline"
       },
       "correct": "C",
-      "explanation": "11/03. Problem, który ma zniknąć: Jedno połączenie HTTP/2 za L4. Inne odpowiedzi pasują do innych sytuacji: A — „Wyciek tokenu przy przekierowaniu”; B — „Przerwanie zgubione”; D — „Wątki wiszą na partnerze”.",
-      "code": "Cały ruch klienta trafia do jednej instancji partnera."
+      "explanation": "Potrzeba więcej niż jednego połączenia, wtedy NLB ma co rozdzielać. HTTP/1.1 otworzy ich tyle, ile trwa żądań.",
+      "code": "Cały ruch klienta trafia do jednej instancji partnera.",
+      "image": "netsec/ns12-05-q-h2.svg",
+      "imageAlt": "Sto żądań naraz."
     },
     {
       "question": "PKIX z własnym CA — jaki wniosek wynika z obserwacji?",
@@ -651,8 +717,10 @@
         "D": "Niezamknięty InputStream z ofInputStream"
       },
       "correct": "B",
-      "explanation": "12/12. Wniosek potwierdza to sprawdzenie: Komunikat SSLHandshakeException. Inne odpowiedzi pasują do innych sytuacji: A — „Restricted header”; C — „Wolne pierwsze żądanie”; D — „Wyciek połączeń”.",
-      "code": "Klient nie łączy się z wewnętrznym API."
+      "explanation": "Firmowy urząd nie jest na liście, której ufa JDK. Przeglądarka działa, bo ma własną listę, a dział IT dopisał go właśnie tam.",
+      "code": "Klient nie łączy się z wewnętrznym API.",
+      "image": "netsec/ns12-05-q-zaufanie.svg",
+      "imageAlt": "Trzy ustawienia."
     },
     {
       "question": "PKIX z własnym CA — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -663,8 +731,10 @@
         "D": "Komunikat SSLHandshakeException"
       },
       "correct": "D",
-      "explanation": "12/12. Przypuszczenie do potwierdzenia lub odrzucenia: Brak CA w truststore. Inne odpowiedzi pasują do innych sytuacji: A — „Za dużo wątków”; B — „Wolne pierwsze żądanie”; C — „join w event loop”.",
-      "code": "Klient nie łączy się z wewnętrznym API."
+      "explanation": "„PKIX path building failed” znaczy: nie wiem, komu zaufać. Inna treść to inny kłopot, na przykład zła nazwa albo data.",
+      "code": "Klient nie łączy się z wewnętrznym API.",
+      "image": "netsec/ns12-05-q-zaufanie.svg",
+      "imageAlt": "Trzy ustawienia."
     },
     {
       "question": "PKIX z własnym CA — jakie kryterium odbioru odpowiada problemowi?",
@@ -675,8 +745,10 @@
         "D": "RestClient z ObservationRegistry"
       },
       "correct": "A",
-      "explanation": "12/12. Problem, który ma zniknąć: Brak CA w truststore. Inne odpowiedzi pasują do innych sytuacji: B — „Proxy korporacyjne”; C — „Timeout nie działa”; D — „Brak metryk”.",
-      "code": "Klient nie łączy się z wewnętrznym API."
+      "explanation": "Dodaj firmowy urząd i zostaw resztę kontroli. Wyłączenie sprawdzania też „pomoże”, ale wtedy każdy może udawać partnera.",
+      "code": "Klient nie łączy się z wewnętrznym API.",
+      "image": "netsec/ns12-05-q-zaufanie.svg",
+      "imageAlt": "Trzy ustawienia."
     },
     {
       "question": "Wolne pierwsze żądanie — jaki wniosek wynika z obserwacji?",
@@ -687,8 +759,10 @@
         "D": "Brak timeoutów"
       },
       "correct": "B",
-      "explanation": "Zimny start. Wniosek potwierdza to sprawdzenie: Pomiar faz. Inne odpowiedzi pasują do innych sytuacji: A — „PKIX z własnym CA”; C — „Proxy korporacyjne”; D — „Wątki wiszą na partnerze”.",
-      "code": "Pierwsze wywołanie po starcie trwa sekundę."
+      "explanation": "Za pierwszym razem trzeba znaleźć adres, połączyć się, ustalić szyfrowanie i jeszcze rozgrzać Javę. Następne żądania tego nie płacą.",
+      "code": "Pierwsze wywołanie po starcie trwa sekundę.",
+      "image": "netsec/ns12-05-q-pierwsze.svg",
+      "imageAlt": "Każdy krok to czas."
     },
     {
       "question": "Wolne pierwsze żądanie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -699,8 +773,10 @@
         "D": "Logi"
       },
       "correct": "A",
-      "explanation": "Zimny start. Przypuszczenie do potwierdzenia lub odrzucenia: DNS + TCP + TLS + JIT. Inne odpowiedzi pasują do innych sytuacji: B — „OOM przy dużych plikach”; C — „Testy tylko szczęśliwe”; D — „Retry na POST”.",
-      "code": "Pierwsze wywołanie po starcie trwa sekundę."
+      "explanation": "Rozłóż tę sekundę na części: adres, łączenie, szyfrowanie, odpowiedź. Dopiero wtedy widać, co warto skrócić.",
+      "code": "Pierwsze wywołanie po starcie trwa sekundę.",
+      "image": "netsec/ns12-05-q-pierwsze.svg",
+      "imageAlt": "Każdy krok to czas."
     },
     {
       "question": "Wolne pierwsze żądanie — jakie kryterium odbioru odpowiada problemowi?",
@@ -711,8 +787,10 @@
         "D": "HTTP/1.1 lub wiele klientów/połączeń"
       },
       "correct": "C",
-      "explanation": "Zimny start. Problem, który ma zniknąć: DNS + TCP + TLS + JIT. Inne odpowiedzi pasują do innych sytuacji: A — „Wyciek połączeń”; B — „Parser JSON pada na 503”; D — „HTTP/2 na jednej instancji”.",
-      "code": "Pierwsze wywołanie po starcie trwa sekundę."
+      "explanation": "Wyślij jedno żądanie przy starcie i utrzymuj połączenie. Pierwszy klient nie zapłaci wtedy za wszystkich.",
+      "code": "Pierwsze wywołanie po starcie trwa sekundę.",
+      "image": "netsec/ns12-05-q-pierwsze.svg",
+      "imageAlt": "Każdy krok to czas."
     },
     {
       "question": "Przerwanie zgubione — jaki wniosek wynika z obserwacji?",
@@ -723,8 +801,10 @@
         "D": "Połknięty InterruptedException"
       },
       "correct": "D",
-      "explanation": "Wątki. Wniosek potwierdza to sprawdzenie: Kod. Inne odpowiedzi pasują do innych sytuacji: A — „Retry na POST”; B — „OOM przy dużych plikach”; C — „Testy tylko szczęśliwe”.",
-      "code": "Zadanie nie kończy się przy anulowaniu."
+      "explanation": "Ktoś poprosił wątek o zakończenie, a pusty catch tę prośbę wyrzucił. Pętla kręci się dalej, jakby nic się nie stało.",
+      "code": "Zadanie nie kończy się przy anulowaniu.",
+      "image": "netsec/ns12-05-q-przerwij.svg",
+      "imageAlt": "InterruptedException."
     },
     {
       "question": "Przerwanie zgubione — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -735,8 +815,10 @@
         "D": "Rozmiar"
       },
       "correct": "B",
-      "explanation": "Wątki. Przypuszczenie do potwierdzenia lub odrzucenia: Połknięty InterruptedException. Inne odpowiedzi pasują do innych sytuacji: A — „Retry na POST”; C — „Testy tylko szczęśliwe”; D — „OOM przy dużych plikach”.",
-      "code": "Zadanie nie kończy się przy anulowaniu."
+      "explanation": "Szukaj catch (InterruptedException) z pustym środkiem albo samym logiem. W logach widać tylko, że zadanie trwa.",
+      "code": "Zadanie nie kończy się przy anulowaniu.",
+      "image": "netsec/ns12-05-q-przerwij.svg",
+      "imageAlt": "InterruptedException."
     },
     {
       "question": "Przerwanie zgubione — jakie kryterium odbioru odpowiada problemowi?",
@@ -747,8 +829,10 @@
         "D": "Obsługa statusu przed parsowaniem"
       },
       "correct": "A",
-      "explanation": "Wątki. Problem, który ma zniknąć: Połknięty InterruptedException. Inne odpowiedzi pasują do innych sytuacji: B — „header parser received no bytes”; C — „Wątki wiszą na partnerze”; D — „Parser JSON pada na 503”.",
-      "code": "Zadanie nie kończy się przy anulowaniu."
+      "explanation": "Wyjątek gasi flagę, więc trzeba ją zapalić od nowa i skończyć pracę. Sam log nie powie nikomu wyżej, że prosił o koniec.",
+      "code": "Zadanie nie kończy się przy anulowaniu.",
+      "image": "netsec/ns12-05-q-przerwij.svg",
+      "imageAlt": "InterruptedException."
     },
     {
       "question": "join w event loop — jaki wniosek wynika z obserwacji?",
@@ -759,20 +843,24 @@
         "D": "join() w wątku reaktywnym"
       },
       "correct": "D",
-      "explanation": "12/04. Wniosek potwierdza to sprawdzenie: BlockHound. Inne odpowiedzi pasują do innych sytuacji: A — „Parser JSON pada na 503”; B — „Partner nas blokuje”; C — „Za dużo wątków”.",
-      "code": "WebFlux zwalnia po dodaniu klienta JDK."
+      "explanation": "join() zatrzymuje wątek, a w WebFlux jeden wątek obsługuje setki osób. Nazwa sendAsync nic nie da, jeśli zaraz potem czekasz.",
+      "code": "WebFlux zwalnia po dodaniu klienta JDK.",
+      "image": "netsec/ns12-05-q-reaktor.svg",
+      "imageAlt": "Czy wątek pętli jest wolny?"
     },
     {
       "question": "join w event loop — jakie sprawdzenie najlepiej rozróżni przyczyny?",
       "options": {
-        "A": "Kod",
+        "A": "Logi partnera",
         "B": "Pomiar faz",
         "C": "BlockHound",
-        "D": "Thread dump"
+        "D": "Dashboard"
       },
       "correct": "C",
-      "explanation": "12/04. Przypuszczenie do potwierdzenia lub odrzucenia: join() w wątku reaktywnym. Inne odpowiedzi pasują do innych sytuacji: A — „Przerwanie zgubione”; B — „Wolne pierwsze żądanie”; D — „Wątki wiszą na partnerze”.",
-      "code": "WebFlux zwalnia po dodaniu klienta JDK."
+      "explanation": "Rzuci wyjątek, gdy ktoś czeka na wątku, któremu nie wolno, i wskaże linię. Włącz go w testach.",
+      "code": "WebFlux zwalnia po dodaniu klienta JDK.",
+      "image": "netsec/ns12-05-q-reaktor.svg",
+      "imageAlt": "Czy wątek pętli jest wolny?"
     },
     {
       "question": "join w event loop — jakie kryterium odbioru odpowiada problemowi?",
@@ -783,8 +871,10 @@
         "D": "Semafor / rate limiter"
       },
       "correct": "A",
-      "explanation": "12/04. Problem, który ma zniknąć: join() w wątku reaktywnym. Inne odpowiedzi pasują do innych sytuacji: B — „OOM przy dużych plikach”; C — „Za dużo wątków”; D — „Partner nas blokuje”.",
-      "code": "WebFlux zwalnia po dodaniu klienta JDK."
+      "explanation": "Przekaż wynik dalej bez czekania, a Reactor sam wróci, gdy przyjdzie. Przeniesienie join() na inny wątek zadziała, ale po co wtedy sendAsync.",
+      "code": "WebFlux zwalnia po dodaniu klienta JDK.",
+      "image": "netsec/ns12-05-q-reaktor.svg",
+      "imageAlt": "Czy wątek pętli jest wolny?"
     },
     {
       "question": "Restricted header — jaki wniosek wynika z obserwacji?",
@@ -795,7 +885,7 @@
         "D": "Nagłówek zastrzeżony"
       },
       "correct": "D",
-      "explanation": "Wniosek potwierdza to sprawdzenie: Komunikat. Inne odpowiedzi pasują do innych sytuacji: A — „PKIX z własnym CA”; B — „Wolne pierwsze żądanie”; C — „Proxy korporacyjne”.",
+      "explanation": "Host, Connection i Content-Length ustawia sam klient. Wpisane ręcznie mogłyby nie zgadzać się z prawdą, i na tym polegają ataki smuggling.",
       "code": "IllegalArgumentException: restricted header name Host."
     },
     {
@@ -807,7 +897,7 @@
         "D": "BlockHound"
       },
       "correct": "B",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: Nagłówek zastrzeżony. Inne odpowiedzi pasują do innych sytuacji: A — „Brak metryk”; C — „Parser JSON pada na 503”; D — „join w event loop”.",
+      "explanation": "Komunikat podaje nazwę nagłówka. To błąd w kodzie, więc wystąpi za każdym razem, a nie tylko pod obciążeniem.",
       "code": "IllegalArgumentException: restricted header name Host."
     },
     {
@@ -819,7 +909,7 @@
         "D": "Kontrola przekierowań między hostami"
       },
       "correct": "C",
-      "explanation": "Problem, który ma zniknąć: Nagłówek zastrzeżony. Inne odpowiedzi pasują do innych sytuacji: A — „Retry na POST”; B — „header parser received no bytes”; D — „Wyciek tokenu przy przekierowaniu”.",
+      "explanation": "Zwykle wystarczy usunąć tę linię, bo klient ustawi go sam. Zezwolenie włączaj tylko, gdy naprawdę musisz wysłać inny Host.",
       "code": "IllegalArgumentException: restricted header name Host."
     },
     {
@@ -831,7 +921,7 @@
         "D": "Brak ProxySelector"
       },
       "correct": "D",
-      "explanation": "11/01. Wniosek potwierdza to sprawdzenie: Konfiguracja. Inne odpowiedzi pasują do innych sytuacji: A — „Restricted header”; B — „302 zamiast danych”; C — „join w event loop”.",
+      "explanation": "W sieci firmowej na zewnątrz wychodzi się przez proxy, a kod łączy się wprost. Przeglądarka działa, bo bierze ustawienia z systemu.",
       "code": "Klient nie łączy się z internetem w firmie."
     },
     {
@@ -840,10 +930,10 @@
         "A": "Logi partnera",
         "B": "Liczba połączeń",
         "C": "Konfiguracja",
-        "D": "Komunikat"
+        "D": "Rozmiar"
       },
       "correct": "C",
-      "explanation": "11/01. Przypuszczenie do potwierdzenia lub odrzucenia: Brak ProxySelector. Inne odpowiedzi pasują do innych sytuacji: A — „Wyciek tokenu przy przekierowaniu”; B — „Wyciek połączeń”; D — „Restricted header”.",
+      "explanation": "Porównaj ustawienia proxy w przeglądarce i w aplikacji. Zmienna HTTPS_PROXY zadziała dla curl, ale Java jej nie czyta.",
       "code": "Klient nie łączy się z internetem w firmie."
     },
     {
@@ -855,7 +945,7 @@
         "D": "Mono.fromFuture bez join"
       },
       "correct": "B",
-      "explanation": "11/01. Problem, który ma zniknąć: Brak ProxySelector. Inne odpowiedzi pasują do innych sytuacji: A — „302 zamiast danych”; C — „PKIX z własnym CA”; D — „join w event loop”.",
+      "explanation": "Podaj proxy w kliencie albo przez -Dhttps.proxyHost. Pamiętaj o wyjątkach dla adresów wewnętrznych, inaczej przestaną działać.",
       "code": "Klient nie łączy się z internetem w firmie."
     },
     {
@@ -864,11 +954,13 @@
         "A": "Surowy HttpClient bez obserwowalności",
         "B": "Serwer zamknął bezczynne połączenie",
         "C": "Niezamknięty InputStream z ofInputStream",
-        "D": "Przekierowanie z nagłówkiem Authorization"
+        "D": "Przekierowanie z kluczem we własnym nagłówku"
       },
       "correct": "A",
-      "explanation": "Wniosek potwierdza to sprawdzenie: Dashboard. Inne odpowiedzi pasują do innych sytuacji: B — „header parser received no bytes”; C — „Wyciek połączeń”; D — „Wyciek tokenu przy przekierowaniu”.",
-      "code": "Nie widać czasu wywołań partnera."
+      "explanation": "Sam HttpClient niczego nie liczy. Dopóki partner działa, nikt tego nie zauważy, a przy awarii nie ma na co patrzeć.",
+      "code": "Nie widać czasu wywołań partnera.",
+      "image": "netsec/ns12-05-q-spring.svg",
+      "imageAlt": "Spring na JDK HttpClient, pomiar."
     },
     {
       "question": "Brak metryk — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -879,8 +971,10 @@
         "D": "Dashboard"
       },
       "correct": "D",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: Surowy HttpClient bez obserwowalności. Inne odpowiedzi pasują do innych sytuacji: A — „Proxy korporacyjne”; B — „Przerwanie zgubione”; C — „302 zamiast danych”.",
-      "code": "Nie widać czasu wywołań partnera."
+      "explanation": "Sprawdź, czy na wykresach jest czas wywołań każdego partnera z osobna. Czas całego żądania nie powie, który z nich zwolnił.",
+      "code": "Nie widać czasu wywołań partnera.",
+      "image": "netsec/ns12-05-q-spring.svg",
+      "imageAlt": "Spring na JDK HttpClient, pomiar."
     },
     {
       "question": "Brak metryk — jakie kryterium odbioru odpowiada problemowi?",
@@ -891,8 +985,10 @@
         "D": "HTTP/1.1 lub wiele klientów/połączeń"
       },
       "correct": "A",
-      "explanation": "Problem, który ma zniknąć: Surowy HttpClient bez obserwowalności. Inne odpowiedzi pasują do innych sytuacji: B — „Timeout nie działa”; C — „Przerwanie zgubione”; D — „HTTP/2 na jednej instancji”.",
-      "code": "Nie widać czasu wywołań partnera."
+      "explanation": "RestClient z Boota mierzy wywołania sam. Własny pomiar w każdym miejscu też działa, dopóki ktoś o nim nie zapomni.",
+      "code": "Nie widać czasu wywołań partnera.",
+      "image": "netsec/ns12-05-q-spring.svg",
+      "imageAlt": "Spring na JDK HttpClient, pomiar."
     },
     {
       "question": "Testy tylko szczęśliwe — jaki wniosek wynika z obserwacji?",
@@ -903,8 +999,10 @@
         "D": "Serwer sączy ciało po nagłówkach"
       },
       "correct": "B",
-      "explanation": "Wniosek potwierdza to sprawdzenie: Testy. Inne odpowiedzi pasują do innych sytuacji: A — „Przerwanie zgubione”; C — „HTTP/2 na jednej instancji”; D — „Timeout nie działa”.",
-      "code": "Awaria partnera zaskoczyła zespół."
+      "explanation": "W testach partner zawsze odpowiadał, więc nikt nie zobaczył, co kod robi, gdy milczy. Dowiedzieli się na produkcji.",
+      "code": "Awaria partnera zaskoczyła zespół.",
+      "image": "netsec/ns12-05-q-awarie.svg",
+      "imageAlt": "Trzy różne awarie."
     },
     {
       "question": "Testy tylko szczęśliwe — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -915,8 +1013,10 @@
         "D": "Czas od poprzedniego żądania"
       },
       "correct": "C",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: Brak testów opóźnień i usterek. Inne odpowiedzi pasują do innych sytuacji: A — „Partner nas blokuje”; B — „HTTP/2 na jednej instancji”; D — „header parser received no bytes”.",
-      "code": "Awaria partnera zaskoczyła zespół."
+      "explanation": "Zajrzyj do testów i poszukaj opóźnień, 503 i zerwanych połączeń. Wysokie pokrycie kodu tych braków nie pokaże.",
+      "code": "Awaria partnera zaskoczyła zespół.",
+      "image": "netsec/ns12-05-q-awarie.svg",
+      "imageAlt": "Trzy różne awarie."
     },
     {
       "question": "Testy tylko szczęśliwe — jakie kryterium odbioru odpowiada problemowi?",
@@ -927,20 +1027,24 @@
         "D": "Builder.proxy / właściwości"
       },
       "correct": "A",
-      "explanation": "Problem, który ma zniknąć: Brak testów opóźnień i usterek. Inne odpowiedzi pasują do innych sytuacji: B — „Wolne pierwsze żądanie”; C — „Wyciek połączeń”; D — „Proxy korporacyjne”.",
-      "code": "Awaria partnera zaskoczyła zespół."
+      "explanation": "WireMock potrafi milczeć, odpowiadać po kawałku i zrywać połączenie. Atrapa w Mockito nie ma sieci, więc tego nie sprawdzi.",
+      "code": "Awaria partnera zaskoczyła zespół.",
+      "image": "netsec/ns12-05-q-awarie.svg",
+      "imageAlt": "Trzy różne awarie."
     },
     {
       "question": "Retry na POST — jaki wniosek wynika z obserwacji?",
       "options": {
         "A": "Surowy HttpClient bez obserwowalności",
         "B": "Brak timeoutów",
-        "C": "Przekierowanie z nagłówkiem Authorization",
+        "C": "Przekierowanie z kluczem we własnym nagłówku",
         "D": "Automatyczne ponowienie nieidempotentnego żądania"
       },
       "correct": "D",
-      "explanation": "12/08. Wniosek potwierdza to sprawdzenie: Logi. Inne odpowiedzi pasują do innych sytuacji: A — „Brak metryk”; B — „Wątki wiszą na partnerze”; C — „Wyciek tokenu przy przekierowaniu”.",
-      "code": "Partner dostał duplikat zamówienia."
+      "explanation": "Partner zapisał zamówienie, ale odpowiedź zginęła. Dla Ciebie to błąd, więc wysyłasz jeszcze raz i zamówienia są dwa.",
+      "code": "Partner dostał duplikat zamówienia.",
+      "image": "netsec/ns12-05-q-duplikat.svg",
+      "imageAlt": "POST bez klucza."
     },
     {
       "question": "Retry na POST — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -951,8 +1055,10 @@
         "D": "Thread dump (HttpClient-N-SelectorManager)"
       },
       "correct": "C",
-      "explanation": "12/08. Przypuszczenie do potwierdzenia lub odrzucenia: Automatyczne ponowienie nieidempotentnego żądania. Inne odpowiedzi pasują do innych sytuacji: A — „PKIX z własnym CA”; B — „Timeout nie działa”; D — „Za dużo wątków”.",
-      "code": "Partner dostał duplikat zamówienia."
+      "explanation": "Zobaczysz dwa żądania w odstępie timeoutu, z tą samą treścią. Porównaj swoje logi z logami partnera.",
+      "code": "Partner dostał duplikat zamówienia.",
+      "image": "netsec/ns12-05-q-duplikat.svg",
+      "imageAlt": "POST bez klucza."
     },
     {
       "question": "Retry na POST — jakie kryterium odbioru odpowiada problemowi?",
@@ -963,8 +1069,10 @@
         "D": "WireMock fault i delay"
       },
       "correct": "B",
-      "explanation": "12/08. Problem, który ma zniknąć: Automatyczne ponowienie nieidempotentnego żądania. Inne odpowiedzi pasują do innych sytuacji: A — „Restricted header”; C — „Brak metryk”; D — „Testy tylko szczęśliwe”.",
-      "code": "Partner dostał duplikat zamówienia."
+      "explanation": "GET powtarzaj śmiało, a do POST dołącz klucz, po którym partner pozna powtórkę. Dłuższy timeout tylko zmniejszy liczbę duplikatów.",
+      "code": "Partner dostał duplikat zamówienia.",
+      "image": "netsec/ns12-05-q-duplikat.svg",
+      "imageAlt": "POST bez klucza."
     },
     {
       "question": "Jaki jest domyślny connectTimeout HttpClient?",
@@ -975,7 +1083,9 @@
         "D": "30 s"
       },
       "correct": "A",
-      "explanation": "Ustaw jawnie. W teorii („Pułapki HttpClient”): Brak timeoutów (domyślnie nieskończone)."
+      "explanation": "Nikt za Ciebie nie ustawił żadnego limitu. O rezygnacji zdecyduje dopiero system, a to może potrwać ponad dwie minuty.",
+      "image": "netsec/ns12-05-q-limity.svg",
+      "imageAlt": "JDK HttpClient."
     },
     {
       "question": "Jaki wyjątek przy przekroczeniu connectTimeout?",
@@ -986,7 +1096,9 @@
         "D": "ConnectException"
       },
       "correct": "B",
-      "explanation": "W teorii („Klient HTTP wbudowany w JDK”): W tej lekcji poznasz builder klienta i żądania, connectTimeout vs timeout żądania, send vs sendAsync, BodyHandlers i strumieniowanie, politykę przekierowań, wersję HTTP/2, pulę połączeń i właściwości jdk.httpclient.*, WebSocket i SSLContext."
+      "explanation": "Osobny wyjątek mówi, że nie udało się nawet połączyć, więc żądanie na pewno nie dotarło. ConnectException to odmowa, a nie brak odpowiedzi.",
+      "image": "netsec/ns12-05-q-limity.svg",
+      "imageAlt": "JDK HttpClient."
     },
     {
       "question": "Jaki wyjątek przy przekroczeniu timeoutu żądania?",
@@ -997,10 +1109,12 @@
         "D": "HttpTimeoutException"
       },
       "correct": "D",
-      "explanation": "W teorii („Najważniejsze fakty”): HttpClient nie ma domyślnych timeoutów. connectTimeout → HttpConnectTimeoutException; timeout żądania → HttpTimeoutException, ale tylko do nagłówków — sączone ciało trwało 4 s przy timeout 1 s; deadline na całość: sendAsync().orTimeout(). 4xx/5xx to zwykłe odpowiedzi (sprawdzaj statusCode)."
+      "explanation": "HttpTimeoutException: połączenie było, ale odpowiedź nie przyszła na czas. Żądanie mogło się wykonać, więc uważaj z ponawianiem.",
+      "image": "netsec/ns12-05-q-limity.svg",
+      "imageAlt": "JDK HttpClient."
     },
     {
-      "question": "Co obejmuje HttpRequest.timeout?",
+      "question": "Co obejmuje HttpRequest.timeout w JDK 11–25?",
       "options": {
         "A": "Tylko DNS",
         "B": "Całe żądanie z ciałem",
@@ -1008,7 +1122,9 @@
         "D": "Tylko connect"
       },
       "correct": "C",
-      "explanation": "Laboratorium: dribble. W teorii („Dwa timeouty i to, czego nie mierzą”): HttpRequest.Builder.timeout ogranicza czas do otrzymania nagłówków odpowiedzi — „HttpTimeoutException: request timed out po 1002 ms” dla odpowiedzi po 3 s."
+      "explanation": "Zegar zatrzymuje się, gdy przyjdą nagłówki. Większość osób zakłada, że liczy się wszystko, a tak jest dopiero od JDK 26.",
+      "image": "netsec/ns12-05-q-cialo.svg",
+      "imageAlt": "Kto to przerwie?"
     },
     {
       "question": "Ile trwało pobranie sączonego ciała przy timeout 1 s?",
@@ -1019,7 +1135,9 @@
         "D": "1 s (timeout)"
       },
       "correct": "C",
-      "explanation": "Nagłówki przyszły od razu, więc timeout żądania już się nie liczył. Cały czas pobierania ogranicza dopiero osobny deadline."
+      "explanation": "Nagłówki przyszły od razu, więc limit 1 s był spełniony. Ciało spokojnie płynęło 4 s i wynik to 200, bez żadnego błędu.",
+      "image": "netsec/ns12-05-q-cialo.svg",
+      "imageAlt": "Kto to przerwie?"
     },
     {
       "question": "Jak ograniczyć czas całej operacji?",
@@ -1030,7 +1148,9 @@
         "D": "sendAsync(...).orTimeout(...)"
       },
       "correct": "D",
-      "explanation": "Powtórz w teorii: „Dwa timeouty i to, czego nie mierzą”."
+      "explanation": "Ten limit obejmuje wszystko, razem z ciałem. Uwaga: przestajesz czekać, ale pobieranie trwa w tle. Żeby je zerwać, użyj get z limitem i cancel(true).",
+      "image": "netsec/ns12-05-q-anuluj.svg",
+      "imageAlt": "Pomiar na JDK 21 i 25."
     },
     {
       "question": "Czy 503 powoduje wyjątek w HttpClient?",
@@ -1041,7 +1161,9 @@
         "D": "Tak, HttpTimeoutException"
       },
       "correct": "B",
-      "explanation": "HttpClient zgłasza wyjątek tylko przy problemie z połączeniem. Każda odpowiedź HTTP, także 503, jest zwykłym wynikiem. Status trzeba sprawdzić samemu, inaczej kod potraktuje stronę błędu jako dane."
+      "explanation": "Serwer odpowiedział, więc z punktu widzenia klienta wszystko się udało. Wyjątek dostaniesz dopiero w RestClient, bo on sprawdza kod.",
+      "image": "netsec/ns12-05-q-status.svg",
+      "imageAlt": "Wyjątek czy odpowiedź?"
     },
     {
       "question": "Jaka jest domyślna polityka przekierowań?",
@@ -1052,7 +1174,9 @@
         "D": "SAME_HOST"
       },
       "correct": "A",
-      "explanation": "Laboratorium: 302. W teorii („Najważniejsze fakty”): Przekierowania domyślnie NEVER. send sekwencyjnie 20 × 300 ms = 6198 ms, sendAsync 341 ms, semafor 5 → 1258 ms."
+      "explanation": "NEVER: dostajesz 302 do ręki. SAME_HOST nie istnieje, choć brzmi rozsądnie, a szkoda, bo często tego właśnie potrzeba.",
+      "image": "netsec/ns12-05-q-redirect.svg",
+      "imageAlt": "Co zrobi klient?"
     },
     {
       "question": "Czego nie robi Redirect.NORMAL?",
@@ -1063,7 +1187,9 @@
         "D": "Nie śledzi 302"
       },
       "correct": "B",
-      "explanation": "NORMAL podąża za przekierowaniami, ale nie z HTTPS na HTTP, żeby nie wysłać danych jawnie. ALWAYS przeszedłby i tam. Nagłówek Authorization dodany ręcznie może przy tym trafić do innego hosta, więc trzeba uważać."
+      "explanation": "Z https na http nie przejdzie, bo dane poszłyby otwartym tekstem. 301 i 302 obsługuje zwyczajnie.",
+      "image": "netsec/ns12-05-q-redirect.svg",
+      "imageAlt": "Co zrobi klient?"
     },
     {
       "question": "Ile trwało 20 żądań po 300 ms sekwencyjnie?",
@@ -1074,7 +1200,9 @@
         "D": "20 s"
       },
       "correct": "C",
-      "explanation": "W teorii („send, sendAsync i współbieżność”): W laboratorium 20 żądań po 300 ms: sekwencyjnie 6198 ms, sendAsync wszystkie naraz 341 ms (kody: 200), a z semaforem 5 na wątkach wirtualnych 1258 ms — dokładnie 4 tury po ok. 300 ms."
+      "explanation": "Jedno po drugim, więc 20 razy 300 ms, czyli 6 sekund, plus drobne opóźnienia. 341 ms wyszło, gdy ruszyły wszystkie razem.",
+      "image": "netsec/ns12-05-q-tempo.svg",
+      "imageAlt": "Pomiar z laboratorium."
     },
     {
       "question": "Ile trwało 20 żądań przez sendAsync?",
@@ -1085,7 +1213,9 @@
         "D": "6198 ms"
       },
       "correct": "A",
-      "explanation": "W teorii („send, sendAsync i współbieżność”): W laboratorium 20 żądań po 300 ms: sekwencyjnie 6198 ms, sendAsync wszystkie naraz 341 ms (kody: 200), a z semaforem 5 na wątkach wirtualnych 1258 ms — dokładnie 4 tury po ok. 300 ms."
+      "explanation": "Ruszyły razem, więc całość trwa tyle, ile jedno żądanie. Partner dostał za to dwadzieścia naraz.",
+      "image": "netsec/ns12-05-q-tempo.svg",
+      "imageAlt": "Pomiar z laboratorium."
     },
     {
       "question": "Ile trwało 20 żądań z semaforem 5?",
@@ -1096,7 +1226,9 @@
         "D": "1258 ms"
       },
       "correct": "D",
-      "explanation": "4 tury. W teorii („send, sendAsync i współbieżność”): W laboratorium 20 żądań po 300 ms: sekwencyjnie 6198 ms, sendAsync wszystkie naraz 341 ms (kody: 200), a z semaforem 5 na wątkach wirtualnych 1258 ms — dokładnie 4 tury po ok. 300 ms."
+      "explanation": "Po pięć naraz daje cztery tury po 300 ms, czyli około 1200. To rozsądny środek: pięć razy szybciej niż po kolei, a partner spokojny.",
+      "image": "netsec/ns12-05-q-tempo.svg",
+      "imageAlt": "Pomiar z laboratorium."
     },
     {
       "question": "Jaką wersję wynegocjował klient z HTTP_2 do http:// WireMock?",
@@ -1107,7 +1239,7 @@
         "D": "HTTP_3"
       },
       "correct": "B",
-      "explanation": "Upgrade h2c. W teorii („Klient HTTP wbudowany w JDK”): W tej lekcji poznasz builder klienta i żądania, connectTimeout vs timeout żądania, send vs sendAsync, BodyHandlers i strumieniowanie, politykę przekierowań, wersję HTTP/2, pulę połączeń i właściwości jdk.httpclient.*, WebSocket i SSLContext."
+      "explanation": "Klient zaproponował HTTP/2 w zwykłym HTTP, a WireMock się zgodził. Gdyby odmówił, zostaliby przy 1.1 bez żadnego błędu."
     },
     {
       "question": "Jak negocjowane jest HTTP/2 dla https?",
@@ -1118,7 +1250,9 @@
         "D": "Nagłówek Accept"
       },
       "correct": "A",
-      "explanation": "Powtórz w teorii: „HTTP/2, BodyHandlers, WebSocket, SSLContext”."
+      "explanation": "Przy okazji ustalania szyfrowania, więc bez dodatkowej podróży. Upgrade h2c służy do zwykłego http.",
+      "image": "netsec/ns12-05-q-pierwsze.svg",
+      "imageAlt": "Każdy krok to czas."
     },
     {
       "question": "Ile instancji HttpClient tworzyć?",
@@ -1129,7 +1263,9 @@
         "D": "Jedną współdzieloną (na aplikację/partnera)"
       },
       "correct": "D",
-      "explanation": "Powtórz w teorii: „Integracja z zewnętrznym API krok po kroku”."
+      "explanation": "Jeden pamięta połączenia i obsłuży wszystkie wątki. Osobny dla partnera ma sens, gdy potrzebuje innych limitów albo certyfikatów.",
+      "image": "netsec/ns12-05-q-klient.svg",
+      "imageAlt": "Ile kosztuje klient?"
     },
     {
       "question": "Co oznacza IOException „header parser received no bytes”?",
@@ -1140,7 +1276,9 @@
         "D": "Zły certyfikat"
       },
       "correct": "C",
-      "explanation": "Laboratorium: fault. Powtórz w teorii: „Pułapki HttpClient”."
+      "explanation": "Zero bajtów, czyli nie przyszedł nawet początek odpowiedzi. Zły certyfikat i timeout mają własne wyjątki.",
+      "image": "netsec/ns12-05-q-cisza.svg",
+      "imageAlt": "Partner trzyma 20 s, klient 30 s."
     },
     {
       "question": "Który BodyHandler dla dużych plików?",
@@ -1151,7 +1289,9 @@
         "D": "discarding"
       },
       "correct": "C",
-      "explanation": "Pamięć. W teorii („Integracja z zewnętrznym API krok po kroku”): Limit ciała: BodyHandlers.ofInputStream z ograniczeniem, ofString tylko dla małych odpowiedzi; duże — ofFile/strumieniowanie."
+      "explanation": "Pisze prosto na dysk. ofByteArray i ofString trzymają wszystko w pamięci, a discarding wyrzuca.",
+      "image": "netsec/ns12-05-q-pamiec.svg",
+      "imageAlt": "Ile sterty?"
     },
     {
       "question": "Która właściwość ustala czas życia bezczynnych połączeń?",
@@ -1162,7 +1302,9 @@
         "D": "jdk.httpclient.keepalive.timeout"
       },
       "correct": "D",
-      "explanation": "Domyślnie 30 s. W teorii („send, sendAsync i współbieżność”): Pula połączeń HTTP/1.1 jest nieograniczona (jdk.httpclient.connectionPoolSize=0 = bez limitu), bezczynne połączenia wygasają po jdk.httpclient.keepalive.timeout (domyślnie 30 s)."
+      "explanation": "Po tylu sekundach ciszy klient zamyka połączenie: 30, a do JDK 19 aż 1200. connectionPoolSize mówi, ile ich trzymać, a nie jak długo.",
+      "image": "netsec/ns12-05-q-cisza.svg",
+      "imageAlt": "Partner trzyma 20 s, klient 30 s."
     },
     {
       "question": "Jak włączyć logi diagnostyczne HttpClient?",
@@ -1173,7 +1315,7 @@
         "D": "-Dhttp.debug=true"
       },
       "correct": "B",
-      "explanation": "W teorii („HTTP/2, BodyHandlers, WebSocket, SSLContext”): Logowanie diagnostyczne: -Djdk.httpclient.HttpClient.log=errors,requests,headers."
+      "explanation": "Pokaże żądania, nagłówki i błędy tego klienta. javax.net.debug opowiada o TLS i zasypie Cię szczegółami."
     },
     {
       "question": "Jak ograniczyć liczbę równoległych żądań do partnera?",
@@ -1184,7 +1326,9 @@
         "D": "connectionPoolSize"
       },
       "correct": "A",
-      "explanation": "HttpClient z JDK nie ma ustawienia liczby połączeń na hosta, a sendAsync uruchamia wszystkie żądania naraz. Partner dostaje wtedy tyle, ile kod wyśle. Semafor albo bulkhead ogranicza liczbę jednoczesnych wywołań."
+      "explanation": "Klient takiego limitu nie ma, trzeba dołożyć swój. connectionPoolSize mówi tylko, ile wolnych połączeń zostawić na później.",
+      "image": "netsec/ns12-05-q-tempo.svg",
+      "imageAlt": "Pomiar z laboratorium."
     },
     {
       "question": "Dlaczego sam licznik w onNext nie wystarczy na czas?",
@@ -1195,8 +1339,10 @@
         "D": "Gdy serwer milczy, onNext nie jest wywoływane"
       },
       "correct": "D",
-      "explanation": "Licznik w onNext działa tylko, gdy przychodzą dane. Gdy serwer zamilknie, onNext się nie wywoła i nic nie sprawdzi czasu. Potrzebny jest osobny zegar, na przykład orTimeout albo zadanie planowane.",
-      "code": "Laboratorium: timeout 1 s, a pobranie trwało „200 po 4024 ms, body=40 B”; z orTimeout: „TimeoutException po 1503 ms”. Napisz BodyHandler, który ogranicza czas i rozmiar ciała bez sendAsync."
+      "explanation": "Licznik sprawdza czas, gdy coś przyjdzie. Jeśli nie przychodzi nic, nikt go nie zapyta. Potrzebny jest budzik, a nie zegarek.",
+      "code": "Laboratorium: timeout 1 s, a pobranie trwało „200 po 4024 ms, body=40 B”; z orTimeout: „TimeoutException po 1503 ms”. Napisz BodyHandler, który ogranicza czas i rozmiar ciała bez sendAsync.",
+      "image": "netsec/ns12-05-q-budzik.svg",
+      "imageAlt": "Serwer milczy w połowie ciała."
     },
     {
       "question": "Najprostszy deadline na całość?",
@@ -1207,8 +1353,10 @@
         "D": "timeout żądania"
       },
       "correct": "A",
-      "explanation": "W teorii („Najważniejsze fakty”): HttpClient nie ma domyślnych timeoutów. connectTimeout → HttpConnectTimeoutException; timeout żądania → HttpTimeoutException, ale tylko do nagłówków — sączone ciało trwało 4 s przy timeout 1 s; deadline na całość: sendAsync().orTimeout(). 4xx/5xx to zwykłe odpowiedzi (sprawdzaj statusCode).",
-      "code": "Laboratorium: timeout 1 s, a pobranie trwało „200 po 4024 ms, body=40 B”; z orTimeout: „TimeoutException po 1503 ms”. Napisz BodyHandler, który ogranicza czas i rozmiar ciała bez sendAsync."
+      "explanation": "Jedna linijka i obejmuje całość. Pamiętaj tylko, że samo pobieranie nie zostaje przerwane, więc połączenie jeszcze przez chwilę żyje.",
+      "code": "Laboratorium: timeout 1 s, a pobranie trwało „200 po 4024 ms, body=40 B”; z orTimeout: „TimeoutException po 1503 ms”. Napisz BodyHandler, który ogranicza czas i rozmiar ciała bez sendAsync.",
+      "image": "netsec/ns12-05-q-anuluj.svg",
+      "imageAlt": "Pomiar na JDK 21 i 25."
     },
     {
       "question": "Co zrobić z 503 Retry-After: 2?",
@@ -1219,8 +1367,10 @@
         "D": "Nigdy"
       },
       "correct": "C",
-      "explanation": "Retry-After mówi, kiedy usługa spodziewa się powrotu, więc ponowienie wcześniej tylko ją obciąży. Po 2 s można spróbować jeszcze raz, jeśli mieści się to w budżecie żądania. Dotyczy to operacji idempotentnych.",
-      "code": "Sklasyfikuj wyniki laboratorium na: ponawiać (idempotentny GET), nie ponawiać, ponawiać po Retry-After: HttpConnectTimeoutException: HTTP connect timed out po 1043 ms | ConnectException po 17 ms | HttpTimeoutException: request timed out po 1002 ms | 503 po 6 ms, body=23 B | IOException: HTTP/1.1 header parser received no bytes po 15 ms | 302 po 7 ms, body=0 B location=/item."
+      "explanation": "Partner sam mówi, kiedy wrócić, więc posłuchaj. Ponawianie od razu dokłada mu pracy w najgorszej chwili.",
+      "code": "Sklasyfikuj wyniki laboratorium na: ponawiać (idempotentny GET), nie ponawiać, ponawiać po Retry-After: HttpConnectTimeoutException: HTTP connect timed out po 1043 ms | ConnectException po 17 ms | HttpTimeoutException: request timed out po 1002 ms | 503 po 6 ms, body=23 B | IOException: HTTP/1.1 header parser received no bytes po 15 ms | 302 po 7 ms, body=0 B location=/item.",
+      "image": "netsec/ns12-05-q-status.svg",
+      "imageAlt": "Wyjątek czy odpowiedź?"
     },
     {
       "question": "Czy ponawiać 400?",
@@ -1231,8 +1381,10 @@
         "D": "Tak, 3 razy"
       },
       "correct": "B",
-      "explanation": "400 oznacza błąd w żądaniu, na przykład złe dane, więc powtórka da ten sam wynik. Ponawia się błędy przejściowe: przekroczenie czasu, 503 lub 429. Trzeba poprawić żądanie.",
-      "code": "Sklasyfikuj wyniki laboratorium na: ponawiać (idempotentny GET), nie ponawiać, ponawiać po Retry-After: HttpConnectTimeoutException: HTTP connect timed out po 1043 ms | ConnectException po 17 ms | HttpTimeoutException: request timed out po 1002 ms | 503 po 6 ms, body=23 B | IOException: HTTP/1.1 header parser received no bytes po 15 ms | 302 po 7 ms, body=0 B location=/item."
+      "explanation": "Żądanie jest złe i za drugim razem będzie takie samo. Ponawiać warto to, co może minąć samo: 503, 429, zerwane połączenie.",
+      "code": "Sklasyfikuj wyniki laboratorium na: ponawiać (idempotentny GET), nie ponawiać, ponawiać po Retry-After: HttpConnectTimeoutException: HTTP connect timed out po 1043 ms | ConnectException po 17 ms | HttpTimeoutException: request timed out po 1002 ms | 503 po 6 ms, body=23 B | IOException: HTTP/1.1 header parser received no bytes po 15 ms | 302 po 7 ms, body=0 B location=/item.",
+      "image": "netsec/ns12-05-q-status.svg",
+      "imageAlt": "Wyjątek czy odpowiedź?"
     },
     {
       "question": "Jak zasymulować wolne ciało w WireMock?",
@@ -1243,8 +1395,10 @@
         "D": "withChunkedDribbleDelay"
       },
       "correct": "D",
-      "explanation": "withChunkedDribbleDelay dzieli ciało na kawałki i wysyła je powoli w zadanym czasie. Nagłówki przychodzą szybko, więc zwykły timeout żądania nie zadziała. Tak test odtwarza wolne ciało z labu.",
-      "code": "Zaprojektuj test integracyjny (JUnit 5 + WireMock) dla klienta partnera, odtwarzający przypadki z laboratorium, z asercjami na typ wyjątku i czas."
+      "explanation": "Wysyła ciało po kawałku przez zadany czas. withFixedDelay opóźnia całą odpowiedź razem z nagłówkami, więc sprawdza coś innego.",
+      "code": "Zaprojektuj test integracyjny (JUnit 5 + WireMock) dla klienta partnera, odtwarzający przypadki z laboratorium, z asercjami na typ wyjątku i czas.",
+      "image": "netsec/ns12-05-q-awarie.svg",
+      "imageAlt": "Trzy różne awarie."
     },
     {
       "question": "Jak sprawdzić liczbę ponowień?",
@@ -1255,8 +1409,10 @@
         "D": "Thread dump"
       },
       "correct": "A",
-      "explanation": "WireMock pamięta otrzymane żądania, więc widzi to samo co partner. Licznik w Twoim kodzie pokazałby tylko, co kod zamierzał zrobić.",
-      "code": "Zaprojektuj test integracyjny (JUnit 5 + WireMock) dla klienta partnera, odtwarzający przypadki z laboratorium, z asercjami na typ wyjątku i czas."
+      "explanation": "WireMock pamięta każde żądanie, które dostał, więc wystarczy go spytać. Logi klienta mówią, co chciał zrobić, a nie co wyszło.",
+      "code": "Zaprojektuj test integracyjny (JUnit 5 + WireMock) dla klienta partnera, odtwarzający przypadki z laboratorium, z asercjami na typ wyjątku i czas.",
+      "image": "netsec/ns12-05-q-awarie.svg",
+      "imageAlt": "Trzy różne awarie."
     },
     {
       "question": "Co ogranicza równoległość?",
@@ -1267,8 +1423,10 @@
         "D": "connectTimeout"
       },
       "correct": "C",
-      "explanation": "Semafor wpuszcza najwyżej 50 zadań naraz, a reszta czeka. Limit 100 żądań na sekundę to osobny warunek i wymaga rate limitera.",
-      "code": "Masz 10 000 identyfikatorów do pobrania z API partnera (limit 50 równoległych, 100 żądań/s). Napisz plan implementacji na JDK 25."
+      "explanation": "Pięćdziesiąt pozwoleń to najwyżej pięćdziesiąt naraz. HTTP/2 zmienia tylko liczbę połączeń, a żądań wyśle tyle samo.",
+      "code": "Masz 10 000 identyfikatorów do pobrania z API partnera (limit 50 równoległych, 100 żądań/s). Napisz plan implementacji na JDK 25.",
+      "image": "netsec/ns12-05-q-tempo.svg",
+      "imageAlt": "Pomiar z laboratorium."
     },
     {
       "question": "Minimalny czas przy 100 żądań/s?",
@@ -1279,7 +1437,7 @@
         "D": "1 s"
       },
       "correct": "B",
-      "explanation": "Limit 100 żądań na sekundę wyznacza dolną granicę: 10 000 / 100 = 100 s. 50 równoległych przy krótkim czasie odpowiedzi nie jest tu ograniczeniem. Szybciej się nie da, nawet z większą liczbą wątków.",
+      "explanation": "10 000 dzielone przez 100 na sekundę. Pięćdziesiąt naraz nic nie przyspieszy, jeśli partner pozwala na sto na sekundę.",
       "code": "Masz 10 000 identyfikatorów do pobrania z API partnera (limit 50 równoległych, 100 żądań/s). Napisz plan implementacji na JDK 25."
     },
     {
@@ -1291,20 +1449,24 @@
         "D": "W fabryce setReadTimeout"
       },
       "correct": "B",
-      "explanation": "W teorii („HttpClient w Springu i alternatywy”): Spring Framework 6.1+: RestClient.builder().requestFactory(new JdkClientHttpRequestFactory(httpClient)) — wtedy timeouty ustawiasz na HttpClient (connect) i fabryce (setReadTimeout = timeout żądania), a metryki i tracing dostajesz z ObservationRegistry.",
-      "code": "Skonfiguruj Spring RestClient na JdkClientHttpRequestFactory z tymi samymi timeoutami co w laboratorium i z metrykami. Gdzie ustawisz który timeout?"
+      "explanation": "Łączeniem zajmuje się klient, więc tam ten limit należy. Fabryka zna tylko drugi: na odpowiedź.",
+      "code": "Skonfiguruj Spring RestClient na JdkClientHttpRequestFactory z tymi samymi timeoutami co w laboratorium i z metrykami. Gdzie ustawisz który timeout?",
+      "image": "netsec/ns12-05-q-limity.svg",
+      "imageAlt": "JDK HttpClient."
     },
     {
       "question": "Co oznacza setReadTimeout w tej fabryce?",
       "options": {
         "A": "Connect",
-        "B": "Limit całego ciała",
+        "B": "Liczba ponowień",
         "C": "Keep-alive",
-        "D": "Timeout żądania do nagłówków"
+        "D": "Limit na odpowiedź, w Springu 6.2.5 i nowszym także na ciało"
       },
       "correct": "D",
-      "explanation": "HttpRequest.timeout. W teorii („HttpClient w Springu i alternatywy”): Spring Framework 6.1+: RestClient.builder().requestFactory(new JdkClientHttpRequestFactory(httpClient)) — wtedy timeouty ustawiasz na HttpClient (connect) i fabryce (setReadTimeout = timeout żądania), a metryki i tracing dostajesz z ObservationRegistry.",
-      "code": "Skonfiguruj Spring RestClient na JdkClientHttpRequestFactory z tymi samymi timeoutami co w laboratorium i z metrykami. Gdzie ustawisz który timeout?"
+      "explanation": "Fabryka ustawia limit na odpowiedź. W Springu 6.1.3 ciało mogło płynąć dłużej, a w 6.2.5 zostało przerwane po sekundzie (zmierzone).",
+      "code": "Skonfiguruj Spring RestClient na JdkClientHttpRequestFactory z tymi samymi timeoutami co w laboratorium i z metrykami. Gdzie ustawisz który timeout?",
+      "image": "netsec/ns12-05-q-spring.svg",
+      "imageAlt": "Spring na JDK HttpClient, pomiar."
     },
     {
       "question": "Dlaczego jedna instancja?",
@@ -1315,8 +1477,10 @@
         "D": "DNS"
       },
       "correct": "C",
-      "explanation": "11/03. Z rozwiązania zadania: HTTP/2 multipleksuje wszystkie żądania w jednym połączeniu na host; NLB (L4) przypisał to połączenie do jednej instancji.",
-      "code": "Po migracji na HTTP/2 klient JDK wysyła cały ruch do jednej z 6 instancji partnera za NLB. Wyjaśnij i zaproponuj trzy rozwiązania."
+      "explanation": "Wszystkie żądania idą jednym połączeniem, a NLB nie zagląda do środka. DNS i TLS działają bez zarzutu.",
+      "code": "Po migracji na HTTP/2 klient JDK wysyła cały ruch do jednej z 6 instancji partnera za NLB. Wyjaśnij i zaproponuj trzy rozwiązania.",
+      "image": "netsec/ns12-05-q-h2.svg",
+      "imageAlt": "Sto żądań naraz."
     },
     {
       "question": "Najprostsze obejście po stronie klienta?",
@@ -1327,20 +1491,24 @@
         "D": "Większy timeout"
       },
       "correct": "A",
-      "explanation": "HTTP/2 przesyła wszystko jednym połączeniem, więc NLB, który dzieli połączenia, kieruje cały ruch do jednej instancji. HTTP/1.1 otwiera kilka połączeń, które rozłożą się na różne instancje. Lepsze jest balansowanie na poziomie L7.",
-      "code": "Po migracji na HTTP/2 klient JDK wysyła cały ruch do jednej z 6 instancji partnera za NLB. Wyjaśnij i zaproponuj trzy rozwiązania."
+      "explanation": "HTTP/1.1 otwiera więcej połączeń i NLB ma co rozdzielać. Więcej wątków w HTTP/2 dalej trafi do tego samego połączenia.",
+      "code": "Po migracji na HTTP/2 klient JDK wysyła cały ruch do jednej z 6 instancji partnera za NLB. Wyjaśnij i zaproponuj trzy rozwiązania.",
+      "image": "netsec/ns12-05-q-h2.svg",
+      "imageAlt": "Sto żądań naraz."
     },
     {
-      "question": "Czym grozi śledzenie przekierowań z Authorization?",
+      "question": "Czym grozi śledzenie przekierowań z kluczem we własnym nagłówku?",
       "options": {
-        "A": "Wysłaniem tokenu do obcego hosta",
+        "A": "Wysłaniem klucza do obcego hosta",
         "B": "Utratą HTTP/2",
         "C": "Błędem 404",
         "D": "Wolniejszym działaniem"
       },
       "correct": "A",
-      "explanation": "Token miał trafić tylko do partnera, a dostałby go zupełnie inny serwer. Przy zmianie hosta usuń nagłówek albo nie idź za przekierowaniem.",
-      "code": "Klient przechodzi przez przekierowanie z https://api.partner.example na https://cdn.other.example z nagłówkiem Authorization ustawionym ręcznie. Oceń ryzyko i zaprojektuj bezpieczną obsługę."
+      "explanation": "Obcy host dostanie klucz i może działać w Twoim imieniu. JDK zadba tylko o Authorization, a o własnych nagłówkach musisz pomyśleć sam.",
+      "code": "Klient przechodzi przez przekierowanie z https://api.partner.example na https://cdn.other.example z nagłówkami Authorization i X-Api-Key ustawionymi ręcznie. Oceń ryzyko i zaprojektuj bezpieczną obsługę.",
+      "image": "netsec/ns12-05-q-klucz.svg",
+      "imageAlt": "Pomiar na JDK 21 i 25."
     },
     {
       "question": "Co zrobić przy zmianie hosta?",
@@ -1351,8 +1519,10 @@
         "D": "Usunąć poufne nagłówki lub nie śledzić"
       },
       "correct": "D",
-      "explanation": "Z rozwiązania zadania: Bezpiecznie: Redirect.NEVER i własna obsługa — śledzić tylko w obrębie dozwolonych hostów, przy zmianie hosta usuwać Authorization i inne poufne nagłówki, limit liczby przekierowań, odrzucać przejście na http; albo Authenticator (JDK sam zarządza poświadczeniami dla właściwego hosta).",
-      "code": "Klient przechodzi przez przekierowanie z https://api.partner.example na https://cdn.other.example z nagłówkiem Authorization ustawionym ręcznie. Oceń ryzyko i zaprojektuj bezpieczną obsługę."
+      "explanation": "Klucz był dla pierwszego hosta, a nie dla każdego, kogo on wskaże. HTTPS nic tu nie zmienia.",
+      "code": "Klient przechodzi przez przekierowanie z https://api.partner.example na https://cdn.other.example z nagłówkami Authorization i X-Api-Key ustawionymi ręcznie. Oceń ryzyko i zaprojektuj bezpieczną obsługę.",
+      "image": "netsec/ns12-05-q-klucz.svg",
+      "imageAlt": "Pomiar na JDK 21 i 25."
     },
     {
       "question": "Kto powinien zamykać bezczynne połączenia pierwszy?",
@@ -1363,8 +1533,10 @@
         "D": "Proxy zawsze"
       },
       "correct": "C",
-      "explanation": "Jeśli klient trzyma połączenie dłużej niż serwer, może wysłać żądanie w chwili, gdy serwer je zamyka. Wtedy przychodzi pusta odpowiedź. Klient powinien zamykać bezczynne połączenia wcześniej niż serwer.",
-      "code": "Logi pokazują sporadyczne „IOException: HTTP/1.1 header parser received no bytes” po okresach ciszy (partner: keep-alive timeout 20 s). Wyjaśnij przyczynę i dwie poprawki po stronie klienta."
+      "explanation": "Kto zamyka pierwszy, ten wie, że połączenia już nie ma. Gdy robi to serwer, klient może właśnie po nie sięgać.",
+      "code": "Logi pokazują sporadyczne „IOException: HTTP/1.1 header parser received no bytes” po okresach ciszy (partner: keep-alive timeout 20 s). Wyjaśnij przyczynę i dwie poprawki po stronie klienta.",
+      "image": "netsec/ns12-05-q-cisza.svg",
+      "imageAlt": "Partner trzyma 20 s, klient 30 s."
     },
     {
       "question": "Czy ponowienie jest bezpieczne?",
@@ -1375,8 +1547,10 @@
         "D": "Tylko dla POST"
       },
       "correct": "B",
-      "explanation": "Z rozwiązania zadania: Poprawki: -Djdk.httpclient.keepalive.timeout=15 (krócej niż serwer — klient zamyka pierwszy), automatyczne ponowienie idempotentnych żądań przy tym wyjątku (raz, od razu, nowym połączeniem).",
-      "code": "Logi pokazują sporadyczne „IOException: HTTP/1.1 header parser received no bytes” po okresach ciszy (partner: keep-alive timeout 20 s). Wyjaśnij przyczynę i dwie poprawki po stronie klienta."
+      "explanation": "Drugi GET niczego nie zmieni. Drugi POST może oznaczać drugie zamówienie, bo nie wiadomo, czy pierwsze nie dotarło.",
+      "code": "Logi pokazują sporadyczne „IOException: HTTP/1.1 header parser received no bytes” po okresach ciszy (partner: keep-alive timeout 20 s). Wyjaśnij przyczynę i dwie poprawki po stronie klienta.",
+      "image": "netsec/ns12-05-q-cisza.svg",
+      "imageAlt": "Partner trzyma 20 s, klient 30 s."
     },
     {
       "question": "Czego brakuje w JDK HttpClient dla wielu partnerów?",
@@ -1387,7 +1561,7 @@
         "D": "Limitu połączeń per host (maxPerRoute)"
       },
       "correct": "D",
-      "explanation": "Z rozwiązania zadania: JDK: brak limitu połączeń per host (semafory per partner), timeouty: connect i do nagłówków (+ własny deadline), brak wbudowanego retry, obserwowalność przez RestClient.",
+      "explanation": "Trzydziestu partnerów to trzydzieści różnych limitów. W JDK pilnujesz ich sam, w Apache wpisujesz przy adresie. HTTP/2 i TLS mają oba.",
       "code": "Porównaj JDK HttpClient i Apache HttpClient 5 dla serwisu wołającego 30 partnerów z różnymi limitami. Kryteria: pula per host, timeouty faz, retry, obserwowalność."
     },
     {
@@ -1399,7 +1573,7 @@
         "D": "Connect"
       },
       "correct": "C",
-      "explanation": "Z rozwiązania zadania: Apache HC5: PoolingHttpClientConnectionManager z maxTotal i maxPerRoute, timeouty connect, socket, connection request (czekanie na pulę), response; RetryStrategy; metryki puli przez Micrometer binder.",
+      "explanation": "W JDK nie ma kolejki do puli, bo pula nie ma górnej granicy. Nie ma więc na co czekać ani czego ograniczać.",
       "code": "Porównaj JDK HttpClient i Apache HttpClient 5 dla serwisu wołającego 30 partnerów z różnymi limitami. Kryteria: pula per host, timeouty faz, retry, obserwowalność."
     },
     {
@@ -1411,8 +1585,10 @@
         "D": "Status"
       },
       "correct": "A",
-      "explanation": "Limit żądania kończy się na nagłówkach, więc serwer wysyłający po bajcie może trzymać wątek bardzo długo. Tylko deadline obejmuje całość.",
-      "code": "Na podstawie laboratorium ułóż checklistę przeglądu kodu klienta HTTP (8 punktów)."
+      "explanation": "connectTimeout kończy się na połączeniu, a status 200 przyszedł jak trzeba. Dopiero limit na całość zauważy, że ciało się wlecze.",
+      "code": "Na podstawie laboratorium ułóż checklistę przeglądu kodu klienta HTTP (8 punktów).",
+      "image": "netsec/ns12-05-q-limity.svg",
+      "imageAlt": "JDK HttpClient."
     },
     {
       "question": "Jak testować awarie?",
@@ -1423,8 +1599,10 @@
         "D": "Ręcznie"
       },
       "correct": "B",
-      "explanation": "Prawdziwy partner nie zepsuje się na życzenie. WireMock odtwarza opóźnienie, powolne ciało i zerwane połączenie zawsze w ten sam sposób.",
-      "code": "Na podstawie laboratorium ułóż checklistę przeglądu kodu klienta HTTP (8 punktów)."
+      "explanation": "Opóźnienie, sączenie i zerwanie to trzy różne awarie i kod może źle znieść każdą z nich. Mockito nie ma sieci, więc żadnej nie pokaże.",
+      "code": "Na podstawie laboratorium ułóż checklistę przeglądu kodu klienta HTTP (8 punktów).",
+      "image": "netsec/ns12-05-q-awarie.svg",
+      "imageAlt": "Trzy różne awarie."
     }
   ]
 }
