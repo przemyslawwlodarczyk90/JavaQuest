@@ -903,4 +903,81 @@ module.exports = {
       rows: [{ name: 'atlas…@evil…/login', desc: '@ przed końcem hosta', tag: 'evil', tone: 'no' }, { name: 'evil…#@atlas…', desc: '# kończy host wcześniej', tag: 'evil', tone: 'no' }, { name: 'evil…?@atlas…', desc: '? kończy host wcześniej', tag: 'evil', tone: 'no' }, { name: 'atlas…\\@evil…', desc: 'przeglądarka: \\ kończy host', tag: 'atlas', tone: 'host' }],
       note: 'W ostatnim przypadku Java rzuca wyjątek.' }] },
   ],
+  '11': [
+    { plik: 'odczyt', pytania: [1, 2, 3, 58, 59, 60, 63, 74], svg: ['przeplyw', {
+      title: '200 w logu, błąd w konsoli',
+      alt: 'Przeglądarka ukrywa odpowiedź, choć serwer wykonał żądanie.',
+      steps: [{ code: 'skrypt', lines: ['GET z :5173', 'do :8080'], tone: 'net' }, { code: 'serwer', lines: ['wykonuje,', '200'], tone: 'ok' }, { code: 'przeglądarka', lines: ['szuka zgody:', 'brak'], tone: 'host' }, { code: 'skrypt', lines: ['nie widzi', 'odpowiedzi'], tone: 'no' }],
+      note: 'Zgoda to nagłówek Access-Control-Allow-Origin.' }] },
+    { plik: 'cookies', pytania: [4, 5, 6, 52, 53, 54, 69], svg: ['warstwy', {
+      title: 'Żądanie z ciasteczkiem: jaka zgoda?',
+      alt: 'Potrzebny jest dokładny adres i osobna zgoda na ciasteczka.',
+      rows: [{ name: '*', desc: 'gwiazdka z ciasteczkami', tag: 'zakazane', tone: 'no' }, { name: 'sam dokładny adres', desc: 'brak zgody na ciasteczka', tag: 'błąd', tone: 'no' }, { name: 'adres + Credentials', desc: 'oba nagłówki naraz', tag: 'działa', tone: 'ok' }],
+      note: 'Allow-Credentials musi mieć wartość true.' }] },
+    { plik: 'preflight', pytania: [7, 8, 9, 49, 50, 51, 64, 67, 68, 70], svg: ['przeplyw', {
+      title: 'O co pyta przeglądarka?',
+      alt: 'Właściwe żądanie wychodzi dopiero po pełnej zgodzie.',
+      steps: [{ code: 'OPTIONS', lines: ['chcę: DELETE,', 'authorization'], tone: 'net' }, { code: '204', lines: ['wolno: GET, POST,', 'authorization'], tone: 'host' }, { code: 'porównanie', lines: ['DELETE', 'nie ma na liście'], tone: 'no' }, { code: 'DELETE', lines: ['w ogóle', 'nie wychodzi'], tone: 'brak' }],
+      note: 'Gwiazdka nie obejmuje nagłówka Authorization.' }] },
+    { plik: 'spring', pytania: [10, 11, 12, 77], svg: ['przeplyw', {
+      title: 'OPTIONS dostaje 401',
+      alt: 'Pytanie wstępne nie ma tokenu, więc musi je obsłużyć filtr CORS.',
+      steps: [{ code: 'OPTIONS', lines: ['nigdy nie ma', 'tokenu'], tone: 'net' }, { code: 'bez http.cors()', lines: ['sprawdzanie', 'tokenu: 401'], tone: 'no' }, { code: 'z http.cors()', lines: ['filtr CORS', 'odpowiada 2xx'], tone: 'ok' }, { code: 'żądanie', lines: ['token nadal', 'sprawdzany'], tone: 'ok' }],
+      note: 'permitAll usunie błąd, ale otworzy API.' }] },
+    { plik: 'odbijanie', pytania: [13, 14, 15, 16, 17, 18], svg: ['przeplyw', {
+      title: 'Konsola czysta, dane wyciekły',
+      alt: 'Serwer, który zgadza się na każdy adres, oddaje dane obcej stronie.',
+      steps: [{ code: 'ofiara', lines: ['zalogowana,', 'wchodzi na evil'], tone: 'net' }, { code: 'evil.example', lines: ['fetch do API', 'z ciasteczkiem'], tone: 'no' }, { code: 'serwer', lines: ['odbija:', 'evil.example wolno'], tone: 'no' }, { code: 'evil.example', lines: ['czyta', 'dane ofiary'], tone: 'no' }],
+      note: 'Zawsze testuj z obcym adresem.' }] },
+    { plik: 'dopasowanie', pytania: [19, 20, 21, 37, 38, 39, 40, 41, 42, 61, 62], svg: ['warstwy', {
+      title: 'Czy to jest https://app.atlas.example?',
+      alt: 'Zgadzać się muszą schemat, host i port.',
+      rows: [{ name: 'app.atlas.example/', desc: 'ukośnik na końcu wpisu', tag: 'nie pasuje', tone: 'no' }, { name: 'app.atlas.example:8443', desc: 'inny port', tag: 'nie pasuje', tone: 'no' }, { name: 'http://app.atlas…', desc: 'inny schemat', tag: 'nie pasuje', tone: 'no' }, { name: 'evilatlas.example', desc: 'endsWith bez kropki', tag: 'obca domena!', tone: 'no' }, { name: 'https://app.atlas…', desc: 'znak po znaku to samo', tag: 'pasuje', tone: 'ok' }],
+      note: 'Skopiuj wartość z nagłówka Origin.' }] },
+    { plik: 'vary', pytania: [22, 23, 24, 71], svg: ['przeplyw', {
+      title: 'Błąd pojawia się tylko czasem',
+      alt: 'Pamięć oddaje jednej stronie zgodę przeznaczoną dla innej.',
+      steps: [{ code: 'app', lines: ['pyta przez CDN', '200'], tone: 'net' }, { code: 'CDN', lines: ['zapisuje zgodę', 'dla app'], tone: 'host' }, { code: 'admin', lines: ['pyta o ten sam', 'adres'], tone: 'net' }, { code: 'admin', lines: ['dostaje zgodę', 'dla app: błąd'], tone: 'no' }],
+      note: 'Pomaga nagłówek Vary: Origin.' }] },
+    { plik: 'ktory', pytania: [25, 26, 27, 46, 47, 48, 72, 73], svg: ['warstwy', {
+      title: 'Który nagłówek naprawi problem?',
+      alt: 'Nazwy są podobne, ale dotyczą różnych rzeczy.',
+      rows: [{ name: 'Allow-Headers', desc: 'co skrypt może wysłać', tag: 'żądanie', tone: 'net' }, { name: 'Expose-Headers', desc: 'co skrypt może przeczytać', tag: 'odpowiedź', tone: 'ok' }, { name: 'Max-Age', desc: 'jak długo pamiętać zgodę', tag: 'OPTIONS', tone: 'host' }],
+      note: 'Bez Max-Age zgoda działa tylko 5 sekund.' }] },
+    { plik: 'csrf', pytania: [28, 29, 30, 75], svg: ['przeplyw', {
+      title: 'CORS zablokował, a zmiana została',
+      alt: 'Obce żądanie dotarło, ukryta została tylko odpowiedź.',
+      steps: [{ code: 'evil.example', lines: ['POST text/plain', 'bez OPTIONS'], tone: 'no' }, { code: 'serwer', lines: ['zapisuje', 'zmianę'], tone: 'no' }, { code: 'przeglądarka', lines: ['ukrywa', 'odpowiedź'], tone: 'host' }, { code: 'napastnik', lines: ['nie musi', 'jej czytać'], tone: 'no' }],
+      note: 'Chroni token CSRF i przyjmowanie samego JSON.' }] },
+    { plik: 'kto', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Kogo zatrzymuje CORS?',
+      alt: 'CORS działa tylko w przeglądarce, więc API musi samo sprawdzać token.',
+      rows: [{ name: 'skrypt obcej strony', desc: 'przeglądarka ukrywa odpowiedź', tag: 'zatrzymany', tone: 'ok' }, { name: 'curl', desc: 'nie zna CORS', tag: 'ma dane', tone: 'no' }, { name: 'inny serwer', desc: 'nie zna CORS', tag: 'ma dane', tone: 'no' }],
+      note: 'Wszystkich zatrzyma dopiero sprawdzanie tokenu.' }] },
+    { plik: 'dwa', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Skąd dwie zgody?',
+      alt: 'Nginx i aplikacja dopisują ten sam nagłówek niezależnie.',
+      steps: [{ code: 'Spring', lines: ['dodaje', 'Allow-Origin'], tone: 'net' }, { code: 'nginx', lines: ['dodaje', 'drugi raz'], tone: 'host' }, { code: 'odpowiedź', lines: ['dwie', 'wartości'], tone: 'no' }, { code: 'naprawa', lines: ['jedna warstwa', 'ustawia CORS'], tone: 'ok' }],
+      note: 'Przeglądarka przyjmuje dokładnie jedną wartość.' }] },
+    { plik: 'subdomeny', pytania: [43, 44, 45, 76, 78], svg: ['warstwy', {
+      title: 'Kogo wpuszcza *.atlas.example?',
+      alt: 'Wzorzec obejmuje każdą subdomenę, także z cudzym kodem.',
+      rows: [{ name: 'app.atlas.example', desc: 'nasza aplikacja', tag: 'potrzebne', tone: 'ok' }, { name: 'pages.atlas.example', desc: 'strony pisane przez klientów', tag: 'cudzy kod', tone: 'no' }, { name: 'stara.atlas.example', desc: 'porzucona, można ją przejąć', tag: 'ryzyko', tone: 'no' }],
+      note: 'Lepsza jest lista pełnych adresów.' }] },
+    { plik: 'dev', pytania: [55, 56, 57, 79], svg: ['warstwy', {
+      title: 'U mnie działa, na produkcji nie',
+      alt: 'Proxy Vite ukrywa różnicę adresów.',
+      rows: [{ name: 'lokalnie', desc: 'strona i API przez :5173', tag: 'jeden adres', tone: 'ok' }, { name: 'produkcja', desc: 'app… i api…', tag: 'dwa adresy', tone: 'no' }, { name: 'naprawa 1', desc: 'ustaw CORS w API', tag: 'dwa adresy', tone: 'ok' }, { name: 'naprawa 2', desc: 'proxy także na produkcji', tag: 'jeden adres', tone: 'ok' }],
+      note: 'Testuj z prawdziwymi nazwami.' }] },
+    { plik: 'proste', pytania: [65, 66, 81, 83, 85, 87, 89, 91, 93, 95, 97, 99], svg: ['warstwy', {
+      title: 'Czy będzie OPTIONS?',
+      alt: 'Bez pytania przechodzi tylko to, co umiał zwykły formularz.',
+      rows: [{ name: 'GET bez dodatków', desc: 'także z ciasteczkiem', tag: 'nie', tone: 'ok' }, { name: 'POST text/plain', desc: 'tak wysyła formularz', tag: 'nie', tone: 'ok' }, { name: 'POST JSON', desc: 'formularz tego nie umie', tag: 'tak', tone: 'host' }, { name: 'nagłówek Authorization', desc: 'przy każdej metodzie', tag: 'tak', tone: 'host' }, { name: 'PUT, DELETE', desc: 'zawsze', tag: 'tak', tone: 'host' }],
+      note: 'Adres strony i ustawienia serwera tego nie zmieniają.' }] },
+    { plik: 'wynik', pytania: [80, 82, 84, 86, 88, 90, 92, 94, 96, 98, 100], svg: ['warstwy', {
+      title: 'Dziesięć scenariuszy, sześć błędów',
+      alt: 'Najpierw sprawdź zgodę na OPTIONS, potem zgodę w odpowiedzi.',
+      rows: [{ name: '1 i 7', desc: 'brak Allow-Origin', tag: 'ukryta', tone: 'no' }, { name: '2 i 10', desc: 'ciasteczko bez dobrej zgody', tag: 'ukryta', tone: 'no' }, { name: '3 i 4', desc: 'OPTIONS bez zgody', tag: 'nie wysłano', tone: 'no' }, { name: '5, 6 i 9', desc: 'wszystko się zgadza', tag: 'działa', tone: 'ok' }, { name: '8', desc: 'obca strona czyta dane', tag: 'luka!', tone: 'no' }],
+      note: 'W 8 brak błędu oznacza dziurę.' }] },
+  ],
 };
