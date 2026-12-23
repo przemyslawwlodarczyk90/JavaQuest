@@ -91,4 +91,96 @@ module.exports = {
       rows: [{ name: 'adres proxy', desc: 'wspólny licznik', tag: 'blokada całości', tone: 'no' }, { name: 'surowy nagłówek', desc: 'klient sam go pisze', tag: 'łatwo ominąć', tone: 'no' }, { name: 'po RemoteIpValve', desc: 'każdy ma swój', tag: 'działa', tone: 'ok' }],
       note: 'W kodzie używaj getRemoteAddr().' }] },
   ],
+  '02': [
+    { plik: 'ukosnik', pytania: [1, 2, 3, 61, 62, 81, 82], svg: ['warstwy', {
+      title: 'Jeden ukośnik zmienia ścieżkę',
+      alt: 'location /api/, żądanie /api/orders.',
+      rows: [{ name: 'http://api', desc: 'nic po nazwie', tag: '/api/orders', tone: 'host' }, { name: 'http://api/', desc: '/api/ zamienione na /', tag: '/orders', tone: 'ok' }, { name: 'http://api/v2/', desc: '/api/ zamienione na /v2/', tag: '/v2/orders', tone: 'net' }],
+      note: 'Która wersja jest dobra, zależy od aplikacji.' }] },
+    { plik: 'host', pytania: [4, 5, 6, 63, 64, 99], svg: ['przeplyw', {
+      title: 'Skąd 400 z Tomcata?',
+      alt: 'Brak proxy_set_header Host.',
+      steps: [{ code: 'klient', lines: ['Host:', 'shop.example'], tone: 'ok' }, { code: 'nginx', lines: ['wpisuje', 'spring_bad'], tone: 'host' }, { code: 'Tomcat', lines: ['podkreślnik', 'w nazwie'], tone: 'no' }, { code: 'klient', lines: ['dostaje', '400'], tone: 'no' }],
+      note: 'Ustaw Host $host.' }] },
+    { plik: 'keepalive', pytania: [7, 8, 9, 65, 66, 78, 87, 88], svg: ['warstwy', {
+      title: '50 żądań, ile połączeń?',
+      alt: 'Pomiar, nginx 1.27.',
+      rows: [{ name: 'bez keepalive', desc: '50 połączeń', tag: '50 TIME_WAIT', tone: 'no' }, { name: 'z keepalive', desc: '2 stałe połączenia', tag: '0 TIME_WAIT', tone: 'ok' }],
+      note: 'Od nginx 1.29.7 keepalive jest domyślny.' }] },
+    { plik: 'lawina', pytania: [10, 11, 12, 68, 69, 70, 79, 100], svg: ['przeplyw', {
+      title: 'Jedno żądanie wyłącza wszystko',
+      alt: 'Limit 1 s, max_fails=1, raport 2,5 s.',
+      steps: [{ code: 'serwer A', lines: ['nie zdążył w 1 s', 'skreślony'], tone: 'no' }, { code: 'serwer B', lines: ['nie zdążył w 1 s', 'skreślony'], tone: 'no' }, { code: 'klient', lines: ['po 2 s', '504'], tone: 'host' }, { code: 'następni', lines: ['przez 10 s', '502'], tone: 'no' }],
+      note: 'Oba serwery były zdrowe.' }] },
+    { plik: 'eksport', pytania: [13, 14, 15, 67], svg: ['warstwy', {
+      title: 'Eksport CSV trwa 90 s',
+      alt: 'Limit 60 s ciszy.',
+      rows: [{ name: 'czeka na całość', desc: '60 s bez bajtu', tag: '504', tone: 'no' }, { name: 'wysyła po kawałku', desc: 'cisza krótka', tag: 'działa', tone: 'ok' }, { name: 'przyjmij, oddaj później', desc: '202 i numer', tag: 'działa', tone: 'ok' }],
+      note: 'Limit liczy ciszę, a nie cały czas.' }] },
+    { plik: 'rozmiar', pytania: [16, 17, 18, 72, 73, 94], svg: ['warstwy', {
+      title: 'Kto odrzucił zdjęcie 4 MB?',
+      alt: 'Domyślne limity.',
+      rows: [{ name: 'nginx', desc: '1 MB', tag: '413', tone: 'no' }, { name: 'Spring, plik', desc: '1 MB', tag: 'też za mało', tone: 'host' }, { name: 'ścieżka uploadu', desc: '20m w obu miejscach', tag: 'działa', tone: 'ok' }],
+      note: 'urt=- znaczy, że aplikacja nic nie dostała.' }] },
+    { plik: 'dwarazy', pytania: [19, 20, 21, 83, 84, 91], svg: ['przeplyw', {
+      title: 'Raport policzony dwa razy',
+      alt: 'Klient wysłał jedno żądanie.',
+      steps: [{ code: 'nginx', lines: ['pyta A', 'czeka 1 s'], tone: 'net' }, { code: 'serwer A', lines: ['liczy dalej', 'sam dla siebie'], tone: 'host' }, { code: 'nginx', lines: ['pyta B', 'czeka 1 s'], tone: 'net' }, { code: 'klient', lines: ['dostaje 504', 'po 2 s'], tone: 'no' }],
+      note: 'W logu: ua=A, B, us=504, 504.' }] },
+    { plik: 'ws', pytania: [22, 23, 24, 75, 92], svg: ['przeplyw', {
+      title: 'Gdzie zniknął Upgrade?',
+      alt: 'WebSocket przez nginx.',
+      steps: [{ code: 'przeglądarka', lines: ['wysyła', 'Upgrade'], tone: 'ok' }, { code: 'nginx', lines: ['nie przekazuje', 'dalej'], tone: 'no' }, { code: 'aplikacja', lines: ['widzi zwykłe', 'żądanie'], tone: 'host' }, { code: 'klient', lines: ['400', 'lub 426'], tone: 'no' }],
+      note: 'Dopisz oba nagłówki i HTTP/1.1.' }] },
+    { plik: 'cisza', pytania: [25, 26, 27, 28, 29, 30], svg: ['warstwy', {
+      title: 'Rozmowa na żywo przez nginx',
+      alt: 'Dwa różne kłopoty.',
+      rows: [{ name: 'WebSocket, cisza 60 s', desc: 'proxy_read_timeout', tag: 'zerwany', tone: 'no' }, { name: 'WebSocket, ping co 30 s', desc: 'cisza przerwana', tag: 'działa', tone: 'ok' }, { name: 'SSE z buforem', desc: 'zbiera w paczki', tag: 'spóźnione', tone: 'no' }, { name: 'SSE bez bufora', desc: 'od razu', tag: 'na żywo', tone: 'ok' }],
+      note: 'Bufor wyłącz tylko dla ścieżki SSE.' }] },
+    { plik: 'dns', pytania: [31, 32, 33, 97, 98], svg: ['przeplyw', {
+      title: '502 po przeprowadzce backendu',
+      alt: 'nginx pyta DNS raz.',
+      steps: [{ code: 'start nginx', lines: ['zapamiętał', '10.0.1.5'], tone: 'net' }, { code: 'backend', lines: ['teraz', '10.0.1.9'], tone: 'ok' }, { code: 'DNS', lines: ['zna', 'nowy adres'], tone: 'ok' }, { code: 'nginx', lines: ['puka do', '10.0.1.5: 502'], tone: 'no' }],
+      note: 'Reload, zmienna z resolver albo resolve.' }] },
+    { plik: 'rozklad', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Po równo, ale czego?',
+      alt: 'A dostał długie żądania.',
+      rows: [{ name: 'round robin, A', desc: '10 żądań, 9 trwa', tag: 'przeciążony', tone: 'no' }, { name: 'round robin, B', desc: '10 żądań, 1 trwa', tag: 'nudzi się', tone: 'host' }, { name: 'least_conn', desc: 'tam, gdzie trwa mniej', tag: 'równo', tone: 'ok' }],
+      note: 'Równa liczba to nie równa praca.' }] },
+    { plik: 'awaria', pytania: [37, 38, 39, 76, 77, 80, 90, 96], svg: ['warstwy', {
+      title: 'Kto zauważy zatrzymaną instancję?',
+      alt: 'Instancja b nie działa.',
+      rows: [{ name: 'nginx, max_fails', desc: 'po błędzie klienta', tag: 'klient czeka', tone: 'host' }, { name: 'Caddy, health_uri', desc: 'sam pyta co chwilę', tag: 'omija b', tone: 'ok' }],
+      note: 'Aktywne sprawdzanie w nginx jest płatne.' }] },
+    { plik: 'post', pytania: [40, 41, 42, 71, 74, 85, 86, 89], svg: ['warstwy', {
+      title: 'Czy wolno powtórzyć POST?',
+      alt: 'Pierwszy serwer zawiódł.',
+      rows: [{ name: 'nie dało się połączyć', desc: 'nic nie wysłano', tag: 'bezpiecznie', tone: 'ok' }, { name: 'brak odpowiedzi', desc: 'mógł już zapisać', tag: 'ryzyko duplikatu', tone: 'no' }, { name: 'klucz idempotencji', desc: 'serwer pozna powtórkę', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'nginx sam nie powtarza POST po wysłaniu.' }] },
+    { plik: 'acme', pytania: [43, 44, 45, 95], svg: ['warstwy', {
+      title: 'Jak Caddy zdobywa certyfikat?',
+      alt: 'Domena musi być Twoja.',
+      rows: [{ name: 'porty 80 i 443 otwarte', desc: 'urząd puka i sprawdza', tag: 'jest', tone: 'ok' }, { name: 'porty zamknięte', desc: 'urząd nie dochodzi', tag: 'brak', tone: 'no' }, { name: 'DNS challenge', desc: 'wpis w strefie', tag: 'jest', tone: 'ok' }],
+      note: 'Powód odmowy jest w logu Caddy.' }] },
+    { plik: 'gc', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Pauza GC 1,5 s',
+      alt: 'Czy instancja wypadnie?',
+      rows: [{ name: 'limit 1 s', desc: 'nie zdąży', tag: 'wypada, wraca', tone: 'no' }, { name: 'limit 3 s', desc: 'zdąży', tag: 'zostaje', tone: 'ok' }],
+      note: 'Za długi limit opóźni wykrycie awarii.' }] },
+    { plik: 'czasy', pytania: [49, 50, 51, 52, 53, 54, 93], svg: ['warstwy', {
+      title: 'Kto był wolny?',
+      alt: 'Czasy z logu nginx.',
+      rows: [{ name: 'rt=8,0 urt=0,05', desc: 'aplikacja szybka', tag: 'klient, łącze', tone: 'host' }, { name: 'urt=1,5 uct=1,4', desc: 'długie łączenie', tag: 'pełna kolejka', tone: 'no' }, { name: 'urt=1,5 uct=0,0', desc: 'długa odpowiedź', tag: 'aplikacja', tone: 'net' }],
+      note: 'rt to całość, urt backend, uct łączenie.' }] },
+    { plik: 'reload', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Zmiana nie weszła',
+      alt: 'Błąd w pliku konfiguracji.',
+      rows: [{ name: 'reload', desc: 'zostaje stara wersja', tag: 'działa stara', tone: 'host' }, { name: 'restart', desc: 'nie wstanie', tag: 'awaria', tone: 'no' }, { name: 'nginx -t && reload', desc: 'błąd zatrzyma', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'nginx -t poda numer wiersza.' }] },
+    { plik: 'cors', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Ile nagłówków CORS?',
+      alt: 'Access-Control-Allow-Origin.',
+      rows: [{ name: 'proxy i aplikacja', desc: 'dwa nagłówki', tag: 'odrzucone', tone: 'no' }, { name: 'tylko aplikacja', desc: 'jeden', tag: 'przyjęte', tone: 'ok' }, { name: 'tylko proxy', desc: 'jeden', tag: 'przyjęte', tone: 'ok' }],
+      note: 'curl nie zgłosi błędu, przeglądarka tak.' }] },
+  ],
 };
