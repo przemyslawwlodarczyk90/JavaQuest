@@ -484,4 +484,91 @@ module.exports = {
       steps: [{ code: 'dodaj', lines: ['nowe', 'serwery'], tone: 'ok' }, { code: 'sprawdź', lines: ['czas się', 'zgadza'], tone: 'ok' }, { code: 'usuń', lines: ['stary', 'serwer'], tone: 'net' }, { code: 'w razie co', lines: ['wróć do', 'starej listy'], tone: 'host' }],
       note: 'Gdy coś się urwie, zostaną dwa, a nie zero.' }] },
   ],
+  '06': [
+    { plik: 'nacm', pytania: [1, 2, 3, 46, 47, 48, 68, 93, 94], svg: ['warstwy', {
+      title: 'Kto co może?',
+      alt: 'Konto jest zalogowane.',
+      rows: [{ name: 'czytanie', desc: 'read-default permit', tag: 'wolno', tone: 'ok' }, { name: 'pisanie bez reguły', desc: 'write-default deny', tag: 'access-denied', tone: 'no' }, { name: 'pisanie z regułą', desc: 'tylko ietf-interfaces', tag: 'wolno', tone: 'ok' }],
+      note: 'Kontu do odczytu zostaw tylko odczyt.' }] },
+    { plik: 'sprawdza', pytania: [4, 5, 6, 7, 8, 9, 69, 72, 82, 87, 88], svg: ['warstwy', {
+      title: 'Kto złapie błąd?',
+      alt: 'Trzy sita, jedno za drugim.',
+      rows: [{ name: 'edit-config', desc: 'prefix 33, a wolno do 32', tag: 'od razu', tone: 'ok' }, { name: 'validate', desc: 'brakuje pola type', tag: 'przed zmianą', tone: 'ok' }, { name: 'test w potoku', desc: 'podsieci się nakładają', tag: 'YANG nie wie', tone: 'host' }],
+      note: 'Pierwsze dwa ma urządzenie, trzecie musisz dodać.' }] },
+    { plik: 'blokada', pytania: [10, 11, 12, 89, 90], svg: ['przeplyw', {
+      title: 'Dwóch przy jednym brudnopisie',
+      alt: 'Blokada całego magazynu.',
+      steps: [{ code: 'A', lines: ['lock', 'zamyka'], tone: 'net' }, { code: 'B', lines: ['edycja', '„zajęte”'], tone: 'no' }, { code: 'A', lines: ['commit', 'i unlock'], tone: 'ok' }, { code: 'B', lines: ['próbuje', 'jeszcze raz'], tone: 'ok' }],
+      note: 'Nie wyrzucaj cudzej sesji.' }] },
+    { plik: 'proba', pytania: [13, 14, 15, 67, 91], svg: ['przeplyw', {
+      title: 'Zmiana na próbę',
+      alt: 'timeout 5 s w laboratorium.',
+      steps: [{ code: '1 s', lines: ['commit', 'confirmed'], tone: 'net' }, { code: 'testy', lines: ['działa', 'inaczej'], tone: 'host' }, { code: 'cisza', lines: ['nikt nie', 'potwierdził'], tone: 'no' }, { code: '6 s', lines: ['wraca', 'stare'], tone: 'ok' }],
+      note: 'Drugi commit znaczy „zostaje”.' }] },
+    { plik: 'odciety', pytania: [16, 17, 18, 92, 99], svg: ['przeplyw', {
+      title: 'Reguła odcięła Ciebie',
+      alt: 'Zmiana ACL zarządzania.',
+      steps: [{ code: 'zmiana', lines: ['nowa', 'reguła'], tone: 'net' }, { code: 'Ty', lines: ['nie możesz', 'już wejść'], tone: 'no' }, { code: 'router', lines: ['czeka', 'na „OK”'], tone: 'host' }, { code: 'router', lines: ['sam', 'cofa'], tone: 'ok' }],
+      note: 'Bez tego zostaje jazda z kablem do szafy.' }] },
+    { plik: 'put', pytania: [19, 20, 21, 70, 71, 83], svg: ['warstwy', {
+      title: 'Chciałem zmienić tylko opis',
+      alt: 'Wysłano samo pole description.',
+      rows: [{ name: 'PATCH', desc: 'opis nowy, adres zostaje', tag: '204', tone: 'ok' }, { name: 'PUT', desc: 'opis nowy, adres zniknął', tag: '204', tone: 'no' }],
+      note: 'Odpowiedź wygląda tak samo.' }] },
+    { plik: 'ukosnik', pytania: [22, 23, 24, 74, 85], svg: ['warstwy', {
+      title: 'Gi0/1 w adresie',
+      alt: 'Ukośnik dzieli ścieżkę.',
+      rows: [{ name: 'interface=Gi0/1', desc: 'szuka Gi0, a w nim 1', tag: '404', tone: 'no' }, { name: 'interface=Gi0%2F1', desc: 'szuka Gi0/1', tag: '200', tone: 'ok' }],
+      note: '%2F to ukośnik, który należy do nazwy.' }] },
+    { plik: 'klucz', pytania: [25, 26, 27, 43, 44, 45, 55, 56, 57], svg: ['warstwy', {
+      title: 'Błąd zaufania',
+      alt: 'Dwa sposoby, żeby zniknął.',
+      rows: [{ name: 'wyłącz sprawdzanie', desc: '-k, hostkey_verify=False', tag: 'ufasz każdemu', tone: 'no' }, { name: 'daj właściwy klucz', desc: 'CA, known_hosts, ECDSA', tag: 'wiesz, kto to', tone: 'ok' }],
+      note: 'Oba usuwają błąd, ale tylko jeden chroni.' }] },
+    { plik: 'bledy', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Ile błędów było?',
+      alt: 'Jedna odpowiedź urządzenia.',
+      rows: [{ name: 'tylko pierwszy', desc: '„operacja nieudana”', tag: 'mało mówi', tone: 'no' }, { name: 'cała lista', desc: '„brakuje pola type”', tag: 'jasna przyczyna', tone: 'ok' }],
+      note: 'rpc-error może przyjść kilka naraz.' }] },
+    { plik: 'modele', pytania: [31, 32, 33, 58, 59, 60, 80], svg: ['warstwy', {
+      title: 'Którego modelu użyć?',
+      alt: 'Najpierw zapytaj yang-library.',
+      rows: [{ name: 'OpenConfig', desc: 'wspólny dla wielu marek', tag: 'jeden kod', tone: 'ok' }, { name: 'IETF', desc: 'podstawy, np. interfejsy', tag: 'jeden kod', tone: 'ok' }, { name: 'producenta', desc: 'wszystko, ale po swojemu', tag: 'pilnuj wersji', tone: 'host' }],
+      note: 'Model producenta zmienia się z systemem.' }] },
+    { plik: 'stan', pytania: [34, 35, 36, 64], svg: ['warstwy', {
+      title: 'Życzenie i fakt',
+      alt: 'Port bez kabla.',
+      rows: [{ name: 'enabled', desc: 'tak chcemy (rw)', tag: 'true', tone: 'net' }, { name: 'oper-status', desc: 'tak jest (ro)', tag: 'down', tone: 'no' }],
+      note: 'Alarmuj, gdy się różnią.' }] },
+    { plik: 'telemetria', pytania: [37, 38, 39, 78], svg: ['warstwy', {
+      title: 'Kiedy wysyłać?',
+      alt: 'Dwa rodzaje danych.',
+      rows: [{ name: 'licznik, on-change', desc: 'zmienia się co pakiet', tag: 'lawina', tone: 'no' }, { name: 'licznik, sample', desc: 'co 10 s', tag: 'ładny wykres', tone: 'ok' }, { name: 'stan, on-change', desc: 'tylko gdy padnie', tag: 'od razu', tone: 'ok' }],
+      note: 'Odwrotnie: lawina liczb i spóźniony alarm.' }] },
+    { plik: 'minuta', pytania: [40, 41, 42, 95, 96], svg: ['warstwy', {
+      title: 'Kiedy dowiesz się o awarii?',
+      alt: 'Pytanie co 60 s.',
+      rows: [{ name: 'pytanie, zwykle', desc: 'w połowie odstępu', tag: '30 s', tone: 'host' }, { name: 'pytanie, pech', desc: 'tuż po odczycie', tag: '60 s', tone: 'no' }, { name: 'on-change', desc: 'urządzenie mówi samo', tag: 'ułamek sekundy', tone: 'ok' }],
+      note: '500 urządzeń to 240 000 liczb na jedno pytanie.' }] },
+    { plik: 'para', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Zmiana bez pary',
+      alt: 'Powiadomienia i wnioski.',
+      rows: [{ name: '10:02 zmiana', desc: 'CHG-0412', tag: 'zgadza się', tone: 'ok' }, { name: '03:17 zmiana', desc: 'brak wniosku', tag: 'sprawdź', tone: 'no' }],
+      note: 'Pośpiech albo włamanie, dowiedz się które.' }] },
+    { plik: 'protokol', pytania: [52, 53, 54, 61, 62, 66, 100], svg: ['warstwy', {
+      title: 'NETCONF czy RESTCONF?',
+      alt: 'Te same dane, inna droga.',
+      rows: [{ name: 'NETCONF', desc: 'XML, port 830, brudnopis', tag: 'ryzykowne zmiany', tone: 'ok' }, { name: 'RESTCONF', desc: 'JSON, HTTPS, od razu działa', tag: 'opisy i odczyt', tone: 'net' }],
+      note: 'Przy RESTCONF zapisz stan sprzed zmiany.' }] },
+    { plik: 'json', pytania: [63, 65, 86, 97, 98], svg: ['warstwy', {
+      title: 'Skąd ietf-ip: w środku?',
+      alt: 'Fragment odpowiedzi.',
+      rows: [{ name: 'interface: [ … ]', desc: 'lista, nawet z jednym', tag: 'tablica', tone: 'net' }, { name: 'name', desc: 'ten sam moduł', tag: 'bez prefiksu', tone: 'net' }, { name: 'ietf-ip:ipv4', desc: 'dopiął je inny moduł', tag: 'z prefiksem', tone: 'host' }],
+      note: 'W Javie: List, a nie pojedynczy obiekt.' }] },
+    { plik: 'kody', pytania: [73, 84], svg: ['warstwy', {
+      title: 'Co mówi kod?',
+      alt: 'Odpowiedzi RESTCONF.',
+      rows: [{ name: '204', desc: 'udało się, nic do pokazania', tag: 'PATCH', tone: 'ok' }, { name: '400', desc: 'złe dane', tag: 'prefix 33', tone: 'no' }, { name: '401', desc: 'nie wiem, kim jesteś', tag: 'brak hasła', tone: 'no' }, { name: '404', desc: 'nie ma takiego', tag: 'DELETE Gi0/9', tone: 'host' }],
+      note: '201 oznacza coś nowo utworzonego.' }] },
+  ],
 };
