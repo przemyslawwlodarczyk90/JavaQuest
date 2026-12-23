@@ -25,4 +25,6 @@ function wyjasnij(lesson, file) {
   }
   return Object.keys(map).length;
 }
-module.exports = { wyjasnij };
+// Pytania z recznym wyjasnieniem sa juz dopracowane, wiec quiz_quality nie dobiera im odpowiedzi od nowa.
+const reczne = (file) => { const map = forLesson(file) || {}; return (question) => question in map; };
+module.exports = { wyjasnij, reczne };

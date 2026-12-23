@@ -101,7 +101,7 @@ function pickWrong(rows, i, kind, used) {
   return picked;
 }
 
-function ulepsz(lesson) {
+function ulepsz(lesson, gotowe = () => false) {
   const { theory, find, block } = index(lesson);
   const rows = caseRows(lesson);
   const used = [new Map(), new Map(), new Map()];
@@ -114,7 +114,7 @@ function ulepsz(lesson) {
       if (i < 0) throw Error('Pytanie bez zadania: ' + q.question);
       const kind = m[1].startsWith('jaki ') ? KIND.jaki : m[1].startsWith('jakie sprawdzenie') ? 1 : 2;
       if (rows[i].v[kind] !== q.options[q.correct]) throw Error('Odpowiedz niezgodna z zadaniem: ' + q.question);
-      if (q.explanation.includes('Inne odpowiedzi pasują do innych sytuacji: ')) { stats.cases++; continue; }
+      if (gotowe(q.question) || q.explanation.includes('Inne odpowiedzi pasują do innych sytuacji: ')) { stats.cases++; continue; }
       const wrong = pickWrong(rows, i, kind, used[kind]);
       const from = {};
       'ABCD'.split('').filter((l) => l !== q.correct).forEach((l, n) => { q.options[l] = wrong[n].t; from[l] = wrong[n].r.name; });
