@@ -701,4 +701,126 @@ module.exports = {
       rows: [{ name: 'DN', desc: 'uid=ala,ou=people,dc=atlas,dc=example', tag: 'LDAP', tone: 'net' }, { name: 'UPN', desc: 'ala@atlas.example', tag: 'nowsze Windows', tone: 'ok' }, { name: 'sAMAccountName', desc: 'ATLAS\\ala', tag: 'starsze Windows', tone: 'host' }],
       note: 'UPN wygląda jak e-mail, ale nim nie jest.' }] },
   ],
+  '07': [
+    { plik: 'odcieta', pytania: [1, 2, 3, 76], svg: ['przeplyw', {
+      title: 'Kto to teraz cofnie?',
+      alt: 'Polityka: zgodne urządzenie, dla wszystkich.',
+      steps: [{ code: 'włączona', lines: ['od razu,', 'bez wyjątków'], tone: 'no' }, { code: 'pracownicy', lines: ['nie mogą', 'wejść'], tone: 'no' }, { code: 'admini', lines: ['też nie', 'mogą'], tone: 'no' }, { code: 'awaryjne', lines: ['jeśli pominięte:', 'ratuje'], tone: 'ok' }],
+      note: 'Dwa konta, bo jeden klucz może się zgubić.' }] },
+    { plik: 'imap', pytania: [4, 5, 6, 68, 85, 86], svg: ['warstwy', {
+      title: 'Boczne drzwi',
+      alt: 'To samo hasło, dwa programy.',
+      rows: [{ name: 'przeglądarka', desc: 'hasło, potem prośba o MFA', tag: 'CA03 działa', tone: 'ok' }, { name: 'IMAP dziś', desc: 'umie wysłać tylko hasło', tag: 'wchodzi', tone: 'no' }, { name: 'IMAP i CA02', desc: 'zakaz dla starych protokołów', tag: 'zablokowany', tone: 'ok' }],
+      note: 'IMAP nie ma gdzie pokazać prośby o kod.' }] },
+    { plik: 'sila', pytania: [7, 8, 9, 67, 87, 88, 89, 90], svg: ['warstwy', {
+      title: 'Adam ma dwie polityki',
+      alt: 'CA01: odporne na phishing. CA03: MFA.',
+      rows: [{ name: 'hasło', desc: 'CA01 nie, CA03 nie', tag: 'wyzwanie', tone: 'no' }, { name: 'SMS', desc: 'CA01 nie, CA03 tak', tag: 'wyzwanie', tone: 'host' }, { name: 'passkey', desc: 'CA01 tak, CA03 tak', tag: 'wchodzi', tone: 'ok' }],
+      note: 'Spełnić trzeba obie.' }] },
+    { plik: 'wyjatek', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Na czas migracji',
+      alt: 'Kogo nie dotyczy MFA?',
+      rows: [{ name: 'rok temu', desc: 'grupa IT, 5 osób', tag: 'tymczasowo', tone: 'host' }, { name: 'dziś', desc: 'grupa IT, 12 osób', tag: 'nadal', tone: 'no' }, { name: 'dobrze', desc: 'jedna osoba, powód i data końca', tag: 'wygasa samo', tone: 'ok' }],
+      note: 'Liczby przykładowe. W IT są największe prawa.' }] },
+    { plik: 'breakglass', pytania: [13, 14, 15, 93, 94], svg: ['warstwy', {
+      title: 'Konto na czarną godzinę',
+      alt: 'Żadna polityka go nie dotyczy.',
+      rows: [{ name: 'awaria logowania', desc: 'ktoś otwiera sejf', tag: 'w porządku', tone: 'ok' }, { name: 'ćwiczenia', desc: 'zapisane w kalendarzu', tag: 'w porządku', tone: 'ok' }, { name: '2:00, obcy adres', desc: 'nikt nie otwierał sejfu', tag: 'włamanie', tone: 'no' }],
+      note: 'Alarm przy każdym użyciu.' }] },
+    { plik: 'nasucho', pytania: [16, 17, 18, 64, 79], svg: ['przeplyw', {
+      title: 'Najpierw na sucho',
+      alt: 'report-only.',
+      steps: [{ code: 'report-only', lines: ['zapisuje,', 'nie blokuje'], tone: 'net' }, { code: 'wynik', lines: ['kto zostałby', 'na zewnątrz'], tone: 'host' }, { code: 'poprawka', lines: ['laptopy,', 'wyjątki'], tone: 'ok' }, { code: 'enabled', lines: ['bez', 'niespodzianek'], tone: 'ok' }],
+      note: 'reportOnlyFailure: logowanie się udało, ale by się nie udało.' }] },
+    { plik: 'spray', pytania: [19, 20, 21, 70], svg: ['warstwy', {
+      title: '400 błędów, dwa widoki',
+      alt: 'Kod 50126 w ciągu godziny.',
+      rows: [{ name: 'na konto', desc: 'zwykle 1 błąd', tag: 'cisza', tone: 'no' }, { name: 'na adres', desc: '380 różnych kont', tag: 'alarm', tone: 'ok' }],
+      note: 'Licz konta na adres.' }] },
+    { plik: 'sekret', pytania: [22, 23, 24, 72], svg: ['przeplyw', {
+      title: 'Wejście, które zostaje',
+      alt: 'Mail.ReadWrite dla całej firmy.',
+      steps: [{ code: 'przejęte', lines: ['konto', 'admina'], tone: 'no' }, { code: 'AuditLogs', lines: ['dodano sekret', 'do aplikacji'], tone: 'host' }, { code: 'nowe hasło', lines: ['admin', 'bezpieczny'], tone: 'ok' }, { code: 'sekret', lines: ['działa', 'dalej'], tone: 'no' }],
+      note: 'Kto ma sekret, loguje się jako aplikacja.' }] },
+    { plik: 'pim', pytania: [25, 26, 27, 73, 74], svg: ['warstwy', {
+      title: 'Osiem kluczy do wszystkiego',
+      alt: 'Global Administrator.',
+      rows: [{ name: 'rola na stałe', desc: '24 godziny, 7 dni w tygodniu', tag: 'zawsze admin', tone: 'no' }, { name: 'PIM: na co dzień', desc: 'zwykłe konto', tag: 'bez praw', tone: 'ok' }, { name: 'PIM: po aktywacji', desc: 'powód, MFA, kilka godzin', tag: 'admin na chwilę', tone: 'host' }],
+      note: 'PIM wymaga licencji P2.' }] },
+    { plik: 'token', pytania: [28, 29, 30, 75], svg: ['przeplyw', {
+      title: 'Konto wyłączone, token żyje',
+      alt: 'Ważność: godzina.',
+      steps: [{ code: '12:00', lines: ['token', 'do 13:00'], tone: 'net' }, { code: '12:05', lines: ['konto', 'wyłączone'], tone: 'ok' }, { code: 'bez CAE', lines: ['działa', 'do 13:00'], tone: 'no' }, { code: 'z CAE', lines: ['odrzucony', 'w kilka minut'], tone: 'ok' }],
+      note: 'Aplikacja bez CAE sprawdza tylko datę.' }] },
+    { plik: 'programy', pytania: [31, 32, 33, 78], svg: ['warstwy', {
+      title: 'Kogo dotyczy polityka?',
+      alt: 'Polityka lokalizacji dla użytkowników.',
+      rows: [{ name: 'Ala z obcego kraju', desc: 'człowiek', tag: 'zatrzymana', tone: 'ok' }, { name: 'program z sekretem', desc: 'service principal', tag: 'wchodzi', tone: 'no' }, { name: 'CA dla obciążeń', desc: 'osobna polityka i licencja', tag: 'zatrzymany', tone: 'ok' }],
+      note: 'Programy mają też osobny dziennik.' }] },
+    { plik: 'lokalizacja', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Jak duże jest biuro?',
+      alt: 'Zaufana lokalizacja.',
+      rows: [{ name: '0.0.0.0/1', desc: '2 147 483 648 adresów', tag: 'pół Internetu', tone: 'no' }, { name: '203.0.113.8/32', desc: 'jeden adres', tag: 'biuro', tone: 'ok' }],
+      note: 'Im mniejsza liczba po /, tym więcej adresów.' }] },
+    { plik: 'ryzyko', pytania: [37, 38, 39, 95, 96, 99, 100], svg: ['warstwy', {
+      title: 'To samo MFA, inne ryzyko',
+      alt: 'Ala z Authenticatorem.',
+      rows: [{ name: 'low', desc: 'CA03 spełniona', tag: 'wchodzi', tone: 'ok' }, { name: 'medium', desc: 'CA05 patrzy tylko na high', tag: 'wchodzi', tone: 'host' }, { name: 'high', desc: 'CA05: zakaz, kod 53003', tag: 'zablokowana', tone: 'no' }],
+      note: 'Zakaz wygrywa z każdym dowodem.' }] },
+    { plik: 'minuty', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'Dwadzieścia minut',
+      alt: 'CA03 wyłączona w portalu.',
+      steps: [{ code: '14:00', lines: ['CA03', 'wyłączona'], tone: 'no' }, { code: '14:07', lines: ['logowanie', 'samym hasłem'], tone: 'no' }, { code: '14:20', lines: ['CA03', 'włączona'], tone: 'ok' }, { code: 'potem', lines: ['kto wszedł', 'w tym czasie?'], tone: 'host' }],
+      note: 'Przykładowe godziny. Włączenie nie zamyka sprawy.' }] },
+    { plik: 'synchronizacja', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Kto ma rację: AD czy chmura?',
+      alt: 'Konto przychodzi z lokalnego AD.',
+      steps: [{ code: 'AD', lines: ['konto', 'włączone'], tone: 'net' }, { code: 'chmura', lines: ['ktoś', 'wyłącza'], tone: 'host' }, { code: 'synchro', lines: ['AD mówi:', 'włączone'], tone: 'no' }, { code: 'dobrze', lines: ['wyłącz', 'w AD'], tone: 'ok' }],
+      note: 'W nagłym przypadku: oba miejsca i odwołanie sesji.' }] },
+    { plik: 'hybryda', pytania: [46, 47, 48, 63], svg: ['warstwy', {
+      title: 'Padło łącze do serwerowni',
+      alt: 'Kto sprawdza hasło?',
+      rows: [{ name: 'PHS', desc: 'chmura, ma skrót', tag: 'działa', tone: 'ok' }, { name: 'PTA', desc: 'agent w serwerowni', tag: 'nie działa', tone: 'no' }, { name: 'AD FS', desc: 'serwer w firmie', tag: 'nie działa', tone: 'no' }],
+      note: 'PHS warto mieć choćby jako zapas.' }] },
+    { plik: 'zgoda', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Nikt nie ukradł hasła',
+      alt: 'Zgoda OAuth.',
+      steps: [{ code: 'prośba', lines: ['aplikacja', 'chce poczty'], tone: 'host' }, { code: 'Zezwól', lines: ['użytkownik', 'klika'], tone: 'no' }, { code: 'token', lines: ['aplikacja', 'ma własny'], tone: 'no' }, { code: 'zmiana hasła', lines: ['nic', 'nie daje'], tone: 'no' }],
+      note: 'Trzeba odwołać zgodę.' }] },
+    { plik: 'tabele', pytania: [52, 53, 54, 71], svg: ['warstwy', {
+      title: 'Gdzie szukać?',
+      alt: 'Trzy tabele.',
+      rows: [{ name: 'SigninLogs', desc: 'człowiek się loguje', tag: 'rano 1 wpis', tone: 'net' }, { name: '…NonInteractive…', desc: 'token odnawia się po cichu', tag: 'cały dzień', tone: 'host' }, { name: 'AuditLogs', desc: 'ktoś coś zmienia', tag: 'role, polityki', tone: 'ok' }],
+      note: 'Skradziony token widać w drugiej.' }] },
+    { plik: 'gosc', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Gość w firmie',
+      alt: 'Przyszedł do jednego projektu.',
+      rows: [{ name: 'dziś', desc: 'wszystkie grupy', tag: 'bez końca', tone: 'no' }, { name: 'po poprawce', desc: 'grupa jednego projektu', tag: 'do przeglądu', tone: 'ok' }],
+      note: 'Jego kontem zarządza inna firma.' }] },
+    { plik: 'limit', pytania: [58, 59, 60, 77], svg: ['warstwy', {
+      title: '195 i koniec',
+      alt: 'Wyłączone i próbne też się liczą.',
+      rows: [{ name: 'polityka na wyjątek', desc: '„MFA Jan”, „MFA Jan 2”', tag: 'prawie 195', tone: 'no' }, { name: 'polityka na grupę', desc: 'pracownicy, admini, goście, programy', tag: 'kilkanaście', tone: 'ok' }],
+      note: 'Nazwa ma mówić, kogo dotyczy i co robi.' }] },
+    { plik: 'obiekty', pytania: [61, 62], svg: ['warstwy', {
+      title: 'Przepis i danie',
+      alt: 'Jedna aplikacja, dwa obiekty.',
+      rows: [{ name: 'app registration', desc: 'definicja: adresy, uprawnienia', tag: 'jedna', tone: 'net' }, { name: 'service principal', desc: 'w każdej dzierżawie: role, zgody', tag: 'lokalny', tone: 'ok' }, { name: 'managed identity', desc: 'service principal bez sekretu do pilnowania', tag: 'robi to Azure', tone: 'host' }],
+      note: 'Systemowa znika razem z maszyną.' }] },
+    { plik: 'kto', pytania: [65, 66, 81, 82, 83, 84], svg: ['warstwy', {
+      title: 'Które polityki patrzą na Alę?',
+      alt: 'Przeglądarka, ryzyko low.',
+      rows: [{ name: 'CA01', desc: 'tylko administratorzy', tag: 'nie', tone: 'net' }, { name: 'CA02', desc: 'tylko stare protokoły', tag: 'nie', tone: 'net' }, { name: 'CA03', desc: 'wszyscy: MFA', tag: 'tak', tone: 'ok' }, { name: 'CA05', desc: 'tylko ryzyko high', tag: 'nie', tone: 'net' }],
+      note: 'Metoda zmienia wynik, a nie listę polityk.' }] },
+    { plik: 'ca04', pytania: [91, 92, 97, 98], svg: ['warstwy', {
+      title: 'CA04 tylko notuje',
+      alt: 'Panel Atlas, wymagany zgodny laptop.',
+      rows: [{ name: 'Adam, prywatny', desc: 'wchodzi', tag: 'Failure', tone: 'host' }, { name: 'Bartek, zgodny', desc: 'wchodzi', tag: 'Success', tone: 'ok' }, { name: 'po włączeniu', desc: 'Adam zostaje na zewnątrz', tag: 'blokada', tone: 'no' }],
+      note: 'W pytaniu o włączone CA04 się nie liczy.' }] },
+    { plik: 'kody', pytania: [69, 80], svg: ['warstwy', {
+      title: 'Co mówi kod?',
+      alt: 'Pięć numerów na początek.',
+      rows: [{ name: '0', desc: 'udało się', tag: 'sukces', tone: 'ok' }, { name: '50126', desc: 'zła nazwa lub hasło', tag: 'pomyłka?', tone: 'host' }, { name: '50074, 50076', desc: 'potrzebne MFA', tag: 'wyzwanie', tone: 'net' }, { name: '53003', desc: 'polityka powiedziała nie', tag: 'blokada', tone: 'no' }, { name: '50053', desc: 'konto zablokowane', tag: 'blokada', tone: 'no' }],
+      note: 'Wyzwanie to jeszcze nie blokada.' }] },
+  ],
 };
