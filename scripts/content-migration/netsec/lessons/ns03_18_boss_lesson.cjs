@@ -75,9 +75,10 @@ for r in r1 r2 r3; do echo $r; x $r ip route get 10.1.0.130; done   # 4. droga p
 x r2 tcpdump -lni b0 -v icmp                             #    ta sama odpowiedź z malejącym TTL = pętla
 x server tcpdump -lni eth0 icmp or tcp port 8080         # 5. jaki adres źródłowy widzi serwer?
 x r3 iptables -t nat -L POSTROUTING -v -n                #    liczniki reguł NAT
-x client ping -c1 -M do -s 1472 203.0.113.10             # 6. rozmiar: 1472 + 28 = 1500
-x client ping -c1 -M do -s 1372 203.0.113.10             #    1372 + 28 = 1400
-x client curl -v -m10 -o /dev/null http://203.0.113.10:8080/big.bin
+x client curl -v -m10 -o /dev/null http://203.0.113.10:8080/big.bin   # 6. najpierw duży transfer...
+x client ping -c1 -M do -s 1372 203.0.113.10             #    ...potem rozmiar: 1372 + 28 = 1400
+x client ping -c1 -M do -s 1472 203.0.113.10             #    1472 + 28 = 1500
+x client ip route flush cache                            #    usuń zapamiętane MTU, inaczej curl nagle zadziała
 x r3 iptables -L -v -n                                   #    co filtruje sam router?` },
 
   { type: 'CODE_BASIC', heading: 'Test akceptacyjny check.sh', body:
@@ -103,7 +104,7 @@ x r3 iptables -L -v -n                                   #    co filtruje sam ro
 - po naprawie ICMP: oba OK (big.bin 200 000 B),
 - port zamknięty (9999): ConnectException po RST (natychmiast).
 
-Ważny szczegół: \`HttpRequest.timeout()\` pilnuje czasu do **nagłówków** odpowiedzi — przy czarnej dziurze PMTUD nagłówki przychodzą, a treść utyka, więc bez limitu na całą wymianę (\`sendAsync(...).get(5, SECONDS)\`) wątek wisi bez końca.`,
+Ważny szczegół: do JDK 25 włącznie \`HttpRequest.timeout()\` pilnuje czasu tylko do **nagłówków** odpowiedzi (od JDK 26 obejmuje też treść) — przy czarnej dziurze PMTUD nagłówki przychodzą, a treść utyka, więc bez limitu na całą wymianę (\`sendAsync(...).get(5, SECONDS)\`) wątek wisi bez końca.`,
     code: JAVA },
 
   { type: 'USAGE', heading: 'Te same usterki w Twojej codziennej pracy', ...img('ns03-18-loop.svg', 'Pętla routingu na drodze powrotnej: R2 nie ma trasy do 10.1.0.0/24 i wysyła odpowiedź trasą domyślną do R3, a R3 odsyła ją do R2; tcpdump na R2 pokazuje tę samą odpowiedź z TTL 64, potem 63. Naprawa: trasa do 10.1.0.0/24 przez R1 na R2.'),
@@ -122,13 +123,14 @@ Ważny szczegół: \`HttpRequest.timeout()\` pilnuje czasu do **nagłówków** o
 - **Wyłączenie całego firewalla „na chwilę”** — naprawi czarną dziurę, ale zostawi router bez ochrony i bez wiedzy, która reguła była winna. Szukaj konkretnej reguły po licznikach.
 - **Kilka zmian naraz** — jeśli po trzech zmianach działa, nie wiesz, która była potrzebna, a dwie pozostałe mogą być nowymi usterkami.
 - **tcpdump w złym miejscu** — przechwytywanie na kliencie nie pokaże, czy żądanie dotarło do serwera. Stawiaj sondy na obu końcach i na podejrzanym skoku.
+- **Ping, który ukrywa usterkę** — po „Frag needed (mtu = 1400)” klient pamięta MTU 1400 przez 10 minut (\`ip route get 203.0.113.10\` pokazuje \`cache … mtu 1400\`). Nowe połączenia ogłaszają MSS 1360, więc duży plik nagle się pobiera, choć niczego nie naprawiono. Przed kolejnym testem: \`ip route flush cache\`.
 - **Zapomniany \`-n\`** — tcpdump i traceroute próbują rozwiązywać nazwy DNS (którego w labie nie ma) i „wiszą”, myląc diagnozę.` },
 
   { type: 'CODE_WRONG', heading: 'Źle: „naprawy”, które przechodzą check.sh albo psują dowody', body:
-`Każda z tych zmian sprawi, że część testów zrobi się zielona, ale żadna nie usuwa przyczyny — a niektóre otwierają nowe dziury.`,
+`Niektóre z tych zmian zazielenią część testów, inne nie dadzą nic. Żadna nie usuwa przyczyny, a część otwiera nowe dziury.`,
     code:
 `x server ip route add default via 203.0.113.1      # „serwer już widzi klienta” — maskuje brak NAT; w Internecie niemożliwe
-x client ip route add default via 10.1.0.1 onlink  # wymusza bramę spoza podsieci — działa, ale maska dalej zła (DHCP i tak ją nadpisze)
+x client ip route add default via 10.1.0.1 dev eth0 onlink  # wymusza bramę spoza podsieci — działa, ale maska dalej zła (DHCP i tak ją nadpisze)
 x r3 iptables -F; x r3 iptables -P OUTPUT ACCEPT    # cały firewall R3 wyczyszczony — PMTUD działa, ochrona zniknęła
 x r2 ip route replace default via 172.16.12.1       # default R2 w stronę R1 — wraca do klienta, ale ruch do Internetu krąży R1↔R2
 for i in client r1 r2 r3 server; do x $i ip link set dev lo mtu 9000; done   # zmiana MTU na złym interfejsie: nic nie daje
@@ -182,10 +184,10 @@ for (const mtu of [1500, 1400, 1420, 1280]) {
 }
 const more = [
   ['Wykonaj Boss Lab z planu: uruchom setup.sh, doprowadź check.sh do 5/5, zapisz objaw, dowód, przyczynę i poprawkę każdej usterki, zbierz pcap dla co najmniej dwóch.', 'Metoda z bloku wizualnego, jedna zmiana na raz.', `Oczekiwany przebieg: 0/5 → (maska /24) 1/5 → (trasa 10.1.0.0/24 na R2) 2/5 → (NAT dla /24) 4/5 → (ICMP 3/4 z R3) 5/5. Pcapy: petla.pcap z r2 b0 (ta sama odpowiedź echo reply z TTL 64, 63…), nat.pcap z server eth0 (źródło 10.1.0.130 przed naprawą, 203.0.113.1 po), pmtud.pcap z server eth0 (retransmisje segmentów 1500 B bez ACK). Opis czterech usterek jak w bloku „Rozwiązanie”.`],
-  ['Dlaczego po naprawie maski klient pinguje R1, ale nie R2, skoro R2 ma trasę domyślną?', 'Trasa domyślna R2 prowadzi w złą stronę.', 'Żądanie do R2 dociera (R1 ma trasę domyślną do R2). R2 wysyła odpowiedź do 10.1.0.130 — nie ma trasy do 10.1.0.0/24, więc używa trasy domyślnej do R3. R3 ma trasę 10.1.0.0/24 via R2 i odsyła pakiet z powrotem. Pakiet krąży R2↔R3, TTL maleje do 0, router porzuca go i wysyła ICMP Time Exceeded do nadawcy odpowiedzi (R2). Klient nie dostaje nic.'],
+  ['Dlaczego po naprawie maski klient pinguje R1, ale nie R2, skoro R2 ma trasę domyślną?', 'Trasa domyślna R2 prowadzi w złą stronę.', 'Żądanie do R2 dociera (R1 ma trasę domyślną do R2). R2 wysyła odpowiedź do 10.1.0.130 — nie ma trasy do 10.1.0.0/24, więc używa trasy domyślnej do R3. R3 ma trasę 10.1.0.0/24 via R2 i odsyła pakiet z powrotem. R2 wysyła go do R3 jeszcze raz (w tcpdump TTL 64, potem 63), a wracający pakiet ze swoim własnym adresem źródłowym odrzuca. Odpowiedź serwera krążyłaby dłużej: R2↔R3 aż do TTL 0 i ICMP Time Exceeded. W obu przypadkach klient nie dostaje nic.'],
   ['Wyjaśnij, dlaczego traceroute z klienta pokazuje gwiazdkę na trzecim skoku, a mimo to dochodzi do celu (po naprawie trzech pierwszych usterek).', 'Kto wysyła ICMP Time Exceeded.', 'Trzeci skok to R3 — sondzie z TTL 3 kończy się TTL na R3, który powinien odesłać ICMP Time Exceeded, ale reguła OUTPUT -p icmp -j DROP blokuje wszystkie ICMP generowane przez R3. Sonda z TTL 4 przechodzi przez R3 (FORWARD nie jest blokowany) i dociera do serwera. Gwiazdka nie oznacza awarii skoku — tylko brak ICMP; tu jest jednak wskazówką, że R3 nie wyśle też „Fragmentation Needed”.'],
   ['Uruchom PacketDetective na każdym etapie labu i przyporządkuj wyjątki do usterek.', 'Natychmiast / connect timeout / brak treści.', 'Start: SocketException „Network is unreachable” natychmiast (maska — brak trasy na kliencie). Po masce: ConnectException „HTTP connect timed out” (SYN dociera do serwera bez NAT lub odpowiedź krąży — brak SYN-ACK). Po trasie i NAT: small.txt OK, big.bin — brak pełnej odpowiedzi w 5 s (PMTUD). Po ICMP: oba OK. Port 9999: ConnectException po RST — host osiągalny, port zamknięty.'],
-  ['Dlaczego HttpRequest.timeout() nie chroni przed czarną dziurą PMTUD i jak to naprawić w kodzie produkcyjnym?', 'Timeout do nagłówków.', 'Timeout żądania w java.net.http obejmuje oczekiwanie na nagłówki odpowiedzi; przy czarnej dziurze PMTUD nagłówki (mały segment) docierają, a duże segmenty treści giną — odczyt treści czeka bez końca. Naprawa: limit na całą wymianę (sendAsync(...).orTimeout(...) lub get(timeout)), w innych klientach — read/socket timeout na każdy odczyt (Apache HttpClient, OkHttp readTimeout, JDBC socketTimeout), plus metryki czasu całkowitego.'],
+  ['Dlaczego HttpRequest.timeout() nie chroni przed czarną dziurą PMTUD i jak to naprawić w kodzie produkcyjnym?', 'Timeout do nagłówków.', 'Do JDK 25 włącznie timeout żądania w java.net.http obejmuje tylko oczekiwanie na nagłówki odpowiedzi (od JDK 26 także treść); przy czarnej dziurze PMTUD nagłówki (mały segment) docierają, a duże segmenty treści giną — odczyt treści czeka bez końca. Naprawa: limit na całą wymianę (sendAsync(...).orTimeout(...) lub get(timeout)), w innych klientach — read/socket timeout na każdy odczyt (Apache HttpClient, OkHttp readTimeout, JDBC socketTimeout), plus metryki czasu całkowitego.'],
   ['Zaproponuj trzy sposoby zapobiegania czarnej dziurze PMTUD w sieci z tunelami i oceń każdy.', 'ICMP, MSS clamping, MTU interfejsów.', 'Przepuszczanie ICMP typ 3 kod 4 (IPv6: Packet Too Big) na routerach i firewallach — rozwiązanie właściwe, działa dla każdego protokołu. MSS clamping na routerze tunelu — naprawia TCP bez zmian na hostach, nie pomaga UDP/QUIC. Obniżenie MTU na hostach/kontenerach (np. MTU sieci overlay = MTU fizyczne − narzut) — przewidywalne, wymaga spójnej konfiguracji. Dodatkowo PLPMTUD (RFC 4821/8899, Linux tcp_mtu_probing) — nadawca sam sonduje rozmiar bez zależności od ICMP.'],
   ['Przeprojektuj lab tak, żeby usterkę 2 można było odtworzyć z OSPF (FRR) zamiast tras statycznych. Jak brzmiałaby przyczyna i dowód?', 'Sieć LAN nieogłoszona.', 'R1, R2, R3 z FRR i OSPF area 0 na łączach /30; na R1 brak „network 10.1.0.0/24 area 0” (lub interfejs lan0 nie objęty OSPF). Dowód: vtysh -c "show ip ospf database" i "show ip route ospf" na R2 — brak 10.1.0.0/24; R3 ma statyczną/domyślną. Poprawka: dodać LAN do OSPF jako passive-interface (ogłaszany, bez sąsiedztw na porcie klientów).'],
   ['Napisz raport z incydentu (5–7 zdań) dla usterki NAT, jakby zdarzyła się w produkcji po rozbudowie sieci biura.', 'Oś czasu, wpływ, przyczyna, dowód, działania.', 'Przykład: „Od 09:12 nowi pracownicy (adresy 10.1.0.128–255 przydzielane od dziś przez DHCP) nie mieli dostępu do Internetu; pozostali bez zakłóceń. Wpływ: ok. 40 osób, 2 h. Przyczyna: reguła MASQUERADE na routerze brzegowym obejmowała tylko 10.1.0.0/25, a zakres DHCP rozszerzono do /24. Dowód: tcpdump na łączu do ISP pokazał pakiety ze źródłem 10.1.0.1xx; licznik reguły NAT nie rósł dla tych adresów. Naprawa 11:05: reguła dla 10.1.0.0/24. Działania: przegląd zmian sieci obejmujący NAT, ACL i trasy; test akceptacyjny z adresem z nowego zakresu.”'],

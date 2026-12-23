@@ -32,8 +32,8 @@ module.exports = function buildQuiz() {
     ['10.20.0.0/20', '10.20.15.250'], ['192.168.0.0/16', '192.168.200.9'], ['172.16.0.0/12', '172.32.0.1'], ['172.16.0.0/12', '172.31.255.1'], ['10.1.0.128/25', '10.1.0.127']]) {
     const hit = inNet(rule, src);
     add(`Reguła: iptables -t nat -A POSTROUTING -s ${rule} -o wan0 -j MASQUERADE. Czy pakiet od ${src} zostanie przetłumaczony?`,
-      hit ? 'Tak' : 'Nie — wyjdzie z adresem prywatnym',
-      ['Tak', 'Nie — wyjdzie z adresem prywatnym', 'Tylko jeśli to ICMP', 'Tylko przy włączonym ip_forward na serwerze'],
+      hit ? 'Tak' : 'Nie — wyjdzie z niezmienionym adresem',
+      ['Tak', 'Nie — wyjdzie z niezmienionym adresem', 'Tylko jeśli to ICMP', 'Tylko przy włączonym ip_forward na serwerze'],
       `${rule} = ${parse(rule).network} – ${parse(rule).broadcast}.`);
   }
 
@@ -90,7 +90,7 @@ module.exports = function buildQuiz() {
     ['Jaki błąd zgłosi ping z DF większym niż MTU, jeśli router odeśle ICMP?', '„Frag needed and DF set (mtu = …)”', ['„Destination Host Unreachable”', '„Request timed out” zawsze', '„TTL expired”'], 'PMTUD działa.'],
     ['Jaki wyjątek Java zobaczysz, gdy jądro nie ma trasy do celu?', 'SocketException „Network is unreachable” (natychmiast)', ['SocketTimeoutException po 30 s', 'UnknownHostException', 'SSLHandshakeException'], 'Pakiet nie opuszcza hosta.'],
     ['Co w java.net.http oznacza HttpConnectTimeoutException?', 'SYN nie dostał odpowiedzi w czasie connectTimeout', ['Serwer odesłał RST', 'DNS nie odpowiedział', 'Certyfikat wygasł'], 'Pakiet zginął po drodze lub odpowiedź nie wróciła.'],
-    ['Co obejmuje HttpRequest.timeout() w java.net.http?', 'Czas do otrzymania nagłówków odpowiedzi', ['Cały transfer treści', 'Tylko DNS', 'Tylko handshake TLS'], 'Treść wymaga osobnego limitu.'],
+    ['Co obejmuje HttpRequest.timeout() w java.net.http w JDK 25 i starszych?', 'Czas do otrzymania nagłówków odpowiedzi', ['Cały transfer treści', 'Tylko DNS', 'Tylko handshake TLS'], 'Treść wymaga osobnego limitu.'],
     ['Jak ograniczyć czas całej wymiany z treścią w HttpClient?', 'sendAsync(...).get(timeout) lub orTimeout(...) na CompletableFuture', ['Zwiększyć connectTimeout', 'Wyłączyć keep-alive', 'Ustawić HTTP/1.0'], 'Limit na całość.'],
     ['ConnectException „Connection refused” w Javie oznacza zwykle:', 'Host odpowiedział RST — port zamknięty lub REJECT', ['Pakiet utknął w pętli', 'Brak NAT', 'MTU za małe'], 'Szybka, jednoznaczna odpowiedź.'],
     ['Którą regułą przepuścisz tylko ICMP Fragmentation Needed z routera?', 'iptables -A OUTPUT -p icmp --icmp-type fragmentation-needed -j ACCEPT', ['iptables -A INPUT -p tcp --dport 3 -j ACCEPT', 'iptables -P OUTPUT DROP', 'iptables -t nat -A OUTPUT -p icmp -j MASQUERADE'], 'Przed regułą DROP.'],

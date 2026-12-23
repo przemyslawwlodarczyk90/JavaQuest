@@ -64,7 +64,7 @@ const FIXES = `# 1. Maska klienta: /25 → /24 (brama 10.1.0.1 była poza podsie
 ip -n client addr del 10.1.0.130/25 dev eth0
 ip -n client addr add 10.1.0.130/24 dev eth0
 ip -n client route add default via 10.1.0.1
-# 2. R2 nie zna drogi powrotnej do LAN-u klienta (ruch wraca trasą domyślną do R3 → pętla do TTL 0)
+# 2. R2 nie zna drogi powrotnej do LAN-u klienta (ruch wraca trasą domyślną do R3 → pętla R2↔R3)
 ip -n r2 route add 10.1.0.0/24 via 172.16.12.1
 # 3. NAT na R3 obejmował tylko 10.1.0.0/25 — klient .130 wychodził z adresem prywatnym
 ip netns exec r3 iptables -t nat -R POSTROUTING 1 -o wan0 -s 10.1.0.0/24 -j MASQUERADE
@@ -77,9 +77,9 @@ ip netns exec r3 iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j
 // [usterka, objaw, dowód, przyczyna, poprawka, lekcja]
 const FAULTS = [
   ['Zła maska klienta (/25 zamiast /24)', 'ping 10.1.0.1 → „connect: Network is unreachable”; brak trasy domyślnej w ip route', 'ip -n client addr: 10.1.0.130/25 → podsieć 10.1.0.128–10.1.0.255; brama 10.1.0.1 leży poza nią, więc jądro odrzuciło „default via 10.1.0.1”', 'Klient uważa bramę za hosta w innej sieci — nie może wysłać do niej ramki (ARP tylko w obrębie podsieci)', 'Adres 10.1.0.130/24 + trasa domyślna (w realu: poprawić zakres DHCP)', '03/04, 03/07'],
-  ['Brak trasy powrotnej na R2', 'klient pinguje R1, ale nie R2 ani nic dalej; tcpdump na r2 b0 pokazuje tę samą odpowiedź krążącą z malejącym TTL', 'ip -n r2 route: tylko trasy podłączone i default via 172.16.23.2 — brak 10.1.0.0/24; R3 ma 10.1.0.0/24 via R2 → pętla R2↔R3 aż do TTL 0 (ICMP Time Exceeded)', 'Routing jest jednokierunkowy: trasa „tam” istnieje (domyślne), „z powrotem” — nie', 'ip route add 10.1.0.0/24 via 172.16.12.1 na R2 (w realu: ogłoszenie LAN-u w OSPF)', '03/07, 03/08, 03/10'],
+  ['Brak trasy powrotnej na R2', 'klient pinguje R1, ale nie R2 ani nic dalej; tcpdump na r2 b0 pokazuje tę samą odpowiedź najpierw z TTL 64, potem 63', 'ip -n r2 route: tylko trasy podłączone i default via 172.16.23.2 — brak 10.1.0.0/24; R3 ma 10.1.0.0/24 via R2 → pętla R2↔R3. Własną odpowiedź R2 widać tylko dwa razy, bo Linux odrzuca przychodzący pakiet ze swoim adresem źródłowym. Odpowiedź serwera (po naprawie NAT) krąży aż do TTL 0 i kończy się ICMP Time Exceeded', 'Routing jest jednokierunkowy: trasa „tam” istnieje (domyślne), „z powrotem” — nie', 'ip route add 10.1.0.0/24 via 172.16.12.1 na R2 (w realu: ogłoszenie LAN-u w OSPF)', '03/07, 03/08, 03/10'],
   ['NAT obejmuje tylko 10.1.0.0/25', 'ping do serwera bez odpowiedzi; tcpdump na serwerze: „IP 10.1.0.130 > 203.0.113.10” — adres prywatny w „Internecie”', 'iptables -t nat -L POSTROUTING -v -n na R3: reguła -s 10.1.0.0/25 ma licznik 0 pakietów dla ruchu klienta; serwer nie ma trasy do 10.0.0.0/8', 'Źródło 10.1.0.130 nie pasuje do 10.1.0.0/25 (to zakres .0–.127)', 'Reguła MASQUERADE dla -s 10.1.0.0/24', '03/09'],
-  ['Czarna dziura PMTUD', 'ping i small.txt działają, big.bin „wisi” po nagłówkach; ping -M do -s 1372 przechodzi, a -s 1373 z klienta kończy się komunikatem od R2 „Frag needed (mtu = 1400)” — w kierunku od klienta ICMP działa, od serwera R3 milczy', 'Łącze R2–R3 ma MTU 1400; serwer wysyła segmenty 1500 B z DF; R3 musi odesłać ICMP „Fragmentation Needed”, ale reguła OUTPUT -p icmp -j DROP je zjada; tcpdump na serwerze: te same retransmisje 1500 B', 'Blokowanie całego ICMP psuje Path MTU Discovery', 'Przepuść ICMP typ 3 kod 4 (i Time Exceeded) z R3, opcjonalnie MSS clamping', '03/10, 03/11'],
+  ['Czarna dziura PMTUD', 'ping i small.txt działają, big.bin „wisi” po nagłówkach; ping -M do -s 1372 przechodzi, a -s 1373 z klienta kończy się komunikatem od R2 „Frag needed (mtu = 1400)” — w kierunku od klienta ICMP działa, od serwera R3 milczy', 'Łącze R2–R3 ma MTU 1400; serwer wysyła pakiety 1500 B z DF; R3 musi odesłać ICMP „Fragmentation Needed”, ale reguła OUTPUT -p icmp -j DROP je zjada; tcpdump na serwerze: te same retransmisje 1500 B', 'Blokowanie całego ICMP psuje Path MTU Discovery', 'Przepuść ICMP typ 3 kod 4 (i Time Exceeded) z R3, opcjonalnie MSS clamping', '03/10, 03/11'],
 ];
 
 module.exports = { NODES, SETUP, CHECK, FIXES, FAULTS };

@@ -35,7 +35,7 @@ const files = {};
     ['3. Kolejne skoki', 'ping każdego routera · traceroute -n', 'R1 odpowiada, R2 nie → kto nie zna drogi powrotnej?'],
     ['4. Droga powrotna', 'ip route get <adres klienta> na każdym routerze', 'tcpdump: ta sama odpowiedź z malejącym TTL = pętla'],
     ['5. Translacja (NAT)', 'tcpdump po stronie serwera: jaki adres źródłowy?', 'iptables -t nat -L -v -n · liczniki reguł'],
-    ['6. Rozmiar pakietu', 'ping -M do -s 1472 / 1372 · curl dużej odpowiedzi', 'małe działa, duże wisi = MTU/PMTUD'],
+    ['6. Rozmiar pakietu', 'curl dużej odpowiedzi · potem ping -M do -s 1372 / 1472', 'małe działa, duże wisi = MTU/PMTUD'],
   ];
   steps.forEach(([h, a, c], i) => {
     const y = 52 + i * 58;

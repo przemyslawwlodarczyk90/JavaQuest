@@ -831,4 +831,54 @@ module.exports = {
       rows: [{ name: 'ROV', desc: 'odrzuca trasy niezgodne z ROA', tag: 'zapobiega', tone: 'ok' }, { name: 'filtry z IRR', desc: 'co klient może ogłaszać', tag: 'zapobiega', tone: 'ok' }, { name: 'TCP-AO', desc: 'chroni sesję między routerami', tag: 'zapobiega', tone: 'ok' }, { name: 'BCP 38', desc: 'odrzuca fałszywe adresy źródłowe', tag: 'zapobiega', tone: 'ok' }, { name: 'BGPalerter', desc: 'alarm o obcym ogłoszeniu', tag: 'wykrywa', tone: 'host' }, { name: 'RIPEstat', desc: 'sprawdzasz ręcznie stan prefiksu', tag: 'wykrywa', tone: 'host' }],
       note: 'MANRS to zbiór zasad, a nie program.' }] },
   ],
+  '18': [
+    { plik: 'brama', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 43, 44, 45, 100], svg: ['skala', {
+      title: 'Czy brama leży w podsieci hosta?',
+      alt: 'Przy masce /25 klient .130 i brama .1 są w dwóch różnych podsieciach.',
+      parts: [{ label: '10.1.0.0 – 10.1.0.127', sub: 'pierwsza połowa: 10.1.0.0/25', tone: 'no' }, { label: '10.1.0.128 – 10.1.0.255', sub: 'druga połowa: 10.1.0.128/25', tone: 'net' }],
+      marks: [{ part: 0, at: 0.2, label: 'brama .1', tone: 'no' }, { part: 1, at: 0.2, label: 'klient .130', tone: 'net' }],
+      note: 'Maska /24 łączy obie połowy i brama staje się sąsiadem.' }] },
+    { plik: 'bloki', pytania: [13, 14, 15, 16, 17, 18, 19, 20], svg: ['warstwy', {
+      title: 'Ile adresów ma blok?',
+      alt: 'Każdy kolejny bit maski dzieli blok na pół.',
+      rows: [{ name: '/20', desc: '4096 adresów, trzeci bajt co 16: 0, 16, 32', tag: '4096', tone: 'net' }, { name: '/24', desc: 'cały ostatni bajt: 0–255', tag: '256', tone: 'net' }, { name: '/25', desc: 'bloki od 0 i 128', tag: '128', tone: 'host' }, { name: '/26', desc: 'bloki od 0, 64, 128, 192', tag: '64', tone: 'host' }, { name: '/27', desc: 'bloki od 0, 32, 64, 96, 128…', tag: '32', tone: 'vio' }, { name: '/28', desc: 'bloki od 0, 16, 32, 48, 64…', tag: '16', tone: 'vio' }, { name: '/30', desc: 'bloki co 4: 0, 4, 8, 12…', tag: '4', tone: 'ok' }],
+      note: 'Zakres zaczyna się na początku bloku, a nie na adresie hosta.' }] },
+    { plik: 'nat', pytania: [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 49, 50, 51, 72, 96], svg: ['przeplyw', {
+      title: 'Dlaczego odpowiedź nie wraca?',
+      alt: 'Gdy adres nie pasuje do reguły NAT, serwer widzi prywatne źródło i nie ma dokąd odpisać.',
+      steps: [{ code: '10.1.0.130', lines: ['klient wysyła', 'pakiet'], tone: 'net' }, { code: '-s 10.1.0.0/25', lines: ['obejmuje tylko .0–.127', 'licznik: 0'], tone: 'no' }, { code: 'źródło: .130', lines: ['wychodzi adres', 'prywatny'], tone: 'host' }, { code: 'serwer', lines: ['nie zna trasy', 'do 10.0.0.0/8'], tone: 'no' }],
+      note: 'Po zmianie reguły na /24 serwer widzi 203.0.113.1.' }] },
+    { plik: 'rozmiar', pytania: [31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 78, 79], svg: ['warstwy', {
+      title: 'Co mieści się w MTU 1400?',
+      alt: 'Od MTU odejmujesz 28 bajtów dla pinga i 40 bajtów dla TCP.',
+      rows: [{ name: 'ping -s 1372', desc: '20 B IPv4 + 8 B ICMP + 1372 B danych = 1400 B', tag: 'przejdzie', tone: 'ok' }, { name: 'ping -s 1373', desc: '20 B IPv4 + 8 B ICMP + 1373 B danych = 1401 B', tag: 'Frag needed', tone: 'no' }, { name: 'TCP, MSS 1360', desc: '20 B IPv4 + 20 B TCP + 1360 B danych = 1400 B', tag: 'przejdzie', tone: 'ok' }, { name: 'TCP, MSS 1460', desc: '20 B IPv4 + 20 B TCP + 1460 B danych = 1500 B', tag: 'za duży', tone: 'no' }],
+      note: 'Dla IPv6 nagłówek IP ma 40 B zamiast 20 B.' }] },
+    { plik: 'petla', pytania: [46, 47, 48, 62, 63, 94, 95], svg: ['osCzasu', {
+      title: 'Odpowiedź serwera krąży między R2 i R3',
+      alt: 'Oba routery odsyłają odpowiedź do siebie, a TTL spada, aż pakiet zniknie.',
+      actors: ['R2', 'R3'],
+      steps: [{ who: 1, text: 'od serwera', tone: 'net' }, { who: 0, text: 'domyślna → R3', tone: 'no' }, { who: 1, text: 'LAN jest za R2', tone: 'no' }, { who: 0, text: 'domyślna → R3', tone: 'no' }, { who: 0, text: 'TTL 0: koniec', tone: 'host' }],
+      note: 'Naprawa: na R2 trasa 10.1.0.0/24 przez R1.' }] },
+    { plik: 'pmtud', pytania: [52, 53, 54, 55, 65, 66, 68, 73, 74, 93, 98, 99], svg: ['osCzasu', {
+      title: 'Czarna dziura: małe działa, duże wisi',
+      alt: 'Serwer powtarza za duży pakiet, bo nie dostał wiadomości o mniejszym MTU.',
+      actors: ['serwer', 'R3', 'klient'],
+      steps: [{ who: 0, text: 'nagłówki, mały', tone: 'net' }, { who: 2, text: 'HTTP 200', tone: 'ok' }, { who: 0, text: '1500 B z DF', tone: 'net' }, { who: 1, text: 'ICMP → DROP', tone: 'no' }, { who: 0, text: 'znowu 1500 B', tone: 'no' }],
+      note: 'Przepuść ICMP typ 3 kod 4. MSS clamping pomoże tylko TCP.' }] },
+    { plik: 'java', pytania: [56, 57, 58, 80, 81, 82, 83, 84], svg: ['warstwy', {
+      title: 'Co mówi wyjątek w Javie?',
+      alt: 'Szybki błąd to jasna odpowiedź, a czekanie oznacza, że pakiet gdzieś zginął.',
+      rows: [{ name: 'od razu', desc: 'SocketException: Network is unreachable', tag: 'brak trasy', tone: 'host' }, { name: 'od razu', desc: 'ConnectException: serwer odesłał RST', tag: 'zamknięty port', tone: 'vio' }, { name: 'po connectTimeout', desc: 'HttpConnectTimeoutException: SYN bez odpowiedzi', tag: 'trasa, NAT, DROP', tone: 'no' }, { name: 'HTTP 200 i cisza', desc: 'treść nie dochodzi', tag: 'MTU', tone: 'no' }],
+      note: 'Daj limit na całą wymianę, a nie tylko na połączenie.' }] },
+    { plik: 'lancuchy', pytania: [69, 70, 71, 85, 86, 87, 88], svg: ['warstwy', {
+      title: 'Który łańcuch widzi pakiet?',
+      alt: 'Własne ICMP routera idzie przez OUTPUT, a cudzy ruch przez FORWARD.',
+      rows: [{ name: 'INPUT', desc: 'ruch do samego routera, np. SSH', tag: 'do mnie', tone: 'net' }, { name: 'OUTPUT', desc: 'ruch, który router sam tworzy, np. Frag Needed', tag: 'ode mnie', tone: 'no' }, { name: 'FORWARD', desc: 'ruch klienta do serwera i z powrotem', tag: 'przeze mnie', tone: 'ok' }, { name: 'POSTROUTING', desc: 'tabela nat: zmiana adresu źródłowego', tag: 'na wyjściu', tone: 'vio' }],
+      note: 'W labie OUTPUT blokuje ICMP, więc FORWARD działa, a PMTUD nie.' }] },
+    { plik: 'dowod', pytania: [64, 67, 91, 92], svg: ['warstwy', {
+      title: 'Co widać na serwerze?',
+      alt: 'tcpdump po stronie serwera mówi, w którą stronę szukać usterki.',
+      rows: [{ name: 'nic', desc: 'żądanie zginęło w drodze tam', tag: 'trasa tam, DROP', tone: 'no' }, { name: 'źródło prywatne', desc: 'dotarło, ale bez translacji', tag: 'NAT', tone: 'no' }, { name: 'odpowiedź wychodzi', desc: 'dotarła tam, ginie w drodze powrotnej', tag: 'droga powrotna', tone: 'host' }, { name: 'te same 1500 B', desc: 'duży pakiet bez potwierdzenia', tag: 'MTU', tone: 'vio' }],
+      note: 'Klient w każdym z tych przypadków widzi tylko czekanie.' }] },
+  ],
 };
