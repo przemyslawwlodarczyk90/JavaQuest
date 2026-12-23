@@ -927,4 +927,96 @@ module.exports = {
       rows: [{ name: '10 Mb/s', desc: 'głos może tyle czekać', tag: '1,21 ms', tone: 'host' }, { name: '100 Mb/s', desc: 'prawie nic', tag: '0,12 ms', tone: 'ok' }, { name: '1 Gb/s', desc: 'nic', tag: '0,012 ms', tone: 'ok' }],
       note: 'Ramki w drodze nikt nie przerywa.' }] },
   ],
+  '10': [
+    { plik: 'nakladanie', pytania: [1, 2, 3, 63, 64, 83, 84, 100], svg: ['przeplyw', {
+      title: 'Dlaczego odpowiedź nie wraca?',
+      alt: '10.20.5.0 w oddziale i w centrali.',
+      steps: [{ code: 'telefon', lines: ['10.20.5.7', 'pyta'], tone: 'net' }, { code: 'tunel', lines: ['pytanie', 'dochodzi'], tone: 'ok' }, { code: 'centrala', lines: ['„to moja', 'sieć”'], tone: 'no' }, { code: 'odpowiedź', lines: ['zostaje', 'w centrali'], tone: 'no' }],
+      note: 'Oddział ma brać tylko z 10.30.0.0/20.' }] },
+    { plik: 'miejsca', pytania: [4, 5, 6, 7, 8, 9, 65, 66, 67, 81, 82], svg: ['warstwy', {
+      title: 'Ile miejsc ma podsieć?',
+      alt: 'Minus sieć, rozgłoszenie i brama.',
+      rows: [{ name: '/28', desc: '16 kamer się nie zmieści', tag: '13', tone: 'no' }, { name: '/27', desc: '16 kamer', tag: '29', tone: 'ok' }, { name: '/26', desc: '104 laptopy się nie zmieszczą', tag: '61', tone: 'no' }, { name: '/25', desc: '104 laptopy', tag: '125', tone: 'ok' }],
+      note: 'Licz urządzenia razy 1,3, a nie ludzi.' }] },
+    { plik: 'vlan1', pytania: [10, 11, 12, 68, 80], svg: ['warstwy', {
+      title: 'Zapomniany port',
+      alt: 'Dokąd prowadzi?',
+      rows: [{ name: 'zarząd w VLAN 1', desc: 'port ma go od początku', tag: 'do przełączników', tone: 'no' }, { name: 'zarząd w VLAN 99', desc: 'trzeba dostać dostęp', tag: 'donikąd', tone: 'ok' }],
+      note: 'Mocne hasło nie schowa ekranu logowania.' }] },
+    { plik: 'wifi', pytania: [13, 14, 15, 69], svg: ['warstwy', {
+      title: 'Ktoś odszedł z firmy',
+      alt: 'Czy wejdzie do Wi-Fi?',
+      rows: [{ name: 'wspólne hasło', desc: 'nadal je pamięta', tag: 'tak', tone: 'no' }, { name: 'certyfikat', desc: 'skreślony jeden', tag: 'nie', tone: 'ok' }],
+      note: 'Blokada konta nie zmieni wspólnego hasła.' }] },
+    { plik: 'goscie', pytania: [16, 17, 18, 52, 53, 54, 70], svg: ['warstwy', {
+      title: 'Sieć dla gości',
+      alt: 'Dwa osobne pytania.',
+      rows: [{ name: 'Open', desc: 'słychać za ścianą', tag: 'podsłuch', tone: 'no' }, { name: 'OWE', desc: 'szyfruje bez hasła', tag: 'cisza', tone: 'ok' }, { name: 'permit any', desc: 'widać drukarki', tag: 'do firmy', tone: 'no' }, { name: 'zakaz prywatnych', desc: 'reszta dozwolona', tag: 'do internetu', tone: 'ok' }],
+      note: 'Sprawdź to, łącząc się jak gość.' }] },
+    { plik: 'kanaly', pytania: [19, 20, 21, 71, 85, 86], svg: ['warstwy', {
+      title: 'Piętro 1 w wersji v1',
+      alt: '6, 11, 3, 1.',
+      rows: [{ name: '3 obok 1', desc: '10 MHz odstępu', tag: 'zakłóca', tone: 'no' }, { name: '3 i 6', desc: '15 MHz odstępu', tag: 'zakłóca', tone: 'no' }, { name: 'po zmianie na 1', desc: 'sąsiedzi mają 11 i 6', tag: 'spokój', tone: 'ok' }],
+      note: 'Potrzeba ponad 20 MHz.' }] },
+    { plik: 'poe', pytania: [22, 23, 24, 72, 73, 87, 88], svg: ['warstwy', {
+      title: 'Czy starczy prądu z przełącznika?',
+      alt: 'Potrzeba 1302 W.',
+      rows: [{ name: 'v1: jeden', desc: 'brakuje 932 W', tag: '370 W', tone: 'no' }, { name: 'jeden większy', desc: 'brakuje 562 W', tag: '740 W', tone: 'no' }, { name: 'v2: dwa większe', desc: 'zostaje 178 W', tag: '1480 W', tone: 'ok' }],
+      note: 'Ostatnio podłączone zostają bez prądu.' }] },
+    { plik: 'ups', pytania: [25, 26, 27, 74, 89, 90], svg: ['warstwy', {
+      title: 'O czym zapomniał rachunek UPS?',
+      alt: 'Prąd wychodzi też kablami.',
+      rows: [{ name: 'sama szafa', desc: '1300 z 1350 W', tag: '96%', tone: 'host' }, { name: 'szafa i PoE', desc: '2211 z 1350 W', tag: '164%', tone: 'no' }, { name: 'v2', desc: '2211 z 4500 W', tag: '49%', tone: 'ok' }],
+      note: 'Telefony i Wi-Fi piją prąd przez przełącznik.' }] },
+    { plik: 'wan', pytania: [28, 29, 30, 75, 91, 92], svg: ['warstwy', {
+      title: 'Ile minut bez sieci w roku?',
+      alt: 'Cel: 52,6.',
+      rows: [{ name: 'v1', desc: 'wspólna rura, jeden router', tag: '160 min', tone: 'no' }, { name: 'v2', desc: 'osobne drogi, 5G, dwa routery', tag: '2 sekundy', tone: 'ok' }],
+      note: 'Szybkość łącza niczego tu nie zmienia.' }] },
+    { plik: 'mtu', pytania: [31, 32, 33, 76, 93, 94, 99], svg: ['warstwy', {
+      title: 'Mały ekran działa, raport wisi',
+      alt: 'Szyfrowanie dokłada 64 bajty.',
+      rows: [{ name: 'MTU 1500', desc: '1500 + 64 = 1564', tag: 'nie mieści się', tone: 'no' }, { name: 'MTU 1400', desc: '1400 + 64 = 1464', tag: 'mieści się', tone: 'ok' }, { name: 'MSS 1360', desc: '1400 − 40', tag: 'TCP o tym wie', tone: 'ok' }],
+      note: 'Zwykły ping jest mały i zawsze przejdzie.' }] },
+    { plik: 'glos', pytania: [34, 35, 36, 77, 95], svg: ['warstwy', {
+      title: '12 rozmów po 95,2 kb/s',
+      alt: 'Razem 1142 kb/s.',
+      rows: [{ name: 'v1: 1000', desc: 'odpada z każdej po trochu', tag: 'rwie się', tone: 'no' }, { name: 'v2: 1500', desc: 'jest zapas', tag: 'słychać', tone: 'ok' }],
+      note: 'Łącze może być przy tym w połowie puste.' }] },
+    { plik: 'shaping', pytania: [37, 38, 39, 78], svg: ['warstwy', {
+      title: 'Port 1 Gb/s, łącze 100 Mb/s',
+      alt: 'Gdzie stoi kolejka?',
+      rows: [{ name: 'bez zwalniania', desc: 'u operatora', tag: 'reguły bezradne', tone: 'no' }, { name: '95 Mb/s', desc: 'u nas', tag: 'reguły działają', tone: 'ok' }],
+      note: 'Równe 100 odda kolejkę operatorowi.' }] },
+    { plik: 'pilne', pytania: [40, 41, 42, 96], svg: ['warstwy', {
+      title: 'Komu wierzyć, że jest pilny?',
+      alt: 'Etykieta EF.',
+      rows: [{ name: 'telefon', desc: 'ma powód', tag: 'tak', tone: 'ok' }, { name: 'laptop', desc: 'program sam ją ustawił', tag: 'nie', tone: 'no' }],
+      note: 'Inaczej pas głosu zapełnią pliki.' }] },
+    { plik: 'nac', pytania: [43, 44, 45, 46, 47, 48, 79, 97, 98], svg: ['warstwy', {
+      title: 'Dokąd trafi podszyta drukarka?',
+      alt: 'Adres przepisany z naklejki.',
+      rows: [{ name: 'v1', desc: 'wszystkie laptopy', tag: 'VLAN 10', tone: 'no' }, { name: 'v2', desc: 'tylko serwer wydruku', tag: 'VLAN 30', tone: 'ok' }, { name: 'nieznany MAC', desc: 'może się tylko zgłosić', tag: 'VLAN 999', tone: 'ok' }],
+      note: 'Domyślna odpowiedź to „nie znam, czekaj”.' }] },
+    { plik: 'testy', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Ta sama aplikacja, dwa miejsca',
+      alt: 'Skąd testować?',
+      rows: [{ name: 'centrala', desc: 'blisko, bez tunelu', tag: 'działa', tone: 'host' }, { name: 'oddział', desc: 'tunel, MTU, opóźnienie', tag: 'raport wisi', tone: 'no' }],
+      note: 'Odbiór rób tam, gdzie siedzą ludzie.' }] },
+    { plik: 'spis', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Który port to kamera?',
+      alt: 'Po roku.',
+      rows: [{ name: 'w głowie kolegi', desc: 'kolega odszedł', tag: 'godziny', tone: 'no' }, { name: 'NetBox i naklejka', desc: 'poprawiane przy zmianie', tag: 'minuta', tone: 'ok' }],
+      note: 'LLDP i tablica MAC pomogą odtworzyć spis.' }] },
+    { plik: 'wynik', pytania: [61, 62], svg: ['warstwy', {
+      title: 'Ta sama lista, dwie wersje',
+      alt: '18 pytań do projektu.',
+      rows: [{ name: 'v1, na szybko', desc: 'działa pierwszego dnia', tag: '2 z 18', tone: 'no' }, { name: 'v2, policzony', desc: 'działa po roku', tag: '18 z 18', tone: 'ok' }],
+      note: 'Większość błędów wychodzi po miesiącach.' }] },
+    { plik: 'ipsec', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Tunel wstał. Czy jest bezpieczny?',
+      alt: 'Propozycje szyfrów.',
+      rows: [{ name: '3DES, SHA1', desc: 'działa, ale za słabe', tag: 'usuń', tone: 'no' }, { name: 'AES-GCM, ECP', desc: 'po obu stronach', tag: 'zostaw', tone: 'ok' }],
+      note: 'Stare „na wszelki wypadek” kiedyś wygra.' }] },
+  ],
 };
