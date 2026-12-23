@@ -345,4 +345,273 @@ module.exports = {
       rows: [{ name: 'Actuator zamknięty', desc: '18 na 0', tag: '134', tone: 'ok' }, { name: 'Jenkins wyłączony', desc: '18 na 0', tag: '116', tone: 'ok' }, { name: 'bucket prywatny', desc: '27 na 9', tag: '98', tone: 'ok' }, { name: 'Grafana za SSO', desc: '12 na 2', tag: '88', tone: 'ok' }],
       note: '64 : 152 = 42,1% mniej.' }] },
   ],
+  '04': [
+    { plik: 'bec', pytania: [1, 2, 80, 81, 91], svg: ['warstwy', {
+      title: 'Pilny przelew od prezesa',
+      alt: 'Trzy sygnały w jednej wiadomości.',
+      rows: [{ name: 'nadawca', desc: 'prezes z freemail.example', tag: '+2', tone: 'no' }, { name: 'odpowiedź pójdzie do', desc: 'mailbox.example', tag: '+2', tone: 'no' }, { name: 'treść', desc: 'pilne, dzisiaj, nie dzwoń', tag: '+2', tone: 'no' }, { name: 'SPF, DKIM, DMARC', desc: 'wszystko pass', tag: '0', tone: 'ok' }],
+      note: 'Próg to 5, a razem jest 6.' }] },
+    { plik: 'przelew', pytania: [3, 43, 44, 45, 74, 99], svg: ['przeplyw', {
+      title: 'Nowy numer konta',
+      alt: 'Dostawca pisze e-mail.',
+      steps: [{ code: 'e-mail', lines: ['nowy numer', 'konta'], tone: 'host' }, { code: 'telefon', lines: ['numer', 'z umowy'], tone: 'ok' }, { code: 'druga osoba', lines: ['sprawdza', 'i zatwierdza'], tone: 'ok' }, { code: 'przelew', lines: ['dopiero', 'teraz'], tone: 'ok' }],
+      note: 'Odpowiedź na e-mail trafi do oszusta.' }] },
+    { plik: 'rn', pytania: [4, 5, 66, 84, 85, 86], svg: ['warstwy', {
+      title: 'Przyjrzyj się literom',
+      alt: 'Jedna z nich nie jest Wasza.',
+      rows: [{ name: 'atlas-example', desc: 'm jak m', tag: 'prawdziwa', tone: 'ok' }, { name: 'atlas-exarnple', desc: 'r i n obok siebie', tag: 'podrobiona', tone: 'no' }, { name: 'szkielet obu', desc: 'atlasexample', tag: 'takie same', tone: 'host' }],
+      note: 'Komputer widzi różnicę, a oko podobieństwo.' }] },
+    { plik: 'kampania', pytania: [6, 97, 98], svg: ['przeplyw', {
+      title: '120 dostało, 7 kliknęło',
+      alt: 'Kto potrzebuje pomocy najpierw?',
+      steps: [{ code: 'poczta', lines: ['dostało', '120 osób'], tone: 'host' }, { code: 'proxy', lines: ['kliknęło', '7 osób'], tone: 'no' }, { code: 'logowania', lines: ['hasło podały', '2 osoby'], tone: 'no' }, { code: 'teraz', lines: ['reset haseł', 'i sesji'], tone: 'ok' }],
+      note: 'Potem dopiero reszta.' }] },
+    { plik: 'spoof', pytania: [7, 8, 9, 68, 78, 87, 88], svg: ['warstwy', {
+      title: 'From: kadry@atlas.example',
+      alt: 'Czy to naprawdę Wy?',
+      rows: [{ name: 'SPF', desc: 'wysłał bulk-sender', tag: 'fail', tone: 'no' }, { name: 'DKIM', desc: 'podpis się nie zgadza', tag: 'fail', tone: 'no' }, { name: 'DMARC', desc: 'nic nie pasuje do From', tag: 'fail', tone: 'no' }, { name: 'p=reject', desc: 'odbiorca nie przyjmie', tag: 'stop', tone: 'ok' }],
+      note: 'Przy p=none list i tak by doszedł.' }] },
+    { plik: 'puny', pytania: [10, 11, 12, 70, 79, 89, 90], svg: ['warstwy', {
+      title: 'Co kryje się pod xn--?',
+      alt: 'Zdekoduj i porównaj.',
+      rows: [{ name: 'xn--atls-7na', desc: 'atlás, z akcentem', tag: 'podobna', tone: 'no' }, { name: 'atlas', desc: 'bez akcentu', tag: 'Wasza', tone: 'ok' }, { name: 'xn--…', desc: 'np. polska nazwa z „ż”', tag: 'uczciwa', tone: 'ok' }],
+      note: 'Samo xn-- jeszcze nic nie znaczy.' }] },
+    { plik: 'link', pytania: [13, 14, 15, 83], svg: ['warstwy', {
+      title: 'Napis i adres',
+      alt: 'To dwie różne rzeczy.',
+      rows: [{ name: 'widzisz', desc: 'login.atlas.example', tag: 'napis', tone: 'host' }, { name: 'klikasz', desc: 'login.atlas-exarnple.example', tag: 'adres', tone: 'no' }],
+      note: 'Najedź myszą, zanim klikniesz.' }] },
+    { plik: 'fatigue', pytania: [16, 17, 18, 67, 95, 96], svg: ['przeplyw', {
+      title: '30 pytań w nocy',
+      alt: 'Ktoś zna już hasło.',
+      steps: [{ code: '2:14', lines: ['pierwsze', 'powiadomienie'], tone: 'host' }, { code: '2:31', lines: ['zmęczone', '„tak”'], tone: 'no' }, { code: '2:32', lines: ['logowanie', 'z innego kraju'], tone: 'no' }, { code: 'rano', lines: ['reset', 'i passkey'], tone: 'ok' }],
+      note: 'Passkey nie wysyła żadnych pytań.' }] },
+    { plik: 'telefon', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Dzwoni „bank”',
+      alt: 'Na ekranie jest numer banku.',
+      rows: [{ name: 'numer na ekranie', desc: 'da się podrobić', tag: 'nie dowód', tone: 'no' }, { name: 'oddzwaniam z listy', desc: 'mógł być podrobiony', tag: 'nie dowód', tone: 'host' }, { name: 'numer z karty', desc: 'sam go wybieram', tag: 'pewny', tone: 'ok' }],
+      note: 'O kod z SMS-a bank nie pyta nigdy.' }] },
+    { plik: 'nazwy', pytania: [22, 61, 62, 63, 64, 65], svg: ['warstwy', {
+      title: 'Jedna sztuczka, wiele dróg',
+      alt: 'Jak do Ciebie dotarli?',
+      rows: [{ name: 'phishing', desc: 'e-mail', tag: 'do wielu', tone: 'net' }, { name: 'BEC', desc: 'e-mail „od prezesa”', tag: 'o przelew', tone: 'no' }, { name: 'vishing', desc: 'telefon', tag: 'głosem', tone: 'net' }, { name: 'smishing', desc: 'SMS', tag: 'z linkiem', tone: 'net' }, { name: 'quishing', desc: 'kod QR', tag: 'z linkiem', tone: 'net' }, { name: 'watering hole', desc: 'znana strona', tag: 'przychodzisz sam', tone: 'host' }],
+      note: 'Obrona jest podobna: sprawdź inną drogą.' }] },
+    { plik: 'sms', pytania: [23, 24, 76], svg: ['przeplyw', {
+      title: 'Dopłata 1,99 zł',
+      alt: 'Co zrobić z tym SMS-em?',
+      steps: [{ code: 'SMS', lines: ['przekaż', 'na 8080'], tone: 'ok' }, { code: 'CERT', lines: ['sprawdza', 'domenę'], tone: 'net' }, { code: 'blokada', lines: ['u operatorów', 'dla wszystkich'], tone: 'ok' }, { code: 'reszta', lines: ['widzi', 'ostrzeżenie'], tone: 'ok' }],
+      note: 'Skasowany SMS chroni tylko Ciebie.' }] },
+    { plik: 'qr', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Plakat z kodem QR',
+      alt: 'Którędy idzie link?',
+      rows: [{ name: 'link w e-mailu', desc: 'filtr, proxy, komputer', tag: 'trzy kontrole', tone: 'ok' }, { name: 'kod QR', desc: 'prywatny telefon', tag: 'żadnej', tone: 'no' }],
+      note: 'Najpierw przeczytaj adres, potem otwieraj.' }] },
+    { plik: 'usb', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Pendrive „Premie 2026”',
+      alt: 'Czym on naprawdę jest?',
+      rows: [{ name: 'dysk', desc: 'plik czeka na kliknięcie', tag: 'groźny', tone: 'no' }, { name: '„klawiatura”', desc: 'sam wpisuje polecenia', tag: 'groźniejszy', tone: 'no' }, { name: 'blokada USB', desc: 'komputer go odrzuca', tag: 'nie działa', tone: 'ok' }],
+      note: 'Ciekawość działa lepiej niż włamanie.' }] },
+    { plik: 'twin', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Sieć o znanej nazwie',
+      alt: 'Hotel, laptop łączy się sam.',
+      rows: [{ name: 'nazwa', desc: 'każdy może ją ustawić', tag: 'nie dowód', tone: 'no' }, { name: 'certyfikat RADIUS', desc: 'ma go tylko firma', tag: 'dowód', tone: 'ok' }],
+      note: 'Laptop musi umieć powiedzieć „nie”.' }] },
+    { plik: 'helpdesk', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: '„Zapomniałem hasła”',
+      alt: 'Co dowodzi, że to on?',
+      rows: [{ name: 'data urodzenia', desc: 'jest w sieci', tag: 'nie dowód', tone: 'no' }, { name: 'zna nazwisko szefa', desc: 'jest na stronie firmy', tag: 'nie dowód', tone: 'no' }, { name: 'oddzwonienie', desc: 'numer z listy firmy', tag: 'dowód', tone: 'ok' }],
+      note: 'Miła rozmowa też niczego nie dowodzi.' }] },
+    { plik: 'wodopoj', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Atak czeka na znanej stronie',
+      alt: 'Strona stowarzyszenia branżowego.',
+      steps: [{ code: 'strona', lines: ['ktoś dodał', 'skrypt'], tone: 'no' }, { code: 'proxy', lines: ['kto tam', 'wszedł?'], tone: 'net' }, { code: 'EDR', lines: ['co się', 'uruchomiło?'], tone: 'net' }, { code: 'właściciel', lines: ['też musi', 'wiedzieć'], tone: 'ok' }],
+      note: 'On też jest ofiarą.' }] },
+    { plik: 'callback', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'List bez linku',
+      alt: 'Dlatego filtr go przepuścił.',
+      steps: [{ code: 'e-mail', lines: ['„zadzwoń,', 'by anulować”'], tone: 'host' }, { code: 'telefon', lines: ['„pomogę', 'panu”'], tone: 'no' }, { code: 'program', lines: ['zdalny', 'dostęp'], tone: 'no' }, { code: 'napastnik', lines: ['widzi', 'ekran'], tone: 'no' }],
+      note: 'Pozwól tylko na jedno takie narzędzie.' }] },
+    { plik: 'glos', pytania: [46, 47, 48, 72], svg: ['warstwy', {
+      title: 'Głos prezesa w słuchawce',
+      alt: 'Co mam sprawdzić?',
+      rows: [{ name: 'czy to jego głos?', desc: 'komputer umie go podrobić', tag: 'nie wiem', tone: 'no' }, { name: 'czy oddzwoniłem?', desc: 'znany numer', tag: 'wiem', tone: 'ok' }],
+      note: 'Na drugie pytanie zawsze da się odpowiedzieć.' }] },
+    { plik: 'pakiet', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Jedna literówka w pom.xml',
+      alt: 'Skąd build bierze pakiety?',
+      rows: [{ name: 'prosto z Internetu', desc: 'znajdzie cudzy pakiet', tag: 'obcy kod', tone: 'no' }, { name: 'własne repozytorium', desc: 'nie ma go na liście', tag: 'błąd builda', tone: 'ok' }],
+      note: 'Błąd builda to tutaj dobra wiadomość.' }] },
+    { plik: 'redirect', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Link z Waszą domeną',
+      alt: 'login.atlas.example?next=…',
+      steps: [{ code: 'ofiara', lines: ['widzi', 'atlas.example'], tone: 'ok' }, { code: 'aplikacja', lines: ['czyta', 'next'], tone: 'host' }, { code: 'odsyła', lines: ['na', 'zly.example'], tone: 'no' }, { code: 'lista', lines: ['puszcza tylko', '/panel'], tone: 'ok' }],
+      note: 'Sprawdź też next=//zly.example.' }] },
+    { plik: 'kamera', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Kamera IP, admin/admin',
+      alt: 'Trzy poprawki.',
+      rows: [{ name: 'własne hasło', desc: 'nie to z instrukcji', tag: 'trudniej wejść', tone: 'host' }, { name: 'bez Internetu', desc: 'skaner jej nie widzi', tag: 'nie znajdą', tone: 'ok' }, { name: 'osobna sieć', desc: 'nie widzi serwerów', tag: 'nie pójdą dalej', tone: 'ok' }],
+      note: 'Kamera to też komputer.' }] },
+    { plik: 'kara', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Kliknąłem. Powiedzieć?',
+      alt: 'Ile czasu ma napastnik?',
+      rows: [{ name: '„będzie kara”', desc: 'zgłosi po tygodniu', tag: '7 dni', tone: 'no' }, { name: '„dziękujemy”', desc: 'zgłosi od razu', tag: '10 minut', tone: 'ok' }],
+      note: 'Kara za kliknięcie to nagroda za milczenie.' }] },
+    { plik: 'pass', pytania: [69, 77, 82], svg: ['warstwy', {
+      title: 'DMARC pass. I co z tego?',
+      alt: 'Trzy wiadomości.',
+      rows: [{ name: 'newsletter Atlasu', desc: 'naprawdę atlas.example', tag: 'pass', tone: 'ok' }, { name: '„prezes”', desc: 'naprawdę freemail.example', tag: 'pass', tone: 'no' }, { name: 'faktura', desc: 'naprawdę atlás.example', tag: 'pass', tone: 'no' }],
+      note: 'Wiesz, kto wysłał, ale nie po co.' }] },
+    { plik: 'mfa', pytania: [75], svg: ['warstwy', {
+      title: 'Podrobiona strona logowania',
+      alt: 'Co odda jej użytkownik?',
+      rows: [{ name: 'kod SMS', desc: 'przepisze go', tag: 'oddany', tone: 'no' }, { name: 'kod z aplikacji', desc: 'przepisze go', tag: 'oddany', tone: 'no' }, { name: 'passkey', desc: 'zna tylko atlas.example', tag: 'nie zadziała', tone: 'ok' }],
+      note: 'Nie musisz niczego zauważyć.' }] },
+    { plik: 'contains', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Czyj to host?',
+      alt: 'Szukamy atlas.example.',
+      rows: [{ name: 'login.atlas.example', desc: 'kończy się na .atlas.example', tag: 'nasz', tone: 'ok' }, { name: 'evil-atlas.example', desc: 'brak kropki przed atlas', tag: 'obcy', tone: 'no' }, { name: 'na końcu zly.example', desc: 'atlas.example.zly.example', tag: 'obcy', tone: 'no' }],
+      note: 'contains() przepuści wszystkie trzy.' }] },
+    { plik: 'dzwignie', pytania: [71, 92, 100], svg: ['warstwy', {
+      title: 'Na co Cię biorą?',
+      alt: 'Nazwij to, zanim klikniesz.',
+      rows: [{ name: '„do 24 godzin”', desc: 'presja czasu', tag: 'nie śpiesz się', tone: 'host' }, { name: '„konto zablokujemy”', desc: 'strach', tag: 'sprawdź sam', tone: 'no' }, { name: '„zostały 3 miejsca”', desc: 'niedostępność', tag: 'nie uciekną', tone: 'host' }, { name: '„prezes prosi”', desc: 'autorytet', tag: 'oddzwoń', tone: 'no' }],
+      note: 'Baner „z zewnątrz” przypomina, by zwolnić.' }] },
+  ],
+  '05': [
+    { plik: 'jndi', pytania: [1, 2, 3, 73], svg: ['przeplyw', {
+      title: 'Jedna linia w logu',
+      alt: 'Log4j 2.14.',
+      steps: [{ code: 'nagłówek', lines: ['${jndi:', 'ldap://…}'], tone: 'no' }, { code: 'Log4j', lines: ['wykonuje', 'zamiast zapisać'], tone: 'no' }, { code: 'serwer', lines: ['pyta', 'obcy LDAP'], tone: 'no' }, { code: 'kod', lines: ['napastnika', 'działa'], tone: 'no' }],
+      note: 'W 2.17.1 kończy się na samym zapisie.' }] },
+    { plik: 'sqli', pytania: [4, 5, 6, 74], svg: ['warstwy', {
+      title: 'Gdzie kończy się tekst?',
+      alt: 'Ktoś wpisał: x’ OR ’1’=’1',
+      rows: [{ name: 'sklejanie', desc: 'apostrof zamyka tekst', tag: 'to już SQL', tone: 'no' }, { name: 'parametr ?', desc: 'apostrof jest literą', tag: 'to nadal tekst', tone: 'ok' }],
+      note: 'Parametr nie może zmienić zapytania.' }] },
+    { plik: 'ssrf', pytania: [7, 8, 9, 76, 79, 91, 92], svg: ['przeplyw', {
+      title: 'Kto pobiera link?',
+      alt: 'Podgląd linku w aplikacji.',
+      steps: [{ code: 'napastnik', lines: ['podaje', '169.254…'], tone: 'no' }, { code: 'Twój serwer', lines: ['idzie', 'pod adres'], tone: 'host' }, { code: 'chmura', lines: ['oddaje', 'klucze roli'], tone: 'no' }, { code: 'konto AWS', lines: ['jest', 'otwarte'], tone: 'no' }],
+      note: 'Sam napastnik nigdy by tam nie doszedł.' }] },
+    { plik: 'xxe', pytania: [10, 11, 12, 75], svg: ['warstwy', {
+      title: 'XML, który prosi o plik',
+      alt: 'Co zrobi parser?',
+      rows: [{ name: 'DOCTYPE wolno', desc: 'wstawia /etc/passwd', tag: 'oddaje plik', tone: 'no' }, { name: 'DOCTYPE zakazany', desc: 'przerywa od razu', tag: 'błąd', tone: 'ok' }],
+      note: 'Schemat sprawdza się dopiero później.' }] },
+    { plik: 'path', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Dokąd prowadzi ścieżka?',
+      alt: 'Pliki leżą w /srv/data.',
+      rows: [{ name: 'a.txt', desc: '/srv/data/a.txt', tag: 'w środku', tone: 'ok' }, { name: '../database/x', desc: '/srv/database/x', tag: 'na zewnątrz', tone: 'no' }, { name: '../../etc/passwd', desc: '/etc/passwd', tag: 'na zewnątrz', tone: 'no' }],
+      note: 'Porównuj Path, a nie tekst: drugi też by przeszedł.' }] },
+    { plik: 'idor', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Faktura 18 dla klienta B',
+      alt: 'Dwa zapytania.',
+      rows: [{ name: 'WHERE id = 18', desc: 'jest, należy do A', tag: 'widzi cudzą', tone: 'no' }, { name: '… AND org = B', desc: 'nie ma takiej', tag: '404', tone: 'ok' }],
+      note: 'Losowy numer tylko utrudni zgadywanie.' }] },
+    { plik: 'redos', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Ile prób robi (a+)+ ?',
+      alt: 'Tekst prawie pasuje.',
+      rows: [{ name: '10 liter', desc: 'około tysiąca', tag: 'od razu', tone: 'ok' }, { name: '20 liter', desc: 'około miliona', tag: 'chwila', tone: 'host' }, { name: '30 liter', desc: 'około miliarda', tag: 'stoi', tone: 'no' }],
+      note: 'Każda litera podwaja pracę.' }] },
+    { plik: 'deser', pytania: [22, 23, 24, 77], svg: ['przeplyw', {
+      title: 'Kiedy działa filtr?',
+      alt: 'Odczyt obiektu z kolejki.',
+      steps: [{ code: 'bajty', lines: ['nazwa klasy', 'w środku'], tone: 'net' }, { code: 'filtr', lines: ['jest', 'na liście?'], tone: 'ok' }, { code: 'obiekt', lines: ['powstaje, kod', 'może ruszyć'], tone: 'no' }, { code: 'rzutowanie', lines: ['na Twój typ:', 'za późno'], tone: 'host' }],
+      note: 'Bez setObjectInputFilter filtr nie istnieje.' }] },
+    { plik: 'kev', pytania: [25, 26, 27, 71, 80, 97, 98], svg: ['warstwy', {
+      title: 'Trzy pytania zamiast jednego',
+      alt: 'Atakowane? Widać? Ile CVSS?',
+      rows: [{ name: '7,5 na bramie VPN', desc: 'atakowane, widać', tag: '48 h', tone: 'no' }, { name: '7,5 w sieci zarządzania', desc: 'atakowane, nie widać', tag: '7 dni', tone: 'host' }, { name: '7,5 w publicznym API', desc: 'nieatakowane, widać', tag: '30 dni', tone: 'net' }],
+      note: 'Ten sam wynik i trzy różne terminy.' }] },
+    { plik: 'osiag', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'Czy ta dziura mnie dotyczy?',
+      alt: 'Od Twojego kodu do funkcji.',
+      steps: [{ code: 'Twój kod', lines: ['woła', 'bibliotekę'], tone: 'ok' }, { code: 'biblioteka', lines: ['funkcja A', 'używana'], tone: 'ok' }, { code: 'funkcja B', lines: ['dziurawa,', 'nikt nie woła'], tone: 'host' }, { code: 'VEX', lines: ['zapis,', 'dlaczego'], tone: 'net' }],
+      note: 'I tak zaktualizuj przy okazji.' }] },
+    { plik: 'zero', pytania: [31, 32, 33, 72], svg: ['przeplyw', {
+      title: 'Zero dni na przygotowanie',
+      alt: 'Oś czasu jednej dziury.',
+      steps: [{ code: 'atak', lines: ['ktoś już', 'jej używa'], tone: 'no' }, { code: 'ogłoszenie', lines: ['obejście', 'dziś'], tone: 'host' }, { code: 'poprawka', lines: ['instaluj', 'od razu'], tone: 'ok' }, { code: 'logi', lines: ['sprawdź czas', 'przed ogłoszeniem'], tone: 'net' }],
+      note: 'Do poprawki to zero-day.' }] },
+    { plik: 'eol', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Nowa dziura w 2026',
+      alt: 'Kto dostanie poprawkę?',
+      rows: [{ name: 'wersja wspierana', desc: 'poprawka w tydzień', tag: 'bezpieczna', tone: 'ok' }, { name: 'wersja po terminie', desc: 'poprawki nie będzie', tag: 'dziura na zawsze', tone: 'no' }],
+      note: 'Izolacja daje czas, a nie naprawę.' }] },
+    { plik: 'csrf', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Kliknięcie na cudzej stronie',
+      alt: 'Jesteś zalogowany w Atlasie.',
+      steps: [{ code: 'zla.example', lines: ['wysyła', 'formularz'], tone: 'no' }, { code: 'przeglądarka', lines: ['dokłada', 'ciasteczko'], tone: 'host' }, { code: 'token', lines: ['obca strona', 'go nie zna'], tone: 'ok' }, { code: 'Atlas', lines: ['odrzuca', '403'], tone: 'ok' }],
+      note: 'SameSite zatrzyma je już w drugim kroku.' }] },
+    { plik: 'xss', pytania: [40, 41, 42, 94], svg: ['warstwy', {
+      title: 'Tekst czy program?',
+      alt: 'Ktoś dodał komentarz z <script>.',
+      rows: [{ name: 'bez zamiany znaków', desc: 'przeglądarka go wykona', tag: 'program', tone: 'no' }, { name: '< jako &lt;', desc: 'przeglądarka go pokaże', tag: 'tekst', tone: 'ok' }, { name: 'CSP', desc: 'nie pozwoli uruchomić', tag: 'druga ochrona', tone: 'ok' }],
+      note: 'Działa u ofiary, a nie u autora.' }] },
+    { plik: 'wyscig', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Saldo 100, dwie wypłaty po 100',
+      alt: 'Kto pierwszy?',
+      rows: [{ name: 'A czyta saldo', desc: '100, wystarczy', tag: 'OK', tone: 'ok' }, { name: 'B czyta saldo', desc: 'nadal 100, wystarczy', tag: 'OK?', tone: 'no' }, { name: 'A i B wypłacają', desc: 'razem 200', tag: 'saldo -100', tone: 'no' }, { name: 'UPDATE … WHERE', desc: 'sprawdza i zmienia naraz', tag: 'tylko jedna', tone: 'ok' }],
+      note: 'Jedno po drugim zawsze działa dobrze.' }] },
+    { plik: 'cert', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Z kim rozmawiasz?',
+      alt: 'TrustManager akceptuje wszystko.',
+      rows: [{ name: 'bank', desc: 'prawdziwy certyfikat', tag: 'połączono', tone: 'ok' }, { name: 'napastnik', desc: 'własny certyfikat', tag: 'połączono', tone: 'no' }, { name: 'po poprawce', desc: 'własny certyfikat', tag: 'błąd', tone: 'ok' }],
+      note: 'Test ma sprawdzać ten trzeci wiersz.' }] },
+    { plik: 'klucz', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Klucz w repozytorium',
+      alt: 'Czy skasowanie wystarczy?',
+      steps: [{ code: 'commit 1', lines: ['klucz', 'jest'], tone: 'no' }, { code: 'commit 2', lines: ['klucz', 'skasowany'], tone: 'host' }, { code: 'historia', lines: ['klucz', 'nadal jest'], tone: 'no' }, { code: 'nowy klucz', lines: ['dane szyfruj', 'od nowa'], tone: 'ok' }],
+      note: 'Stary uznaj za znany wszystkim.' }] },
+    { plik: 'docker', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Przez gniazdo na hosta',
+      alt: 'docker.sock w kontenerze.',
+      steps: [{ code: 'kontener', lines: ['ma', 'docker.sock'], tone: 'host' }, { code: 'Docker', lines: ['„uruchom', 'nowy”'], tone: 'no' }, { code: 'nowy', lines: ['widzi dysk', 'hosta'], tone: 'no' }, { code: 'host', lines: ['jest', 'napastnika'], tone: 'no' }],
+      note: 'Nie trzeba do tego żadnej dziury.' }] },
+    { plik: 'opiekun', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Wersja 3.2.1 wydana dziś',
+      alt: 'Dobra nazwa, dobry podpis, zły kod.',
+      rows: [{ name: 'dziś, automat', desc: 'bierze najnowszą', tag: 'masz ją', tone: 'no' }, { name: 'za 7 dni', desc: 'już ją wycofano', tag: 'nie masz', tone: 'ok' }],
+      note: 'Kilka dni zwłoki to tani filtr.' }] },
+    { plik: 'srod', pytania: [58, 59, 60, 95, 96], svg: ['warstwy', {
+      title: 'Ta sama dziura, inne miejsce',
+      alt: 'Wpisz do kalkulatora swoją sytuację.',
+      rows: [{ name: 'bazowy', desc: 'jak w Internecie', tag: '9,8', tone: 'no' }, { name: 'środowiskowy', desc: 'najpierw VPN', tag: 'niższy', tone: 'host' }, { name: 'ważne dane', desc: 'wymagania C: wysokie', tag: 'wyższy', tone: 'no' }],
+      note: 'Zapisz powód, bo sytuacja się zmieni.' }] },
+    { plik: 'cve', pytania: [61, 62, 63, 84, 86, 88], svg: ['warstwy', {
+      title: 'Cztery znane dziury',
+      alt: 'Co różni ich wyniki?',
+      rows: [{ name: 'Log4Shell', desc: 'sięga poza aplikację', tag: '10,0', tone: 'no' }, { name: 'Spring4Shell', desc: 'wszystko w aplikacji', tag: '9,8', tone: 'no' }, { name: 'Dirty Pipe', desc: 'trzeba mieć konto na miejscu', tag: '7,8', tone: 'host' }, { name: 'Heartbleed', desc: 'tylko czytanie', tag: '7,5', tone: 'host' }],
+      note: 'Wektor mówi więcej niż sama liczba.' }] },
+    { plik: 'wagi', pytania: [64, 65, 66, 67, 87], svg: ['warstwy', {
+      title: 'Skąd atakuje? Waga AV',
+      alt: 'Im łatwiej, tym więcej.',
+      rows: [{ name: 'sieć', desc: 'N', tag: '0,85', tone: 'no' }, { name: 'sieć obok', desc: 'A', tag: '0,62', tone: 'host' }, { name: 'lokalnie', desc: 'L', tag: '0,55', tone: 'host' }, { name: 'fizycznie', desc: 'P', tag: '0,2', tone: 'ok' }],
+      note: 'Najwyższa waga wpływu to 0,56.' }] },
+    { plik: 'licz', pytania: [81, 82, 83, 85], svg: ['warstwy', {
+      title: 'Spring4Shell krok po kroku',
+      alt: 'Trzy razy H.',
+      rows: [{ name: 'ISS', desc: '1 − 0,44 x 0,44 x 0,44', tag: '0,9148', tone: 'net' }, { name: 'wpływ', desc: '6,42 x 0,9148', tag: '5,8731', tone: 'net' }, { name: 'łatwość', desc: '8,22 x 0,85 x 0,77 x 0,85 x 0,85', tag: '3,887', tone: 'net' }, { name: 'razem', desc: '9,7601 w górę', tag: '9,8', tone: 'no' }],
+      note: 'Przy S:C drugi wiersz ma inny wzór.' }] },
+    { plik: 'skala', pytania: [68], svg: ['warstwy', {
+      title: 'Od ilu jest krytyczna?',
+      alt: 'CVSS v3.1.',
+      rows: [{ name: 'niska', desc: '0,1 – 3,9', tag: 'spokojnie', tone: 'ok' }, { name: 'średnia', desc: '4,0 – 6,9', tag: 'planuj', tone: 'net' }, { name: 'wysoka', desc: '7,0 – 8,9', tag: 'pilne', tone: 'host' }, { name: 'krytyczna', desc: '9,0 – 10,0', tag: 'teraz', tone: 'no' }],
+      note: 'Potem dopiero pytaj o KEV i Internet.' }] },
+    { plik: 'roundup', pytania: [69, 99, 100], svg: ['warstwy', {
+      title: 'Zawsze w górę, prawie',
+      alt: 'Roundup w CVSS 3.1.',
+      rows: [{ name: '4,0', desc: 'nic nie wystaje', tag: '4,0', tone: 'ok' }, { name: '4,02', desc: 'wystaje 0,02', tag: '4,1', tone: 'host' }, { name: '4,000001', desc: 'błąd obliczeń', tag: '4,0', tone: 'ok' }],
+      note: 'W 3.0 trzeci wiersz mógł dać 4,1.' }] },
+    { plik: 'epss', pytania: [70], svg: ['warstwy', {
+      title: 'Dwa różne pytania',
+      alt: 'EPSS i KEV.',
+      rows: [{ name: 'EPSS', desc: 'czy ktoś jej użyje?', tag: 'prognoza 30 dni', tone: 'net' }, { name: 'KEV', desc: 'czy ktoś jej użył?', tag: 'potwierdzone', tone: 'no' }, { name: 'CVSS', desc: 'jak źle by było?', tag: 'waga', tone: 'host' }],
+      note: 'Żadne z nich nie zastąpi pozostałych.' }] },
+    { plik: 'atlas', pytania: [78, 89, 90, 93], svg: ['warstwy', {
+      title: 'Co podnosi wynik?',
+      alt: 'Dziury w Atlasie.',
+      rows: [{ name: 'SQL bez logowania', desc: 'czyta i zmienia', tag: '9,1', tone: 'no' }, { name: 'SQL z kontem', desc: 'czyta i zmienia', tag: '8,1', tone: 'host' }, { name: 'XSS z kontem', desc: 'trochę czyta i zmienia', tag: '5,4', tone: 'net' }],
+      note: 'Potrzebne konto zabiera tu cały punkt.' }] },
+  ],
 };
