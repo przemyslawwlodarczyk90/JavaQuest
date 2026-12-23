@@ -741,4 +741,121 @@ module.exports = {
       rows: [{ name: 'worker', desc: 'S T R I D E', tag: '6', tone: 'no' }, { name: 'brama API', desc: 'R I E', tag: '3', tone: 'host' }, { name: 'partner', desc: 'S R, chodzi o pieniądze', tag: '2', tone: 'no' }],
       note: 'Liczba to nie wszystko: partner idzie pierwszy.' }] },
   ],
+  '07': [
+    { plik: 'laptop', pytania: [1, 2, 3, 75, 87, 88], svg: ['warstwy', {
+      title: 'Laptop bez szyfrowania, w biurze',
+      alt: 'O co pyta każdy model?',
+      rows: [{ name: 'perymetr', desc: 'jesteś w biurze?', tag: 'wchodzisz', tone: 'no' }, { name: 'Zero Trust', desc: 'laptop spełnia zasady?', tag: 'nie wchodzisz', tone: 'ok' }, { name: 'po naprawie', desc: 'szyfrowanie włączone', tag: 'wchodzisz', tone: 'ok' }],
+      note: 'Napisz, co naprawić, a sprawa zajmie kwadrans.' }] },
+    { plik: 'ryzyko', pytania: [4, 5, 6, 89, 90], svg: ['warstwy', {
+      title: 'Hasło wyciekło',
+      alt: 'Logowanie z biura.',
+      rows: [{ name: 'miejsce', desc: 'biuro', tag: 'nic nie mówi', tone: 'host' }, { name: 'ryzyko', desc: 'hasło jest w sieci', tag: 'stop', tone: 'no' }, { name: 'nowe hasło', desc: 'to za mało', tag: 'połowa', tone: 'host' }, { name: 'nowe MFA', desc: 'stare mógł dodać napastnik', tag: 'całość', tone: 'ok' }],
+      note: 'Ryzyko sprawdza się przed laptopem.' }] },
+    { plik: 'dom', pytania: [7, 8, 9, 81, 82, 94], svg: ['warstwy', {
+      title: 'Ola pracuje z domu',
+      alt: 'Żądanie #1.',
+      rows: [{ name: 'grupa', desc: 'analysts', tag: 'pasuje', tone: 'ok' }, { name: 'laptop', desc: 'zarządzany, zgodny', tag: 'pasuje', tone: 'ok' }, { name: 'logowanie', desc: 'passkey', tag: 'pasuje', tone: 'ok' }, { name: 'miejsce', desc: 'dom', tag: 'nikt nie pyta', tone: 'net' }],
+      note: 'Perymetr pytałby tylko o ten ostatni wiersz.' }] },
+    { plik: 'tablet', pytania: [10, 11, 12, 72, 76, 85, 86], svg: ['warstwy', {
+      title: 'Tablet w kawiarni',
+      alt: 'Osoba pewna, urządzenie nie.',
+      rows: [{ name: 'oglądanie', desc: 'w przeglądarce', tag: 'wolno', tone: 'ok' }, { name: 'pobieranie', desc: 'plik zostałby na tablecie', tag: 'nie wolno', tone: 'no' }, { name: 'bez passkey', desc: 'nie wiadomo, kto to', tag: 'odmowa', tone: 'no' }],
+      note: 'Między „tak” i „nie” jest jeszcze „mniej”.' }] },
+    { plik: 'stepup', pytania: [13, 14, 15, 65, 83, 84], svg: ['warstwy', {
+      title: 'Ile trzeba udowodnić?',
+      alt: 'Im cenniejsze dane, tym więcej.',
+      rows: [{ name: 'wiki', desc: 'dowolne MFA', tag: 'push starczy', tone: 'ok' }, { name: 'raporty', desc: 'MFA i dobry laptop', tag: 'push starczy', tone: 'ok' }, { name: 'panel HR', desc: 'passkey i dobry laptop', tag: 'poproś o więcej', tone: 'host' }, { name: 'baza produkcyjna', desc: 'passkey i dobry laptop', tag: 'poproś o więcej', tone: 'no' }],
+      note: 'Step-up to prośba, a nie odmowa.' }] },
+    { plik: 'sesja', pytania: [16, 17, 18, 67, 77, 95, 96], svg: ['przeplyw', {
+      title: 'Sesja, która zmienia zdanie',
+      alt: 'Laptop Oli.',
+      steps: [{ code: '9:00', lines: ['laptop czysty', 'wchodzi'], tone: 'ok' }, { code: '9:40', lines: ['EDR widzi', 'wirusa'], tone: 'no' }, { code: 'sygnał', lines: ['EDR mówi', 'do PDP'], tone: 'net' }, { code: '9:41', lines: ['sesja', 'zerwana'], tone: 'ok' }],
+      note: 'Bez sygnału trwałaby do końca tokenu.' }] },
+    { plik: 'web', pytania: [19, 20, 21, 66, 79], svg: ['warstwy', {
+      title: 'Skrót do bazy',
+      alt: 'Lista dozwolonych dróg.',
+      rows: [{ name: 'web do API', desc: 'sprawdza uprawnienia', tag: 'jest na liście', tone: 'ok' }, { name: 'API do bazy', desc: 'po sprawdzeniu', tag: 'jest na liście', tone: 'ok' }, { name: 'web do bazy', desc: 'nikt nie sprawdza', tag: 'odrzucone', tone: 'no' }],
+      note: 'NetworkPolicy zatrzyma skrót nawet po włamaniu.' }] },
+    { plik: 'przeplywy', pytania: [22, 23, 24, 78, 97, 98], svg: ['warstwy', {
+      title: 'Trzy drogi spoza listy',
+      alt: 'Co mogą znaczyć?',
+      rows: [{ name: 'web do bazy', desc: '3 razy, omija API', tag: 'skrót', tone: 'host' }, { name: 'worker do kadr', desc: '51 razy, nie ma po co', tag: 'błąd lub atak', tone: 'no' }, { name: 'raporty do paste', desc: '7 razy, w Internet', tag: 'wyciek?', tone: 'no' }],
+      note: 'Najpierw zamknij, potem szukaj przyczyny.' }] },
+    { plik: 'egress', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Dokąd może dzwonić serwer?',
+      alt: 'Ruch wychodzący z Reports API.',
+      steps: [{ code: 'bank', lines: ['jest na liście', 'wolno'], tone: 'ok' }, { code: 'poczta', lines: ['jest na liście', 'wolno'], tone: 'ok' }, { code: 'paste', lines: ['nie ma', 'stop'], tone: 'no' }, { code: 'reszta', lines: ['nie ma', 'stop'], tone: 'no' }],
+      note: 'Lista dozwolonych jest krótsza niż zakazanych.' }] },
+    { plik: 'xuser', pytania: [28, 29, 30, 71], svg: ['warstwy', {
+      title: 'X-User: szef',
+      alt: 'Kto to napisał?',
+      rows: [{ name: 'brama', desc: 'po zalogowaniu', tag: 'może', tone: 'ok' }, { name: 'inny pod', desc: 'z ręki', tag: 'też może', tone: 'no' }, { name: 'podpisany token', desc: 'klucz ma tylko brama', tag: 'nie da się', tone: 'ok' }],
+      note: 'Sprawdź z innego poda, a nie przez bramę.' }] },
+    { plik: 'vpn', pytania: [31, 32, 33, 68], svg: ['warstwy', {
+      title: 'Firma od drukarek',
+      alt: 'Dokąd dojdzie?',
+      rows: [{ name: 'VPN', desc: 'drukarki, płace, kopie', tag: 'cała sieć', tone: 'no' }, { name: 'ZTNA', desc: 'panel drukarek, 4 godziny', tag: 'jedna aplikacja', tone: 'ok' }],
+      note: 'Przejęte konto widzi dokładnie to samo.' }] },
+    { plik: 'obejscie', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Dokąd idzie zakaz?',
+      alt: 'Dostęp z domu zablokowany.',
+      steps: [{ code: 'zakaz', lines: ['nie wejdę', 'z domu'], tone: 'no' }, { code: 'praca', lines: ['i tak trzeba', 'skończyć'], tone: 'host' }, { code: 'prywatny', lines: ['e-mail', 'z plikiem'], tone: 'no' }, { code: 'lepiej', lines: ['zobaczysz,', 'nie pobierzesz'], tone: 'ok' }],
+      note: 'Zapytaj, czego brakuje, zanim zablokujesz więcej.' }] },
+    { plik: 'wyjatek', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: '„Tylko na chwilę”',
+      alt: '40 wyjątków sprzed roku.',
+      rows: [{ name: 'bez daty', desc: 'nikt nie pamięta', tag: 'na zawsze', tone: 'no' }, { name: 'z datą i osobą', desc: 'znika sam', tag: 'do 31 marca', tone: 'ok' }],
+      note: 'Kto nadal potrzebuje, poprosi jeszcze raz.' }] },
+    { plik: 'mdm', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Kto się loguje, a kogo znamy?',
+      alt: 'Dwie listy obok siebie.',
+      rows: [{ name: 'logują się', desc: '200 urządzeń', tag: 'wszystkie', tone: 'net' }, { name: 'są w MDM', desc: '100 urządzeń', tag: 'znane', tone: 'ok' }, { name: 'różnica', desc: '100 urządzeń', tag: 'do zapisania', tone: 'no' }],
+      note: 'Prywatnym daj podgląd zamiast odmowy.' }] },
+    { plik: 'haslo', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Jak długo działa skradzione hasło?',
+      alt: 'Usługa i jej baza.',
+      rows: [{ name: 'stałe', desc: 'w pliku od dwóch lat', tag: 'bez końca', tone: 'no' }, { name: 'zmieniane co kwartał', desc: 'lepiej, ale', tag: 'miesiące', tone: 'host' }, { name: 'tworzone na godzinę', desc: 'potem nie działa', tag: 'godzina', tone: 'ok' }],
+      note: 'Krótki czas broni także przed tym, o czym nie wiesz.' }] },
+    { plik: 'petla', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Po co logi decyzji?',
+      alt: 'Koło, które się kręci.',
+      steps: [{ code: 'decyzja', lines: ['wpuścić', 'czy nie'], tone: 'net' }, { code: 'log', lines: ['kto, co,', 'dlaczego'], tone: 'net' }, { code: 'raport', lines: ['100 odmów', 'w środę'], tone: 'host' }, { code: 'reguła', lines: ['poprawiona', 'albo alarm'], tone: 'ok' }],
+      note: 'Bez czytania koło staje na drugim kroku.' }] },
+    { plik: 'baza', pytania: [49, 50, 51, 99, 100], svg: ['warstwy', {
+      title: 'Kasia i baza produkcyjna',
+      alt: 'To samo konto, dwa logowania.',
+      rows: [{ name: '#5: VPN, passkey', desc: 'poziom 2', tag: 'wchodzi', tone: 'ok' }, { name: '#10: biuro, TOTP', desc: 'poziom 1', tag: 'step-up', tone: 'host' }, { name: 'potem', desc: 'dwie godziny, z nagraniem', tag: 'JIT i PAM', tone: 'net' }],
+      note: 'Biuro nie podnosi poziomu.' }] },
+    { plik: 'gosc', pytania: [52, 53, 54, 91, 92], svg: ['warstwy', {
+      title: 'Gość i wiki',
+      alt: 'Podłączył się w biurze.',
+      rows: [{ name: 'sieć gości', desc: 'tylko Internet', tag: 'nie dojdzie', tone: 'ok' }, { name: 'wiki', desc: 'pyta o MFA', tag: 'nie wejdzie', tone: 'ok' }, { name: 'dziś', desc: 'żadne z nich nie działa', tag: 'czyta wszystko', tone: 'no' }],
+      note: 'Jedna zapora może zawieść, dlatego są dwie.' }] },
+    { plik: 'uslugi', pytania: [55, 56, 57, 80], svg: ['warstwy', {
+      title: 'Kto dzwoni?',
+      alt: 'Trzy usługi pytają API.',
+      rows: [{ name: 'wspólny klucz', desc: 'któraś z trzech', tag: 'nie wiadomo', tone: 'no' }, { name: 'własny certyfikat', desc: 'worker', tag: 'wiadomo', tone: 'ok' }, { name: 'i reguła', desc: 'worker może tylko czytać', tag: 'wolno mu tyle', tone: 'ok' }],
+      note: 'Certyfikat mówi kto, a reguła, co wolno.' }] },
+    { plik: 'filary', pytania: [58, 59, 60, 69], svg: ['warstwy', {
+      title: 'Kupiliśmy bramę. Co dalej?',
+      alt: 'Pięć filarów CISA.',
+      rows: [{ name: 'tożsamość', desc: 'brama i MFA', tag: 'zaczęte', tone: 'ok' }, { name: 'urządzenia', desc: 'połowa nieznana', tag: 'brak', tone: 'no' }, { name: 'sieci', desc: 'w środku płasko', tag: 'brak', tone: 'no' }, { name: 'aplikacje', desc: 'ufają nagłówkom', tag: 'brak', tone: 'no' }, { name: 'dane', desc: 'nikt nie opisał', tag: 'brak', tone: 'no' }],
+      note: 'Napastnik wybierze najsłabszy.' }] },
+    { plik: 'pdp', pytania: [62, 63], svg: ['przeplyw', {
+      title: 'Kto pyta, kto decyduje?',
+      alt: 'Jedno żądanie.',
+      steps: [{ code: 'PEP', lines: ['stoi przed', 'zasobem'], tone: 'ok' }, { code: 'PE', lines: ['podejmuje', 'decyzję'], tone: 'net' }, { code: 'PA', lines: ['wykonuje', 'ją'], tone: 'net' }, { code: 'PEP', lines: ['wpuszcza', 'albo nie'], tone: 'ok' }],
+      note: 'PE i PA razem to PDP.' }] },
+    { plik: 'miejsce', pytania: [64, 73, 74, 93], svg: ['warstwy', {
+      title: '10 żądań, dwa modele',
+      alt: 'Gdzie się różnią?',
+      rows: [{ name: '2, 4, 6, 8, 10', desc: 'w biurze, coś nie gra', tag: 'tylko perymetr', tone: 'no' }, { name: '1, 3, 9', desc: 'poza biurem, w porządku', tag: 'tylko ZT', tone: 'ok' }, { name: '5', desc: 'VPN, wszystko gra', tag: 'oba', tone: 'net' }, { name: '7', desc: 'brak uprawnień, dom', tag: 'żaden', tone: 'net' }],
+      note: 'Perymetr myli się w obie strony.' }] },
+    { plik: 'start', pytania: [70], svg: ['warstwy', {
+      title: 'Od czego zacząć?',
+      alt: 'Co zaboli najbardziej?',
+      rows: [{ name: 'dane klientów', desc: 'ich strata zatrzyma firmę', tag: 'pierwsze', tone: 'no' }, { name: 'raporty', desc: 'ważne, da się odtworzyć', tag: 'drugie', tone: 'host' }, { name: 'wiki', desc: 'niemiło', tag: 'później', tone: 'ok' }],
+      note: 'Produkt wybierz dopiero, gdy to wiesz.' }] },
+  ],
 };
