@@ -213,4 +213,116 @@ module.exports = {
       rows: [{ name: '1102, 4719, 7045', desc: 'kilka na miesiąc', tag: 'zawsze', tone: 'ok' }, { name: '4768, 4769, 4771', desc: 'tylko z kontrolerów', tag: 'zawsze', tone: 'ok' }, { name: '4624', desc: 'bardzo dużo', tag: 'z filtrem', tone: 'host' }, { name: '5156', desc: 'każde połączenie', tag: 'nie', tone: 'no' }],
       note: 'Rzadkie zdarzenia są zwykle najcenniejsze.' }] },
   ],
+  '03': [
+    { plik: 'include', pytania: [1, 2, 3, 66], svg: ['warstwy', {
+      title: 'Co znaczy pusta lista?',
+      alt: 'ProcessAccess w konfiguracji.',
+      rows: [{ name: 'include, pusty', desc: 'zapisuj tylko to, co na liście', tag: 'nic', tone: 'no' }, { name: 'exclude, pusty', desc: 'pomiń tylko to, co na liście', tag: 'wszystko', tone: 'host' }, { name: 'include, lsass.exe', desc: 'jedna reguła', tag: 'to, co trzeba', tone: 'ok' }],
+      note: 'Sysmon działa i nie zgłasza żadnego błędu.' }] },
+    { plik: 'budzet', pytania: [4, 5, 6, 99], svg: ['warstwy', {
+      title: 'Co zajmuje miejsce w SIEM?',
+      alt: 'Dwa typy hałasują najbardziej.',
+      rows: [{ name: '7, biblioteki', desc: 'dziesiątki na każdy program', tag: 'ogromnie dużo', tone: 'no' }, { name: '3, sieć', desc: 'przeglądarka', tag: 'bardzo dużo', tone: 'no' }, { name: '1, procesy', desc: 'umiarkowanie', tag: 'warto', tone: 'ok' }, { name: '10, tylko lsass', desc: 'kilka', tag: 'warto', tone: 'ok' }],
+      note: 'Mierz naraz koszt i to, co widać.' }] },
+    { plik: 'nazwa', pytania: [7, 8, 9, 75, 94], svg: ['warstwy', {
+      title: 'Trzy wykluczenia, jeden złośliwy plik',
+      alt: 'C:\\Users\\Public\\chrome.exe',
+      rows: [{ name: '…\\chrome.exe', desc: 'pasuje do końcówki', tag: 'ukryty', tone: 'no' }, { name: 'zawiera chrome', desc: 'pasuje do słowa', tag: 'ukryty', tone: 'no' }, { name: 'cała ścieżka', desc: 'C:\\Program Files\\Google\\…', tag: 'widoczny', tone: 'ok' }],
+      note: 'Do Program Files zwykły użytkownik nie zapisze.' }] },
+    { plik: 'cisza', pytania: [10, 11, 12, 65, 91, 92], svg: ['warstwy', {
+      title: 'Kto zamilkł?',
+      alt: 'Ostatni kwadrans.',
+      rows: [{ name: 'milczy wszystko', desc: 'komputer wyłączony?', tag: 'sprawdź', tone: 'host' }, { name: 'milczy Sysmon', desc: 'Security dalej płynie', tag: 'alarm', tone: 'no' }, { name: 'zdarzenie 4', desc: 'stan usługi', tag: 'kiedy', tone: 'net' }, { name: '4688, fltMC.exe', desc: 'polecenie unload', tag: 'kto', tone: 'net' }],
+      note: 'Zdarzenie 16 to zmiana konfiguracji.' }] },
+    { plik: 'skrot', pytania: [13, 14, 15], svg: ['przeplyw', {
+      title: 'Działa, ale czyja konfiguracja?',
+      alt: 'Zdarzenie 16.',
+      steps: [{ code: 'Git', lines: ['skrót', 'a41c'], tone: 'ok' }, { code: 'host', lines: ['skrót', 'f09e'], tone: 'no' }, { code: 'różne', lines: ['pomija to,', 'co chciał'], tone: 'no' }, { code: 'naprawa', lines: ['wgraj swoją,', 'zbadaj hosta'], tone: 'host' }],
+      note: 'Skróty w przykładzie są zmyślone i skrócone.' }] },
+    { plik: 'sma', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'PowerShell bez powershell.exe',
+      alt: 'Kto wczytał bibliotekę?',
+      rows: [{ name: 'powershell.exe', desc: 'zawsze to robi', tag: 'normalne', tone: 'ok' }, { name: 'rundll32.exe', desc: 'po co?', tag: 'alarm', tone: 'no' }],
+      note: 'Zdarzenie 1 pokaże samo rundll32. Potrzebne jest 7.' }] },
+    { plik: 'potok', pytania: [19, 20, 21, 77], svg: ['warstwy', {
+      title: 'Czyj to potok?',
+      alt: 'Sysmon 17.',
+      rows: [{ name: 'msagent_8f', desc: 'domyślna nazwa', tag: 'Cobalt Strike', tone: 'no' }, { name: 'PSEXESVC', desc: 'PsExec', tag: 'kto i skąd?', tone: 'host' }, { name: 'lsass', desc: 'system', tag: 'normalne', tone: 'ok' }],
+      note: 'Nie wyłączaj stacji, bo kod może być tylko w pamięci.' }] },
+    { plik: 'wmi', pytania: [22, 23, 24, 76], svg: ['przeplyw', {
+      title: 'Program, którego nie ma na dysku',
+      alt: 'Subskrypcja WMI.',
+      steps: [{ code: '19', lines: ['filtr:', 'kiedy'], tone: 'host' }, { code: '20', lines: ['konsument:', 'co zrobić'], tone: 'no' }, { code: '21', lines: ['łączy', 'oba'], tone: 'host' }, { code: 'Windows', lines: ['uruchamia', 'to sam'], tone: 'no' }],
+      note: 'Usuń wszystkie trzy części.' }] },
+    { plik: 'oryginal', pytania: [25, 26, 27, 73], svg: ['warstwy', {
+      title: 'Nazwa na dysku i nazwa w środku',
+      alt: 'Sysmon 1.',
+      rows: [{ name: 'svchost.exe', desc: 'w środku: svchost.exe', tag: 'zgadza się', tone: 'ok' }, { name: 'svchost.exe', desc: 'w środku: rundll32.exe', tag: 'przebrany', tone: 'no' }],
+      note: 'Zmiana nazwy pliku nie zmienia tego, co ma w środku.' }] },
+    { plik: 'dmp', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'Hasła wychodzą w pliku',
+      alt: 'lsass.dmp.',
+      steps: [{ code: '10', lines: ['otwiera', 'LSASS'], tone: 'no' }, { code: '11', lines: ['zapisuje', 'lsass.dmp'], tone: 'no' }, { code: 'wynosi', lines: ['plik', 'na zewnątrz'], tone: 'no' }, { code: 'Ty', lines: ['nowe hasła', 'dla wszystkich'], tone: 'ok' }],
+      note: 'Skasowanie pliku nie cofnie kopii.' }] },
+    { plik: 'beacon', pytania: [31, 32, 33, 52, 53, 54, 63], svg: ['warstwy', {
+      title: 'Jak wygląda rozmowa z napastnikiem?',
+      alt: 'Zdarzenia 3 i 22.',
+      rows: [{ name: 'beacon', desc: 'co 60 s, jedna nowa domena', tag: 'C2', tone: 'no' }, { name: 'DGA', desc: 'setki losowych domen', tag: 'szuka C2', tone: 'no' }, { name: 'przeglądarka', desc: 'różne domeny, różne chwile', tag: 'człowiek', tone: 'ok' }],
+      note: 'Sysmon podaje proces, a serwer DNS tylko adres.' }] },
+    { plik: 'regresja', pytania: [34, 35, 36, 83, 84], svg: ['przeplyw', {
+      title: 'Luka, która nie wróci',
+      alt: 'Nagranie bez śladu.',
+      steps: [{ code: 'nagranie', lines: ['atak,', 'zdarzeń 0'], tone: 'no' }, { code: 'reguła', lines: ['dopisana', 'do pliku'], tone: 'host' }, { code: 'test', lines: ['nagranie', 'już widać'], tone: 'ok' }, { code: 'zawsze', lines: ['przy każdej', 'zmianie'], tone: 'ok' }],
+      note: 'Lista bez śladu to lista rzeczy, których nie widzisz.' }] },
+    { plik: 'kanal', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Jak długo pamięta kanał?',
+      alt: 'Zajęty serwer.',
+      rows: [{ name: '64 MB', desc: 'domyślnie', tag: '2 godziny', tone: 'no' }, { name: 'większy kanał', desc: 'przeczeka awarię sieci', tag: 'dni', tone: 'host' }, { name: 'SIEM', desc: 'kopia poza hostem', tag: 'miesiące', tone: 'ok' }],
+      note: 'wevtutil gl pokaże rozmiar.' }] },
+    { plik: 'psexec', pytania: [43, 44, 45, 87, 88], svg: ['warstwy', {
+      title: 'To samo narzędzie, dwie osoby',
+      alt: 'PsExec albo agent zarządzania.',
+      rows: [{ name: 'wykluczone', desc: 'nie widać nikogo', tag: 'ślepota', tone: 'no' }, { name: 'administrator', desc: 'ze swojej stacji', tag: 'praca', tone: 'ok' }, { name: 'recepcja', desc: 'w nocy na serwer', tag: 'alarm', tone: 'no' }],
+      note: 'Zapisuj wszystko, a pytaj w SIEM: kto i skąd.' }] },
+    { plik: 'edr', pytania: [46, 47, 48, 80], svg: ['warstwy', {
+      title: 'Kto co zbiera?',
+      alt: 'EDR i Sysmon obok siebie.',
+      rows: [{ name: 'oba wszystko', desc: 'te same procesy', tag: 'dwa rachunki', tone: 'no' }, { name: 'augment', desc: 'Sysmon tylko to, czego brak', tag: 'bez dubli', tone: 'ok' }, { name: 'odcięcie stacji', desc: 'umie tylko EDR', tag: 'reakcja', tone: 'net' }],
+      note: 'Zacznij od listy, czego EDR nie widzi.' }] },
+    { plik: 'sethc', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Pięć razy Shift',
+      alt: 'Ekran logowania.',
+      steps: [{ code: 'Shift ×5', lines: ['Windows', 'woła sethc.exe'], tone: 'net' }, { code: 'rejestr', lines: ['Debugger', '= cmd.exe'], tone: 'no' }, { code: 'skutek', lines: ['rusza', 'cmd.exe'], tone: 'no' }, { code: 'jako', lines: ['SYSTEM,', 'bez hasła'], tone: 'no' }],
+      note: 'Pole Details pokaże, co wpisano.' }] },
+    { plik: 'numery', pytania: [61, 62, 64], svg: ['warstwy', {
+      title: 'Trzy numery, które łatwo pomylić',
+      alt: 'Cudzy proces.',
+      rows: [{ name: '1', desc: 'nowy proces', tag: 'start', tone: 'net' }, { name: '10', desc: 'otwarcie cudzego procesu', tag: 'drzwi', tone: 'host' }, { name: '8', desc: 'swój wątek w cudzym procesie', tag: 'wejście', tone: 'no' }],
+      note: 'Dostęp do LSASS to 10.' }] },
+    { plik: 'exclude', pytania: [67, 78], svg: ['warstwy', {
+      title: 'Kto wygrywa?',
+      alt: 'Zdarzenie pasuje do obu list.',
+      rows: [{ name: 'include i exclude', desc: 'pasuje do obu', tag: 'pominięte', tone: 'no' }, { name: 'Rule and', desc: 'muszą pasować wszystkie', tag: 'wąsko', tone: 'ok' }, { name: 'Rule or', desc: 'wystarczy jeden', tag: 'szeroko', tone: 'no' }],
+      note: 'Jedno szerokie wykluczenie gasi najlepszą regułę.' }] },
+    { plik: 'trzy', pytania: [68, 70, 81, 82], svg: ['warstwy', {
+      title: 'Trzy konfiguracje na nagraniach',
+      alt: '3 241 zdarzeń, 193 nagrania.',
+      rows: [{ name: 'SwiftOnSecurity', desc: '58% zdarzeń, bez śladu 28', tag: 'lsass 0/28', tone: 'no' }, { name: 'sysmon-modular', desc: '41% zdarzeń, bez śladu 20', tag: 'lsass 21/28', tone: 'ok' }, { name: 'excludes-only', desc: '94% zdarzeń, bez śladu 1', tag: 'lsass 25/28', tone: 'host' }],
+      note: 'Trzecia widzi najwięcej i najwięcej kosztuje.' }] },
+    { plik: 'maska', pytania: [74, 85, 86, 93], svg: ['warstwy', {
+      title: 'O co poprosił proces?',
+      alt: 'GrantedAccess do lsass.exe.',
+      rows: [{ name: '0x1000', desc: 'podstawowe dane', tag: 'zwykle dobrze', tone: 'ok' }, { name: '0x1010', desc: '0x1000 + 0x10, czytanie pamięci', tag: 'kradzież?', tone: 'no' }, { name: '0x1FFFFF', desc: 'wszystko', tag: 'kradzież?', tone: 'no' }],
+      note: 'UNKNOWN w CallTrace: kod spoza wczytanych plików.' }] },
+    { plik: 'java', pytania: [89, 97, 98], svg: ['warstwy', {
+      title: 'Dziecko, którego nie powinno być',
+      alt: 'Sysmon 1, serwer aplikacji.',
+      rows: [{ name: 'java.exe', desc: 'samo', tag: 'normalne', tone: 'ok' }, { name: 'java.exe → cmd.exe', desc: 'whoami, net user, curl', tag: 'włamanie', tone: 'no' }, { name: 'explorer → cmd.exe', desc: 'administrator', tag: 'praca', tone: 'ok' }],
+      note: 'Liczy się para: rodzic i dziecko.' }] },
+    { plik: 'procesy', pytania: [95, 96], svg: ['warstwy', {
+      title: 'Ile procesów zostaje w zapisie?',
+      alt: 'Z 1 491 w nagraniach.',
+      rows: [{ name: 'Swift, exclude', desc: '1 463', tag: '98%', tone: 'ok' }, { name: 'modular, include', desc: '624', tag: '42%', tone: 'host' }],
+      note: 'Drugie widzi tylko to, co ktoś przewidział.' }] },
+  ],
 };
