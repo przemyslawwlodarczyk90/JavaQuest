@@ -24,7 +24,7 @@ WS = ["10.20.0.%d" % i for i in range(100, 130)]
 MAC = {ip: "02:00:00:00:%02x:%02x" % (int(ip.split(".")[2]), int(ip.split(".")[3])) for ip in WS + [GW, DNS, WEB, FILE, DB]}
 ATK, ATK_MAC = "10.20.0.66", "02:00:00:00:66:66"
 EXT = ["151.101.%d.%d" % (random.randint(0, 255), random.randint(1, 254)) for _ in range(40)]
-C2 = "185.199.111.77"
+C2 = "198.51.100.77"
 flows, arp, dnsq = [], [], []
 
 
@@ -177,7 +177,7 @@ matrix.append({"id": "podsluch", "zagrozenie": "podsłuch (sniffing)", "warstwa"
 
 out = {"flows": len(flows), "arp_events": len(arp), "dns_queries": len(dnsq), "matrix": matrix,
        "volume": {"syn_flood_flows": 30000, "scan_flows": 1200, "dns_exfil_queries": 400, "beacons": 55,
-                  "dns_example": next(q["qname"] for q in dnsq if q["client"] == "10.20.0.118")},
+                  "dns_example": next(q["qname"] for q in dnsq if q["client"] == "10.20.0.118" and q["qname"].endswith("exfil-cdn.net"))},
        "normal_beacon_like": ["NTP 10.20.0.80→10.20.0.1 co 60 s (wewnętrzny — poza regułą)", "aktualizacje 5 stacji co ~300 s (popularny cel — poza regułą)"]}
 # warianty naiwne (bez kontekstu) — skąd biorą się fałszywe alarmy
 def naive_beacon(fl):
