@@ -402,4 +402,111 @@ module.exports = {
       rows: [{ name: '10 mx1', desc: 'najmniejsza liczba', tag: 'pierwszy', tone: 'ok' }, { name: '20 mx2', desc: 'gdy mx1 milczy', tag: 'drugi', tone: 'net' }, { name: '30 backup', desc: 'cel spamerów', tag: 'te same filtry', tone: 'host' }],
       note: 'Kolejność zapisu nie ma znaczenia.' }] },
   ],
+  '05': [
+    { plik: 'wzor', pytania: [63, 64, 81, 82], svg: ['przeplyw', {
+      title: 'Jak policzyć offset i opóźnienie?',
+      alt: 'T1 10,000, T2 10,270, T3 10,271, T4 10,041.',
+      steps: [{ code: 'T2 − T1', lines: ['tam:', '270 ms'], tone: 'net' }, { code: 'T3 − T4', lines: ['z powrotem:', '230 ms'], tone: 'net' }, { code: 'offset', lines: ['(270 + 230) / 2', '= 250 ms'], tone: 'ok' }, { code: 'opóźnienie', lines: ['41 − 1', '= 40 ms'], tone: 'ok' }],
+      note: 'Plus znaczy: Twój zegar się spóźnia.' }] },
+    { plik: 'asym', pytania: [52, 53, 54, 65, 83, 84], svg: ['warstwy', {
+      title: 'Dlaczego dobry zegar pokazuje błąd?',
+      alt: 'Droga tam i z powrotem trwa inaczej.',
+      rows: [{ name: '30 ms i 30 ms', desc: 'równa droga', tag: 'błąd 0', tone: 'ok' }, { name: '60 ms i 0 ms', desc: 'suma ta sama', tag: 'błąd 30 ms', tone: 'no' }, { name: 'zegar na miejscu', desc: 'bez długiej drogi', tag: 'błąd mały', tone: 'ok' }],
+      note: 'Klient zna tylko sumę, więc nie odróżni.' }] },
+    { plik: 'klamca', pytania: [10, 11, 12, 66, 69, 80, 85, 86], svg: ['warstwy', {
+      title: 'Kto kłamie?',
+      alt: 'Cztery źródła z laboratorium.',
+      rows: [{ name: 'ntp1', desc: '+10 ms, stratum 2', tag: 'zgodne', tone: 'ok' }, { name: 'ntp2', desc: '−5 ms, stratum 2', tag: 'zgodne', tone: 'ok' }, { name: 'ntp3', desc: '+4 ms, stratum 2', tag: 'zgodne', tone: 'ok' }, { name: 'zly', desc: '+2 doby, stratum 1', tag: 'x', tone: 'no' }],
+      note: 'Wygrywa większość, a nie niski stratum.' }] },
+    { plik: 'ile', pytania: [13, 14, 15, 68], svg: ['warstwy', {
+      title: 'Ile źródeł potrzeba?',
+      alt: 'Jedno z nich kłamie.',
+      rows: [{ name: '1 źródło', desc: 'wierzysz mu zawsze', tag: 'nie wykryjesz', tone: 'no' }, { name: '2 źródła', desc: 'różnią się, ale kto kłamie?', tag: 'nie wiesz', tone: 'no' }, { name: '4 źródła', desc: 'trzy przeciw jednemu', tag: 'wykryjesz', tone: 'ok' }],
+      note: 'Czwarte to zapas na awarię.' }] },
+    { plik: 'cert', pytania: [1, 2, 3, 78, 79, 87, 88], svg: ['warstwy', {
+      title: 'Ten sam certyfikat, trzy zegary',
+      alt: 'Ważny jeden dzień od teraz.',
+      rows: [{ name: 'zegar −2 dni', desc: 'jeszcze się nie zaczął', tag: 'not yet valid', tone: 'no' }, { name: 'zegar dobry', desc: 'w terminie', tag: 'OK', tone: 'ok' }, { name: 'zegar +2 dni', desc: 'termin minął', tag: 'expired', tone: 'no' }],
+      note: 'Najpierw zegar, potem certyfikat.' }] },
+    { plik: 'jwt', pytania: [4, 5, 6, 37, 38, 39, 72, 89, 90], svg: ['warstwy', {
+      title: 'Token na 15 minut',
+      alt: 'Walidator ma 60 s zapasu.',
+      rows: [{ name: 'zegar −30 s', desc: 'mieści się w zapasie', tag: 'ok', tone: 'ok' }, { name: 'zegar +2 dni', desc: 'dawno po terminie', tag: 'expired', tone: 'no' }, { name: 'zapas 2 h', desc: 'stary token dalej działa', tag: 'ryzyko', tone: 'host' }],
+      note: 'Napraw zegar, nie zwiększaj zapasu.' }] },
+    { plik: 'kerb', pytania: [7, 8, 9, 71, 91, 92], svg: ['warstwy', {
+      title: 'Kerberos: granica 5 minut',
+      alt: 'Liczy się odległość, nie znak.',
+      rows: [{ name: 'A, 4 min', desc: 'mieści się', tag: 'działa', tone: 'ok' }, { name: 'B, 6 min', desc: 'za daleko', tag: 'SKEW', tone: 'no' }, { name: 'C, −7 min', desc: 'za daleko', tag: 'SKEW', tone: 'no' }],
+      note: 'Serwer A też popraw, jest blisko granicy.' }] },
+    { plik: 'minus', pytania: [16, 17, 18, 73, 93, 94], svg: ['przeplyw', {
+      title: 'Skąd ujemny czas odpowiedzi?',
+      alt: 'Pomiar zegarem ściennym.',
+      steps: [{ code: 'start', lines: ['zegar:', '12:00:01,000'], tone: 'net' }, { code: 'NTP', lines: ['cofa', 'o sekundę'], tone: 'host' }, { code: 'koniec', lines: ['zegar:', '12:00:00,002'], tone: 'no' }, { code: 'wynik', lines: ['−998 ms', 'nanoTime: 2 ms'], tone: 'ok' }],
+      note: 'Do odcinków używaj stopera, nanoTime.' }] },
+    { plik: 'logi', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Odpowiedź przed pytaniem?',
+      alt: 'Serwer B spóźnia się o 2 s.',
+      steps: [{ code: 'A wysyła', lines: ['naprawdę', '12:00:05'], tone: 'ok' }, { code: 'B odpowiada', lines: ['naprawdę', '12:00:06'], tone: 'ok' }, { code: 'B zapisuje', lines: ['swój zegar', '12:00:04'], tone: 'no' }, { code: 'SIEM', lines: ['układa B', 'przed A'], tone: 'host' }],
+      note: 'SIEM tylko sortuje po dacie.' }] },
+    { plik: 'pod', pytania: [22, 23, 24, 75], svg: ['warstwy', {
+      title: 'Czyj zegar widzi pod?',
+      alt: 'Jeden węzeł, jeden zegar.',
+      rows: [{ name: 'zwykły pod', desc: 'czyta zegar węzła', tag: 'dobrze', tone: 'ok' }, { name: 'pod z SYS_TIME', desc: 'zmienia go wszystkim', tag: 'źle', tone: 'no' }, { name: 'chrony na węźle', desc: 'pilnuje czasu', tag: 'dobrze', tone: 'ok' }],
+      note: 'privileged: true też daje to prawo.' }] },
+    { plik: 'snap', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Maszyna budzi się w zeszłym tygodniu',
+      alt: 'Przywrócono ją ze snapshotu.',
+      steps: [{ code: 'start', lines: ['zegar', 'sprzed 7 dni'], tone: 'no' }, { code: 'token', lines: ['„z przyszłości”', 'odmowa'], tone: 'no' }, { code: 'makestep', lines: ['skok', 'do dziś'], tone: 'ok' }, { code: 'token', lines: ['znów', 'ważny'], tone: 'ok' }],
+      note: 'Płynna korekta trwałaby bardzo długo.' }] },
+    { plik: 'siec', pytania: [28, 29, 30, 61, 95, 96], svg: ['warstwy', {
+      title: 'Skąd serwer ma brać czas?',
+      alt: 'Sieć bez wyjścia do Internetu.',
+      rows: [{ name: 'prosto z Internetu', desc: 'zapora blokuje UDP 123', tag: '?', tone: 'no' }, { name: 'własny serwer NTP', desc: 'tylko on wychodzi', tag: '*', tone: 'ok' }, { name: 'AWS', desc: '169.254.169.123', tag: '*', tone: 'ok' }],
+      note: 'W chronyc: ? milczy, * wybrane.' }] },
+    { plik: 'totp', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Kod z telefonu co 30 sekund',
+      alt: 'Obie strony liczą go z godziny.',
+      rows: [{ name: 'ten sam czas', desc: 'ten sam kod', tag: 'wejdzie', tone: 'ok' }, { name: 'różnica 20 s', desc: 'sąsiednie okno, zapas ±1', tag: 'wejdzie', tone: 'ok' }, { name: 'różnica 2 min', desc: 'inny kod', tag: 'odmowa', tone: 'no' }],
+      note: 'Telefon i serwer się nie kontaktują.' }] },
+    { plik: 'aws', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Co mówi błąd AWS?',
+      alt: 'Nazwa wskazuje przyczynę.',
+      rows: [{ name: 'RequestTimeTooSkewed', desc: 'zegar o ponad 15 min', tag: 'napraw czas', tone: 'ok' }, { name: 'InvalidAccessKeyId', desc: 'nie ma takiego klucza', tag: 'sprawdź klucz', tone: 'net' }, { name: 'AccessDenied', desc: 'brak prawa', tag: 'sprawdź IAM', tone: 'net' }],
+      note: 'Nowy klucz nie naprawi zegara.' }] },
+    { plik: 'smear', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Dodatkowa sekunda',
+      alt: 'Dwa sposoby, oba poprawne.',
+      rows: [{ name: 'od razu', desc: 'jedna sekunda więcej', tag: 'skok', tone: 'net' }, { name: 'smear', desc: 'po trochu przez dobę', tag: 'płynnie', tone: 'net' }, { name: 'pomieszane', desc: 'źródła się nie zgadzają', tag: 'rozjazd', tone: 'no' }],
+      note: 'Wybierz jeden rodzaj źródeł.' }] },
+    { plik: 'atak', pytania: [43, 44, 45, 70, 97, 98], svg: ['przeplyw', {
+      title: 'Stary certyfikat znów „ważny”',
+      alt: 'Zwykły NTP nie ma podpisu.',
+      steps: [{ code: 'laptop', lines: ['pyta', 'o czas'], tone: 'net' }, { code: 'atakujący', lines: ['„jest', 'zeszły rok”'], tone: 'no' }, { code: 'certyfikat', lines: ['wygasły,', 'a przyjęty'], tone: 'no' }, { code: 'NTS', lines: ['podróbka', 'odrzucona'], tone: 'ok' }],
+      note: 'NTS nie ukrywa czasu, tylko go potwierdza.' }] },
+    { plik: 'clock', pytania: [46, 47, 48, 74, 99, 100], svg: ['warstwy', {
+      title: 'Który zegar podać?',
+      alt: 'Klasa dostaje Clock w konstruktorze.',
+      rows: [{ name: 'Clock.systemUTC()', desc: 'chodzi naprawdę', tag: 'produkcja', tone: 'ok' }, { name: 'Clock.fixed', desc: 'stoi w miejscu', tag: 'test', tone: 'net' }, { name: 'Clock.offset', desc: 'przesunięty o 31 min', tag: 'test', tone: 'net' }, { name: 'Instant.now()', desc: 'nie da się podmienić', tag: 'unikaj', tone: 'no' }],
+      note: 'Fixed na produkcji zatrzyma czas.' }] },
+    { plik: 'cron', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Zadanie o 2:00 dwa razy',
+      alt: 'Zegar cofnął się po starcie.',
+      steps: [{ code: '2:00', lines: ['zadanie', 'rusza'], tone: 'ok' }, { code: '2:01', lines: ['NTP cofa', 'do 1:59'], tone: 'host' }, { code: '2:00', lines: ['zadanie', 'rusza znowu'], tone: 'no' }, { code: 'slew', lines: ['zegar zwalnia,', 'nie cofa się'], tone: 'ok' }],
+      note: 'Zadanie i tak ma znieść powtórkę.' }] },
+    { plik: 'ptp', pytania: [55, 56, 57, 77], svg: ['warstwy', {
+      title: 'Jak dokładny czas jest potrzebny?',
+      alt: 'Giełda wymaga 100 µs.',
+      rows: [{ name: 'NTP przez sieć', desc: 'zwykle milisekundy', tag: 'za mało', tone: 'no' }, { name: 'PTP w karcie', desc: 'mikrosekundy i lepiej', tag: 'wystarczy', tone: 'ok' }],
+      note: 'Zwykłej aplikacji wystarczy NTP.' }] },
+    { plik: 'era', pytania: [58, 59, 60, 62, 76], svg: ['warstwy', {
+      title: 'Od kiedy liczą się sekundy?',
+      alt: 'NTP ma na to 32 bity.',
+      rows: [{ name: 'NTP', desc: 'od 1900', tag: 'do 2036', tone: 'net' }, { name: 'Unix', desc: 'od 1970', tag: '+2208988800 s', tone: 'net' }, { name: 'wartość 0', desc: 'brak czasu', tag: 'nie rok 1900', tone: 'host' }],
+      note: 'Po 7 lutego 2036 licznik rusza od zera.' }] },
+    { plik: 'str', pytania: [67], svg: ['warstwy', {
+      title: 'Co mówi stratum?',
+      alt: 'Liczba kroków od wzorca.',
+      rows: [{ name: '1', desc: 'przy GPS lub atomowym', tag: 'blisko', tone: 'ok' }, { name: '2', desc: 'pyta serwer 1', tag: 'krok dalej', tone: 'ok' }, { name: '16', desc: 'nie ma pewnego czasu', tag: 'nie używaj', tone: 'no' }],
+      note: 'To odległość, a nie ocena jakości.' }] },
+  ],
 };
