@@ -382,4 +382,106 @@ module.exports = {
       rows: [{ name: 'priorytet 200', desc: '56 / 256', tag: '0,22 s', tone: 'ok' }, { name: 'priorytet 100', desc: '156 / 256', tag: '0,61 s', tone: 'host' }],
       note: 'Wyższy priorytet czeka krócej.' }] },
   ],
+  '05': [
+    { plik: 'dwarazy', pytania: [13, 14, 15, 61, 71, 85, 86], svg: ['warstwy', {
+      title: 'Uruchom dwa razy',
+      alt: '„Dodaj” czy „ma być”?',
+      rows: [{ name: '„dodaj wpis”', desc: 'za drugim razem', tag: 'dwa wpisy', tone: 'no' }, { name: '„ma być wpis”', desc: 'za drugim razem', tag: '0 zmian', tone: 'ok' }],
+      note: 'To zero jest dowodem, że się zgadza.' }] },
+    { plik: 'lista', pytania: [1, 2, 3, 91, 92], svg: ['warstwy', {
+      title: 'r4 dawno nie istnieje',
+      alt: 'Co zrobi skrypt?',
+      rows: [{ name: 'przerwie całość', desc: 'raportu nie będzie', tag: 'źle', tone: 'no' }, { name: 'pominie po cichu', desc: 'nikt się nie dowie', tag: 'źle', tone: 'no' }, { name: 'zapisze, idzie dalej', desc: 'trzy wyniki i jeden błąd', tag: 'dobrze', tone: 'ok' }],
+      note: 'Listę bierz stamtąd, gdzie wpisuje się wymiany.' }] },
+    { plik: 'more', pytania: [4, 5, 6, 73], svg: ['przeplyw', {
+      title: 'Na co czeka skrypt?',
+      alt: 'Konfiguracja jest długa.',
+      steps: [{ code: 'router', lines: ['pokazał', 'jedną stronę'], tone: 'net' }, { code: '--More--', lines: ['czeka', 'na spację'], tone: 'no' }, { code: 'skrypt', lines: ['czeka', 'na koniec'], tone: 'no' }, { code: 'length 0', lines: ['wszystko', 'od razu'], tone: 'ok' }],
+      note: 'Dobry device_type wysyła to sam.' }] },
+    { plik: 'sukces', pytania: [7, 8, 9], svg: ['przeplyw', {
+      title: '„Sukces”, którego nie było',
+      alt: 'Router odmówił.',
+      steps: [{ code: 'skrypt', lines: ['wysyła', 'polecenie'], tone: 'net' }, { code: 'router', lines: ['„% Invalid', 'input”'], tone: 'no' }, { code: 'skrypt', lines: ['„odpisał,', 'więc OK”'], tone: 'no' }, { code: 'kontrola', lines: ['różnica', 'nadal jest'], tone: 'ok' }],
+      note: 'Drugi dry-run złapie to zawsze.' }] },
+    { plik: 'zapis', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Co przetrwa restart?',
+      alt: 'Dwie konfiguracje w routerze.',
+      rows: [{ name: 'running', desc: 'działa teraz', tag: 'zniknie', tone: 'no' }, { name: 'startup', desc: 'zapisana na dysku', tag: 'zostanie', tone: 'ok' }],
+      note: 'Różnica między nimi to przyszła niespodzianka.' }] },
+    { plik: 'nadmiar', pytania: [16, 17, 18, 75, 87, 88], svg: ['warstwy', {
+      title: 'NTP, którego nie ma na liście',
+      alt: '10.10.0.99 na r3.',
+      rows: [{ name: 'replace', desc: 'lista jest pełna', tag: 'usuń', tone: 'ok' }, { name: 'replace', desc: 'ktoś o nim zapomniał', tag: 'skasuje za dużo', tone: 'no' }, { name: 'merge', desc: 'tylko dodawaj', tag: 'zostaje, zapytaj', tone: 'host' }],
+      note: 'Skrypt wierzy liście, a nie routerowi.' }] },
+    { plik: 'ponawiaj', pytania: [19, 20, 21, 72, 93, 94], svg: ['warstwy', {
+      title: 'Ponowić czy przestać?',
+      alt: 'Zależy od błędu.',
+      rows: [{ name: 'timeout', desc: 'może zaraz odpowie', tag: 'ponów kilka razy', tone: 'ok' }, { name: 'złe hasło', desc: 'za chwilę też będzie złe', tag: 'przestań', tone: 'no' }],
+      note: 'Ponawianie złego hasła blokuje konto.' }] },
+    { plik: 'klucz', pytania: [22, 23, 24, 76, 95, 96], svg: ['przeplyw', {
+      title: 'Kto odpowiedział?',
+      alt: 'AutoAddPolicy ufa każdemu.',
+      steps: [{ code: 'skrypt', lines: ['łączy się', 'z routerem'], tone: 'net' }, { code: 'obcy', lines: ['w środku,', 'inny klucz'], tone: 'no' }, { code: 'skrypt', lines: ['„nowy klucz?', 'OK”'], tone: 'no' }, { code: 'hasło', lines: ['trafia', 'do obcego'], tone: 'no' }],
+      note: 'Klucz zapisz przy wdrażaniu routera.' }] },
+    { plik: 'watki', pytania: [25, 26, 27, 46, 47, 48, 81, 82], svg: ['warstwy', {
+      title: '500 routerów po 1,71 s',
+      alt: 'Ilu pytać naraz?',
+      rows: [{ name: 'po kolei', desc: 'prawie cały czas czeka', tag: '14 minut', tone: 'host' }, { name: 'po 20', desc: 'spokojnie', tag: '43 s', tone: 'ok' }, { name: 'wszystkich', desc: 'AAA pada, SOC dzwoni', tag: 'kłopoty', tone: 'no' }],
+      note: 'SOC powinien znać to konto.' }] },
+    { plik: 'format', pytania: [28, 29, 30, 66, 98], svg: ['warstwy', {
+      title: 'Po aktualizacji parser zgłupiał',
+      alt: 'Tekst jest dla ludzi.',
+      rows: [{ name: 'stary system', desc: 'Version 16.12.4', tag: 'działa', tone: 'ok' }, { name: 'nowy system', desc: 'wersja w innym miejscu', tag: 'nie znajduje', tone: 'no' }, { name: 'API', desc: 'pole version', tag: 'zawsze działa', tone: 'ok' }],
+      note: 'Trzymaj przykłady wyjść do testów.' }] },
+    { plik: 'polowa', pytania: [31, 32, 33, 64], svg: ['przeplyw', {
+      title: 'Zatrzymał się w połowie',
+      alt: 'CLI nie umie cofnąć całości.',
+      steps: [{ code: 'linia 1', lines: ['już', 'działa'], tone: 'ok' }, { code: 'linia 2', lines: ['już', 'działa'], tone: 'ok' }, { code: 'linia 3', lines: ['błąd', 'stop'], tone: 'no' }, { code: 'router', lines: ['ani stary,', 'ani nowy'], tone: 'no' }],
+      note: 'Z commit wchodzi wszystko albo nic.' }] },
+    { plik: 'git', pytania: [34, 35, 36, 79], svg: ['warstwy', {
+      title: 'Hasło trafiło do Gita',
+      alt: 'Co naprawdę pomoże?',
+      rows: [{ name: 'usunięcie z pliku', desc: 'zostaje w historii', tag: 'nadal działa', tone: 'no' }, { name: 'czyszczenie historii', desc: 'inni mają kopię', tag: 'nadal działa', tone: 'no' }, { name: 'zmiana hasła', desc: 'stare jest nic niewarte', tag: 'pomogło', tone: 'ok' }],
+      note: 'Potem sejf, żeby się nie powtórzyło.' }] },
+    { plik: 'partie', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Błąd w szablonie',
+      alt: 'Ile routerów zepsuje?',
+      steps: [{ code: '2', lines: ['sprawdź', 'i poczekaj'], tone: 'ok' }, { code: '20', lines: ['sprawdź', 'jeszcze raz'], tone: 'ok' }, { code: '200', lines: ['dopiero', 'teraz'], tone: 'net' }, { code: 'błąd', lines: ['stop', 'przy 2'], tone: 'no' }],
+      note: 'Bez kanarka zepsuje od razu 200.' }] },
+    { plik: 'pusto', pytania: [40, 41, 42, 65], svg: ['warstwy', {
+      title: 'Zabrakło zmiennej',
+      alt: 'Szablon: ntp server {{ ntp }}',
+      rows: [{ name: 'domyślnie', desc: 'ntp server i nic dalej', tag: 'idzie na router', tone: 'no' }, { name: 'StrictUndefined', desc: 'błąd przed wysłaniem', tag: 'zatrzymane', tone: 'ok' }],
+      note: 'Lepszy błąd u Ciebie niż na routerze.' }] },
+    { plik: 'maska', pytania: [43, 44, 45, 89, 90], svg: ['warstwy', {
+      title: 'Ile adresów daje maska?',
+      alt: 'Dwa zawsze są zajęte.',
+      rows: [{ name: '/30', desc: '255.255.255.252', tag: '2 hosty', tone: 'net' }, { name: '/29', desc: '255.255.255.248', tag: '6 hostów', tone: 'net' }, { name: '/24', desc: '255.255.255.0', tag: '254 hosty', tone: 'net' }],
+      note: 'Niech liczy to ipaddress, a nie człowiek.' }] },
+    { plik: 'limit', pytania: [49, 50, 51, 78], svg: ['warstwy', {
+      title: 'Kontroler mówi 429',
+      alt: 'Co dalej?',
+      rows: [{ name: 'od razu jeszcze raz', desc: 'limit rośnie dalej', tag: 'znowu 429', tone: 'no' }, { name: 'po 1, 2, 4 s', desc: 'albo tyle, ile w Retry-After', tag: '200', tone: 'ok' }],
+      note: 'Kontroler działa, tylko pytasz za często.' }] },
+    { plik: 'yaml', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Dwie spacje mniej',
+      alt: 'Plik dalej się wczytuje.',
+      rows: [{ name: 'dobre wcięcie', desc: 'Gi0/2 należy do r2', tag: 'jest', tone: 'ok' }, { name: 'złe wcięcie', desc: 'Gi0/2 należy do kogoś innego', tag: 'znikł', tone: 'no' }],
+      note: 'Schemat w CI zauważy brak, zanim ruszy zmiana.' }] },
+    { plik: 'java', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Router przyjął i zamilkł',
+      alt: 'Który timeout pomoże?',
+      rows: [{ name: 'na łączenie', desc: 'połączenie się udało', tag: 'nie pomoże', tone: 'no' }, { name: 'na czytanie', desc: 'minął czas odpowiedzi', tag: 'przerwie', tone: 'ok' }],
+      note: 'Na zrzucie wątek stoi na czytaniu.' }] },
+    { plik: 'stan', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Dlaczego port nie działa?',
+      alt: 'show ip interface brief.',
+      rows: [{ name: 'admin down', desc: 'ktoś wpisał shutdown', tag: 'no shutdown', tone: 'host' }, { name: 'down', desc: 'nie ma sygnału', tag: 'sprawdź kabel', tone: 'no' }],
+      note: 'Pierwszy to decyzja, drugi awaria.' }] },
+    { plik: 'ntp', pytania: [99, 100], svg: ['przeplyw', {
+      title: 'W jakiej kolejności?',
+      alt: 'Zmiana serwera czasu.',
+      steps: [{ code: 'dodaj', lines: ['nowe', 'serwery'], tone: 'ok' }, { code: 'sprawdź', lines: ['czas się', 'zgadza'], tone: 'ok' }, { code: 'usuń', lines: ['stary', 'serwer'], tone: 'net' }, { code: 'w razie co', lines: ['wróć do', 'starej listy'], tone: 'host' }],
+      note: 'Gdy coś się urwie, zostaną dwa, a nie zero.' }] },
+  ],
 };
