@@ -335,4 +335,131 @@ module.exports = {
       steps: [{ code: 'podpis', lines: ['kto', 'to napisał'], tone: 'ok' }, { code: 'iss, aud', lines: ['od kogo', 'i dla kogo'], tone: 'ok' }, { code: 'nonce', lines: ['na moje', 'pytanie?'], tone: 'ok' }, { code: 'exp', lines: ['czy jeszcze', 'ważny?'], tone: 'ok' }],
       note: '100 sekund zapasu nie naprawi złego aud.' }] },
   ],
+  '04': [
+    { plik: 'lancuch', pytania: [1, 2, 3, 61, 62], svg: ['warstwy', {
+      title: 'Kto bierze to żądanie?',
+      alt: 'Pierwszy pasujący łańcuch wygrywa.',
+      rows: [{ name: 'GET /api/reports', desc: 'łańcuch 1: /api/**', tag: '401 lub 200', tone: 'ok' }, { name: 'GET /me', desc: 'łańcuch 2: cała reszta', tag: '302 na /login', tone: 'net' }, { name: 'odwrotna kolejność', desc: '„cała reszta” bierze też API', tag: '302 w API', tone: 'no' }],
+      note: '302 w API znaczy: zły łańcuch.' }] },
+    { plik: 'reguly', pytania: [4, 5, 6], svg: ['warstwy', {
+      title: 'Reguły czyta się od góry',
+      alt: 'Pierwsza pasująca wygrywa.',
+      rows: [{ name: '/api/admin/**', desc: 'hasRole(ADMIN)', tag: 'najpierw', tone: 'ok' }, { name: 'anyRequest()', desc: 'authenticated()', tag: 'na końcu', tone: 'net' }, { name: 'odwrotnie', desc: 'reguła admina nigdy nie zadziała', tag: 'błąd startu', tone: 'no' }],
+      note: 'Spring woli nie wstać, niż udawać.' }] },
+    { plik: 'test', pytania: [7, 8, 9, 10, 11, 12, 73], svg: ['warstwy', {
+      title: 'Dwa rodzaje testów',
+      alt: 'Token z aud innej aplikacji.',
+      rows: [{ name: 'with(jwt())', desc: 'gotowy użytkownik, bez dekodera', tag: '200, przeszło', tone: 'no' }, { name: 'nagłówek Bearer', desc: 'prawdziwy podpis i dekoder', tag: '401', tone: 'ok' }],
+      note: 'Pierwszy bada role, drugi tokeny.' }] },
+    { plik: 'role', pytania: [13, 14, 15, 69], svg: ['przeplyw', {
+      title: 'Gdzie zniknęła rola?',
+      alt: 'Keycloak i domyślny konwerter.',
+      steps: [{ code: 'scope', lines: ['reports.read', 'SCOPE_…'], tone: 'ok' }, { code: 'realm_access', lines: ['roles: admin', 'nikt nie czyta'], tone: 'no' }, { code: 'hasRole', lines: ['szuka', 'ROLE_ADMIN'], tone: 'net' }, { code: 'wynik', lines: ['403', 'nie ma jej'], tone: 'no' }],
+      note: 'Własny konwerter musi dać jedno i drugie.' }] },
+    { plik: 'prefiks', pytania: [16, 17, 66], svg: ['warstwy', {
+      title: 'Skąd wiadomo, czym policzono?',
+      alt: 'Początek hasha.',
+      rows: [{ name: '{bcrypt}$2a$10$…', desc: 'wiadomo: bcrypt', tag: 'działa', tone: 'ok' }, { name: '$2a$10$…', desc: 'brak nawiasu', tag: 'id „null”', tone: 'no' }, { name: '{noop}tajne', desc: 'tekst jawny', tag: 'tylko testy', tone: 'host' }],
+      note: 'Dopisz prefiks, haseł nikt nie musi zmieniać.' }] },
+    { plik: 'migracja', pytania: [18, 19, 20, 21, 68], svg: ['przeplyw', {
+      title: 'Nowy hash przy okazji',
+      alt: 'Kiedy znamy hasło?',
+      steps: [{ code: 'baza', lines: ['{pbkdf2…}', 'stary'], tone: 'host' }, { code: 'logowanie', lines: ['hasło', 'pasuje'], tone: 'ok' }, { code: 'encoder', lines: ['liczy', '{bcrypt}'], tone: 'net' }, { code: 'zapis', lines: ['robi', 'Twój kod'], tone: 'ok' }],
+      note: 'Bez zapisu stary hash zostaje na zawsze.' }] },
+    { plik: 'csrf', pytania: [22, 23, 24, 25, 26, 27], svg: ['przeplyw', {
+      title: 'Obca strona wysyła formularz',
+      alt: 'Ciasteczko idzie samo.',
+      steps: [{ code: 'obca strona', lines: ['POST', 'do Atlasu'], tone: 'no' }, { code: 'przeglądarka', lines: ['dołącza', 'ciasteczko'], tone: 'host' }, { code: 'CsrfFilter', lines: ['a gdzie', 'token?'], tone: 'net' }, { code: 'wynik', lines: ['403', 'i nic się nie stało'], tone: 'ok' }],
+      note: 'Obca strona tokenu nie odczyta.' }] },
+    { plik: 'preflight', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'Najpierw pytanie, potem żądanie',
+      alt: 'Przeglądarka i CORS.',
+      steps: [{ code: 'OPTIONS', lines: ['wolno mi?', 'bez tokenu'], tone: 'net' }, { code: 'CorsFilter', lines: ['tak,', 'ten adres wolno'], tone: 'ok' }, { code: 'GET', lines: ['z tokenem', '200'], tone: 'ok' }, { code: 'GET', lines: ['bez tokenu', '401'], tone: 'no' }],
+      note: 'Bez http.cors() już OPTIONS dostaje 401.' }] },
+    { plik: 'gwiazdka', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Kto może pytać z przeglądarki?',
+      alt: 'allowCredentials(true).',
+      rows: [{ name: '*', desc: 'każda strona świata', tag: 'błąd startu', tone: 'no' }, { name: 'app.atlas.example', desc: 'nasz frontend', tag: 'nagłówek jest', tone: 'ok' }, { name: 'zly.example', desc: 'nie ma go na liście', tag: 'nagłówka brak', tone: 'ok' }, { name: 'curl', desc: 'CORS go nie dotyczy', tag: 'działa zawsze', tone: 'host' }],
+      note: 'CORS nie zastępuje logowania.' }] },
+    { plik: 'naglowki', pytania: [34, 35, 36, 37, 38, 39, 74, 75], svg: ['warstwy', {
+      title: 'Co Spring dodaje sam?',
+      alt: 'Nagłówki odpowiedzi.',
+      rows: [{ name: 'X-Frame-Options', desc: 'i nosniff, Cache-Control', tag: 'zawsze', tone: 'ok' }, { name: 'HSTS', desc: 'przez HTTPS', tag: 'tylko wtedy', tone: 'host' }, { name: 'CSP', desc: 'zależy od frontendu', tag: 'dopisz sam', tone: 'no' }],
+      note: 'Za proxy potrzebne jest X-Forwarded-Proto.' }] },
+    { plik: 'logout', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'Wylogowany, a token działa',
+      alt: 'Skopiowany o 10:05.',
+      steps: [{ code: '10:00', lines: ['token', 'na 60 minut'], tone: 'net' }, { code: '10:05', lines: ['„Wyloguj”', 'w przeglądarce'], tone: 'host' }, { code: '10:06', lines: ['kopia', 'działa'], tone: 'no' }, { code: '11:00', lines: ['exp', 'koniec'], tone: 'ok' }],
+      note: 'Przy tokenie na 5 minut byłoby po kłopocie.' }] },
+    { plik: 'fixation', pytania: [43, 44, 45, 76], svg: ['przeplyw', {
+      title: 'Podsunięty numer sesji',
+      alt: 'Kto zna numer?',
+      steps: [{ code: 'napastnik', lines: ['podsuwa', 'numer 77'], tone: 'no' }, { code: 'ofiara', lines: ['loguje się', 'w sesji 77'], tone: 'host' }, { code: 'Spring', lines: ['zmienia', '77 na 912'], tone: 'ok' }, { code: 'napastnik', lines: ['ma 77,', 'nic nie otwiera'], tone: 'ok' }],
+      note: 'Własny filtr musi to zrobić sam.' }] },
+    { plik: 'kontekst', pytania: [46, 47, 48, 78], svg: ['przeplyw', {
+      title: 'Zalogowany na jedno żądanie',
+      alt: 'Własny endpoint logowania.',
+      steps: [{ code: 'login', lines: ['Holder:', 'Jan'], tone: 'ok' }, { code: 'koniec', lines: ['Holder', 'wyczyszczony'], tone: 'host' }, { code: 'następne', lines: ['kto?', 'anonim'], tone: 'no' }, { code: 'saveContext', lines: ['zapis', 'w sesji: Jan'], tone: 'ok' }],
+      note: 'W wersji 5 zapis robił się sam.' }] },
+    { plik: 'siem', pytania: [49, 50, 51, 72], svg: ['warstwy', {
+      title: 'Co wpisać jako principal?',
+      alt: 'Nieudane logowanie tokenem.',
+      rows: [{ name: 'getName()', desc: 'eyJhbGciOiJSUzI1…', tag: 'cały token', tone: 'no' }, { name: 'odcisk SHA-256', desc: 'bearer:0c4f948a43b5', tag: 'bezpieczne', tone: 'ok' }],
+      note: 'Znalezione eyJ w logach potraktuj jak wyciek.' }] },
+    { plik: 'podwojne', pytania: [52, 53, 54, 80], svg: ['warstwy', {
+      title: 'Trzy tokeny, sześć wpisów',
+      alt: 'Próg alarmu: 5.',
+      rows: [{ name: 'InvalidBearerToken…', desc: 'prawdziwy powód', tag: '3', tone: 'ok' }, { name: 'ProviderNotFound…', desc: 'szum: nikt więcej nie umie', tag: '3', tone: 'host' }, { name: 'razem', desc: 'alarm po trzech próbach', tag: '6', tone: 'no' }],
+      note: 'Pomiń szum, a nie podnoś progu.' }] },
+    { plik: 'lawina', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Ile „logowań” na godzinę?',
+      alt: 'Jeden użytkownik, 1000 żądań.',
+      rows: [{ name: 'sesja', desc: 'zalogował się raz', tag: '1 wpis', tone: 'ok' }, { name: 'JWT', desc: 'sprawdzany za każdym razem', tag: '1000 wpisów', tone: 'host' }, { name: 'porażki', desc: 'na nich widać atak', tag: 'wszystkie', tone: 'no' }],
+      note: 'Sukcesy licz, porażki zapisuj.' }] },
+    { plik: 'domyslne', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Using generated security password',
+      alt: 'Co chce powiedzieć Boot?',
+      rows: [{ name: 'nie ma użytkowników', desc: 'tworzę „user” z losowym hasłem', tag: 'ostrzeżenie', tone: 'no' }, { name: 'jest Twój bean', desc: 'używam go', tag: 'cisza', tone: 'ok' }],
+      note: 'Ukrycie wpisu nie usuwa konta „user”.' }] },
+    { plik: 'manager', pytania: [63, 64, 65], svg: ['przeplyw', {
+      title: 'Kto sprawdza hasło, a kto token?',
+      alt: 'Droga przez filtr.',
+      steps: [{ code: 'filtr', lines: ['wyjmuje', 'token'], tone: 'net' }, { code: 'Manager', lines: ['kto umie', 'to sprawdzić?'], tone: 'net' }, { code: 'JwtProvider', lines: ['ja,', 'podpis dobry'], tone: 'ok' }, { code: 'Context', lines: ['Jan', 'i jego prawa'], tone: 'ok' }],
+      note: 'Odmowę zamienia na 401 lub 403 inny filtr.' }] },
+    { plik: '72', pytania: [67], svg: ['warstwy', {
+      title: 'Hasło na 73 bajty',
+      alt: 'Zmierzone na trzech wersjach.',
+      rows: [{ name: 'zapis: 6.2.4', desc: 'ucina po cichu', tag: 'przyjęte', tone: 'no' }, { name: 'zapis: 6.4.4 i 6.5.6', desc: 'nie więcej niż 72 bajty', tag: 'błąd', tone: 'ok' }, { name: 'logowanie: 6.4.4', desc: 'także stare konta', tag: 'błąd', tone: 'host' }, { name: 'logowanie: 6.5.6', desc: 'porównuje pierwsze 72', tag: 'działa', tone: 'ok' }],
+      note: 'Polska litera to dwa bajty.' }] },
+    { plik: 'zegar', pytania: [70, 71], svg: ['warstwy', {
+      title: 'Co dekoder sprawdza sam?',
+      alt: 'Skonfigurowano tylko issuer-uri.',
+      rows: [{ name: 'podpis, iss', desc: 'zawsze', tag: 'tak', tone: 'ok' }, { name: 'exp', desc: 'z zapasem 60 sekund', tag: 'tak', tone: 'ok' }, { name: 'aud', desc: 'dopisz audiences', tag: 'nie', tone: 'no' }],
+      note: 'Bez aud przejdzie token innej aplikacji.' }] },
+    { plik: '401403', pytania: [81, 82, 85, 86, 87, 88, 89, 90, 91, 92], svg: ['warstwy', {
+      title: '401 czy 403?',
+      alt: 'GET /api/reports/t1',
+      rows: [{ name: 'bez tokenu', desc: 'AuthorizationFilter', tag: '401', tone: 'net' }, { name: 'zły aud', desc: 'filtr Bearer', tag: '401', tone: 'no' }, { name: 'bez roli ADMIN', desc: 'reguła adresu', tag: '403', tone: 'host' }, { name: 'zły tenant lub zakres', desc: '@PreAuthorize', tag: '403', tone: 'host' }],
+      note: '401: nie wiem, kto to. 403: wiem i nie wolno.' }] },
+    { plik: 'sukces', pytania: [83, 84, 93, 94], svg: ['przeplyw', {
+      title: 'Skąd się bierze 200?',
+      alt: 'Wszyscy muszą powiedzieć „tak”.',
+      steps: [{ code: 'filtr Bearer', lines: ['token', 'dobry'], tone: 'ok' }, { code: 'reguła adresu', lines: ['rola', 'jest'], tone: 'ok' }, { code: '@PreAuthorize', lines: ['tenant', 'ten sam'], tone: 'ok' }, { code: 'kontroler', lines: ['odpowiada', '200'], tone: 'ok' }],
+      note: 'Jedno „nie” i do kontrolera nic nie dochodzi.' }] },
+    { plik: 'panel', pytania: [95, 96, 97, 98, 77], svg: ['warstwy', {
+      title: 'Panel bez logowania',
+      alt: 'Te same reguły, inne odpowiedzi.',
+      rows: [{ name: 'GET /me', desc: 'AuthorizationFilter', tag: '302 na /login', tone: 'net' }, { name: 'POST /login bez CSRF', desc: 'CsrfFilter', tag: '403', tone: 'no' }, { name: 'POST /login z CSRF', desc: 'dopiero teraz sprawdza hasło', tag: 'dalej', tone: 'ok' }],
+      note: 'GET nie potrzebuje tokenu CSRF, bo tylko czyta.' }] },
+    { plik: 'health', pytania: [99, 100], svg: ['warstwy', {
+      title: 'GET /api/health jest otwarte',
+      alt: 'A mimo to 401?',
+      rows: [{ name: 'bez tokenu', desc: 'permitAll', tag: '200', tone: 'ok' }, { name: 'ze starym tokenem', desc: 'filtr Bearer jest wcześniej', tag: '401', tone: 'no' }],
+      note: 'Zły token jest gorszy niż żaden.' }] },
+    { plik: 'oidc', pytania: [79], svg: ['przeplyw', {
+      title: 'Dokąd wraca kod?',
+      alt: 'oauth2Login i Google.',
+      steps: [{ code: '/oauth2/…', lines: ['authorization/', 'google'], tone: 'net' }, { code: 'Google', lines: ['logowanie', 'i zgoda'], tone: 'ok' }, { code: '/login/…', lines: ['oauth2/code/', 'google'], tone: 'ok' }, { code: 'sesja', lines: ['kod zamieniony', 'na token'], tone: 'ok' }],
+      note: 'Ten adres wpisz też w konsoli Google.' }] },
+  ],
 };
