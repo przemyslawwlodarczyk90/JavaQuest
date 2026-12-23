@@ -1061,4 +1061,111 @@ module.exports = {
       steps: [{ code: 'jedna transakcja', lines: ['zamówienie', 'i zadanie'], tone: 'net' }, { code: 'awaria', lines: ['zadanie', 'czeka w bazie'], tone: 'host' }, { code: 'po starcie', lines: ['płatność', 'z kluczem'], tone: 'net' }, { code: 'potem', lines: ['stan', 'PAID'], tone: 'ok' }],
       note: 'Zadanie może ruszyć dwa razy, klucz to wyłapie.' }] },
   ],
+  '12': [
+    { plik: 'truststore', pytania: [1, 2, 3, 4, 5, 6, 83, 84], svg: ['warstwy', {
+      title: 'Komu ufa JVM?',
+      alt: 'Trzy listy wystawców.',
+      rows: [{ name: 'cacerts', desc: 'publiczni', tag: 'API firmy: PKIX', tone: 'host' }, { name: 'trustStore=firma.p12', desc: 'tylko firma', tag: 'internet: PKIX', tone: 'no' }, { name: 'cacerts + firma', desc: 'wszyscy potrzebni', tag: 'działa', tone: 'ok' }],
+      note: 'Opcja JVM podmienia listę, a nie dopisuje.' }] },
+    { plik: 'trustall', pytania: [7, 8, 9, 71, 82, 89, 90, 98], svg: ['przeplyw', {
+      title: 'Jak pozbyć się trust-all?',
+      alt: 'Bez zatrzymania integracji.',
+      steps: [{ code: 's_client', lines: ['kto jest', 'wystawcą?'], tone: 'net' }, { code: 'dodaj', lines: ['tego', 'wystawcę'], tone: 'net' }, { code: 'usuń', lines: ['puste', 'metody'], tone: 'ok' }, { code: 'test', lines: ['podszywacz', 'odrzucony'], tone: 'ok' }],
+      note: 'Sama zmiana kodu zatrzyma integrację.' }] },
+    { plik: 'nazwa', pytania: [10, 11, 12, 65, 66, 67, 68, 81, 95, 99], svg: ['warstwy', {
+      title: 'other.lab z certyfikatem dla server.lab',
+      alt: 'Kto to zauważy?',
+      rows: [{ name: 'SSLSocket', desc: 'sprawdza tylko wystawcę', tag: 'połączono', tone: 'no' }, { name: 'SSLSocket + „HTTPS”', desc: 'wystawca i nazwa', tag: 'odrzucono', tone: 'ok' }, { name: 'HttpClient', desc: 'wystawca i nazwa', tag: 'odrzucono', tone: 'ok' }],
+      note: 'Prawdziwy dokument, ale na inne nazwisko.' }] },
+    { plik: 'netty', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Klient Netty a nazwa serwera',
+      alt: 'Ustawienie domyślne.',
+      rows: [{ name: '4.1', desc: 'nie sprawdza', tag: 'włącz sam', tone: 'no' }, { name: '4.2', desc: 'sprawdza', tag: 'gotowe', tone: 'ok' }],
+      note: 'Sprawdź testem z inną nazwą.' }] },
+    { plik: 'sni', pytania: [16, 17, 18, 69, 70, 87, 88], svg: ['przeplyw', {
+      title: 'Który certyfikat poda Ingress?',
+      alt: 'Nazwa w pierwszej wiadomości.',
+      steps: [{ code: 'po nazwie', lines: ['SNI:', 'sklep.pl'], tone: 'ok' }, { code: 'Ingress', lines: ['certyfikat', 'sklep.pl'], tone: 'ok' }, { code: 'po IP', lines: ['SNI:', 'brak'], tone: 'no' }, { code: 'Ingress', lines: ['certyfikat', 'domyślny'], tone: 'no' }],
+      note: 'Przy IP ustaw nazwę przez setServerNames.' }] },
+    { plik: 'san', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Serwer ma nową nazwę',
+      alt: 'Certyfikat jeszcze nie.',
+      rows: [{ name: 'SAN: stary.pl', desc: 'łączysz się z nowy.pl', tag: 'odrzucono', tone: 'no' }, { name: 'SAN: stary.pl, nowy.pl', desc: 'na czas zmiany', tag: 'obie działają', tone: 'ok' }],
+      note: 'Wystawca jest dobry, nie jego szukaj.' }] },
+    { plik: 'mtls', pytania: [22, 23, 24, 25, 26, 27, 73, 74, 80, 86], svg: ['warstwy', {
+      title: 'Partner chce Twój certyfikat',
+      alt: 'Co mu pokazałeś?',
+      rows: [{ name: 'nic', desc: 'brak KeyManagera', tag: 'cert…_required', tone: 'no' }, { name: 'zły cel albo wystawca', desc: 'EKU serverAuth', tag: 'bad_certificate', tone: 'no' }, { name: 'clientAuth, znany CA', desc: 'zgadza się', tag: 'wchodzisz', tone: 'ok' }],
+      note: 'TrustManager tu nie pomoże, to Twój dokument.' }] },
+    { plik: 'wersje', pytania: [28, 29, 30, 31, 32, 33, 76, 77, 92], svg: ['warstwy', {
+      title: 'Czy mają wspólną wersję?',
+      alt: 'Klient i serwer.',
+      rows: [{ name: '1.2 i 1.3', desc: 'klient do 1.2, serwer od 1.3', tag: 'protocol_version', tone: 'no' }, { name: '1.2, 1.3 i 1.2, 1.3', desc: 'obie znają 1.3', tag: 'TLS 1.3', tone: 'ok' }, { name: '1.0', desc: 'zablokowane w JDK', tag: 'proxy przed nim', tone: 'host' }],
+      note: 'Nie schodź poniżej 1.2.' }] },
+    { plik: 'rotacja', pytania: [34, 35, 36, 37, 38, 39], svg: ['przeplyw', {
+      title: 'Nowy certyfikat na dysku',
+      alt: 'Kto go zauważy?',
+      steps: [{ code: 'plik', lines: ['nowy', 'na dysku'], tone: 'net' }, { code: 'bez ustawienia', lines: ['stary', 'do restartu'], tone: 'no' }, { code: 'reload-on-update', lines: ['serwer', 'poda nowy'], tone: 'ok' }, { code: 'klient HTTP', lines: ['zbuduj', 'od nowa'], tone: 'host' }],
+      note: 'Alarm ustaw 30 dni przed końcem.' }] },
+    { plik: 'klucz', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'Klucz prywatny w Git',
+      alt: 'W tej kolejności.',
+      steps: [{ code: 'nowy klucz', lines: ['stary uznaj', 'za znany'], tone: 'no' }, { code: 'odwołaj', lines: ['stary', 'certyfikat'], tone: 'no' }, { code: 'sejf', lines: ['Vault albo', 'menedżer'], tone: 'ok' }, { code: 'skan', lines: ['przy każdej', 'zmianie'], tone: 'ok' }],
+      note: 'Usunięcie pliku zostawia go w historii.' }] },
+    { plik: 'globalnie', pytania: [43, 44, 45, 46, 47, 48], svg: ['warstwy', {
+      title: 'Jak szeroko działa ustawienie?',
+      alt: 'Jedna JVM.',
+      rows: [{ name: 'setDefault…Verifier', desc: 'każde HttpsURLConnection', tag: 'cała JVM', tone: 'no' }, { name: 'javax.net.debug', desc: 'każde połączenie', tag: 'cała JVM', tone: 'no' }, { name: 'ustawienie klienta', desc: 'jeden klient', tag: 'tylko on', tone: 'ok' }],
+      note: 'Skróty z testów trafiają tak na produkcję.' }] },
+    { plik: 'ldaps', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Kto sprawdza nazwę przy LDAPS?',
+      alt: 'Java.',
+      rows: [{ name: 'wbudowany klient LDAP', desc: 'sam, od 2018 roku', tag: 'tak', tone: 'ok' }, { name: 'własne gniazdo', desc: 'dopiero z „LDAPS”', tag: 'nie', tone: 'no' }],
+      note: 'Sprawdź, łącząc się po innej nazwie.' }] },
+    { plik: 'silnik', pytania: [52, 53, 54, 78, 94], svg: ['przeplyw', {
+      title: 'Co musisz obsłużyć w SSLEngine?',
+      alt: 'Każdy krok ma pułapkę.',
+      steps: [{ code: 'unwrap', lines: ['bajty z sieci', 'połowa rekordu'], tone: 'net' }, { code: 'UNDERFLOW', lines: ['doczytaj', 'i powtórz'], tone: 'host' }, { code: 'OVERFLOW', lines: ['większy bufor', 'i powtórz'], tone: 'host' }, { code: 'pominięte', lines: ['dane', 'giną'], tone: 'no' }],
+      note: 'Netty SslHandler robi to za Ciebie.' }] },
+    { plik: 'ip', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Łączysz się z 10.0.0.7',
+      alt: 'Co jest w certyfikacie?',
+      rows: [{ name: 'DNS:server.lab', desc: 'adresu nie ma', tag: 'odrzucono', tone: 'no' }, { name: 'IP:10.0.0.7', desc: 'adres pasuje', tag: 'działa', tone: 'ok' }],
+      note: 'Łatwiej łączyć się po nazwie.' }] },
+    { plik: 'inspekcja', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Dlaczego każda strona ma jednego wystawcę?',
+      alt: 'Proxy z inspekcją.',
+      steps: [{ code: 'aplikacja', lines: ['rozmawia', 'z proxy'], tone: 'net' }, { code: 'proxy', lines: ['własny', 'certyfikat'], tone: 'host' }, { code: 'proxy', lines: ['otwiera drugie', 'połączenie'], tone: 'host' }, { code: 'serwer', lines: ['widzi', 'proxy'], tone: 'net' }],
+      note: 'mTLS puść bokiem, proxy nie ma klucza.' }] },
+    { plik: 'menedzery', pytania: [61, 62, 63, 64, 72], svg: ['warstwy', {
+      title: 'Dwa menedżery w SSLContext',
+      alt: 'Łatwo je pomylić.',
+      rows: [{ name: 'KeyManager', desc: 'mój certyfikat i klucz', tag: 'kim jestem', tone: 'net' }, { name: 'TrustManager', desc: 'lista wystawców', tag: 'komu ufam', tone: 'ok' }],
+      note: 'null znaczy: weź domyślne.' }] },
+    { plik: 'tozsamosc', pytania: [75, 85], svg: ['warstwy', {
+      title: 'Skąd wiesz, kto dzwoni?',
+      alt: 'order-service.',
+      rows: [{ name: 'nagłówek X-User', desc: 'wpisze każdy', tag: 'nie wierz', tone: 'no' }, { name: 'adres IP', desc: 'zmienia się', tag: 'nie wierz', tone: 'no' }, { name: 'certyfikat', desc: 'trzeba mieć klucz', tag: 'getPeerPrincipal', tone: 'ok' }],
+      note: 'Rolę przypisz do nazwy z certyfikatu.' }] },
+    { plik: 'rtt', pytania: [91], svg: ['warstwy', {
+      title: 'Ile podróży przed danymi?',
+      alt: 'Nowe połączenie, bez TCP.',
+      rows: [{ name: 'TLS 1.2', desc: 'najpierw uzgodnij, potem klucz', tag: '2', tone: 'host' }, { name: 'TLS 1.3', desc: 'klucz od razu w pierwszej', tag: '1', tone: 'ok' }],
+      note: 'Przy 100 ms to o 100 ms szybciej.' }] },
+    { plik: 'modele', pytania: [93], svg: ['warstwy', {
+      title: 'TLS dla wielu połączeń',
+      alt: 'Ile pracy?',
+      rows: [{ name: 'ręczny SSLEngine', desc: 'wszystkie stany sam', tag: 'tygodnie', tone: 'no' }, { name: 'Netty SslHandler', desc: 'gotowe', tag: 'znajomość Netty', tone: 'ok' }, { name: 'wątki wirtualne', desc: 'zwykły SSLServerSocket', tag: 'najprościej', tone: 'ok' }],
+      note: 'Czekający wątek wirtualny prawie nie kosztuje.' }] },
+    { plik: 'lancuch', pytania: [97, 100], svg: ['przeplyw', {
+      title: 'Brakujące ogniwo',
+      alt: 'Java nie szuka go sama.',
+      steps: [{ code: 'serwer', lines: ['wysyła tylko', 'swój'], tone: 'no' }, { code: 'pośredni', lines: ['brak', 'w łańcuchu'], tone: 'no' }, { code: 'główny CA', lines: ['znany', 'Javie'], tone: 'ok' }, { code: 'napraw', lines: ['serwer wysyła', 'pełny łańcuch'], tone: 'ok' }],
+      note: 'Przeglądarka często znajdzie je i ukryje błąd.' }] },
+    { plik: 'testy', pytania: [96], svg: ['warstwy', {
+      title: 'Trzy testy, które muszą odrzucić',
+      alt: 'Serwer z laboratorium.',
+      rows: [{ name: 'nieznany CA', desc: 'łapie trust-all', tag: 'odrzuć', tone: 'ok' }, { name: 'inna nazwa', desc: 'łapie brak „HTTPS”', tag: 'odrzuć', tone: 'ok' }, { name: 'po terminie', desc: 'łapie brak dat', tag: 'odrzuć', tone: 'ok' }],
+      note: 'Poprawny serwer niczego nie wykryje.' }] },
+  ],
 };
