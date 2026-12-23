@@ -1266,4 +1266,214 @@ module.exports = {
       rows: [{ name: 'id = 99', desc: 'klucz + liczba', tag: '2 B', tone: 'net' }, { name: 'tenant (20 znaków)', desc: 'klucz + długość + tekst', tag: '22 B', tone: 'net' }, { name: 'score = 2000000000', desc: 'klucz + liczba', tag: '6 B', tone: 'net' }, { name: 'draft = true', desc: 'klucz + 01', tag: '2 B', tone: 'net' }, { name: 'lessons = 1 szt.', desc: 'klucz + długość + liczby', tag: '3 B', tone: 'net' }],
       note: '2 + 22 + 6 + 2 + 3 = 35 B Z ramką gRPC: 40 B.' }] },
   ],
+  '14': [
+    { plik: 'dns', pytania: [1, 2, 3], svg: ['warstwy', {
+      title: 'DNS płaci tylko pierwszy',
+      alt: 'Adres po pierwszym pytaniu jest już zapamiętany.',
+      rows: [{ name: 'pierwsze żądanie', desc: 'DNS 180 ms i nowe połączenie', tag: '413 ms', tone: 'host' }, { name: 'kolejne żądania', desc: 'adres i połączenie gotowe', tag: 'bez DNS', tone: 'ok' }],
+      note: 'Poprawę mierz na pierwszym żądaniu.' }] },
+    { plik: 'partner', pytania: [4, 5, 6, 67, 78], svg: ['warstwy', {
+      title: 'Cudzy DNS zatrzymuje Twoją stronę',
+      alt: 'Zwykły skrypt w nagłówku wstrzymuje rysowanie strony.',
+      rows: [{ name: 'zwykły script', desc: 'strona czeka 2174 ms', tag: 'pusty ekran', tone: 'no' }, { name: 'async', desc: 'strona rysuje się od razu', tag: 'nikt nie czeka', tone: 'ok' }, { name: 'Initiator', desc: 'kto dołączył ten skrypt', tag: 'tu szukaj', tone: 'net' }],
+      note: 'Serwer partnera odpowiedział w 30 ms, a DNS trwał 2100.' }] },
+    { plik: 'gdzie', pytania: [7, 8, 9, 52, 53, 54, 63], svg: ['warstwy', {
+      title: 'Gdzie ginie 900 ms?',
+      alt: 'Porównaj czas u użytkownika z czasem w logu aplikacji.',
+      rows: [{ name: 'użytkownik', desc: 'TTFB', tag: '900 ms', tone: 'no' }, { name: 'aplikacja', desc: 'czas w logu', tag: '60 ms', tone: 'ok' }, { name: 'po drodze', desc: 'sieć, proxy, kolejka', tag: '840 ms', tone: 'host' }],
+      note: 'Gdyby log też pokazał 900 ms, szukaj w aplikacji.' }] },
+    { plik: 'kolejka', pytania: [13, 14, 15, 68], svg: ['warstwy', {
+      title: 'Dlaczego obrazek czeka?',
+      alt: 'W HTTP/1.1 przeglądarka otwiera zwykle 6 połączeń do hosta.',
+      rows: [{ name: 'żądania 1–6', desc: 'zajmują wszystkie połączenia', tag: 'trwają', tone: 'net' }, { name: 'hero.webp', desc: 'stoi w przeglądarce', tag: '650 ms', tone: 'no' }, { name: 'serwer', desc: 'odpowiada od razu po żądaniu', tag: '30 ms', tone: 'ok' }],
+      note: 'HTTP/2 wysyła wszystko jednym połączeniem.' }] },
+    { plik: 'ssl', pytania: [16, 17, 18, 19, 20, 21, 62], svg: ['warstwy', {
+      title: 'ssl jest już w connect',
+      alt: 'Dodanie ssl drugi raz zawyża wynik.',
+      rows: [{ name: 'TCP', desc: '380 − 330', tag: '50 ms', tone: 'net' }, { name: 'ssl', desc: 'część connect', tag: '330 ms', tone: 'host' }, { name: 'connect', desc: 'TCP + ssl', tag: '380 ms', tone: 'ok' }, { name: 'connect + ssl', desc: '330 policzone dwa razy', tag: '710 ms: źle', tone: 'no' }],
+      note: 'Do sumy bierz tylko connect.' }] },
+    { plik: 'minus', pytania: [22, 23, 24, 61], svg: ['warstwy', {
+      title: 'Co zrobić z −1?',
+      alt: '−1 znaczy „tego etapu nie było”.',
+      rows: [{ name: 'dns, connect, ssl', desc: 'gotowe połączenie', tag: '−1, −1, −1', tone: 'brak' }, { name: 'zwykła suma', desc: 'odejmuje 3 ms', tag: '939 ms: źle', tone: 'no' }, { name: 'max(0, x)', desc: 'brak etapu to zero', tag: '942 ms', tone: 'ok' }],
+      note: 'Wpisu nie usuwaj, bo żądanie było prawdziwe.' }] },
+    { plik: 'sekrety', pytania: [25, 26, 27, 28, 29, 30, 31, 32, 33, 69, 70], svg: ['warstwy', {
+      title: 'Gdzie w HAR jest sekret?',
+      alt: 'Trzeba wyczyścić wszystkie miejsca, a nie same nagłówki.',
+      rows: [{ name: 'headers', desc: 'Cookie, Set-Cookie, Authorization', tag: 'sesja', tone: 'no' }, { name: 'url', desc: '?token=abc123', tag: 'token', tone: 'no' }, { name: 'queryString', desc: 'ten sam token drugi raz', tag: 'token', tone: 'no' }, { name: 'postData', desc: 'password=…', tag: 'hasło', tone: 'no' }],
+      note: 'Plik już wysłany? Odwołaj sesję i zmień hasło.' }] },
+    { plik: 'curl', pytania: [34, 35, 36, 71, 80], svg: ['warstwy', {
+      title: 'Co wkleiłeś na czat?',
+      alt: 'Copy as cURL kopiuje całe żądanie razem z Twoją sesją.',
+      rows: [{ name: 'curl https://atlas…', desc: 'adres', tag: 'można', tone: 'ok' }, { name: '-b SESSION=…', desc: 'przepustka do Twojego konta', tag: 'usuń', tone: 'no' }, { name: '-H Authorization', desc: 'token', tag: 'usuń', tone: 'no' }, { name: '--data …', desc: 'czasem hasło', tag: 'sprawdź', tone: 'host' }],
+      note: 'Ujawnioną sesję trzeba odwołać.' }] },
+    { plik: 'kanarek', pytania: [37, 38, 39, 66], svg: ['warstwy', {
+      title: 'Jak zapytać tylko kanarka?',
+      alt: 'Nazwa musi zostać prawdziwa, a zmienia się tylko adres.',
+      rows: [{ name: 'https://192.0.2.10', desc: 'certyfikat nie pasuje do adresu', tag: 'błąd', tone: 'no' }, { name: 'zmiana DNS', desc: 'dotyka wszystkich', tag: 'ryzyko', tone: 'host' }, { name: '--resolve', desc: 'inny adres, ta sama nazwa', tag: 'dobrze', tone: 'ok' }],
+      note: 'Host i SNI zostają takie jak na produkcji.' }] },
+    { plik: 'repo', pytania: [40, 41, 42, 43, 44, 45, 72], svg: ['przeplyw', {
+      title: 'Token trafił do repozytorium',
+      alt: 'Usunięcie pliku nie usuwa go ze starych commitów.',
+      steps: [{ code: 'commit 1', lines: ['environment.json', 'z tokenem'], tone: 'no' }, { code: 'commit 2', lines: ['plik', 'usunięty'], tone: 'host' }, { code: 'historia', lines: ['commit 1', 'nadal go ma'], tone: 'no' }, { code: 'naprawa', lines: ['unieważnij', 'token'], tone: 'ok' }],
+      note: 'Tak samo z publiczną przestrzenią: wymień klucze.' }] },
+    { plik: 'mitm', pytania: [46, 47, 48, 49, 50, 51, 74], svg: ['przeplyw', {
+      title: 'Jak proxy czyta HTTPS?',
+      alt: 'Szyfr nie jest złamany: są dwa osobne połączenia.',
+      steps: [{ code: 'klient', lines: ['ufa CA', 'mitmproxy'], tone: 'host' }, { code: 'mitmproxy', lines: ['widzi', 'zwykły tekst'], tone: 'no' }, { code: 'serwer', lines: ['drugie połączenie', 'TLS'], tone: 'net' }, { code: 'pinning', lines: ['aplikacja odmawia', 'obcemu CA'], tone: 'ok' }],
+      note: 'Po testach usuń CA z systemu, przeglądarki i JDK.' }] },
+    { plik: 'pomiar', pytania: [55, 56, 57, 79], svg: ['warstwy', {
+      title: 'Szybko, ale tylko u autora',
+      alt: 'Pliki z pamięci przeglądarki nie idą przez sieć.',
+      rows: [{ name: 'autor', desc: '(disk cache)', tag: '0 B z sieci', tone: 'host' }, { name: 'nowy gość', desc: 'pobiera wszystko', tag: 'tak mierz', tone: 'ok' }, { name: 'Disable cache', desc: 'działa przy otwartych DevTools', tag: 'jak nowy gość', tone: 'net' }],
+      note: 'Porównuj pierwszą wizytę z pierwszą.' }] },
+    { plik: 'logi', pytania: [58, 59, 60, 76], svg: ['warstwy', {
+      title: 'Dokąd trafił token z logu?',
+      alt: 'Wyłączenie zapisu nie usuwa istniejących kopii.',
+      rows: [{ name: 'log aplikacji', desc: 'Authorization: Bearer …', tag: 'kopia 1', tone: 'no' }, { name: 'system logów', desc: 'to samo, widzi więcej osób', tag: 'kopia 2', tone: 'no' }, { name: 'naprawa', desc: 'wyłącz zapis, unieważnij tokeny', tag: 'oba kroki', tone: 'ok' }],
+      note: 'Logi nagłówków włączaj tylko w testach.' }] },
+    { plik: 'curlw', pytania: [64, 65], svg: ['skala', {
+      title: 'Liczniki curla biegną od startu',
+      alt: 'Czas etapu to różnica dwóch sąsiednich liczników.',
+      parts: [{ label: 'DNS', sub: '0–180 ms', tone: 'net' }, { label: 'TCP', sub: '180–215', tone: 'host' }, { label: 'TLS', sub: '215–275', tone: 'no' }, { label: 'czekanie', sub: '275–396', tone: 'ok' }, { label: 'treść', sub: '396–411', tone: 'net' }],
+      marks: [],
+      note: 'TLS = time_appconnect − time_connect = 275 − 215 = 60 ms' }] },
+    { plik: 'wpis1', pytania: [77, 81, 82], svg: ['warstwy', {
+      title: 'Wpis 1, dokument: 413 ms',
+      alt: 'Etapy, które naprawdę się odbyły.',
+      rows: [{ name: 'kolejka (blocked)', desc: 'czeka na połączenie', tag: '2 ms', tone: 'net' }, { name: 'DNS', desc: 'najdłuższy etap', tag: '180 ms', tone: 'no' }, { name: 'TCP connect', desc: 'część connect', tag: '35 ms', tone: 'net' }, { name: 'TLS', desc: 'część connect', tag: '60 ms', tone: 'net' }, { name: 'wysyłanie', desc: 'wysyła pytanie', tag: '1 ms', tone: 'net' }, { name: 'TTFB (wait)', desc: 'czeka na serwer', tag: '120 ms', tone: 'net' }, { name: 'transfer (receive)', desc: 'pobiera dane', tag: '15 ms', tone: 'net' }],
+      note: '2 + 180 + 35 + 60 + 1 + 120 + 15 = 413 ms' }] },
+    { plik: 'wpis2', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Wpis 2, app.js: 942 ms',
+      alt: 'Etapy, które naprawdę się odbyły.',
+      rows: [{ name: 'kolejka (blocked)', desc: 'czeka na połączenie', tag: '1 ms', tone: 'net' }, { name: 'wysyłanie', desc: 'wysyła pytanie', tag: '1 ms', tone: 'net' }, { name: 'TTFB (wait)', desc: 'czeka na serwer', tag: '40 ms', tone: 'net' }, { name: 'transfer (receive)', desc: 'najdłuższy etap', tag: '900 ms', tone: 'no' }],
+      note: '1 + 1 + 40 + 900 = 942 ms' }] },
+    { plik: 'wpis3', pytania: [85, 86], svg: ['warstwy', {
+      title: 'Wpis 3, /api/me: 1459 ms',
+      alt: 'Etapy, które naprawdę się odbyły.',
+      rows: [{ name: 'kolejka (blocked)', desc: 'czeka na połączenie', tag: '3 ms', tone: 'net' }, { name: 'wysyłanie', desc: 'wysyła pytanie', tag: '1 ms', tone: 'net' }, { name: 'TTFB (wait)', desc: 'najdłuższy etap', tag: '1450 ms', tone: 'no' }, { name: 'transfer (receive)', desc: 'pobiera dane', tag: '5 ms', tone: 'net' }],
+      note: '3 + 1 + 1450 + 5 = 1459 ms' }] },
+    { plik: 'wpis4', pytania: [87, 88], svg: ['warstwy', {
+      title: 'Wpis 4, font z CDN: 448 ms',
+      alt: 'Etapy, które naprawdę się odbyły.',
+      rows: [{ name: 'DNS', desc: 'szuka adresu', tag: '12 ms', tone: 'net' }, { name: 'TCP connect', desc: 'część connect', tag: '50 ms', tone: 'net' }, { name: 'TLS', desc: 'najdłuższy etap', tag: '330 ms', tone: 'no' }, { name: 'wysyłanie', desc: 'wysyła pytanie', tag: '1 ms', tone: 'net' }, { name: 'TTFB (wait)', desc: 'czeka na serwer', tag: '25 ms', tone: 'net' }, { name: 'transfer (receive)', desc: 'pobiera dane', tag: '30 ms', tone: 'net' }],
+      note: '12 + 50 + 330 + 1 + 25 + 30 = 448 ms' }] },
+    { plik: 'wpis5', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Wpis 5, /api/reports: 98 ms',
+      alt: 'Etapy, które naprawdę się odbyły.',
+      rows: [{ name: 'wysyłanie', desc: 'wysyła pytanie', tag: '1 ms', tone: 'net' }, { name: 'TTFB (wait)', desc: 'najdłuższy etap', tag: '85 ms', tone: 'no' }, { name: 'transfer (receive)', desc: 'pobiera dane', tag: '12 ms', tone: 'net' }],
+      note: '1 + 85 + 12 = 98 ms' }] },
+    { plik: 'wpis6', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Wpis 6, hero.webp: 721 ms',
+      alt: 'Etapy, które naprawdę się odbyły.',
+      rows: [{ name: 'kolejka (blocked)', desc: 'najdłuższy etap', tag: '650 ms', tone: 'no' }, { name: 'wysyłanie', desc: 'wysyła pytanie', tag: '1 ms', tone: 'net' }, { name: 'TTFB (wait)', desc: 'czeka na serwer', tag: '30 ms', tone: 'net' }, { name: 'transfer (receive)', desc: 'pobiera dane', tag: '40 ms', tone: 'net' }],
+      note: '650 + 1 + 30 + 40 = 721 ms' }] },
+    { plik: 'wpis7', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Wpis 7, skrypt partnera: 2174 ms',
+      alt: 'Etapy, które naprawdę się odbyły.',
+      rows: [{ name: 'kolejka (blocked)', desc: 'czeka na połączenie', tag: '1 ms', tone: 'net' }, { name: 'DNS', desc: 'najdłuższy etap', tag: '2100 ms', tone: 'no' }, { name: 'TCP connect', desc: 'część connect', tag: '15 ms', tone: 'net' }, { name: 'TLS', desc: 'część connect', tag: '25 ms', tone: 'net' }, { name: 'wysyłanie', desc: 'wysyła pytanie', tag: '1 ms', tone: 'net' }, { name: 'TTFB (wait)', desc: 'czeka na serwer', tag: '30 ms', tone: 'net' }, { name: 'transfer (receive)', desc: 'pobiera dane', tag: '2 ms', tone: 'net' }],
+      note: '1 + 2100 + 15 + 25 + 1 + 30 + 2 = 2174 ms' }] },
+    { plik: 'wpis8', pytania: [10, 11, 12, 95, 96], svg: ['warstwy', {
+      title: 'Wpis 8, /api/progress: 1813 ms',
+      alt: 'Etapy, które naprawdę się odbyły.',
+      rows: [{ name: 'kolejka (blocked)', desc: 'czeka na połączenie', tag: '2 ms', tone: 'net' }, { name: 'wysyłanie', desc: 'wysyła pytanie', tag: '1 ms', tone: 'net' }, { name: 'TTFB (wait)', desc: 'czeka na serwer', tag: '210 ms', tone: 'net' }, { name: 'transfer (receive)', desc: 'najdłuższy etap', tag: '1600 ms', tone: 'no' }],
+      note: '2 + 1 + 210 + 1600 = 1813 ms' }] },
+    { plik: 'wpis9', pytania: [97, 98], svg: ['warstwy', {
+      title: 'Wpis 9, /login: 106 ms',
+      alt: 'Etapy, które naprawdę się odbyły.',
+      rows: [{ name: 'kolejka (blocked)', desc: 'czeka na połączenie', tag: '1 ms', tone: 'net' }, { name: 'wysyłanie', desc: 'wysyła pytanie', tag: '2 ms', tone: 'net' }, { name: 'TTFB (wait)', desc: 'najdłuższy etap', tag: '95 ms', tone: 'no' }, { name: 'transfer (receive)', desc: 'pobiera dane', tag: '8 ms', tone: 'net' }],
+      note: '1 + 2 + 95 + 8 = 106 ms' }] },
+    { plik: 'wpis10', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Wpis 10, /api/search: 38 ms',
+      alt: 'Etapy, które naprawdę się odbyły.',
+      rows: [{ name: 'wysyłanie', desc: 'wysyła pytanie', tag: '1 ms', tone: 'net' }, { name: 'TTFB (wait)', desc: 'najdłuższy etap', tag: '33 ms', tone: 'no' }, { name: 'transfer (receive)', desc: 'pobiera dane', tag: '4 ms', tone: 'net' }],
+      note: '1 + 33 + 4 = 38 ms' }] },
+  ],
+  '15': [
+    { plik: 'cache', pytania: [1, 2, 3, 49, 50, 51, 61, 62, 78, 81, 82, 83, 84], svg: ['przeplyw', {
+      title: 'Skąd Bartek ma dane Ali?',
+      alt: 'public pozwala proxy zapisać odpowiedź dla wszystkich.',
+      steps: [{ code: 'Ala', lines: ['/api/me', '{user: ala}'], tone: 'net' }, { code: 'proxy', lines: ['public:', 'zapisuje'], tone: 'host' }, { code: 'Bartek', lines: ['ten sam adres', '/api/me'], tone: 'net' }, { code: 'proxy', lines: ['oddaje kopię', '{user: ala}'], tone: 'no' }],
+      note: 'Naprawa: private, no-store. Kopię zdradza nagłówek Age.' }] },
+    { plik: 'sciezka', pytania: [4, 5, 6, 63, 72, 85, 86, 87, 88], svg: ['przeplyw', {
+      title: 'Zalogowany, a jednak 401',
+      alt: 'Ciasteczko idzie tylko pod swój Path.',
+      steps: [{ code: 'POST /login', lines: ['Set-Cookie:', 'Path=/login'], tone: 'host' }, { code: 'przeglądarka', lines: ['/api/me nie leży', 'pod /login'], tone: 'net' }, { code: '/api/me', lines: ['bez ciasteczka:', '401'], tone: 'no' }, { code: 'Path=/', lines: ['z ciasteczkiem:', '200'], tone: 'ok' }],
+      note: 'Hasło było dobre, zawiódł adres ciasteczka.' }] },
+    { plik: 'schemat', pytania: [7, 8, 9, 65, 66, 74, 91, 92], svg: ['przeplyw', {
+      title: 'Skąd http w adresie?',
+      alt: 'TLS kończy się na proxy, więc aplikacja widzi samo http.',
+      steps: [{ code: 'klient', lines: ['https://', 'atlas.example'], tone: 'ok' }, { code: 'proxy TLS', lines: ['dalej idzie', 'http'], tone: 'host' }, { code: 'aplikacja', lines: ['Location:', 'http://…/panel'], tone: 'no' }, { code: 'naprawa', lines: ['Location:', '/panel'], tone: 'ok' }],
+      note: 'Względny adres zachowa https.' }] },
+    { plik: 'odswiez', pytania: [10, 11, 12, 64, 89, 90], svg: ['warstwy', {
+      title: 'Co powtórzy odświeżenie?',
+      alt: 'Odświeżenie powtarza ostatnie żądanie.',
+      rows: [{ name: 'POST → 200 z HTML', desc: 'ostatni był POST', tag: 'wyśle ponownie', tone: 'no' }, { name: 'POST → 302 → GET', desc: 'przeglądarka zwykle zmienia na GET', tag: 'działa', tone: 'host' }, { name: 'POST → 303 → GET', desc: 'standard nakazuje GET', tag: 'pewne', tone: 'ok' }, { name: 'POST → 307 → POST', desc: 'hasło idzie pod nowy adres', tag: 'źle', tone: 'no' }],
+      note: 'Po formularzu użyj 303.' }] },
+    { plik: 'origin', pytania: [13, 14, 15, 67, 93, 94], svg: ['przeplyw', {
+      title: 'Serwer zgadza się na każdego',
+      alt: 'Odbijanie Origin podpisuje zgodę każdej stronie.',
+      steps: [{ code: 'evil.example', lines: ['fetch', 'z ciasteczkiem'], tone: 'no' }, { code: 'z błędem', lines: ['zgoda:', 'evil.example'], tone: 'no' }, { code: 'evil.example', lines: ['czyta', 'dane ofiary'], tone: 'no' }, { code: 'po naprawie', lines: ['brak zgody:', 'nic nie czyta'], tone: 'ok' }],
+      note: 'Testuj zawsze z obcym adresem.' }] },
+    { plik: 'vary', pytania: [16, 17, 18, 68, 95, 96], svg: ['warstwy', {
+      title: 'Cudza zgoda z CDN',
+      alt: 'Odpowiedź zależy od Origin i cache musi o tym wiedzieć.',
+      rows: [{ name: 'bez Vary', desc: 'jedna kopia dla wszystkich', tag: 'zgoda dla app', tone: 'no' }, { name: 'Vary: Origin, app', desc: 'osobna kopia', tag: 'zgoda dla app', tone: 'ok' }, { name: 'Vary: Origin, admin', desc: 'osobna kopia', tag: 'zgoda dla admin', tone: 'ok' }],
+      note: 'Błąd bywa losowy: zależy, kto zapytał pierwszy.' }] },
+    { plik: 'cisza', pytania: [19, 20, 21, 40, 41, 42, 71, 97, 98], svg: ['warstwy', {
+      title: 'Co wysłać, gdy nic się nie dzieje?',
+      alt: 'Proxy mierzy ciszę, a skrypt widzi tylko zdarzenia.',
+      rows: [{ name: 'nic', desc: 'proxy zamyka po 60 s', tag: 'zerwanie', tone: 'no' }, { name: 'data:', desc: 'połączenie trwa', tag: 'puste okienko', tone: 'host' }, { name: ': keepalive', desc: 'połączenie trwa, skrypt nic nie widzi', tag: 'dobrze', tone: 'ok' }],
+      note: 'Pierwszy sygnał od razu, następne co 15–30 s.' }] },
+    { plik: 'close', pytania: [22, 23, 24, 69, 70, 73, 79, 99, 100], svg: ['warstwy', {
+      title: '5 żądań, ile powitań?',
+      alt: 'Connection: close kończy połączenie po każdej odpowiedzi.',
+      rows: [{ name: 'z close', desc: '5 × TCP i 5 × TLS', tag: '5 SYN', tone: 'no' }, { name: 'bez close', desc: '1 × TCP i 1 × TLS', tag: '1 SYN', tone: 'ok' }],
+      note: 'Policz SYN i porównaj z liczbą żądań.' }] },
+    { plik: 'odcinki', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Które połączenie się zrywa?',
+      alt: 'Proxy ma dwa osobne połączenia.',
+      rows: [{ name: 'klient ↔ proxy', desc: 'trwa i służy wielu żądaniom', tag: 'dobrze', tone: 'ok' }, { name: 'proxy ↔ aplikacja', desc: 'nowe dla każdego żądania', tag: 'tu jest błąd', tone: 'no' }],
+      note: 'W nginx sprawdź keepalive w bloku upstream.' }] },
+    { plik: 'droga', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Dlaczego lokalnie działa?',
+      alt: 'Błąd widać dopiero wtedy, gdy ktoś po drodze go wykorzysta.',
+      rows: [{ name: 'public', desc: 'cache oddaje cudze dane', tag: 'po drodze: cache', tone: 'no' }, { name: 'Location z http', desc: 'TLS kończy się wcześniej', tag: 'proxy TLS', tone: 'no' }, { name: 'cichy strumień', desc: 'mija limit ciszy', tag: 'limit proxy', tone: 'no' }, { name: 'lokalnie', desc: 'nie ma nikogo po drodze', tag: 'działa', tone: 'ok' }],
+      note: 'Testuj tą samą drogą co użytkownik.' }] },
+    { plik: 'samesite', pytania: [28, 29, 30, 31, 32, 33], svg: ['warstwy', {
+      title: 'Kiedy ciasteczko pójdzie?',
+      alt: 'SameSite patrzy, skąd przychodzisz.',
+      rows: [{ name: 'Strict, link z poczty', desc: 'wejście z innej strony', tag: 'nie wysłane', tone: 'no' }, { name: 'Strict, klik wewnątrz', desc: 'ta sama strona', tag: 'wysłane', tone: 'ok' }, { name: 'Lax, link z poczty', desc: 'zwykłe kliknięcie', tag: 'wysłane', tone: 'ok' }, { name: 'Lax, obcy POST', desc: 'próba CSRF', tag: 'nie wysłane', tone: 'ok' }],
+      note: 'Powód blokady pokazuje DevTools przy Set-Cookie.' }] },
+    { plik: 'forward', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Komu wierzyć w X-Forwarded-Host?',
+      alt: 'Każdy klient może wpisać dowolną wartość.',
+      steps: [{ code: 'napastnik', lines: ['X-Forwarded-Host:', 'evil.example'], tone: 'no' }, { code: 'aplikacja', lines: ['wierzy', 'każdemu'], tone: 'host' }, { code: 'link w poczcie', lines: ['https://', 'evil.example/…'], tone: 'no' }, { code: 'proxy', lines: ['nadpisuje', 'cudzą wartość'], tone: 'ok' }],
+      note: 'Aplikacja ma ufać tylko adresom swojego proxy.' }] },
+    { plik: 'wstecz', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Wylogowany, a dane widać',
+      alt: 'Wstecz pokazuje kopię bez pytania serwera.',
+      steps: [{ code: 'strona', lines: ['z danymi', 'zapisana'], tone: 'host' }, { code: 'wyloguj', lines: ['sesja', 'zakończona'], tone: 'ok' }, { code: 'Wstecz', lines: ['kopia', 'z przeglądarki'], tone: 'no' }, { code: 'no-store', lines: ['brak kopii:', 'ekran logowania'], tone: 'ok' }],
+      note: 'private nie wystarcza: pozwala na kopię w przeglądarce.' }] },
+    { plik: 'metoda', pytania: [46, 47, 48, 52, 53, 54, 75], svg: ['przeplyw', {
+      title: 'Od objawu do testu',
+      alt: 'Ten sam dowód sprawdza błąd, naprawę i przyszłość.',
+      steps: [{ code: 'sonda', lines: ['przed zmianą:', '5 połączeń'], tone: 'no' }, { code: 'poprawka', lines: ['usuń', 'jedną przyczynę'], tone: 'host' }, { code: 'ta sama sonda', lines: ['po zmianie:', '1 połączenie'], tone: 'ok' }, { code: 'test w CI', lines: ['pilnuje', 'tego wyniku'], tone: 'net' }],
+      note: 'Bez testu błąd może wrócić po pół roku.' }] },
+    { plik: 'kolejnosc', pytania: [58, 59, 60, 76], svg: ['warstwy', {
+      title: 'Co naprawić najpierw?',
+      alt: 'Zapytaj, czy szkodę da się cofnąć.',
+      rows: [{ name: 'cudze dane z cache', desc: 'wycieku nie da się cofnąć', tag: '1: teraz', tone: 'no' }, { name: 'CORS dla każdego', desc: 'wycieku nie da się cofnąć', tag: '1: teraz', tone: 'no' }, { name: 'powrót do logowania', desc: 'nikt nie pracuje', tag: '2: potem', tone: 'host' }, { name: 'SSE, połączenia', desc: 'przeszkadza, ale nie szkodzi', tag: '3: na końcu', tone: 'ok' }],
+      note: 'Wyciek zatrzymaj nawet prostym obejściem.' }] },
+    { plik: 'zgloszenie', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Ciasteczko w zgłoszeniu',
+      alt: 'Usunięcie tekstu nie unieważnia skopiowanej sesji.',
+      rows: [{ name: '1', desc: 'odwołaj sesję na serwerze', tag: 'najpierw', tone: 'ok' }, { name: '2', desc: 'usuń z opisu, załączników i historii', tag: 'potem', tone: 'net' }, { name: '3', desc: 'używaj konta testowego', tag: 'na przyszłość', tone: 'net' }],
+      note: 'Skopiowane ciasteczko działa bez hasła i MFA.' }] },
+    { plik: 'slady', pytania: [80], svg: ['warstwy', {
+      title: 'Dlaczego 10 sond na 6 błędów?',
+      alt: 'Niektóre błędy zostawiają dwa ślady.',
+      rows: [{ name: 'cache', desc: 'Cache-Control, dane Bartka', tag: '2', tone: 'net' }, { name: 'ciasteczko', desc: 'Path, status /api/me', tag: '2', tone: 'net' }, { name: 'przekierowanie', desc: 'status, Location', tag: '2', tone: 'net' }, { name: 'CORS', desc: 'Allow-Origin, Vary', tag: '2', tone: 'net' }, { name: 'SSE i połączenia', desc: 'po jednym śladzie', tag: '2', tone: 'net' }],
+      note: '2 + 2 + 2 + 2 + 2 = 10' }] },
+  ],
 };
