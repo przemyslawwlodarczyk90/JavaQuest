@@ -614,4 +614,131 @@ module.exports = {
       rows: [{ name: 'SQL bez logowania', desc: 'czyta i zmienia', tag: '9,1', tone: 'no' }, { name: 'SQL z kontem', desc: 'czyta i zmienia', tag: '8,1', tone: 'host' }, { name: 'XSS z kontem', desc: 'trochę czyta i zmienia', tag: '5,4', tone: 'net' }],
       note: 'Potrzebne konto zabiera tu cały punkt.' }] },
   ],
+  '06': [
+    { plik: 'webhook', pytania: [1, 2, 3, 92], svg: ['przeplyw', {
+      title: 'Kto to napisał?',
+      alt: '„Płatność przyjęta”.',
+      steps: [{ code: 'ktoś', lines: ['zna tylko', 'adres'], tone: 'no' }, { code: 'podpis', lines: ['nie ma', 'sekretu'], tone: 'no' }, { code: 'API', lines: ['liczy', 'i porównuje'], tone: 'net' }, { code: '401', lines: ['raport', 'zamknięty'], tone: 'ok' }],
+      note: 'Czas w podpisie zatrzyma też stare wiadomości.' }] },
+    { plik: 'worker', pytania: [4, 5, 6, 90], svg: ['warstwy', {
+      title: 'Przejęty worker',
+      alt: 'Co zobaczy w bazie?',
+      rows: [{ name: 'SELECT na wszystkim', desc: 'klienci, hasła, płace', tag: 'cała baza', tone: 'no' }, { name: 'SELECT na widokach', desc: 'kolumny z raportu', tag: 'niewiele', tone: 'ok' }],
+      note: 'Dziś obie wersje działają tak samo.' }] },
+    { plik: 'kolejka', pytania: [7, 8, 9], svg: ['przeplyw', {
+      title: 'Kto wrzucił to zadanie?',
+      alt: 'Kolejka eksportów.',
+      steps: [{ code: 'Reports API', lines: ['wolno', 'pisać'], tone: 'ok' }, { code: 'inna usługa', lines: ['odmowa', 'z kolejki'], tone: 'no' }, { code: 'kolejka', lines: ['zna', 'nadawców'], tone: 'net' }, { code: 'worker', lines: ['robi tylko', 'dobre zadania'], tone: 'ok' }],
+      note: '„To sieć wewnętrzna” nie jest dowodem.' }] },
+    { plik: 'log', pytania: [10, 11, 12, 69, 95, 96], svg: ['warstwy', {
+      title: '„To nie ja”',
+      alt: 'Kto może zmienić dziennik?',
+      rows: [{ name: 'w bazie aplikacji', desc: 'administrator usunie wpis', tag: 'brak dowodu', tone: 'no' }, { name: 'osobne miejsce', desc: 'można tylko dopisać', tag: 'dowód zostaje', tone: 'ok' }],
+      note: 'Dlatego dziennik ma dodatkową literę R.' }] },
+    { plik: 'eksport', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Jeden eksport 10 GB',
+      alt: 'Co z resztą?',
+      rows: [{ name: 'jedna kolejka', desc: 'wszyscy czekają', tag: 'stoi', tone: 'no' }, { name: 'druga dla dużych', desc: 'małe idą swoją drogą', tag: 'działa', tone: 'ok' }, { name: 'limit rozmiaru', desc: 'gigant dostaje odmowę', tag: 'działa', tone: 'ok' }],
+      note: 'To też DoS, nawet jeśli niechcący.' }] },
+    { plik: 'bucket', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'raport-1041.csv',
+      alt: 'A co z raport-1042.csv?',
+      rows: [{ name: 'publiczny', desc: 'zmieniasz cyfrę', tag: 'widać', tone: 'no' }, { name: 'losowa nazwa', desc: 'link w historii i logach', tag: 'może wyciec', tone: 'host' }, { name: 'link na 15 minut', desc: 'jeden plik, jedna osoba', tag: 'zamknięty', tone: 'ok' }],
+      note: 'Najpierw zamknij, potem dawaj linki.' }] },
+    { plik: 'mtls', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Między bramą a aplikacją',
+      alt: 'Co zobaczy ktoś w DMZ?',
+      rows: [{ name: 'HTTP', desc: 'token i dane', tag: 'wszystko', tone: 'no' }, { name: 'TLS', desc: 'szyfr', tag: 'nic', tone: 'host' }, { name: 'mTLS', desc: 'szyfr i sprawdzona brama', tag: 'nie połączy się', tone: 'ok' }],
+      note: 'Podsłuchaj swój ruch i sprawdź sam.' }] },
+    { plik: 'stary', pytania: [22, 23, 24], svg: ['przeplyw', {
+      title: 'Czego nie ma na rysunku?',
+      alt: 'Model z 2024 roku.',
+      steps: [{ code: '2024', lines: ['rysunek', 'gotowy'], tone: 'ok' }, { code: '2026', lines: ['dochodzi', 'webhook'], tone: 'host' }, { code: 'rysunek', lines: ['bez', 'zmian'], tone: 'no' }, { code: 'zagrożenia', lines: ['nikt o nich', 'nie pomyślał'], tone: 'no' }],
+      note: 'Zmiana gotowa, gdy zna ją też model.' }] },
+    { plik: 'zakres', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Dwie godziny warsztatu',
+      alt: 'Od czego zależy wynik?',
+      rows: [{ name: '60 systemów', desc: 'samo rysowanie', tag: 'ładny plakat', tone: 'no' }, { name: 'jedna usługa', desc: 'rysunek i sześć liter', tag: 'lista zadań', tone: 'ok' }],
+      note: 'Reszta dostanie swój warsztat później.' }] },
+    { plik: 'wpis', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Czy da się z tym coś zrobić?',
+      alt: 'Dwa wpisy w rejestrze.',
+      rows: [{ name: '„hakerzy się włamią”', desc: 'kto? gdzie? jak?', tag: 'nie da się', tone: 'no' }, { name: '„fałszywy webhook”', desc: 'partner, S, raport za darmo', tag: 'podpis HMAC', tone: 'ok' }],
+      note: 'Dobry wpis sam podpowiada obronę.' }] },
+    { plik: 'token', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: '„Jestem Anna”',
+      alt: 'Co sprawdza API?',
+      rows: [{ name: 'tylko odczytuje', desc: 'każdy może to napisać', tag: 'wpuszcza', tone: 'no' }, { name: 'podpis', desc: 'nikt nie zmienił treści', tag: 'sprawdzone', tone: 'ok' }, { name: 'wystawca', desc: 'wydał go nasz serwer', tag: 'sprawdzone', tone: 'ok' }],
+      note: 'Test: zmień nazwę i zostaw stary podpis.' }] },
+    { plik: 'cena', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Kto zmienił cenę?',
+      alt: 'Co zostało po zmianie?',
+      rows: [{ name: 'updated_at', desc: 'wczoraj 14:02', tag: 'nie wiadomo kto', tone: 'no' }, { name: 'wpis audytu', desc: 'ola, z 100 na 10, 14:02', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Zmiana mogła być dobra, brakuje dowodu.' }] },
+    { plik: 'org', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'org_id w żądaniu',
+      alt: 'Skąd serwer bierze organizację?',
+      rows: [{ name: 'z żądania', desc: 'pisze ją użytkownik', tag: 'cudze raporty', tone: 'no' }, { name: 'z tokenu', desc: 'podpisał ją serwer', tag: 'własne raporty', tone: 'ok' }],
+      note: 'Testuj zawsze dwoma kontami.' }] },
+    { plik: 'siem', pytania: [40, 41, 42, 71, 72, 73], svg: ['warstwy', {
+      title: 'Technika i alarm',
+      alt: 'Czy ktoś się o niej dowie?',
+      rows: [{ name: 'T1190', desc: 'dziura w publicznej usłudze', tag: 'jest reguła', tone: 'ok' }, { name: 'T1078', desc: 'logowanie cudzym kontem', tag: 'brak reguły', tone: 'no' }],
+      note: 'Reguła dla T1078: nowy kraj, dziwna godzina.' }] },
+    { plik: 'dowod', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Status: ograniczone',
+      alt: 'Skąd to wiadomo?',
+      rows: [{ name: 'ktoś tak wpisał', desc: 'w marcu', tag: 'nie wiadomo', tone: 'no' }, { name: 'test w potoku', desc: 'przy każdej zmianie', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Bez dowodu wróć do „otwarte”.' }] },
+    { plik: 'pesel', pytania: [46, 47, 48, 74], svg: ['warstwy', {
+      title: 'Po co ta kolumna?',
+      alt: 'Eksport raportu.',
+      rows: [{ name: 'kwota', desc: 'o nią chodzi w raporcie', tag: 'zostaje', tone: 'ok' }, { name: 'data', desc: 'potrzebna do okresu', tag: 'zostaje', tone: 'ok' }, { name: 'PESEL', desc: '„może się przyda”', tag: 'usuń', tone: 'no' }],
+      note: 'Nie wycieknie coś, czego nie ma.' }] },
+    { plik: 'partner', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Prawdziwy partner',
+      alt: 'Co mu wolno?',
+      rows: [{ name: 'POST /webhook', desc: 'po to tu jest', tag: '200', tone: 'ok' }, { name: 'GET /raporty', desc: 'nie jego sprawa', tag: '403', tone: 'no' }],
+      note: 'Podpis mówi kto, a nie co wolno.' }] },
+    { plik: 'granice', pytania: [52, 53, 54, 70, 77, 83, 84], svg: ['warstwy', {
+      title: 'Która strzałka zmienia strefę?',
+      alt: 'Sprawdź oba końce.',
+      rows: [{ name: 'brama, API', desc: 'DMZ, aplikacja', tag: 'granica', tone: 'no' }, { name: 'API, baza', desc: 'aplikacja, dane', tag: 'granica', tone: 'no' }, { name: 'partner, API', desc: 'partner, aplikacja', tag: 'granica', tone: 'no' }, { name: 'API, worker', desc: 'aplikacja, aplikacja', tag: 'bez granicy', tone: 'ok' }],
+      note: '7 z 8 strzałek przecina granicę.' }] },
+    { plik: 'akceptacja', pytania: [55, 56, 57, 100], svg: ['warstwy', {
+      title: '„Zaakceptowane”',
+      alt: 'Co musi stać obok?',
+      rows: [{ name: 'dlaczego', desc: 'dostawca ma SLA 99,9%', tag: 'powód', tone: 'net' }, { name: 'kto', desc: 'właściciel usługi', tag: 'osoba', tone: 'net' }, { name: 'do kiedy', desc: 'przegląd w czerwcu', tag: 'data', tone: 'net' }],
+      note: 'Bez tych trzech to zapomniane zadanie.' }] },
+    { plik: 'drzewo', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Cel: raport za darmo',
+      alt: 'Cztery drogi.',
+      rows: [{ name: 'fałszywy webhook', desc: 'podpis', tag: 'zamknięta', tone: 'ok' }, { name: 'cudzy raport', desc: 'organizacja z tokenu', tag: 'zamknięta', tone: 'ok' }, { name: 'zmiana ceny', desc: 'uprawnienia i audyt', tag: 'zamknięta', tone: 'ok' }, { name: 'wyścig', desc: 'nikt nie sprawdził', tag: 'otwarta', tone: 'no' }],
+      note: 'Wystarczy ta jedna otwarta.' }] },
+    { plik: 'litery', pytania: [61, 62, 63, 64, 65, 93, 94], svg: ['warstwy', {
+      title: 'Sześć liter STRIDE',
+      alt: 'Co psuje każda z nich?',
+      rows: [{ name: 'S: udaję kogoś', desc: 'kim jesteś?', tag: 'uwierzytelnienie', tone: 'net' }, { name: 'T: zmieniam', desc: 'czy to to samo?', tag: 'integralność', tone: 'net' }, { name: 'R: „to nie ja”', desc: 'gdzie dowód?', tag: 'dowód', tone: 'net' }, { name: 'I: podglądam', desc: 'kto widzi?', tag: 'poufność', tone: 'net' }, { name: 'D: blokuję', desc: 'czy działa?', tag: 'dostępność', tone: 'net' }, { name: 'E: robię więcej', desc: 'czy wolno?', tag: 'autoryzacja', tone: 'net' }],
+      note: 'Przy literze zapytaj, czego brakuje.' }] },
+    { plik: 'elementy', pytania: [66, 67, 68, 80, 81, 82, 91], svg: ['warstwy', {
+      title: 'Ile liter ma każdy element?',
+      alt: 'Razem z ośmiu elementów: 32.',
+      rows: [{ name: 'encja', desc: 'S R', tag: '2 x 2 = 4', tone: 'net' }, { name: 'proces', desc: 'S T R I D E', tag: '3 x 6 = 18', tone: 'no' }, { name: 'magazyn', desc: 'T I D', tag: '2 x 3 = 6', tone: 'net' }, { name: 'dziennik', desc: 'T I D i R', tag: '1 x 4 = 4', tone: 'host' }, { name: 'przepływ', desc: 'T I D', tag: '7 x 3 = 21', tone: 'net' }],
+      note: 'Z przepływami jest ich 53.' }] },
+    { plik: 'pytania', pytania: [75], svg: ['warstwy', {
+      title: 'Cztery pytania',
+      alt: 'I nic więcej na start.',
+      rows: [{ name: 'nad czym pracujemy?', desc: 'rysunek', tag: 'DFD', tone: 'net' }, { name: 'co może pójść źle?', desc: 'sześć liter', tag: 'STRIDE', tone: 'no' }, { name: 'co z tym zrobimy?', desc: 'decyzja i osoba', tag: 'rejestr', tone: 'host' }, { name: 'czy jest dobrze?', desc: 'sprawdzenie', tag: 'test', tone: 'ok' }],
+      note: 'Czwarte najłatwiej pominąć.' }] },
+    { plik: 'rejestr', pytania: [76, 78, 85, 86, 87, 88], svg: ['warstwy', {
+      title: '53 zagrożenia',
+      alt: 'Co już wiadomo?',
+      rows: [{ name: 'ograniczone', desc: 'mają zabezpieczenie', tag: '13', tone: 'ok' }, { name: 'zaakceptowane', desc: 'ktoś tak zdecydował', tag: '1', tone: 'net' }, { name: 'otwarte', desc: '39 : 53 = 73,6%', tag: '39', tone: 'no' }],
+      note: 'Zaakceptowane nie jest otwarte.' }] },
+    { plik: 'otwarte', pytania: [79, 89, 97, 98, 99], svg: ['warstwy', {
+      title: 'Gdzie zostało najwięcej?',
+      alt: 'Otwarte litery.',
+      rows: [{ name: 'worker', desc: 'S T R I D E', tag: '6', tone: 'no' }, { name: 'brama API', desc: 'R I E', tag: '3', tone: 'host' }, { name: 'partner', desc: 'S R, chodzi o pieniądze', tag: '2', tone: 'no' }],
+      note: 'Liczba to nie wszystko: partner idzie pierwszy.' }] },
+  ],
 };
