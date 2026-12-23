@@ -344,4 +344,71 @@ module.exports = {
       rows: [{ name: 'długi tekst, JSON', desc: 'dużo powtórzeń', tag: 'tak', tone: 'ok' }, { name: 'kilkadziesiąt bajtów', desc: 'dodatek większy od zysku', tag: 'nie', tone: 'brak' }, { name: 'zdjęcie JPEG', desc: 'już skompresowane', tag: 'nie', tone: 'brak' }, { name: 'paczka od obcego', desc: '1 MB może dać 1 GB', tag: 'ustaw limit', tone: 'no' }],
       note: 'Kompresja nie szyfruje, a rozmiar może zdradzić sekret.' }] },
   ],
+  '05': [
+    { plik: 'obieg', pytania: [1, 2, 3, 4, 81, 84, 85, 92], svg: ['przeplyw', {
+      title: 'Kto co wysyła?',
+      alt: 'Atrybuty zostają w przeglądarce, a do serwera wraca tylko nazwa i wartość.',
+      steps: [{ code: 'serwer', lines: ['Set-Cookie: sid=…', '+ Secure, HttpOnly'], tone: 'net' }, { code: 'przeglądarka', lines: ['zapisuje', 'razem z atrybutami'], tone: 'ok' }, { code: 'żądanie', lines: ['Cookie: sid=…', 'bez atrybutów'], tone: 'net' }, { code: 'serwer', lines: ['szuka sesji', 'po numerze'], tone: 'ok' }],
+      note: 'Numer nie musi zawierać żadnych danych konta.' }] },
+    { plik: 'zakres', pytania: [5, 6, 7, 8, 9, 10, 11, 12], svg: ['warstwy', {
+      title: 'Dokąd poleci ciasteczko?',
+      alt: 'Dopisanie Domain poszerza zakres, a nie zawęża.',
+      rows: [{ name: 'bez Domain', desc: 'tylko api.example.test', tag: 'najwęziej', tone: 'ok' }, { name: 'Domain=example.test', desc: 'api, blog i każda inna subdomena', tag: 'szeroko', tone: 'host' }],
+      note: 'Jedna słaba subdomena wystarczy, by je przejąć.' }] },
+    { plik: 'path', pytania: [13, 14, 15, 16, 17, 18, 19, 20, 96], svg: ['warstwy', {
+      title: 'Co rozdziela aplikacje na jednym hoście?',
+      alt: 'Ścieżka i port nie chronią jednej aplikacji przed drugą.',
+      rows: [{ name: 'Path=/admin', desc: 'leci do /admin/users, nie do /api', tag: 'tylko porządek', tone: 'host' }, { name: 'inny port', desc: 'te same ciasteczka na :3000 i :8080', tag: 'brak granicy', tone: 'no' }, { name: 'inny host', desc: 'osobne ciasteczka', tag: 'granica', tone: 'ok' }],
+      note: 'Dlatego dwie aplikacje na localhost wylogowują się nawzajem.' }] },
+    { plik: 'atrybuty', pytania: [21, 22, 23, 24, 25, 26, 27, 28, 82, 98], svg: ['warstwy', {
+      title: 'Przed czym chroni ten atrybut?',
+      alt: 'Każdy atrybut zatrzymuje jedno zagrożenie, a nie wszystkie.',
+      rows: [{ name: 'Secure', desc: 'podsłuch na zwykłym HTTP', tag: 'tylko w drodze', tone: 'net' }, { name: 'HttpOnly', desc: 'odczyt sid przez skrypt', tag: 'nie usuwa XSS', tone: 'net' }, { name: 'SameSite', desc: 'wysyłanie z obcych stron', tag: 'nie zawsze CSRF', tone: 'net' }],
+      note: 'Potrzebujesz wszystkich trzech naraz.' }] },
+    { plik: 'samesite', pytania: [29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40], svg: ['warstwy', {
+      title: 'Wejście z obcej strony: czy sid poleci?',
+      alt: 'Zależy od ustawienia i od tego, czy to link, czy formularz.',
+      rows: [{ name: 'Strict', desc: 'nawet kliknięty link bez sid', tag: 'nigdy', tone: 'no' }, { name: 'Lax', desc: 'link tak, obcy formularz POST nie', tag: 'zależy', tone: 'host' }, { name: 'None + Secure', desc: 'zawsze, wymaga HTTPS', tag: 'tak', tone: 'ok' }, { name: 'None bez Secure', desc: 'przeglądarka odrzuca', tag: 'odrzucone', tone: 'no' }],
+      note: 'Strict może zepsuć powrót z zewnętrznego logowania.' }] },
+    { plik: 'prefiks', pytania: [41, 42, 43, 44], svg: ['warstwy', {
+      title: 'Czego wymaga __Host-?',
+      alt: 'Wszystkie trzy warunki muszą być spełnione jednocześnie.',
+      rows: [{ name: 'Secure', desc: 'musi być', tag: 'wymagane', tone: 'ok' }, { name: 'Path=/', desc: 'dokładnie ten zapis', tag: 'wymagane', tone: 'ok' }, { name: 'Domain', desc: 'nie może wystąpić', tag: 'zakazane', tone: 'no' }],
+      note: 'Jeden błąd i przeglądarka odrzuca ciasteczko.' }] },
+    { plik: 'dwa', pytania: [45, 46, 47, 48, 86, 87], svg: ['warstwy', {
+      title: 'Dlaczego sid nie chce zniknąć?',
+      alt: 'Ciasteczko rozpoznaje się po nazwie, domenie i ścieżce razem.',
+      rows: [{ name: 'sid, Path=/', desc: 'pierwsze', tag: 'zostaje', tone: 'host' }, { name: 'sid, Path=/admin', desc: 'drugie, ta sama nazwa', tag: 'zostaje', tone: 'host' }, { name: 'Max-Age=0, Path=/', desc: 'kasuje tylko pierwsze', tag: 'pasuje zakres', tone: 'ok' }],
+      note: 'Podaj przy kasowaniu ten sam zakres co przy tworzeniu.' }] },
+    { plik: 'fixation', pytania: [49, 50, 51, 52, 83, 89, 94], svg: ['przeplyw', {
+      title: 'Jak ktoś wchodzi bez hasła?',
+      alt: 'Napastnik zna numer sesji, zanim ofiara się zaloguje.',
+      steps: [{ code: 'napastnik', lines: ['podrzuca ofierze', 'sid=123'], tone: 'host' }, { code: 'ofiara', lines: ['loguje się,', 'sid nadal 123'], tone: 'no' }, { code: 'napastnik', lines: ['używa 123:', 'jest na koncie'], tone: 'no' }, { code: 'obrona', lines: ['nowy losowy sid,', 'stary: 401'], tone: 'ok' }],
+      note: 'Numer wymieniaj zawsze po zalogowaniu.' }] },
+    { plik: 'logout', pytania: [53, 54, 55, 56, 57, 58, 59, 60, 88, 91, 93, 99, 100], svg: ['warstwy', {
+      title: 'Wylogowano. Czy stary numer działa?',
+      alt: 'O ważności sesji decyduje serwer, a nie przeglądarka.',
+      rows: [{ name: 'tylko ciasteczko', desc: 'przeglądarka zapomniała, serwer nie', tag: 'stary sid: 200', tone: 'no' }, { name: 'ciasteczko i serwer', desc: 'wpis skasowany', tag: 'stary sid: 401', tone: 'ok' }, { name: 'minął limit czasu', desc: 'ciasteczko jeszcze jest', tag: 'stary sid: 401', tone: 'ok' }],
+      note: 'Sprawdź to, wysyłając zapisany stary numer.' }] },
+    { plik: 'pamiec', pytania: [61, 62, 63, 64], svg: ['przeplyw', {
+      title: 'Jak zobaczyć cudze konto?',
+      alt: 'Wspólna pamięć zna adres, ale nie wie, kto pyta.',
+      steps: [{ code: 'Anna', lines: ['GET /me', 'przez CDN'], tone: 'net' }, { code: 'CDN', lines: ['zapisuje', 'odpowiedź Anny'], tone: 'host' }, { code: 'Jan', lines: ['GET /me', 'ten sam adres'], tone: 'net' }, { code: 'błąd', lines: ['Jan widzi', 'dane Anny'], tone: 'no' }],
+      note: 'Dane konta: Cache-Control: no-store lub private.' }] },
+    { plik: 'site', pytania: [65, 66, 67, 68, 69, 70, 71, 72], svg: ['warstwy', {
+      title: 'app i api: ta sama strona?',
+      alt: 'Witryna i origin to dwie różne granice.',
+      rows: [{ name: 'witryna (site)', desc: 'https + example.test, zgodne', tag: 'ta sama', tone: 'ok' }, { name: 'origin', desc: 'app… i api… to różne hosty', tag: 'inny', tone: 'host' }, { name: 'fetch', desc: 'ciasteczka tylko z credentials', tag: 'poproś', tone: 'net' }, { name: 'odczyt', desc: 'serwer musi zgodzić się w CORS', tag: 'osobna zgoda', tone: 'net' }],
+      note: 'Wysłanie ciasteczka nie daje prawa do odczytu odpowiedzi.' }] },
+    { plik: 'csrf', pytania: [73, 74, 75, 76, 90, 95], svg: ['przeplyw', {
+      title: 'Kto naprawdę zlecił przelew?',
+      alt: 'Przeglądarka dołącza ciasteczko sama, bez zgody człowieka.',
+      steps: [{ code: 'obca strona', lines: ['wysyła formularz', 'do banku'], tone: 'no' }, { code: 'przeglądarka', lines: ['dołącza', 'sid'], tone: 'host' }, { code: 'bank bez obrony', lines: ['widzi konto', 'i wykonuje'], tone: 'no' }, { code: 'bank z tokenem', lines: ['brak tokenu:', 'odmowa'], tone: 'ok' }],
+      note: 'Ważna sesja mówi, czyje to konto, a nie, kto chciał.' }] },
+    { plik: 'log', pytania: [77, 78, 79, 80], svg: ['warstwy', {
+      title: 'Co wolno zapisać w logu?',
+      alt: 'Aktywny numer sesji działa jak hasło.',
+      rows: [{ name: 'sid=9f3a…', desc: 'kto przeczyta, wejdzie na konto', tag: 'nigdy', tone: 'no' }, { name: 'numer żądania', desc: 'łączy wpisy, nie loguje', tag: 'dobrze', tone: 'ok' }, { name: 'skrót sid', desc: 'rozpoznaje sesję, nie otwiera jej', tag: 'dobrze', tone: 'ok' }],
+      note: 'Ujawnione sesje od razu unieważnij.' }] },
+  ],
 };
