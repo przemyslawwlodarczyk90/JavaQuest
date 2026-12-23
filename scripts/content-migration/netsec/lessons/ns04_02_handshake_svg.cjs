@@ -82,7 +82,7 @@ const nb = (t) => t.replace(/ /g, ' ');
     ['Linux klasycznie (retries 6)', synSchedule(6).sends, 127, C.net, 'błąd ok. 127–131 s'],
     ['Linux 6.x, linear_timeouts=4', [0, 1, 2, 3, 4, 5, 7], 135, C.vio, 'błąd po 135 s (pomiar)'],
     ['Linux, tcp_syn_retries=2', synSchedule(2).sends, 7, C.ok, 'zmierzone 7,1 s'],
-    ['Windows (domyślnie)', windowsConnect().sends, 21, C.host, 'ok. 21 s'],
+    ['Windows (starsze wersje)', windowsConnect().sends, 21, C.host, 'ok. 21 s'],
   ];
   rows.forEach(([n, sends, end, col, note], i) => {
     const y = 80 + i * 52;
@@ -92,7 +92,7 @@ const nb = (t) => t.replace(/ /g, ' ');
     b += text(sc(end) + 8, y + 5, note, { size: 11, fill: col, bold: true });
   });
   b += text(40, 345, 'Kreski = wysłane SYN. Wniosek: ZAWSZE ustawiaj connect timeout (np. 1–3 s w sieci wewnętrznej) — inaczej wątek czeka minutami.', { size: 12, bold: true });
-  files['ns04-02-retries.svg'] = svg(W, H, 'Oś czasu retransmisji SYN: Linux klasycznie wysyła SYN w 0, 1, 3, 7, 15, 31, 63 s i zgłasza błąd po ok. 127–131 s; Linux 6.x z liniowymi timeoutami co 1 s na początku, błąd zmierzony po 135 s; przy tcp_syn_retries 2 błąd po 7 s; Windows wysyła SYN w 0, 3 i 9 s i kończy po ok. 21 s.', b);
+  files['ns04-02-retries.svg'] = svg(W, H, 'Oś czasu retransmisji SYN: Linux klasycznie wysyła SYN w 0, 1, 3, 7, 15, 31, 63 s i zgłasza błąd po ok. 127–131 s; Linux 6.x z liniowymi timeoutami co 1 s na początku, błąd zmierzony po 135 s; przy tcp_syn_retries 2 błąd po 7 s; starszy Windows wysyła SYN w 0, 3 i 9 s i kończy po ok. 21 s.', b);
 }
 
 writeSvgs(process.argv[2], files);
