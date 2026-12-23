@@ -111,4 +111,59 @@ module.exports = {
       steps: [{ code: 'SYN', lines: ['idzie przez', 'zaporę A'], tone: 'net' }, { code: 'zapora A', lines: ['zapamiętuje', 'połączenie'], tone: 'ok' }, { code: 'SYN-ACK', lines: ['wraca przez', 'zaporę B'], tone: 'host' }, { code: 'zapora B', lines: ['nie zna go', 'i odrzuca'], tone: 'no' }],
       note: 'Oba kierunki muszą iść przez tę samą zaporę.' }] },
   ],
+  '03': [
+    { plik: 'dziura', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 46, 47, 48, 83], svg: ['skala', {
+      title: 'Co powie odbiorca, gdy jest dziura?',
+      alt: 'ACK zatrzymuje się na początku dziury, a SACK zgłasza to, co przyszło za nią.',
+      parts: [{ label: '1:1001', sub: 'odebrane', tone: 'ok' }, { label: '1001:2001', sub: 'brakuje', tone: 'no' }, { label: '2001:3001', sub: 'odebrane', tone: 'net' }],
+      marks: [{ part: 1, at: 0, label: 'ACK 1001', tone: 'no' }, { part: 2, at: 0.5, label: 'SACK {2001:3001}', tone: 'net' }],
+      note: 'Gdy przyjdzie środek, ACK od razu przeskoczy na 3001.' }] },
+    { plik: 'sack', pytania: [15, 16, 17, 18, 19, 20, 21, 22, 51, 52, 53, 54, 55, 85, 93], svg: ['warstwy', {
+      title: 'Jak czytać bloki SACK?',
+      alt: 'Blok zgłasza dane odebrane za dziurą, a najnowszy stoi pierwszy.',
+      rows: [{ name: 'stykają się', desc: '2001:3001 i 3001:4001 → {2001:4001}', tag: 'jeden blok', tone: 'ok' }, { name: 'jest przerwa', desc: '2001:3001, potem 4001:5001 → {4001:5001}{2001:3001}', tag: 'dwa bloki', tone: 'net' }, { name: 'cztery bloki', desc: 'ze znacznikami czasu mieszczą się tylko trzy', tag: 'odpada stary', tone: 'host' }, { name: 'D-SACK', desc: 'zgłasza dane, które przyszły drugi raz', tag: 'duplikat', tone: 'vio' }],
+      note: 'Nadawca trzyma te dane, dopóki nie potwierdzi ich zwykły ACK.' }] },
+    { plik: 'nastepny', pytania: [23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 45, 57, 58, 60, 61, 62, 96], svg: ['przeplyw', {
+      title: 'Jaki będzie następny numer?',
+      alt: 'Do numeru segmentu dodajesz liczbę bajtów danych i nic więcej.',
+      steps: [{ code: 'seq 1', lines: ['1448 B danych:', 'następny 1449'], tone: 'net' }, { code: 'seq 100', lines: ['0 B danych:', 'nadal 100'], tone: 'brak' }, { code: 'SYN lub FIN', lines: ['bez danych,', 'ale +1'], tone: 'host' }, { code: '4294967295', lines: ['1 B danych:', 'licznik wraca do 0'], tone: 'no' }],
+      note: 'TCP numeruje bajty, a nie pakiety.' }] },
+    { plik: 'wzgledne', pytania: [33, 34, 35, 36, 37, 38, 59, 63, 64, 65], svg: ['przeplyw', {
+      title: 'Numer w pakiecie i na ekranie',
+      alt: 'Wireshark odejmuje losowy numer początkowy, żeby liczby były krótkie.',
+      steps: [{ code: '1756662395', lines: ['numer w pakiecie', '(tcp.seq_raw)'], tone: 'net' }, { code: '− 1756662189', lines: ['ISN tego', 'kierunku'], tone: 'host' }, { code: '= 206', lines: ['numer względny', 'na ekranie'], tone: 'ok' }],
+      note: 'Każdy kierunek ma swój ISN. tcpdump -S pokazuje pełne numery.' }] },
+    { plik: 'zakres', pytania: [39, 40, 41, 42, 43, 44, 56, 66, 84, 89, 90, 91, 92], svg: ['skala', {
+      title: 'Dwie dziury z labu',
+      alt: 'Rozmiar zakresu to różnica dwóch liczb, bez dodawania jedynki.',
+      parts: [{ label: '399854:443294', sub: 'brakuje: 43440 B', tone: 'no' }, { label: '443294:450534', sub: 'odebrane: 7240 B', tone: 'ok' }, { label: '450534:465014', sub: 'brakuje: 14480 B', tone: 'no' }, { label: '465014:660494', sub: 'odebrane: 195480 B', tone: 'ok' }],
+      marks: [{ part: 0, at: 0, label: 'ACK 399854', tone: 'no' }],
+      note: '43440 / 1448 = 30 segmentów, a 14480 / 1448 = 10 segmentów.' }] },
+    { plik: 'powtorka', pytania: [49, 50, 70, 72, 98], svg: ['osCzasu', {
+      title: 'Od zguby do powtórki',
+      alt: 'Trzy powtórzone ACK mówią nadawcy, że czegoś brakuje.',
+      actors: ['nadawca', 'odbiorca'],
+      steps: [{ who: 0, text: 'B ginie', tone: 'no' }, { who: 0, text: 'C, D, E', tone: 'net' }, { who: 1, text: '3 × ACK B', tone: 'host' }, { who: 0, text: 'znowu B', tone: 'vio' }, { who: 1, text: 'ACK za E', tone: 'ok' }],
+      note: 'U odbiorcy widać duplikaty ACK, a u nadawcy obie wysyłki B.' }] },
+    { plik: 'etykiety', pytania: [67, 68, 69, 71, 73, 94, 95, 99, 100], svg: ['warstwy', {
+      title: 'Co mówi Wireshark, a co z tego wynika?',
+      alt: 'Nie każdy czarny wiersz oznacza problem w sieci.',
+      rows: [{ name: 'Dup ACK', desc: 'odbiorcy czegoś brakuje', tag: 'strata?', tone: 'no' }, { name: 'Previous not captured', desc: 'brakuje w pliku, sprawdź dalszy ciąg', tag: 'nie wiadomo', tone: 'host' }, { name: 'ACKed unseen', desc: 'dane dotarły, zgubił je tylko tcpdump', tag: 'sieć OK', tone: 'ok' }, { name: 'Out-Of-Order', desc: 'pakiet przyszedł nie po kolei', tag: 'zwykle OK', tone: 'net' }, { name: 'Spurious', desc: 'powtórka była niepotrzebna', tag: 'ACK za późno', tone: 'vio' }],
+      note: 'Segment większy niż MTU to praca karty sieciowej, a nie błąd.' }] },
+    { plik: 'ramka', pytania: [74, 75, 76, 77, 78, 79], svg: ['przeplyw', {
+      title: 'Jak oddzielić wiadomości?',
+      alt: 'TCP oddaje ciąg bajtów, więc długość wiadomości trzeba wysłać samemu.',
+      steps: [{ code: '4 bajty', lines: ['ile bajtów', 'ma wiadomość'], tone: 'net' }, { code: 'limit', lines: ['za duża liczba?', 'Zamknij'], tone: 'no' }, { code: 'readNBytes(n)', lines: ['czeka na', 'całą treść'], tone: 'host' }, { code: 'wiadomość', lines: ['teraz dopiero', 'JSON'], tone: 'ok' }],
+      note: 'Jedno read() może oddać pół wiadomości albo dwie naraz.' }] },
+    { plik: 'potwierdzenie', pytania: [80, 81, 82, 97], svg: ['przeplyw', {
+      title: 'Co naprawdę potwierdza ACK?',
+      alt: 'ACK wysyła jądro, zanim program zobaczy dane.',
+      steps: [{ code: 'dane', lines: ['dotarły', 'do komputera'], tone: 'net' }, { code: 'ACK TCP', lines: ['jądro ma je', 'w buforze'], tone: 'host' }, { code: 'read()', lines: ['program', 'je czyta'], tone: 'vio' }, { code: 'odpowiedź', lines: ['HTTP 200, acks=all:', 'naprawdę gotowe'], tone: 'ok' }],
+      note: 'Szybki ACK i wolna odpowiedź: czekasz na aplikację.' }] },
+    { plik: 'obrona', pytania: [86, 87, 88], svg: ['warstwy', {
+      title: 'Numery sekwencyjne a bezpieczeństwo',
+      alt: 'Losowe numery i dokładne sprawdzanie utrudniają atak komuś, kto nie widzi ruchu.',
+      rows: [{ name: 'fałszywy RST', desc: 'numer musi się zgadzać co do bajtu', tag: 'RFC 5961', tone: 'ok' }, { name: 'prawie trafiony RST', desc: 'odbiorca pyta: challenge ACK', tag: 'trwa dalej', tone: 'net' }, { name: 'dwie wersje danych', desc: 'ten sam zakres, inna treść', tag: 'alarm IDS', tone: 'no' }, { name: 'SACK Panic, 2019', desc: 'błąd w jądrze, dawno poprawiony', tag: 'aktualizuj', tone: 'host' }],
+      note: 'Kogoś, kto podsłuchuje ruch, zatrzyma dopiero TLS.' }] },
+  ],
 };
