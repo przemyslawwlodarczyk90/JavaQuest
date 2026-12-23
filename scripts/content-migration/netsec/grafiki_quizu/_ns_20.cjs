@@ -188,4 +188,106 @@ module.exports = {
       rows: [{ name: 'arpwatch', desc: 'pisze, gdy MAC się zmieni', tag: 'wykryje', tone: 'host' }, { name: 'stały wpis bramy', desc: 'cudze ogłoszenia nic nie dają', tag: 'obroni', tone: 'ok' }],
       note: 'Przy wymianie routera popraw stały wpis.' }] },
   ],
+  '03': [
+    { plik: 'dwa', pytania: [1, 2, 64, 66, 81], svg: ['przeplyw', {
+      title: 'Jak ramka przeskakuje do VLAN 20?',
+      alt: 'Native = 10, ten sam co u atakującego.',
+      steps: [{ code: '10 | 20', lines: ['atakujący', 'VLAN 10'], tone: 'no' }, { code: 'sw1', lines: ['zdejmuje 10,', 'bo to native'], tone: 'host' }, { code: '20', lines: ['taka jedzie', 'trunkiem'], tone: 'no' }, { code: 'sw2', lines: ['doręcza', 'do VLAN 20'], tone: 'no' }],
+      note: 'Doszło 25 z 25.' }] },
+    { plik: 'native', pytania: [3, 67, 71, 79, 83], svg: ['przeplyw', {
+      title: 'Co zmienia inny native?',
+      alt: 'Native = 999.',
+      steps: [{ code: '10 | 20', lines: ['atakujący', 'VLAN 10'], tone: 'no' }, { code: 'sw1', lines: ['10 zostaje,', 'bo native to 999'], tone: 'ok' }, { code: '10 | 20', lines: ['taka jedzie', 'trunkiem'], tone: 'host' }, { code: 'sw2', lines: ['wkłada do', 'VLAN 10'], tone: 'ok' }],
+      note: 'Doszło 0, a filtru jeszcze nawet nie było.' }] },
+    { plik: 'filtr', pytania: [49, 50, 51, 68, 84], svg: ['warstwy', {
+      title: 'Po co jeszcze filtr na porcie?',
+      alt: 'Ramka ze znacznikiem od komputera.',
+      rows: [{ name: 'sam native 999', desc: 'ramka nie dojdzie, ale nikt nie wie', tag: 'po cichu', tone: 'host' }, { name: 'i filtr na porcie', desc: 'wyrzucona od razu', tag: 'licznik: 25', tone: 'ok' }],
+      note: 'Zwykły komputer nigdy nie wpisuje VLAN-u.' }] },
+    { plik: 'dtp', pytania: [4, 5, 6, 61, 62, 75], svg: ['przeplyw', {
+      title: 'Jak zostać trunkiem?',
+      alt: 'Port bez „mode access”.',
+      steps: [{ code: 'port', lines: ['gotów', 'negocjować'], tone: 'host' }, { code: 'obcy', lines: ['„jestem', 'przełącznikiem”'], tone: 'no' }, { code: 'DTP', lines: ['zgoda,', 'trunk'], tone: 'no' }, { code: 'obcy', lines: ['widzi', 'wszystkie VLAN-y'], tone: 'no' }],
+      note: 'Dwie linie: mode access i nonegotiate.' }] },
+    { plik: 'konce', pytania: [7, 8, 9, 99, 100], svg: ['warstwy', {
+      title: 'Gdzie trafi ramka bez znacznika?',
+      alt: 'Dwa końce trunku.',
+      rows: [{ name: '1 i 1', desc: 'oba tak samo', tag: 'dobrze', tone: 'ok' }, { name: '999 i 1', desc: 'wyszła jako 999, weszła jako 1', tag: 'zły VLAN', tone: 'no' }, { name: '999 i 999', desc: 'oba tak samo', tag: 'dobrze', tone: 'ok' }],
+      note: 'Zmieniaj oba końce w jednym oknie.' }] },
+    { plik: 'vtp', pytania: [10, 11, 12, 72, 88], svg: ['przeplyw', {
+      title: 'Jak skasować VLAN-y w całej firmie?',
+      alt: 'VTP, wyższy numer wygrywa.',
+      steps: [{ code: 'firma', lines: ['rewizja 12', '20 VLAN-ów'], tone: 'ok' }, { code: 'z labu', lines: ['rewizja 40,', 'pusta lista'], tone: 'no' }, { code: 'wszyscy', lines: ['40 jest', 'nowsze'], tone: 'host' }, { code: 'firma', lines: ['rewizja 40,', 'pusta lista'], tone: 'no' }],
+      note: 'transparent nikogo nie słucha.' }] },
+    { plik: 'puste', pytania: [13, 14, 15, 34, 35, 36, 63, 70, 98], svg: ['warstwy', {
+      title: 'Co z gniazdkiem, którego nikt nie używa?',
+      alt: 'Domyślnie VLAN 1 i włączone.',
+      rows: [{ name: 'zostawione', desc: 'każdy się podłączy', tag: 'otwarte', tone: 'no' }, { name: 'VLAN 999', desc: 'podłączy się, ale donikąd', tag: 'lepiej', tone: 'host' }, { name: 'shutdown i VLAN 999', desc: 'kabel nic nie daje', tag: 'zamknięte', tone: 'ok' }],
+      note: 'Jeśli taki port się odezwie, to jest alarm.' }] },
+    { plik: 'burza', pytania: [16, 17, 18, 73, 95], svg: ['warstwy', {
+      title: 'Mały przełącznik pod biurkiem',
+      alt: 'Pętla.',
+      rows: [{ name: 'BPDU guard', desc: 'odezwał się przełącznik', tag: 'port wyłączony', tone: 'ok' }, { name: 'storm control', desc: 'za dużo rozgłoszeń', tag: 'nadmiar w kosz', tone: 'ok' }, { name: 'nic', desc: 'ramka krąży i się mnoży', tag: 'VLAN stoi', tone: 'no' }],
+      note: 'Komputer nigdy nie wysyła BPDU.' }] },
+    { plik: 'kamery', pytania: [19, 20, 21, 74, 91, 92], svg: ['warstwy', {
+      title: 'Kto może rozmawiać z kamerą?',
+      alt: 'Private VLAN, port isolated.',
+      rows: [{ name: 'rejestrator', desc: 'po to jest', tag: 'tak', tone: 'ok' }, { name: 'druga kamera', desc: 'nie ma po co', tag: 'nie', tone: 'no' }, { name: 'internet', desc: 'producent nie musi patrzeć', tag: 'nie', tone: 'no' }],
+      note: 'Zwykły VLAN zatrzyma tylko ludzi.' }] },
+    { plik: 'cdp', pytania: [22, 23, 24, 78], svg: ['warstwy', {
+      title: 'Co przełącznik mówi o sobie?',
+      alt: 'CDP na zwykłym gniazdku.',
+      rows: [{ name: 'model', desc: 'jaki to sprzęt', tag: 'każdemu', tone: 'no' }, { name: 'wersja', desc: 'których dziur szukać', tag: 'każdemu', tone: 'no' }, { name: 'adres', desc: 'dokąd się logować', tag: 'każdemu', tone: 'no' }],
+      note: 'Zostaw go tylko między przełącznikami.' }] },
+    { plik: 'ci', pytania: [25, 26, 27, 40, 41, 42, 60, 77, 89, 90], svg: ['przeplyw', {
+      title: 'Kto pilnuje konfiguracji?',
+      alt: 'Git i sprawdzarka.',
+      steps: [{ code: 'zmiana', lines: ['trafia', 'do Git'], tone: 'net' }, { code: 'sprawdzarka', lines: ['brak', 'nonegotiate'], tone: 'no' }, { code: 'poprawka', lines: ['we wzorze', 'portu'], tone: 'ok' }, { code: 'co noc', lines: ['sprzęt = Git?', 'różnica: alarm'], tone: 'ok' }],
+      note: 'Ręczną zmianę zdradzi porównanie.' }] },
+    { plik: 'trunk', pytania: [28, 29, 30, 85, 86, 87], svg: ['warstwy', {
+      title: 'Co ma przejść trunkiem?',
+      alt: 'Trzy ustawienia.',
+      rows: [{ name: 'allowed vlan', desc: 'tylko potrzebne, np. 10,20', tag: 'lista', tone: 'ok' }, { name: 'native vlan', desc: 'numer bez żadnych ludzi', tag: '999', tone: 'ok' }, { name: 'nonegotiate', desc: 'bez dogadywania się', tag: 'DTP cicho', tone: 'ok' }],
+      note: 'Trunk łączy wszystko, więc zacznij od niego.' }] },
+    { plik: 'zarz', pytania: [31, 32, 33, 55, 56, 57, 97], svg: ['warstwy', {
+      title: 'Kto może się zalogować?',
+      alt: 'Zarządzanie przełącznikiem.',
+      rows: [{ name: 'VLAN 1 i Telnet', desc: 'każdy próbuje, hasło widać', tag: 'źle', tone: 'no' }, { name: 'osobny VLAN', desc: 'tylko administratorzy', tag: 'dobrze', tone: 'ok' }, { name: 'SSH, AAA, ACL', desc: 'zakryte i wiadomo kto', tag: 'dobrze', tone: 'ok' }],
+      note: 'VLAN 1 nie da się usunąć, więc go opróżnij.' }] },
+    { plik: 'goscie', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Czy 999 jest bezpieczny?',
+      alt: 'Native VLAN trunku.',
+      rows: [{ name: '999 bez portów', desc: 'nikt nie wyśle z niego ramki', tag: 'tak', tone: 'ok' }, { name: '999 z gośćmi', desc: 'gość jest w native', tag: 'nie', tone: 'no' }],
+      note: 'Liczy się pusty VLAN, a nie sam numer.' }] },
+    { plik: 'prog', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Jaki próg ustawić?',
+      alt: 'Storm control i drukarka.',
+      rows: [{ name: 'za nisko, shutdown', desc: 'drukarka znika z sieci', tag: 'źle', tone: 'no' }, { name: 'dopasowany, drop', desc: 'znika tylko nadmiar', tag: 'dobrze', tone: 'ok' }],
+      note: 'Najpierw policz, potem ustawiaj.' }] },
+    { plik: 'root', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Kto jest głównym przełącznikiem?',
+      alt: 'Root guard.',
+      steps: [{ code: 'nowy', lines: ['„ja jestem', 'root”'], tone: 'no' }, { code: 'niższy numer', lines: ['normalnie', 'wygrywa'], tone: 'host' }, { code: 'root guard', lines: ['zamyka', 'ten port'], tone: 'ok' }, { code: 'sprawdź', lines: ['pomyłka', 'czy atak?'], tone: 'net' }],
+      note: 'Blokada zadziałała, więc jej nie wyłączaj.' }] },
+    { plik: 'linux', pytania: [52, 53, 54, 80, 93, 94], svg: ['warstwy', {
+      title: 'Most, który pilnuje VLAN-ów',
+      alt: 'Host z maszynami.',
+      rows: [{ name: 'vlan_filtering 0', desc: 'maszyna wybiera VLAN sama', tag: 'domyślnie', tone: 'no' }, { name: 'vlan_filtering 1', desc: 'każdy port ma swój VLAN', tag: 'włącz', tone: 'ok' }, { name: 'default_pvid 0', desc: 'nikt nie wpada do VLAN 1', tag: 'ustaw', tone: 'ok' }, { name: 'drop 802.1Q', desc: 'bez cudzych znaczników', tag: 'dodaj', tone: 'ok' }],
+      note: 'Ustawienie w maszynie nic nie da, bo ona je zmieni.' }] },
+    { plik: 'audyt', pytania: [58, 59, 69, 76], svg: ['warstwy', {
+      title: 'Jak przekonać audytora?',
+      alt: 'Segmentacja.',
+      rows: [{ name: 'schemat', desc: 'jak miało być', tag: 'za mało', tone: 'no' }, { name: 'raport', desc: '5/36, potem 32/32', tag: 'dobrze', tone: 'ok' }, { name: 'próba przejścia', desc: '25 ramek, potem 0', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Wyłączony port ma mniej reguł, stąd 32 zamiast 36.' }] },
+    { plik: 'wstecz', pytania: [65, 82], svg: ['przeplyw', {
+      title: 'Dlaczego nie ma odpowiedzi?',
+      alt: 'Double tagging.',
+      steps: [{ code: 'tam', lines: ['10 | 20', 'przeszło'], tone: 'no' }, { code: 'ofiara', lines: ['odpowiada', 'zwykłą ramką'], tone: 'host' }, { code: 'VLAN 20', lines: ['atakującego', 'tu nie ma'], tone: 'ok' }, { code: 'wynik', lines: ['tylko', 'w jedną stronę'], tone: 'host' }],
+      note: 'Jeden pakiet UDP czasem wystarczy.' }] },
+    { plik: 'logi', pytania: [96], svg: ['warstwy', {
+      title: 'Co mówi ten log?',
+      alt: 'Cztery wpisy Cisco.',
+      rows: [{ name: 'DTP TRUNKPORTON', desc: 'port został trunkiem', tag: 'alarm', tone: 'no' }, { name: 'PSECURE_VIOLATION', desc: 'za dużo kart na porcie', tag: 'alarm', tone: 'no' }, { name: 'LINK UPDOWN', desc: 'podłączono kabel', tag: 'zależy gdzie', tone: 'host' }, { name: 'SYS CONFIG_I', desc: 'ktoś zmienił ustawienia', tag: 'kto?', tone: 'host' }],
+      note: 'Na porcie, który miał być pusty, każdy jest alarmem.' }] },
+  ],
 };
