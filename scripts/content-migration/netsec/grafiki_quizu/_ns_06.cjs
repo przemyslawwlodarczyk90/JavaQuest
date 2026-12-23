@@ -825,4 +825,82 @@ module.exports = {
       rows: [{ name: 'wolno', desc: '3 × 1252', tag: '3756 B', tone: 'net' }, { name: 'lot serwera', desc: 'certyfikat i reszta powitania', tag: '3756 B', tone: 'ok' }, { name: 'czeka', desc: 'cały lot mieści się w limicie', tag: '0 B', tone: 'ok' }],
       note: 'Zapas: 0 B.' }] },
   ],
+  '10': [
+    { plik: 'budowa', pytania: [1, 2, 3, 61, 62, 63, 80], svg: ['skala', {
+      title: 'Gdzie w adresie jest host?',
+      alt: 'Host stoi po ostatnim @, a przed pierwszym /, ? lub #.',
+      parts: [{ label: 'https://', sub: 'schemat', tone: 'brak' }, { label: 'atlas.example@', sub: 'nazwa użytkownika', tone: 'host' }, { label: 'evil.example', sub: 'host', tone: 'no' }, { label: '/login', sub: 'ścieżka', tone: 'net' }, { label: '#top', sub: 'nie idzie dalej', tone: 'brak' }],
+      marks: [],
+      note: 'Początek adresu może napisać każdy.' }] },
+    { plik: 'porownanie', pytania: [4, 5, 6, 7, 8, 9], svg: ['warstwy', {
+      title: 'Czy to nasz host?',
+      alt: 'Porównuj cały host, a nie kawałek napisu.',
+      rows: [{ name: 'atlas.example.evil…', desc: 'startsWith go przepuści', tag: 'host: evil', tone: 'no' }, { name: 'evil.example#@atlas…', desc: 'contains go przepuści', tag: 'host: evil', tone: 'no' }, { name: 'notatlas.example', desc: 'endsWith go przepuści', tag: 'host: obcy', tone: 'no' }, { name: 'atlas.example', desc: 'równy wpisowi na liście', tag: 'nasz', tone: 'ok' }],
+      note: 'Najpierw parser, potem equals na getHost().' }] },
+    { plik: 'ip', pytania: [13, 14, 15, 73, 76, 91, 92, 93, 94], svg: ['warstwy', {
+      title: 'Jeden komputer, wiele zapisów',
+      alt: 'Filtr szukający napisu 127.0.0.1 przepuści pozostałe.',
+      rows: [{ name: '127.0.0.1', desc: 'zwykły zapis', tag: '127.0.0.1', tone: 'net' }, { name: '2130706433', desc: 'jedna liczba, 127 × 256³ + 1', tag: '127.0.0.1', tone: 'no' }, { name: '0x7f.1', desc: '0x7f = 127, reszta zerami', tag: '127.0.0.1', tone: 'no' }],
+      note: 'Najpierw zamień na adres IP, potem sprawdzaj.' }] },
+    { plik: 'return', pytania: [16, 17, 18, 19, 20, 21, 49, 50, 51, 74, 79, 95, 96, 97, 98], svg: ['warstwy', {
+      title: 'Które returnTo wypuszcza na obcą stronę?',
+      alt: 'Test „zaczyna się od /” nie wystarcza.',
+      rows: [{ name: '/raporty', desc: 'ścieżka na naszej stronie', tag: 'bezpieczne', tone: 'ok' }, { name: '//evil.example', desc: 'inny host, ten sam schemat', tag: 'obca strona', tone: 'no' }, { name: '/\\evil.example', desc: 'przeglądarka zamieni na //', tag: 'obca strona', tone: 'no' }, { name: 'javascript:…', desc: 'uruchomi kod po kliknięciu', tag: 'atak', tone: 'no' }],
+      note: 'Dopuść tylko ścieżkę z jednym / na początku.' }] },
+    { plik: 'dekod', pytania: [22, 23, 24, 65], svg: ['przeplyw', {
+      title: 'Jak .. przechodzi przez filtr?',
+      alt: 'Filtr sprawdza wartość przed drugim dekodowaniem.',
+      steps: [{ code: 'klient', lines: ['%252e%252e', 'wysyła'], tone: 'net' }, { code: 'brama', lines: ['po 1. dekodowaniu', '%2e%2e'], tone: 'host' }, { code: 'filtr', lines: ['nie widzi ..', 'przepuszcza'], tone: 'host' }, { code: 'aplikacja', lines: ['po 2. dekodowaniu', '.. i obcy plik'], tone: 'no' }],
+      note: 'Dekoduj raz i sprawdzaj to, czego użyjesz.' }] },
+    { plik: 'kody', pytania: [25, 26, 27, 31, 32, 33, 66, 67, 68], svg: ['warstwy', {
+      title: 'POST i przekierowanie: co dojdzie?',
+      alt: 'Kody 307 i 308 zachowują metodę i treść.',
+      rows: [{ name: '301, 302', desc: 'zwykle zamieniane na GET', tag: 'bez treści', tone: 'no' }, { name: '303', desc: 'zawsze GET, po formularzu', tag: 'bez treści', tone: 'net' }, { name: '307', desc: 'chwilowe', tag: 'POST z treścią', tone: 'ok' }, { name: '308', desc: 'na stałe, zapamiętane', tag: 'POST z treścią', tone: 'ok' }],
+      note: '301 i 308 zostają w pamięci przeglądarki.' }] },
+    { plik: 'prg', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'F5 bez drugiego zamówienia',
+      alt: 'Po 303 ostatnim żądaniem jest zwykły odczyt.',
+      steps: [{ code: 'POST', lines: ['/zamowienie', 'zapis'], tone: 'net' }, { code: '303', lines: ['Location:', '/potwierdzenie'], tone: 'host' }, { code: 'GET', lines: ['/potwierdzenie', 'strona'], tone: 'ok' }, { code: 'F5', lines: ['powtarza', 'tylko GET'], tone: 'ok' }],
+      note: 'Bez 303 klawisz F5 powtórzyłby POST.' }] },
+    { plik: 'klient', pytania: [34, 35, 36, 37, 38, 39, 69, 70, 77, 78], svg: ['warstwy', {
+      title: 'Kto idzie za przekierowaniem?',
+      alt: 'Każdy klient ma inne ustawienie domyślne.',
+      rows: [{ name: 'HttpClient', desc: 'domyślnie NEVER', tag: 'oddaje 302', tone: 'host' }, { name: 'Redirect.NORMAL', desc: 'nie zejdzie z https na http', tag: 'idzie dalej', tone: 'ok' }, { name: 'curl', desc: 'dopiero z opcją -L', tag: 'oddaje 302', tone: 'host' }, { name: 'przeglądarka', desc: 'sama', tag: 'idzie dalej', tone: 'ok' }],
+      note: 'Pętlę przerywa limit: w labie po 5 żądaniach.' }] },
+    { plik: 'ssrf', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'Dobry adres, zły drugi skok',
+      alt: 'Sprawdzić trzeba każdy skok, a nie tylko pierwszy.',
+      steps: [{ code: 'kontrola', lines: ['publiczny adres:', 'przechodzi'], tone: 'ok' }, { code: 'obcy serwer', lines: ['302 na', '169.254.169.254'], tone: 'host' }, { code: 'klient', lines: ['idzie sam,', 'bez kontroli'], tone: 'no' }, { code: 'skutek', lines: ['dane maszyny', 'wyciekają'], tone: 'no' }],
+      note: 'Wyłącz automat i sprawdzaj każdy Location.' }] },
+    { plik: 'rebinding', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Adres zmienia się po kontroli',
+      alt: 'Między sprawdzeniem a połączeniem DNS podał inny adres.',
+      steps: [{ code: 'kontrola', lines: ['DNS: publiczny', 'adres dobry'], tone: 'ok' }, { code: 'chwila', lines: ['napastnik zmienia', 'swój DNS'], tone: 'host' }, { code: 'połączenie', lines: ['DNS: 10.0.0.5', 'sieć prywatna'], tone: 'no' }, { code: 'naprawa', lines: ['łącz się z IP', 'z kontroli'], tone: 'ok' }],
+      note: 'Nie pytaj DNS drugi raz.' }] },
+    { plik: 'crlf', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Skąd dodatkowy nagłówek?',
+      alt: 'Zakodowany koniec linii tworzy nową linię w odpowiedzi.',
+      steps: [{ code: 'returnTo', lines: ['/x%0d%0a', 'Set-Cookie: a=1'], tone: 'host' }, { code: 'serwer', lines: ['dekoduje', 'koniec linii'], tone: 'host' }, { code: 'Location: /x', lines: ['pierwsza', 'linia'], tone: 'net' }, { code: 'Set-Cookie', lines: ['nowy', 'nagłówek'], tone: 'no' }],
+      note: 'Odrzuć wartość ze znakami sterującymi.' }] },
+    { plik: 'spacja', pytania: [52, 53, 54, 64, 75], svg: ['warstwy', {
+      title: 'Plik „Q 4.pdf” w adresie',
+      alt: 'Plus oznacza spację tylko w formularzu.',
+      rows: [{ name: 'URLEncoder', desc: 'Q+4.pdf', tag: 'zły plik', tone: 'no' }, { name: 'UriComponentsBuilder', desc: 'Q%204.pdf', tag: 'dobry plik', tone: 'ok' }, { name: 'kodowane dwa razy', desc: 'Q%25204.pdf', tag: 'zły plik', tone: 'no' }],
+      note: 'W ścieżce + jest zwykłym plusem.' }] },
+    { plik: 'parsery', pytania: [10, 11, 12, 55, 56, 57, 71, 72, 89, 90], svg: ['warstwy', {
+      title: 'Jeden adres, dwa wyniki',
+      alt: 'Sprawdzaj i pobieraj tym samym parserem.',
+      rows: [{ name: 'atlas_reports.example', desc: 'Java: null', tag: 'inaczej: cała', tone: 'host' }, { name: '2130706433', desc: 'Java: ta sama liczba', tag: 'inaczej: 127…', tone: 'no' }, { name: '/\\evil.example', desc: 'Java: wyjątek', tag: 'inaczej: evil', tone: 'no' }],
+      note: '„Inaczej” to wynik przeglądarki i Node.' }] },
+    { plik: 'port', pytania: [58, 59, 60, 87, 88], svg: ['warstwy', {
+      title: 'Czy to ten sam adres?',
+      alt: 'Przeglądarka usuwa domyślny port i zapisuje host małymi literami.',
+      rows: [{ name: 'https://atlas.example', desc: 'port domyślny', tag: '443', tone: 'ok' }, { name: 'https://ATLAS.Example', desc: 'wielkość liter bez znaczenia', tag: '443', tone: 'ok' }, { name: '…example:443', desc: 'port zapisany wprost', tag: '443', tone: 'ok' }, { name: '…example:8443', desc: 'inny port', tag: '8443', tone: 'no' }],
+      note: 'Porównuj schemat, host i port osobno.' }] },
+    { plik: 'malpa', pytania: [81, 82, 83, 84, 85, 86, 99, 100], svg: ['warstwy', {
+      title: 'Znajdź host',
+      alt: 'Najpierw szukaj końca hosta, dopiero potem znaku @.',
+      rows: [{ name: 'atlas…@evil…/login', desc: '@ przed końcem hosta', tag: 'evil', tone: 'no' }, { name: 'evil…#@atlas…', desc: '# kończy host wcześniej', tag: 'evil', tone: 'no' }, { name: 'evil…?@atlas…', desc: '? kończy host wcześniej', tag: 'evil', tone: 'no' }, { name: 'atlas…\\@evil…', desc: 'przeglądarka: \\ kończy host', tag: 'atlas', tone: 'host' }],
+      note: 'W ostatnim przypadku Java rzuca wyjątek.' }] },
+  ],
 };

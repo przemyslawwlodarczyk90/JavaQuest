@@ -74,18 +74,28 @@ const facts=[
 ];
 // Zadania: 10 adresów z laboratorium, odpowiedzi z uruchomienia Javy i parsera WHATWG.
 const picked=[1,3,4,5,7,8,9,10,11,12];
-const pool=['atlas.example','evil.example','null','127.0.0.1','wyjątek URISyntaxException','2130706433','atlas.example.evil.example','atlas_reports.example','ATLAS.Example','0x7f.1'];
+// Bledne odpowiedzi to typowe pomylki dla danego adresu: [URI, WHATWG].
+const X='wyjątek URISyntaxException';
+const pomylki=[[['atlas.example','null','atlas.example@evil.example'],['atlas.example','null','atlas.example@evil.example']],
+ [['atlas.example','null',X],['atlas.example','evil.example#@atlas.example',X]],
+ [['atlas.example','null',X],['atlas.example','evil.example?@atlas.example',X]],
+ [['atlas.example','ATLAS.Example:443','null'],['ATLAS.Example','atlas.example:443',X]],
+ [['atlas_reports.example','reports.example',X],['null','reports.example',X]],
+ [['127.0.0.1','null',X],['2130706433','null',X]],
+ [['127.0.0.1','0x7f.1',X],['0x7f.1','null',X]],
+ [['null','atlas.example',X],['null','atlas.example',X]],
+ [['evil.example','null','atlas.example'],['atlas.example','null',X]],
+ [['atlas.example','evil.example','null'],['evil.example','null',X]]];
 const drills=picked.map((idx,i)=>{
  const r=rows[idx],w=whatwg(r.input),jh=javaHost(r);
  const wh=w.host+(w.rel?' (adres względny, rozwiązany względem https://atlas.example/)':'');
- const wrongs=c=>pool.filter(p=>p!==c).slice(i%5).concat(pool.filter(p=>p!==c).slice(0,i%5));
  const urlHost=r.url.error?'wyjątek '+r.url.error:r.url.host;
  return {prompt:'Adres '+(i+1)+': '+r.input+'\nUstal, co zwróci new URI(adres).getHost() w JDK oraz jaki host wybierze parser WHATWG (przeglądarka, Node). Względne adresy rozwiązuj względem https://atlas.example/.',
  hint:'Szukaj końca authority (/, ?, #), ostatniego @ i znaków spoza gramatyki URI. WHATWG zamienia \\ na /, zapisuje host małymi literami i rozpoznaje liczbowe IPv4.',
  solution:'java.net.URI: '+jh+'. java.net.URL: '+urlHost+'. WHATWG: '+wh+'.'+(jh===w.host?' Oba parsery zgadzają się co do hosta.':jh.toLowerCase()===w.host?' Różnica dotyczy tylko wielkości liter: porównuj hosty po toLowerCase(Locale.ROOT).':' Parsery się różnią — walidacja jednym, a wykonanie drugim to luka.')+' Wynik z '+LAB+'.',
  questions:[
- ['Adres '+(i+1)+' ('+r.input+') — co zwróci java.net.URI.getHost()?',jh,wrongs(jh),'Wynik uruchomienia laboratorium na JDK. '+(r.uri.error?'URI odrzuca znaki spoza gramatyki.':'')],
- ['Adres '+(i+1)+' ('+r.input+') — jaki host wybierze parser WHATWG?',w.host,wrongs(w.host),'Wynik new URL() w Node'+(w.rel?' z bazą https://atlas.example/':'')+'.']
+ ['Adres '+(i+1)+' ('+r.input+') — co zwróci java.net.URI.getHost()?',jh,pomylki[i][0],'Wynik uruchomienia laboratorium na JDK. '+(r.uri.error?'URI odrzuca znaki spoza gramatyki.':'')],
+ ['Adres '+(i+1)+' ('+r.input+') — jaki host wybierze parser WHATWG?',w.host,pomylki[i][1],'Wynik new URL() w Node'+(w.rel?' z bazą https://atlas.example/':'')+'.']
  ]};
 });
 makeLesson({
