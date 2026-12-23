@@ -1236,4 +1236,126 @@ module.exports = {
       rows: [{ name: 'ML-KEM-768', desc: '3000 : 43 675', tag: '7%', tone: 'ok' }, { name: 'X25519', desc: '3000 : 2 775', tag: '108%', tone: 'host' }],
       note: 'Nowa część jest w tym pomiarze tańsza od starej.' }] },
   ],
+  '12': [
+    { plik: 'admin', pytania: [1, 2, 3, 61, 62, 63, 75], svg: ['przeplyw', {
+      title: 'Jak powstał ADMIN?',
+      alt: 'Jeden token i słownik.',
+      steps: [{ code: 'token', lines: ['nagłówek', 'mówi HS256'], tone: 'net' }, { code: 'słownik', lines: ['4 241 prób,', '32 ms'], tone: 'no' }, { code: 'sekret', lines: ['medportal2024', 'znaleziony'], tone: 'no' }, { code: 'podpis', lines: ['rola ADMIN,', 'przyjęty'], tone: 'no' }],
+      note: 'Unieważnij wszystkie, bo nie wiadomo, które są fałszywe.' }] },
+    { plik: 'kopia', pytania: [4, 5, 6, 88], svg: ['warstwy', {
+      title: 'Co da się przeczytać z kopii?',
+      alt: 'Zrzut bazy na forum.',
+      rows: [{ name: 'hasła', desc: 'SHA-256 bez soli', tag: '73% kont', tone: 'no' }, { name: 'dane pacjentów', desc: 'CTR, stały nonce', tag: 'wszystko', tone: 'no' }, { name: 'po poprawce', desc: 'Argon2id i GCM', tag: 'nic', tone: 'ok' }],
+      note: 'Od tego zależy zgłoszenie, a 72 godziny już biegną.' }] },
+    { plik: 'sol', pytania: [7, 8, 9, 22, 23, 24, 76, 86], svg: ['warstwy', {
+      title: 'Co robi sól, a co koszt?',
+      alt: 'Dwa konta z tym samym hasłem.',
+      rows: [{ name: 'SHA-256', desc: 'równe skróty', tag: 'miliardy na s', tone: 'no' }, { name: 'SHA-256 z solą', desc: 'różne skróty', tag: 'miliardy na s', tone: 'host' }, { name: 'Argon2id z solą', desc: 'różne skróty', tag: 'kilka na s', tone: 'ok' }],
+      note: 'Sól rozdziela konta, a koszt spowalnia próby.' }] },
+    { plik: 'strumien', pytania: [10, 11, 12, 66, 67, 68, 83, 84], svg: ['przeplyw', {
+      title: 'Jeden rekord otwiera wszystkie',
+      alt: 'AES-CTR, stały nonce.',
+      steps: [{ code: 'mój tekst', lines: ['znam go,', '92 bajty'], tone: 'net' }, { code: 'mój szyfrogram', lines: ['XOR', 'z tekstem'], tone: 'host' }, { code: 'strumień', lines: ['ten sam', 'u wszystkich'], tone: 'no' }, { code: 'cudzy rekord', lines: ['XOR ze', 'strumieniem'], tone: 'no' }],
+      note: 'Losowy nonce daje każdemu inny strumień: 0/400.' }] },
+    { plik: 'mitm', pytania: [13, 14, 15, 70, 71, 82], svg: ['przeplyw', {
+      title: 'Klucz oddany obcemu',
+      alt: 'Klient ufa wszystkim.',
+      steps: [{ code: 'klient', lines: ['do', 'partnera'], tone: 'net' }, { code: 'zły DNS', lines: ['trafia', 'do obcego'], tone: 'no' }, { code: 'certyfikat', lines: ['obcy,', 'przyjęty'], tone: 'no' }, { code: 'nagłówek', lines: ['Bearer', 'pk_live_…'], tone: 'no' }],
+      note: 'Z dobrym truststore kończy się przed nagłówkiem.' }] },
+    { plik: 'przeszyfruj', pytania: [16, 17, 18, 77, 93, 94], svg: ['przeplyw', {
+      title: 'Zmiana bez przerwy',
+      alt: '2 miliony rekordów.',
+      steps: [{ code: 'czytaj', lines: ['v1', 'i v2'], tone: 'net' }, { code: 'pisz', lines: ['tylko', 'v2'], tone: 'ok' }, { code: 'w tle', lines: ['v1 na v2', 'partiami'], tone: 'host' }, { code: 'koniec', lines: ['v1: zero,', 'także w kopiach'], tone: 'ok' }],
+      note: 'Dopóki jest jeden rekord v1, naprawa trwa.' }] },
+    { plik: 'sesje', pytania: [19, 20, 21, 92], svg: ['warstwy', {
+      title: 'Kiedy znika stary token?',
+      alt: 'Zmiana klucza w poniedziałek.',
+      rows: [{ name: 'stary klucz został', desc: 'token na 30 dni', tag: 'za miesiąc', tone: 'no' }, { name: 'klucz usunięty', desc: 'kid 1 nie ma w JWKS', tag: 'od razu', tone: 'ok' }, { name: 'token na 15 minut', desc: 'sam wygasa', tag: 'po kwadransie', tone: 'ok' }],
+      note: 'Nowy klucz: najpierw pokaż, potem podpisuj.' }] },
+    { plik: 'raport', pytania: [25, 26, 27, 79, 87], svg: ['warstwy', {
+      title: 'Co wpisać do raportu?',
+      alt: 'Dowód, który nie jest wyciekiem.',
+      rows: [{ name: '550517*****', desc: '400/400 rekordów', tag: 'wystarczy', tone: 'ok' }, { name: 'pełny PESEL', desc: 'trafi na wiele skrzynek', tag: 'nowy wyciek', tone: 'no' }, { name: 'sama liczba CVSS', desc: 'i co teraz?', tag: 'za mało', tone: 'host' }],
+      note: 'Dla zarządu: co grozi, co robimy, do kiedy.' }] },
+    { plik: 'retest', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Zamknięte czy sprawdzone?',
+      alt: 'Ten sam atak jeszcze raz.',
+      rows: [{ name: 'F1, słownik', desc: 'znaleziony', tag: 'teraz: nic', tone: 'ok' }, { name: 'F3, PESEL', desc: '400/400', tag: 'teraz: 0/400', tone: 'ok' }, { name: 'F4, obcy serwer', desc: 'połączono', tag: 'teraz: wyjątek', tone: 'ok' }],
+      note: 'Bez tego jest tylko słowo „zrobione”.' }] },
+    { plik: 'klucz', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Baza zamknięta, klucz obok',
+      alt: 'application.properties',
+      rows: [{ name: 'w repozytorium', desc: 'ma go każdy, kto ma kod', tag: 'jak bez klucza', tone: 'no' }, { name: 'w KMS', desc: 'prosi rola aplikacji', tag: 'zamknięte', tone: 'ok' }],
+      note: 'Klucz z historii trzeba wymienić.' }] },
+    { plik: 'aad', pytania: [34, 35, 36, 69], svg: ['warstwy', {
+      title: 'Cudzy wynik w moim rekordzie',
+      alt: 'Szyfrogram z 5 wklejony do 6.',
+      rows: [{ name: 'bez AAD', desc: 'odczyta się bez błędu', tag: 'cudze dane', tone: 'no' }, { name: 'AAD = patient:5', desc: 'w rekordzie 6 tag się nie zgadza', tag: 'odrzucone', tone: 'ok' }],
+      note: 'Numer pozostaje jawny, ale nie da się go podmienić.' }] },
+    { plik: 'alg', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Kto wybiera algorytm?',
+      alt: 'Token z nagłówkiem HS256.',
+      rows: [{ name: 'nagłówek', desc: 'klucz publiczny jako sekret', tag: 'każdy podpisze', tone: 'no' }, { name: 'ustawienia', desc: 'dozwolony tylko jeden', tag: 'odrzucone', tone: 'ok' }],
+      note: 'Klucz publiczny zna każdy.' }] },
+    { plik: 'mfa', pytania: [40, 41, 42, 64], svg: ['warstwy', {
+      title: 'Hasło już wyciekło',
+      alt: '220 z 300 kont.',
+      rows: [{ name: 'bez MFA', desc: 'hasło wystarczy', tag: 'w środku', tone: 'no' }, { name: 'MFA dostępne', desc: 'lekarz nie włączył', tag: 'w środku', tone: 'no' }, { name: 'MFA obowiązkowe', desc: 'brak drugiego składnika', tag: 'zatrzymany', tone: 'ok' }],
+      note: 'I tak zmień hasło, bo działa też na innych stronach.' }] },
+    { plik: 'zegar', pytania: [43, 44, 45, 73], svg: ['przeplyw', {
+      title: '72 godziny',
+      alt: 'Od stwierdzenia naruszenia.',
+      steps: [{ code: '0 h', lines: ['stwierdzono', 'wyciek'], tone: 'no' }, { code: '24 h', lines: ['ostrzeżenie', 'do CSIRT'], tone: 'host' }, { code: '72 h', lines: ['zgłoszenie', 'do UODO'], tone: 'host' }, { code: 'później', lines: ['uzupełnij', 'szczegóły'], tone: 'ok' }],
+      note: 'Zgłosić można z niepełnymi danymi.' }] },
+    { plik: 'zmianaca', pytania: [46, 47, 48, 95], svg: ['warstwy', {
+      title: 'Partner zmienia urząd',
+      alt: 'W środę o 12:00.',
+      rows: [{ name: 'tylko stary', desc: 'po 12:00 nie działa', tag: 'trust-all?', tone: 'no' }, { name: 'stary i nowy', desc: 'działa przed i po', tag: 'spokój', tone: 'ok' }, { name: 'potem tylko nowy', desc: 'stary usunięty', tag: 'porządek', tone: 'ok' }],
+      note: 'Bundle wczyta się sam, bez wydania.' }] },
+    { plik: 'cbom', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Jakich algorytmów używacie?',
+      alt: 'Trzy odpowiedzi.',
+      rows: [{ name: '„chyba AES”', desc: 'tyle pamięta zespół', tag: 'zgadywanie', tone: 'no' }, { name: 'Excel', desc: 'stan z zeszłego roku', tag: 'nieaktualne', tone: 'host' }, { name: 'CBOM z CI', desc: 'stan z ostatniego buildu', tag: 'odpowiedź', tone: 'ok' }],
+      note: 'Szukaj getInstance i ustawień TLS.' }] },
+    { plik: 'pqc', pytania: [52, 53, 54, 80, 99, 100], svg: ['warstwy', {
+      title: 'Tajne przez 20 lat?',
+      alt: 'Wyniki badań wysłane w 2026.',
+      rows: [{ name: 'x25519', desc: 'nagranie czeka', tag: 'za mało?', tone: 'no' }, { name: 'X25519MLKEM768', desc: 'dwa zamki', tag: 'chronione', tone: 'ok' }, { name: 'partner bez hybrydy', desc: 'ServerHello: x25519', tag: 'jak wyżej', tone: 'host' }],
+      note: 'W ServerHello widać, co naprawdę wybrano.' }] },
+    { plik: 'regula', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Czego szuka skaner?',
+      alt: 'new IvParameterSpec(new byte[16])',
+      rows: [{ name: 'reguła na ECB', desc: 'CTR to nie ECB', tag: 'cisza', tone: 'no' }, { name: 'reguła na IV', desc: 'same zera, tryb dowolny', tag: 'alarm', tone: 'ok' }],
+      note: 'Każdą regułę sprawdź na złym przykładzie.' }] },
+    { plik: 'firma', pytania: [58, 59, 60, 96], svg: ['warstwy', {
+      title: 'Gdzie jeszcze jest ten błąd?',
+      alt: 'Po audycie jednego programu.',
+      rows: [{ name: 'MedPortal', desc: 'poprawiony', tag: 'czysto', tone: 'ok' }, { name: 'rejestracja', desc: 'ten sam wzór', tag: 'znaleziony', tone: 'no' }, { name: 'następny projekt', desc: 'reguła w CI', tag: 'nie przejdzie', tone: 'ok' }],
+      note: 'E-mail do zespołów pomaga przez tydzień.' }] },
+    { plik: 'waga', pytania: [72, 74, 81], svg: ['warstwy', {
+      title: 'Co najpierw?',
+      alt: 'Ile napastnik musi mieć?',
+      rows: [{ name: 'F3, dane pacjentów', desc: 'kopia i własny rekord', tag: 'krytyczna', tone: 'no' }, { name: 'F1, token ADMIN', desc: 'jeden token', tag: 'krytyczna', tone: 'no' }, { name: 'F2, hasła', desc: 'kopia bazy', tag: 'wysoka', tone: 'host' }, { name: 'F4, klucz API', desc: 'miejsce na drodze ruchu', tag: 'wysoka', tone: 'host' }],
+      note: 'Zdrowie to dane z artykułu 9.' }] },
+    { plik: 'czas', pytania: [65, 85], svg: ['warstwy', {
+      title: '10 milionów haseł, 300 kont',
+      alt: 'Jedna karta graficzna.',
+      rows: [{ name: 'SHA-256 bez soli', desc: '10 mln : 10 mld na s', tag: '0,001 s', tone: 'no' }, { name: 'PBKDF2 z solą', desc: '10 mln · 300 : 4000 na s', tag: '8,7 doby', tone: 'ok' }],
+      note: 'Serwerowi jedno logowanie zajmuje 144 ms.' }] },
+    { plik: 'kto', pytania: [78, 91], svg: ['warstwy', {
+      title: 'Kto umie podpisać token?',
+      alt: 'Pięć usług, które sprawdzają.',
+      rows: [{ name: 'HS256', desc: 'wydawca i pięć usług', tag: '6 miejsc', tone: 'no' }, { name: 'Ed25519, ES256', desc: 'tylko wydawca', tag: '1 miejsce', tone: 'ok' }],
+      note: 'Wbudowany dekoder Spring Security zna ES256.' }] },
+    { plik: 'testy', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Test, który ma się nie udać',
+      alt: 'Przy każdym buildzie.',
+      rows: [{ name: 'zaszyfruj 2 razy', desc: 'wyniki różne', tag: 'inaczej błąd', tone: 'ok' }, { name: 'zmień bajt', desc: 'wyjątek', tag: 'inaczej błąd', tone: 'ok' }, { name: 'obcy certyfikat', desc: 'wyjątek', tag: 'inaczej błąd', tone: 'ok' }],
+      note: 'Test z prawdziwym partnerem przejdzie też z trust-all.' }] },
+    { plik: 'lekcje', pytania: [97, 98], svg: ['warstwy', {
+      title: 'Gdzie o tym było?',
+      alt: 'Ustalenie i lekcja.',
+      rows: [{ name: 'F1, tokeny', desc: '17/03, 17/09', tag: 'MAC, podpisy', tone: 'net' }, { name: 'F2, hasła', desc: '17/04', tag: 'Argon2id', tone: 'net' }, { name: 'F3, dane', desc: '17/01, 17/05', tag: 'AEAD, AAD', tone: 'net' }, { name: 'F4, klient', desc: '17/08, 17/10', tag: 'CA, reguły', tone: 'net' }],
+      note: 'Klucze do wszystkiego: 17/07.' }] },
+  ],
 };
