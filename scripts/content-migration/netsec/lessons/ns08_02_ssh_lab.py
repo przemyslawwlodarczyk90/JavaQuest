@@ -111,8 +111,8 @@ def keygen(path, *extra):
 
 def start_sshd(d, port, hostkey, extra=""):
     cfg = os.path.join(d, "sshd_config")
-    open(cfg, "w").write(f"Port {port}\nListenAddress 127.0.0.1\nHostKey {posix(hostkey)}\nPidFile {posix(os.path.join(d, 'sshd.pid'))}\n"
-                         f"AuthorizedKeysFile {posix(os.path.join(d, 'authorized_keys'))}\nStrictModes no\nPasswordAuthentication no\n"
+    open(cfg, "w").write(f"Port {port}\nListenAddress 127.0.0.1\nHostKey \"{posix(hostkey)}\"\nPidFile \"{posix(os.path.join(d, 'sshd.pid'))}\"\n"
+                         f"AuthorizedKeysFile \"{posix(os.path.join(d, 'authorized_keys'))}\"\nStrictModes no\nPasswordAuthentication no\n"
                          f"AllowTcpForwarding yes\n{extra}")
     p = subprocess.Popen([SSHD, "-D", "-e", "-f", posix(cfg)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     for _ in range(100):
@@ -124,7 +124,7 @@ def start_sshd(d, port, hostkey, extra=""):
 
 
 def ssh(d, port, identity, cmd, kh, verbose=False, extra=()):
-    args = [SSH, "-i", posix(identity), "-o", "UserKnownHostsFile=" + posix(kh), "-o", "StrictHostKeyChecking=accept-new",
+    args = [SSH, "-i", posix(identity), "-o", "UserKnownHostsFile=\"" + posix(kh) + "\"", "-o", "StrictHostKeyChecking=accept-new",
             "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-p", str(port), *extra]
     if verbose:
         args.append("-vv")
@@ -174,13 +174,13 @@ def main():
         uk2 = os.path.join(d, "user2"); keygen(uk2)
         subprocess.run([KEYGEN, "-q", "-s", ca, "-I", "atlas-intruz", "-n", "root", "-V", "+1h", uk2 + ".pub"], check=True, capture_output=True)
         cert_info = subprocess.run([KEYGEN, "-Lf", uk + "-cert.pub"], capture_output=True, text=True).stdout
-        procs.append(start_sshd(d, port, hk, f"TrustedUserCAKeys {posix(ca + '.pub')}\n"))
+        procs.append(start_sshd(d, port, hk, f"TrustedUserCAKeys \"{posix(ca + '.pub')}\"\n"))
         kh2 = os.path.join(d, "kh2")
-        rc5a, out5a, _ = ssh(d, port, uk, "echo cert-ok", kh2, extra=("-o", "CertificateFile=" + posix(uk + "-cert.pub")))
-        rc5b, _, err5b = ssh(d, port, uk2, "echo cert-ok", kh2, extra=("-o", "CertificateFile=" + posix(uk2 + "-cert.pub")))
+        rc5a, out5a, _ = ssh(d, port, uk, "echo cert-ok", kh2, extra=("-o", "CertificateFile=\"" + posix(uk + "-cert.pub") + "\""))
+        rc5b, _, err5b = ssh(d, port, uk2, "echo cert-ok", kh2, extra=("-o", "CertificateFile=\"" + posix(uk2 + "-cert.pub") + "\""))
         # 6. przekierowanie lokalne
         eport, lport = echo_server(), free_port()
-        fwd = subprocess.Popen([SSH, "-i", posix(uk), "-o", "CertificateFile=" + posix(uk + "-cert.pub"), "-o", "UserKnownHostsFile=" + posix(kh2),
+        fwd = subprocess.Popen([SSH, "-i", posix(uk), "-o", "CertificateFile=\"" + posix(uk + "-cert.pub") + "\"", "-o", "UserKnownHostsFile=\"" + posix(kh2) + "\"",
                                 "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-N", "-L", f"{lport}:127.0.0.1:{eport}", "-p", str(port),
                                 f"{USER}@127.0.0.1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         procs.append(fwd)

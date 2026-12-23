@@ -186,8 +186,8 @@ def sftp_session(d):
     shutil.copy(uk + ".pub", os.path.join(d, "authorized_keys"))
     s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
     cfg = os.path.join(d, "sshd_config")
-    open(cfg, "w").write(f"Port {port}\nListenAddress 127.0.0.1\nHostKey {posix(hk)}\nPidFile {posix(os.path.join(d, 'pid'))}\n"
-                         f"AuthorizedKeysFile {posix(os.path.join(d, 'authorized_keys'))}\nStrictModes no\nPasswordAuthentication no\n"
+    open(cfg, "w").write(f"Port {port}\nListenAddress 127.0.0.1\nHostKey \"{posix(hk)}\"\nPidFile \"{posix(os.path.join(d, 'pid'))}\"\n"
+                         f"AuthorizedKeysFile \"{posix(os.path.join(d, 'authorized_keys'))}\"\nStrictModes no\nPasswordAuthentication no\n"
                          f"Subsystem sftp {SFTP_SERVER}\n")
     p = subprocess.Popen([SSHD, "-D", "-e", "-f", posix(cfg)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -198,9 +198,9 @@ def sftp_session(d):
                 time.sleep(0.1)
         rec = Recorder(("127.0.0.1", port))
         src = os.path.join(d, "raport.csv"); open(src, "wb").write(CONTENT)
-        batch = os.path.join(d, "batch"); open(batch, "w").write(f"put {posix(src)} {posix(os.path.join(d, 'odebrany.csv'))}\n")
+        batch = os.path.join(d, "batch"); open(batch, "w").write(f"put \"{posix(src)}\" \"{posix(os.path.join(d, 'odebrany.csv'))}\"\n")
         r = subprocess.run([SFTP, "-b", posix(batch), "-i", posix(uk), "-o", "StrictHostKeyChecking=accept-new",
-                            "-o", "UserKnownHostsFile=" + posix(os.path.join(d, "kh")), "-P", str(rec.s.getsockname()[1]),
+                            "-o", "UserKnownHostsFile=\"" + posix(os.path.join(d, "kh")) + "\"", "-P", str(rec.s.getsockname()[1]),
                             f"{getpass.getuser()}@127.0.0.1"], capture_output=True, text=True, timeout=60)
         time.sleep(0.3)
         ok = os.path.exists(os.path.join(d, "odebrany.csv")) and open(os.path.join(d, "odebrany.csv"), "rb").read() == CONTENT
