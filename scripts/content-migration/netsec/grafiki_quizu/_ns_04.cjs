@@ -382,4 +382,60 @@ module.exports = {
       rows: [{ name: 'graceful shutdown', desc: 'kończy żądania, potem zamyka', tag: 'odpowiedź cała', tone: 'ok' }, { name: 'kill -9', desc: 'żądanie było przeczytane', tag: 'FIN, brak treści', tone: 'no' }, { name: 'kill -9', desc: 'coś zostało nieprzeczytane', tag: 'RST', tone: 'no' }, { name: 'preStop', desc: 'kilka sekund, zanim zniknie z Service', tag: 'Kubernetes', tone: 'net' }],
       note: 'Od Spring Boot 3.4 graceful shutdown jest włączony domyślnie.' }] },
   ],
+  '08': [
+    { plik: 'sondy', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 33, 35, 36, 37, 38, 39, 41, 97], svg: ['skala', {
+      title: 'Domyślny keepalive w Linuksie',
+      alt: 'Najpierw dwie godziny ciszy, dopiero potem dziewięć sond.',
+      parts: [{ label: '7200 s', sub: 'cisza', tone: 'brak' }, { label: '9 × 75 s', sub: '675 s sond', tone: 'host' }, { label: '7875 s', sub: 'połączenie martwe', tone: 'no' }],
+      marks: [{ part: 0, at: 0.05, label: 'NAT zapomina po 350 s', tone: 'no' }, { part: 1, at: 0, label: 'pierwsza sonda', tone: 'net' }],
+      note: 'Razem: czas ciszy + przerwa × liczba sond. Dla 60, 10 i 3 wychodzi 90 s.' }] },
+    { plik: 'limit', pytania: [11, 12, 13, 14, 15, 16, 17, 18, 42, 43, 44, 45, 91, 86], svg: ['warstwy', {
+      title: 'Czy sonda zdąży?',
+      alt: 'Pierwsza sonda musi wyjść, zanim urządzenie zapomni połączenie.',
+      rows: [{ name: 'ALB 60 s, sonda 30 s', desc: 'zostaje 30 s zapasu', tag: 'zdąży', tone: 'ok' }, { name: '240 s, sonda 200 s', desc: 'Azure: zostaje 40 s zapasu', tag: 'zdąży', tone: 'host' }, { name: 'NAT 350 s, sonda 7200 s', desc: 'ustawienie domyślne', tag: 'za późno', tone: 'no' }, { name: '3600 s, sonda 3600 s', desc: 'brak zapasu', tag: 'za późno', tone: 'no' }],
+      note: 'Dobierz czas do najkrótszego limitu po drodze. Ping ICMP nie pomoże.' }] },
+    { plik: 'nagle', pytania: [19, 20, 21, 22, 23, 24, 29, 52, 53, 54, 55, 56, 74, 88, 95], svg: ['osCzasu', {
+      title: 'Dwa małe zapisy i 40 ms ciszy',
+      alt: 'Nadawca czeka na ACK, a odbiorca czeka na resztę danych.',
+      actors: ['klient', 'serwer'],
+      steps: [{ who: 0, text: 'część 1', tone: 'net' }, { who: 0, text: 'część 2 czeka', tone: 'no' }, { who: 1, text: 'zwleka z ACK', tone: 'host' }, { who: 1, text: 'ACK po 40 ms', tone: 'host' }, { who: 0, text: 'część 2', tone: 'ok' }],
+      note: '1000 wywołań po 40 ms to 40 s czekania.' }] },
+    { plik: 'nodelay', pytania: [30, 57, 58, 59, 60, 61, 62, 75, 76, 96], svg: ['warstwy', {
+      title: 'Jak wysłać nagłówek i treść?',
+      alt: 'Najlepszy jest jeden zapis całej wiadomości.',
+      rows: [{ name: '2 zapisy, Nagle', desc: 'druga część czeka na ACK', tag: '44 ms', tone: 'no' }, { name: '2 zapisy, NODELAY', desc: 'dwa małe pakiety od razu', tag: '0,19 ms', tone: 'host' }, { name: 'bufor i flush()', desc: 'jeden pakiet, nie ma na co czekać', tag: 'najlepiej', tone: 'ok' }, { name: 'getTcpNoDelay()', desc: 'false znaczy: Nagle działa', tag: 'domyślnie', tone: 'net' }],
+      note: 'TCP_CORK działa podobnie, ale zbiera dane w systemie.' }] },
+    { plik: 'zapomniane', pytania: [25, 27, 32, 46, 77, 78, 79, 93, 94, 99], svg: ['osCzasu', {
+      title: 'Pierwsze żądanie po przerwie',
+      alt: 'NAT zapomniał połączenie, a klient o tym nie wie.',
+      actors: ['klient', 'NAT'],
+      steps: [{ who: 0, text: 'żądanie 1: OK', tone: 'ok' }, { who: 0, text: '8 s ciszy', tone: 'brak' }, { who: 1, text: 'usuwa wpis', tone: 'host' }, { who: 0, text: 'żądanie 2', tone: 'net' }, { who: 1, text: 'wyrzuca', tone: 'no' }],
+      note: 'DROP daje timeout, a RST daje „Connection reset”.' }] },
+    { plik: 'naprawa', pytania: [26, 28, 31, 40, 48, 49, 50, 51, 68, 70, 84, 92, 98], svg: ['warstwy', {
+      title: 'Czym to naprawić?',
+      alt: 'Zamknij połączenie wcześniej albo podtrzymuj je sondami.',
+      rows: [{ name: 'java.net.http', desc: 'jdk.httpclient.keepalive.timeout', tag: 'w sekundach', tone: 'net' }, { name: 'Apache HttpClient', desc: 'evictIdleConnections, validateAfterInactivity', tag: 'pula', tone: 'net' }, { name: 'HikariCP', desc: 'keepaliveTime krótszy niż limit NAT', tag: 'np. 60 s', tone: 'net' }, { name: 'zwykłe gniazdo', desc: 'setKeepAlive(true) i TCP_KEEPIDLE', tag: 'sondy', tone: 'vio' }, { name: 'powtórka', desc: 'tylko dla żądań idempotentnych', tag: 'dodatek', tone: 'host' }],
+      note: 'Dłuższy read timeout nie pomoże, bo odpowiedź nie przyjdzie.' }] },
+    { plik: 'kolejnosc', pytania: [47, 71, 72, 73], svg: ['skala', {
+      title: 'Kto zamyka pierwszy?',
+      alt: 'Klient ma najkrótszy czas, więc nigdy nie użyje zamkniętego połączenia.',
+      parts: [{ label: '50 s', sub: 'pula klienta', tone: 'ok' }, { label: '60 s', sub: 'ALB', tone: 'host' }, { label: '75 s', sub: 'Nginx lub Tomcat', tone: 'net' }],
+      marks: [{ part: 0, at: 1, label: 'klient zamyka sam', tone: 'ok' }, { part: 1, at: 1, label: 'ALB zamyka przed serwerem', tone: 'host' }],
+      note: 'Gdy serwer zamknie przed ALB, użytkownik może dostać 502.' }] },
+    { plik: 'proxy', pytania: [34, 66, 67, 81, 83, 85], svg: ['przeplyw', {
+      title: 'Dlaczego sonda nie dociera do serwera?',
+      alt: 'Proxy kończy połączenie klienta i otwiera drugie.',
+      steps: [{ code: 'klient', lines: ['wysyła', 'sondę TCP'], tone: 'net' }, { code: 'proxy (ALB)', lines: ['odpowiada samo,', 'sonda ginie tutaj'], tone: 'host' }, { code: 'drugie TCP', lines: ['o sondzie', 'nic nie wie'], tone: 'brak' }, { code: 'ping WebSocket', lines: ['idzie do końca,', 'jak dane'], tone: 'ok' }],
+      note: 'Ping aplikacji sprawdza też, czy program się nie zawiesił.' }] },
+    { plik: 'podglad', pytania: [63, 64, 65, 87, 89], svg: ['warstwy', {
+      title: 'Gdzie to zobaczysz?',
+      alt: 'Sonda ma numer o jeden mniejszy i nie zmienia danych.',
+      rows: [{ name: 'ss -tno', desc: 'timer:(keepalive,58sec,0)', tag: 'sonda za 58 s', tone: 'net' }, { name: 'Wireshark', desc: '[TCP Keep-Alive]', tag: 'to nie błąd', tone: 'ok' }, { name: 'conntrack -L', desc: 'brak wpisu na routerze', tag: 'NAT zapomniał', tone: 'no' }],
+      note: 'Zero na końcu: żadna sonda nie czeka na odpowiedź.' }] },
+    { plik: 'martwy', pytania: [69, 80, 82, 90], svg: ['warstwy', {
+      title: 'Druga strona zniknęła bez pożegnania',
+      alt: 'Dobierz sposób do tego, czy coś wysyłasz.',
+      rows: [{ name: 'nic nie wysyłasz', desc: 'telefon stracił zasięg', tag: 'keepalive', tone: 'net' }, { name: 'wysyłasz dane', desc: 'brak ACK, system powtarza ok. 15 min', tag: 'USER_TIMEOUT', tone: 'host' }, { name: 'telefon', desc: 'częste sondy zużywają baterię', tag: 'rzadziej', tone: 'vio' }, { name: 'dłuższy limit', desc: 'porzucone wpisy zapychają tablicę zapory', tag: 'nie rób tego', tone: 'no' }],
+      note: 'Najlepiej ustawić keepalive i TCP_USER_TIMEOUT razem.' }] },
+  ],
 };
