@@ -606,4 +606,116 @@ module.exports = {
       rows: [{ name: 'nikt nie skanował', desc: 'może', tag: 'nie wiadomo', tone: 'host' }, { name: 'reguła nie działa', desc: 'też może', tag: 'nie wiadomo', tone: 'no' }, { name: 'własny skan', desc: 'szybki i wolny', tag: 'wiadomo', tone: 'ok' }],
       note: 'Cisza sama niczego nie dowodzi.' }] },
   ],
+  '07': [
+    { plik: 'dowod', pytania: [1, 2, 3, 61, 64, 65], svg: ['warstwy', {
+      title: 'O co pyta klient?',
+      alt: 'Jak przy odbiorze paczki.',
+      rows: [{ name: 'kto podpisał?', desc: 'bez tego: dowód własnej roboty', tag: 'trust-all', tone: 'no' }, { name: 'na kogo?', desc: 'bez tego: cudzy prawdziwy dowód', tag: 'verifier true', tone: 'no' }, { name: 'oba pytania', desc: 'domyślna Java', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Każde łapie kogoś innego.' }] },
+    { plik: 'nazwa', pytania: [4, 5, 6, 81, 82], svg: ['warstwy', {
+      title: 'Kto przejdzie?',
+      alt: 'Klient łączy się z localhost.',
+      rows: [{ name: 'samopodpisany', desc: 'nikt go nie podpisał', tag: 'odmowa: podpis', tone: 'ok' }, { name: 'other.lab', desc: 'prawdziwy, za darmo', tag: 'odmowa: nazwa', tone: 'ok' }, { name: 'CA inspekcji', desc: 'znane firmie', tag: 'odmowa: pin', tone: 'ok' }],
+      note: 'Test nazwy rób certyfikatem od znanego CA.' }] },
+    { plik: 'lancuch', pytania: [7, 8, 9, 73], svg: ['przeplyw', {
+      title: 'Brakujące ogniwo',
+      alt: 'PKIX path building failed.',
+      steps: [{ code: 'liść', lines: ['serwer', 'wysłał'], tone: 'ok' }, { code: 'pośredni', lines: ['serwer', 'nie wysłał'], tone: 'no' }, { code: 'CA', lines: ['Java', 'zna'], tone: 'ok' }, { code: 'naprawa', lines: ['serwer wysyła', 'oba'], tone: 'ok' }],
+      note: 'Przeglądarka dobiera ogniwo sama.' }] },
+    { plik: 'maven', pytania: [10, 11, 12, 72], svg: ['warstwy', {
+      title: 'Kto zna firmowe CA?',
+      alt: 'Laptop z inspekcją TLS.',
+      rows: [{ name: 'Windows', desc: 'wgrała je firma', tag: 'zna', tone: 'ok' }, { name: 'Java i Maven', desc: 'mają osobną listę', tag: 'nie zna', tone: 'no' }, { name: 'po dodaniu CA', desc: 'sprawdzanie dalej działa', tag: 'zna', tone: 'ok' }],
+      note: 'Nie wyłączaj sprawdzania, tylko dopisz CA.' }] },
+    { plik: 'pin', pytania: [13, 14, 15, 69, 97], svg: ['warstwy', {
+      title: 'Skąd ten klucz?',
+      alt: 'Ta sama domena.',
+      rows: [{ name: 'dom, telefon', desc: 'klucz serwera', tag: 'zgadza się', tone: 'ok' }, { name: 'całe biuro', desc: 'firmowe CA', tag: 'inspekcja', tone: 'host' }, { name: 'jedno biuro', desc: 'wystawcy nikt nie zna', tag: 'ktoś w środku', tone: 'no' }],
+      note: 'Pin nie wie dlaczego, wie tylko, że jest inaczej.' }] },
+    { plik: 'rotacja', pytania: [16, 17, 18, 74, 85, 86], svg: ['warstwy', {
+      title: 'Co przeżyje odnowienie?',
+      alt: 'Pin.',
+      rows: [{ name: 'skrót certyfikatu', desc: 'zmienia się za każdym razem', tag: 'nie', tone: 'no' }, { name: 'skrót klucza', desc: 'zostaje, póki klucz ten sam', tag: 'zwykle', tone: 'host' }, { name: 'klucz i zapasowy', desc: 'działa też po wymianie', tag: 'tak', tone: 'ok' }],
+      note: 'Telefony aktualizują się miesiącami.' }] },
+    { plik: 'sslmode', pytania: [19, 20, 21, 71, 95, 96], svg: ['warstwy', {
+      title: 'Czy wiesz, z kim rozmawiasz?',
+      alt: 'PostgreSQL, sslmode.',
+      rows: [{ name: 'require', desc: 'szyfruje i o nic nie pyta', tag: 'nie', tone: 'no' }, { name: 'verify-ca', desc: 'sprawdza podpis', tag: 'prawie', tone: 'host' }, { name: 'verify-full', desc: 'podpis i nazwa', tag: 'tak', tone: 'ok' }],
+      note: 'W MySQL to VERIFY_IDENTITY.' }] },
+    { plik: 'mtls', pytania: [22, 23, 24, 68, 70, 90], svg: ['przeplyw', {
+      title: 'Dlaczego partner nie widzi klienta?',
+      alt: 'mTLS i inspekcja.',
+      steps: [{ code: 'klient', lines: ['ma', 'klucz'], tone: 'ok' }, { code: 'proxy', lines: ['otwiera', 'rozmowę'], tone: 'host' }, { code: 'partner', lines: ['pyta proxy', 'o klucz'], tone: 'no' }, { code: 'naprawa', lines: ['bez', 'otwierania'], tone: 'ok' }],
+      note: 'Klucza nie da się przekazać dalej, i dobrze.' }] },
+    { plik: 'strip', pytania: [25, 26, 27, 66, 67], svg: ['przeplyw', {
+      title: 'Kiedy można ukraść HTTPS?',
+      alt: 'Pierwsza wizyta.',
+      steps: [{ code: 'http://', lines: ['pierwsze', 'żądanie'], tone: 'no' }, { code: 'obcy', lines: ['zatrzymuje', 'przejście'], tone: 'no' }, { code: 'HSTS', lines: ['działa', 'od drugiej'], tone: 'host' }, { code: 'preload', lines: ['działa', 'od pierwszej'], tone: 'ok' }],
+      note: 'Wpisany adres bez https zaczyna od HTTP.' }] },
+    { plik: 'ssh', pytania: [28, 29, 30, 79], svg: ['warstwy', {
+      title: 'Klucz hosta się zmienił',
+      alt: 'Jak sprawdzić?',
+      rows: [{ name: '„yes”', desc: 'wierzysz na słowo', tag: 'źle', tone: 'no' }, { name: 'odcisk tą samą siecią', desc: 'oszust poda swój', tag: 'źle', tone: 'no' }, { name: 'odcisk z konsoli', desc: 'inna droga', tag: 'dobrze', tone: 'ok' }],
+      note: 'Nowy serwer i oszust wyglądają tak samo.' }] },
+    { plik: 'global', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Kogo dotyczy ta linijka?',
+      alt: 'SSLContext.',
+      rows: [{ name: 'setDefault', desc: 'każda biblioteka w JVM', tag: 'wszyscy', tone: 'no' }, { name: 'własny kontekst', desc: 'jeden klient', tag: 'jeden', tone: 'ok' }],
+      note: 'Błąd widać gdzie indziej niż jego przyczynę.' }] },
+    { plik: 'audyt', pytania: [34, 35, 36, 75, 76], svg: ['warstwy', {
+      title: 'Czego szukać w kodzie?',
+      alt: 'Ten sam projekt.',
+      rows: [{ name: 'grep', desc: 'słowo, także w komentarzu', tag: '8 wierszy', tone: 'no' }, { name: 'drzewo składni', desc: 'pusta metoda', tag: '4 błędy', tone: 'ok' }],
+      note: 'grep pominął właściwość, o którą nikt nie zapytał.' }] },
+    { plik: 'proxy', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Skąd zielona kłódka?',
+      alt: 'Proxy, które nie sprawdza.',
+      steps: [{ code: 'serwer', lines: ['certyfikat', 'wygasł'], tone: 'no' }, { code: 'proxy', lines: ['nie patrzy', 'na to'], tone: 'no' }, { code: 'proxy', lines: ['podpisuje', 'swoim CA'], tone: 'host' }, { code: 'użytkownik', lines: ['widzi', 'kłódkę'], tone: 'no' }],
+      note: 'Sprawdź to stroną z wygasłym certyfikatem.' }] },
+    { plik: 'klucz', pytania: [40, 41, 42, 89], svg: ['warstwy', {
+      title: 'Kto może być bankiem?',
+      alt: 'Klucz CA inspekcji.',
+      rows: [{ name: 'plik na dysku', desc: '40 osób może go skopiować', tag: 'każdy z nich', tone: 'no' }, { name: 'HSM', desc: 'podpisze, ale nie wyjdzie', tag: 'tylko proxy', tone: 'ok' }, { name: 'stare CA', desc: 'kopia działa, aż je usuniesz', tag: 'usuń', tone: 'host' }],
+      note: 'Kopia pliku nie zostawia śladu.' }] },
+    { plik: 'gniazdo', pytania: [43, 44, 45, 78, 55, 56, 57], svg: ['warstwy', {
+      title: 'Kto sprawdza nazwę sam?',
+      alt: 'Domyślnie.',
+      rows: [{ name: 'HttpClient', desc: 'wie, że to HTTPS', tag: 'tak', tone: 'ok' }, { name: 'SSLSocket', desc: 'trzeba ustawić „HTTPS”', tag: 'nie', tone: 'no' }, { name: 'Kafka', desc: 'domyślnie https', tag: 'tak', tone: 'ok' }, { name: 'Kafka, puste', desc: 'puste znaczy: nie sprawdzaj', tag: 'nie', tone: 'no' }],
+      note: 'Szyfrowanie działa w każdym z nich.' }] },
+    { plik: 'passkey', pytania: [46, 47, 48, 77], svg: ['warstwy', {
+      title: 'Czy da się oddać oszustowi?',
+      alt: 'bank i bamk.',
+      rows: [{ name: 'hasło', desc: 'wpiszesz wszędzie', tag: 'tak', tone: 'no' }, { name: 'kod SMS', desc: 'wpiszesz wszędzie', tag: 'tak', tone: 'no' }, { name: 'passkey', desc: 'zna tylko domenę banku', tag: 'nie', tone: 'ok' }],
+      note: 'Człowiek przeoczy literę, a klucz nie.' }] },
+    { plik: 'aitm', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Dlaczego krótki kod nie pomógł?',
+      alt: 'Wszystko trwa sekundy.',
+      steps: [{ code: 'ofiara', lines: ['wpisuje', 'hasło i kod'], tone: 'host' }, { code: 'fałszywa', lines: ['przepisuje', 'do prawdziwej'], tone: 'no' }, { code: 'sesja', lines: ['dostaje', 'ją obcy'], tone: 'no' }, { code: 'naprawa', lines: ['zamknij', 'sesje'], tone: 'ok' }],
+      note: 'Nowe hasło nie zamyka starych sesji.' }] },
+    { plik: 'hsts', pytania: [52, 53, 54, 91, 92], svg: ['przeplyw', {
+      title: 'Jak wdrażać HSTS?',
+      alt: 'Pomyłka trwa tyle co max-age.',
+      steps: [{ code: 'spis', lines: ['HTTPS', 'na każdej'], tone: 'net' }, { code: '5 minut', lines: ['sprawdź,', 'co padło'], tone: 'ok' }, { code: 'miesiąc', lines: ['i sub-', 'domeny'], tone: 'host' }, { code: 'rok', lines: ['dopiero', 'teraz'], tone: 'ok' }],
+      note: 'Przycisku „mimo to przejdź” nie będzie.' }] },
+    { plik: 'biuro', pytania: [58, 59, 60, 98], svg: ['warstwy', {
+      title: 'Awaria czy ktoś w środku?',
+      alt: 'Błędy certyfikatu.',
+      rows: [{ name: 'wszędzie', desc: 'zły certyfikat serwera', tag: 'awaria', tone: 'host' }, { name: 'jedno biuro', desc: 'i nowy MAC bramy', tag: 'ktoś w środku', tone: 'no' }],
+      note: 'Potem włącz DAI i 802.1X.' }] },
+    { plik: 'testy', pytania: [62, 63, 80, 87, 88], svg: ['warstwy', {
+      title: 'Czy ten test coś mówi?',
+      alt: 'Klient TLS.',
+      rows: [{ name: 'dobry serwer', desc: 'zda też „ufam każdemu”', tag: 'za mało', tone: 'no' }, { name: 'samopodpisany', desc: 'ma odmówić', tag: 'potrzebny', tone: 'ok' }, { name: 'dobre CA, zła nazwa', desc: 'ma odmówić', tag: 'potrzebny', tone: 'ok' }],
+      note: 'Domyślny klient nie oddał ani jednego tokenu.' }] },
+    { plik: 'obejscie', pytania: [93, 94], svg: ['przeplyw', {
+      title: 'Jak oszukać ten pin?',
+      alt: 'Pętla po całej tablicy.',
+      steps: [{ code: 'obcy liść', lines: ['własny', 'klucz'], tone: 'no' }, { code: 'dołożony', lines: ['publiczny cert', 'ofiary'], tone: 'no' }, { code: 'pętla', lines: ['znalazła', 'pin'], tone: 'host' }, { code: 'połączono', lines: ['z kluczem', 'obcego'], tone: 'no' }],
+      note: 'Najpierw podpis i nazwa, a pin tylko na c[0].' }] },
+    { plik: 'usl', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Jak ma się przedstawiać 80 usług?',
+      alt: 'W klastrze.',
+      rows: [{ name: 'pinning', desc: 'setki par do poprawiania', tag: 'za trudne', tone: 'no' }, { name: 'mTLS', desc: 'wymiana kluczy sama', tag: 'kto to?', tone: 'ok' }, { name: 'reguły', desc: 'orders może wołać payments', tag: 'co wolno?', tone: 'ok' }],
+      note: 'Certyfikat nie mówi, co wolno.' }] },
+  ],
 };
