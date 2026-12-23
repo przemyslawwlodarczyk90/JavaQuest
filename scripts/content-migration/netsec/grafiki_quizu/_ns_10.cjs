@@ -648,4 +648,96 @@ module.exports = {
       rows: [{ name: 'default-deny', desc: 'wybiera wszystkich', tag: 'zamyka', tone: 'no' }, { name: 'allow-dns', desc: 'port 53', tag: 'otwiera', tone: 'ok' }, { name: 'frontend-egress', desc: 'do api', tag: 'otwiera', tone: 'ok' }, { name: 'api-ingress, api-egress', desc: 'od frontend, do db', tag: 'otwiera', tone: 'ok' }, { name: 'db-ingress', desc: 'od api', tag: 'otwiera', tone: 'ok' }],
       note: 'Wdrażając, zamknij dopiero na końcu.' }] },
   ],
+  '08': [
+    { plik: 'wyjscie', pytania: [1, 2, 3, 4, 5, 6, 62, 63, 79, 83, 84, 85, 86], svg: ['warstwy', {
+      title: 'Kto wyjdzie do Internetu?',
+      alt: 'Trasa i publiczny adres.',
+      rows: [{ name: 'IGW, jest publiczny IP', desc: 'brama zamienia adres', tag: 'wyjdzie', tone: 'ok' }, { name: 'IGW, brak publicznego', desc: 'nie ma na co zamienić', tag: 'odrzucony', tone: 'no' }, { name: 'NAT, brak publicznego', desc: 'NAT użycza swojego', tag: 'wyjdzie', tone: 'ok' }, { name: 'brak trasy', desc: 'pakiet przepada', tag: 'cisza', tone: 'no' }],
+      note: 'Sama trasa do IGW nie wystarczy.' }] },
+    { plik: 'ecr', pytania: [7, 8, 9, 71, 72, 93], svg: ['warstwy', {
+      title: 'Czego potrzebuje ECS bez NAT?',
+      alt: 'Pobranie obrazu i start.',
+      rows: [{ name: 'ecr.api, ecr.dkr', desc: 'interface', tag: 'opis obrazu', tone: 'net' }, { name: 'S3', desc: 'gateway', tag: 'warstwy obrazu', tone: 'ok' }, { name: 'secretsmanager', desc: 'interface', tag: 'hasła', tone: 'net' }, { name: 'logs', desc: 'interface', tag: 'dzienniki', tone: 'net' }],
+      note: 'Gateway mają tylko S3 i DynamoDB.' }] },
+    { plik: 'koszt', pytania: [10, 11, 12, 43, 44, 45, 76, 99, 100], svg: ['warstwy', {
+      title: 'Za co zapłacisz przy 2 TB z S3?',
+      alt: 'Bez cen, same składniki.',
+      rows: [{ name: 'NAT w innej AZ', desc: 'GB w NAT, GB między AZ', tag: 'najdrożej', tone: 'no' }, { name: 'NAT w tej samej AZ', desc: 'GB w NAT', tag: 'drogo', tone: 'host' }, { name: 'gateway endpoint', desc: 'nic', tag: 'za darmo', tone: 'ok' }],
+      note: 'NAT kosztuje też za każdą godzinę.' }] },
+    { plik: 'awaria', pytania: [13, 14, 15, 95, 96], svg: ['warstwy', {
+      title: 'Padła strefa A. Co z B?',
+      alt: 'Wyjście przez NAT.',
+      rows: [{ name: 'jeden NAT, w A', desc: 'B traci wyjście', tag: 'stoi', tone: 'no' }, { name: 'NAT w A i w B', desc: 'B używa swojego', tag: 'działa', tone: 'ok' }],
+      note: 'Partnerowi podaj adresy obu NAT.' }] },
+    { plik: 'peering', pytania: [16, 17, 18, 73, 74, 91], svg: ['przeplyw', {
+      title: 'Czy A dojdzie do C?',
+      alt: 'Peering A–B i B–C.',
+      steps: [{ code: 'A', lines: ['zna', 'B'], tone: 'ok' }, { code: 'B', lines: ['nie przekaże', 'dalej'], tone: 'no' }, { code: 'C', lines: ['zna', 'B'], tone: 'ok' }, { code: 'A–C lub TGW', lines: ['potrzebne', 'połączenie'], tone: 'net' }],
+      note: 'Peering działa tylko między dwiema sieciami.' }] },
+    { plik: 'kolizja', pytania: [19, 20, 21, 55, 56, 57, 89, 90], svg: ['warstwy', {
+      title: 'Czy adresy się nie zderzą?',
+      alt: 'Firma: 10.0.0.0/12.',
+      rows: [{ name: '10.0.0.0/16', desc: 'w środku 10.0–10.15', tag: 'kolizja', tone: 'no' }, { name: '10.64.0.0/16', desc: 'poza zakresem firmy', tag: 'dobrze', tone: 'ok' }, { name: 'PrivateLink', desc: 'jedna usługa', tag: 'bez znaczenia', tone: 'net' }],
+      note: '/12 kończy się na 10.15.255.255.' }] },
+    { plik: 'eks', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Ile podów się zmieści?',
+      alt: 'Każdy pod bierze adres z podsieci.',
+      rows: [{ name: '/24', desc: '251 adresów', tag: 'mało', tone: 'no' }, { name: '/22', desc: '1019 adresów', tag: 'wystarczy', tone: 'ok' }, { name: '/20', desc: '4091 adresów', tag: 'dużo', tone: 'ok' }],
+      note: 'Węzły też biorą adresy.' }] },
+    { plik: 'rds', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Troje otwartych drzwi',
+      alt: 'Baza widoczna z Internetu.',
+      rows: [{ name: 'publicly_accessible', desc: 'true', tag: 'zmień na false', tone: 'no' }, { name: 'grupa podsieci', desc: 'publiczna', tag: 'zmień na db', tone: 'no' }, { name: 'zapora', desc: '0.0.0.0/0', tag: 'tylko SG app', tone: 'no' }],
+      note: 'Zamknij wszystkie, nie tylko jedne.' }] },
+    { plik: 'kierunek', pytania: [28, 29, 30, 31, 32, 33, 64, 65, 77], svg: ['warstwy', {
+      title: 'Którymi drzwiami?',
+      alt: 'Wchodzenie i wychodzenie.',
+      rows: [{ name: 'aplikacja → partner', desc: 'NAT', tag: '198.51.100.20', tone: 'ok' }, { name: 'partner → aplikacja', desc: 'ALB', tag: 'otwarte', tone: 'ok' }, { name: 'partner → NAT', desc: 'nie zna rozmowy', tag: 'cisza', tone: 'no' }],
+      note: 'Do allowlisty partnera: adres NAT.' }] },
+    { plik: 'lambda', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Gdzie postawić Lambdę?',
+      alt: 'Musi wołać API z Internetu.',
+      rows: [{ name: 'poza VPC', desc: 'sieć AWS', tag: 'wyjdzie', tone: 'ok' }, { name: 'podsieć publiczna', desc: 'brak publicznego IP', tag: 'nie wyjdzie', tone: 'no' }, { name: 'prywatna z NAT', desc: 'adres NAT', tag: 'wyjdzie', tone: 'ok' }],
+      note: 'Podłącz do VPC tylko, gdy musi.' }] },
+    { plik: 'dns', pytania: [37, 38, 39, 52, 53, 54], svg: ['warstwy', {
+      title: 'Dokąd prowadzi nazwa usługi?',
+      alt: 'Interface endpoint.',
+      rows: [{ name: 'prywatny DNS wyłączony', desc: 'adres publiczny', tag: 'przez NAT', tone: 'no' }, { name: 'prywatny DNS włączony', desc: 'adres 10.x', tag: 'przez endpoint', tone: 'ok' }],
+      note: 'Sprawdzisz to przez nslookup z instancji.' }] },
+    { plik: 'role', pytania: [40, 41, 42, 46, 47, 48, 61, 66, 75], svg: ['warstwy', {
+      title: 'Trasa mówi, jaka to podsieć',
+      alt: 'Cel dla 0.0.0.0/0.',
+      rows: [{ name: 'igw-…', desc: 'publiczna', tag: 'ALB, NAT', tone: 'net' }, { name: 'nat-…', desc: 'prywatna z wyjściem', tag: 'aplikacje', tone: 'ok' }, { name: 'brak', desc: 'izolowana, tylko local', tag: 'baza', tone: 'host' }],
+      note: 'Nazwa i tag nie mają znaczenia.' }] },
+    { plik: 'sdk', pytania: [49, 50, 51, 94], svg: ['przeplyw', {
+      title: 'Dlaczego start trwa 2 minuty?',
+      alt: 'Brak drogi do Secrets Manager.',
+      steps: [{ code: 'próba 1', lines: ['cisza', 'timeout'], tone: 'no' }, { code: 'próba 2', lines: ['cisza', 'timeout'], tone: 'no' }, { code: 'próba 3', lines: ['cisza', 'timeout'], tone: 'no' }, { code: 'błąd', lines: ['dopiero po', '2 minutach'], tone: 'host' }],
+      note: 'Skróć limity SDK i dodaj endpoint.' }] },
+    { plik: 'bastion', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Jak wejść na serwer?',
+      alt: 'Instancja w podsieci prywatnej.',
+      rows: [{ name: 'SSH z domu', desc: 'brak publicznego adresu', tag: 'nie dojdzie', tone: 'no' }, { name: 'publiczny bastion', desc: 'port 22 na świat', tag: 'ryzyko', tone: 'host' }, { name: 'Session Manager', desc: 'instancja sama dzwoni', tag: 'bez portu 22', tone: 'ok' }],
+      note: 'Session Manager też wymaga wyjścia lub endpointów.' }] },
+    { plik: 'rezerwa', pytania: [67, 68, 69, 70, 81, 82], svg: ['warstwy', {
+      title: 'Które adresy zabiera AWS?',
+      alt: '10.0.1.0/24',
+      rows: [{ name: '10.0.1.0', desc: 'sieć', tag: 'zajęty', tone: 'no' }, { name: '10.0.1.1', desc: 'router VPC', tag: 'zajęty', tone: 'no' }, { name: '10.0.1.2', desc: 'DNS', tag: 'zajęty', tone: 'no' }, { name: '10.0.1.3', desc: 'na zapas', tag: 'zajęty', tone: 'no' }, { name: '10.0.1.255', desc: 'rozgłoszeniowy', tag: 'zajęty', tone: 'no' }],
+      note: '256 − 5 = 251, a w /28: 16 − 5 = 11.' }] },
+    { plik: 'prefiks', pytania: [78, 87, 88], svg: ['warstwy', {
+      title: 'Która trasa wygra?',
+      alt: 'Z priv-a do S3 (203.0.113.200).',
+      rows: [{ name: '203.0.113.128/25', desc: 'endpoint S3', tag: 'wygrywa', tone: 'ok' }, { name: '0.0.0.0/0', desc: 'NAT', tag: 'przegrywa', tone: 'host' }],
+      note: 'Dokładniejsza trasa zawsze wygrywa.' }] },
+    { plik: 'cisza', pytania: [80, 97, 98], svg: ['warstwy', {
+      title: 'Brak trasy czy zapora?',
+      alt: 'Oba dają timeout.',
+      rows: [{ name: 'Flow Logs: REJECT', desc: 'zapora', tag: 'SG lub NACL', tone: 'host' }, { name: 'tablica: brak 0.0.0.0/0', desc: 'nie ma drogi', tag: 'trasa', tone: 'no' }, { name: 'Reachability Analyzer', desc: 'powie wprost', tag: 'bez ruchu', tone: 'ok' }],
+      note: 'Connection refused przysłałby dopiero cel.' }] },
+    { plik: 'link', pytania: [92], svg: ['warstwy', {
+      title: 'Ile otwierasz sąsiadowi?',
+      alt: 'Dostęp do jednej bazy.',
+      rows: [{ name: 'peering', desc: 'droga do całej sieci', tag: 'pilnuje zapora', tone: 'host' }, { name: 'PrivateLink', desc: 'jedna usługa', tag: 'nic więcej', tone: 'ok' }],
+      note: 'PrivateLink działa w jedną stronę.' }] },
+  ],
 };
