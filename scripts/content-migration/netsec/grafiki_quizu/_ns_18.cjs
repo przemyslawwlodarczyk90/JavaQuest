@@ -723,4 +723,86 @@ module.exports = {
       rows: [{ name: 'stacja → serwer', desc: 'pliki, wydruki', tag: 'potrzebne', tone: 'ok' }, { name: 'stacja → stacja', desc: 'prawie nikt', tag: 'odetnij', tone: 'no' }],
       note: 'Ten sam skrót nic nie da, gdy nie ma drogi.' }] },
   ],
+  '08': [
+    { plik: 'esc1', pytania: [1, 2, 3, 25, 26, 27, 61, 83, 84, 91], svg: ['przeplyw', {
+      title: 'Dowód na cudze nazwisko',
+      alt: 'ESC1.',
+      steps: [{ code: 'wniosek', lines: ['prosi', 'k.wojcik'], tone: 'host' }, { code: 'SAN', lines: ['wpisał:', 'administrator'], tone: 'no' }, { code: 'CA 4887', lines: ['wydaje,', 'nie pyta'], tone: 'no' }, { code: '4768', lines: ['loguje się', 'jako admin'], tone: 'no' }],
+      note: 'Reguła: proszący i osoba w certyfikacie się różnią.' }] },
+    { plik: 'cztery', pytania: [63, 69, 79, 97, 98], svg: ['warstwy', {
+      title: 'Kiedy to naprawdę ESC1?',
+      alt: 'Potrzebne są wszystkie cztery.',
+      rows: [{ name: 'WebServerSSO', desc: 'SAN, logowanie, każdy, bez zgody', tag: 'ESC1', tone: 'no' }, { name: 'CodeSigning', desc: 'SAN, ale zgoda człowieka i bez logowania', tag: 'bezpieczny', tone: 'ok' }, { name: 'OldSmartcard', desc: 'złe ustawienia, ale CA go nie wydaje', tag: 'pominięty', tone: 'host' }],
+      note: 'Zabierz jeden warunek i atak się nie uda.' }] },
+    { plik: 'eku', pytania: [4, 5, 6, 62, 70], svg: ['warstwy', {
+      title: 'Do czego wolno użyć certyfikatu?',
+      alt: 'EKU w szablonie.',
+      rows: [{ name: 'Server Authentication', desc: 'serwer WWW', tag: 'bez logowania', tone: 'ok' }, { name: 'Client Authentication', desc: 'użytkownik', tag: 'logowanie', tone: 'host' }, { name: 'Any Purpose', desc: 'wszystko', tag: 'także logowanie', tone: 'no' }, { name: 'brak EKU', desc: 'wygląda na nic', tag: 'także logowanie', tone: 'no' }],
+      note: 'Liczy się też, kto może o niego prosić.' }] },
+    { plik: 'agent', pytania: [7, 8, 9], svg: ['przeplyw', {
+      title: 'Pełnomocnik z ulicy',
+      alt: 'ESC3.',
+      steps: [{ code: 'k.wojcik', lines: ['bierze', 'pełnomocnictwo'], tone: 'no' }, { code: 'wniosek', lines: ['w imieniu', 'administratora'], tone: 'no' }, { code: 'CA', lines: ['wierzy', 'pełnomocnikowi'], tone: 'no' }, { code: 'zakaz', lines: ['tylko PKI,', 'nie za każdego'], tone: 'ok' }],
+      note: 'EKU: Certificate Request Agent.' }] },
+    { plik: 'esc4', pytania: [10, 11, 12, 71, 74, 89, 90], svg: ['przeplyw', {
+      title: 'Dobry szablon, który można przerobić',
+      alt: 'ESC4, LegacyApp.',
+      steps: [{ code: 'dziś', lines: ['wymaga', 'zgody'], tone: 'ok' }, { code: '4899', lines: ['ktoś skreśla', 'ten wymóg'], tone: 'no' }, { code: 'wniosek', lines: ['już bez', 'zgody'], tone: 'no' }, { code: 'naprawa', lines: ['zabierz', 'zapis'], tone: 'ok' }],
+      note: 'Zakaz, który możesz sam usunąć, nie jest zakazem.' }] },
+    { plik: 'esc6', pytania: [13, 14, 15, 64, 81, 87, 88], svg: ['warstwy', {
+      title: 'Jeden szablon czy całe CA?',
+      alt: 'SAN wpisany przez proszącego.',
+      rows: [{ name: 'ESC1', desc: 'zły jeden szablon', tag: 'jeden', tone: 'host' }, { name: 'ESC6', desc: 'flaga EDITF na CA', tag: 'wszystkie', tone: 'no' }, { name: 'po naprawie', desc: 'flaga usunięta i restart usługi', tag: 'żaden', tone: 'ok' }],
+      note: 'Silne mapowanie dziś zwykle to zatrzyma, ale flagę usuń.' }] },
+    { plik: 'prawa', pytania: [16, 17, 18, 40, 41, 42, 72], svg: ['warstwy', {
+      title: 'Gdzie szukać za szerokich praw?',
+      alt: 'Trzy różne miejsca.',
+      rows: [{ name: 'na szablonie', desc: 'zapis', tag: 'ESC4', tone: 'no' }, { name: 'na obiektach PKI', desc: 'zapis: CA, kontener, serwer', tag: 'ESC5', tone: 'no' }, { name: 'na urzędzie', desc: 'ManageCA, ManageCertificates', tag: 'ESC7', tone: 'no' }],
+      note: 'Wszędzie powinni zostać tylko administratorzy PKI.' }] },
+    { plik: 'esc8', pytania: [19, 20, 21, 22, 23, 24, 65, 85, 86], svg: ['przeplyw', {
+      title: 'Cudze logowanie podane dalej',
+      alt: 'ESC8.',
+      steps: [{ code: 'EFSRPC', lines: ['zmusza', 'DC01$'], tone: 'no' }, { code: 'NTLM', lines: ['trafia do', 'napastnika'], tone: 'no' }, { code: '/certsrv', lines: ['przyjmuje', 'jako DC01$'], tone: 'no' }, { code: 'EPA', lines: ['przekazane', 'nie pasuje'], tone: 'ok' }],
+      note: 'Najprościej wyłączyć tę stronę.' }] },
+    { plik: 'trwalosc', pytania: [28, 29, 30, 75, 99], svg: ['przeplyw', {
+      title: 'Hasło nowe, wejście stare',
+      alt: 'Certyfikat ważny rok.',
+      steps: [{ code: 'maj', lines: ['certyfikat', 'wydany'], tone: 'no' }, { code: 'czerwiec', lines: ['hasło', 'zmienione'], tone: 'host' }, { code: 'lipiec', lines: ['logowanie', 'nadal działa'], tone: 'no' }, { code: 'CRL', lines: ['unieważniony,', 'lista wydana'], tone: 'ok' }],
+      note: 'Sprawdź, co jeszcze wydano temu kontu.' }] },
+    { plik: 'audyt', pytania: [31, 32, 33, 73], svg: ['warstwy', {
+      title: 'Czy CA cokolwiek zapisuje?',
+      alt: 'AuditFilter.',
+      rows: [{ name: '0', desc: 'domyślnie', tag: 'cisza', tone: 'no' }, { name: '127', desc: '4886 prośba, 4887 wydanie, 4888 odmowa', tag: 'wszystko', tone: 'ok' }],
+      note: 'Potrzebny jest też audyt Certification Services w zasadach.' }] },
+    { plik: 'san', pytania: [34, 35, 36, 93, 94], svg: ['warstwy', {
+      title: 'Skąd aplikacja ma wziąć nazwę?',
+      alt: 'Prośba o własny SAN.',
+      rows: [{ name: 'wpisuje sama', desc: 'wpisze też administratora', tag: 'ESC1', tone: 'no' }, { name: 'z AD', desc: 'nie da się zmyślić', tag: 'dobrze', tone: 'ok' }, { name: 'sama, za zgodą', desc: 'człowiek czyta wniosek', tag: 'dobrze', tone: 'ok' }, { name: 'osobne CA', desc: 'domena mu nie ufa', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Zapytaj najpierw, jakie to będą nazwy.' }] },
+    { plik: 'mtls', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Co sprawdza aplikacja?',
+      alt: 'mTLS w Javie.',
+      rows: [{ name: 'kto wystawił', desc: 'firmowe CA', tag: 'cała firma', tone: 'no' }, { name: 'kto wystawił i komu', desc: 'SAN i EKU', tag: 'ten klient', tone: 'ok' }, { name: 'osobne CA', desc: 'tylko dla tej aplikacji', tag: 'tylko klienci', tone: 'ok' }],
+      note: 'Firmowe CA wydaje certyfikaty każdemu pracownikowi.' }] },
+    { plik: 'golden', pytania: [43, 44, 45, 80, 96, 100], svg: ['warstwy', {
+      title: 'Czyj klucz skradziono?',
+      alt: 'Dwa różne pożary.',
+      rows: [{ name: 'klucz użytkownika', desc: 'unieważnij ten certyfikat', tag: 'CRL pomoże', tone: 'host' }, { name: 'klucz CA', desc: 'powstają certyfikaty, których nikt nie zna', tag: 'CRL nie pomoże', tone: 'no' }, { name: 'klucz w HSM', desc: 'podpisuje, ale nie wychodzi', tag: 'nie wyniesie', tone: 'ok' }],
+      note: 'Po kradzieży klucza CA potrzebne jest nowe CA.' }] },
+    { plik: 'mapowanie', pytania: [46, 47, 48, 58, 59, 60, 76, 95], svg: ['warstwy', {
+      title: 'Po czym kontroler poznaje konto?',
+      alt: 'Certyfikat i AD.',
+      rows: [{ name: 'po nazwie', desc: 'nazwę można zmienić', tag: 'ESC9, ESC10', tone: 'no' }, { name: 'tryb 1', desc: 'SID, a w razie braku nazwa', tag: 'ostrzeżenie', tone: 'host' }, { name: 'tryb 2', desc: 'SID musi pasować', tag: 'odmowa', tone: 'ok' }],
+      note: 'Od września 2025 zaktualizowany DC ma już tylko tryb 2.' }] },
+    { plik: 'tier', pytania: [49, 50, 51, 77], svg: ['warstwy', {
+      title: 'Co daje przejęcie tego serwera?',
+      alt: 'Która to warstwa?',
+      rows: [{ name: 'serwer aplikacji', desc: 'jedna aplikacja', tag: 'Tier 1', tone: 'host' }, { name: 'kontroler domeny', desc: 'wszystkie konta', tag: 'Tier 0', tone: 'no' }, { name: 'serwer CA', desc: 'certyfikat każdego konta', tag: 'Tier 0', tone: 'no' }],
+      note: 'CA chroń tak samo jak kontroler.' }] },
+    { plik: 'skan', pytania: [52, 53, 54, 55, 56, 57, 66, 67, 68, 78, 82, 92], svg: ['przeplyw', {
+      title: 'Napraw i sprawdź jeszcze raz',
+      alt: 'Analizator z labu.',
+      steps: [{ code: 'skan 1', lines: ['7 ścieżek', '1–4, 6, 7, 8'], tone: 'no' }, { code: 'naprawa', lines: ['według', 'numerów'], tone: 'host' }, { code: 'skan 2', lines: ['0', 'ścieżek'], tone: 'ok' }, { code: 'co tydzień', lines: ['tylko', 'różnica'], tone: 'ok' }],
+      note: 'Jeden nowy szablon może wszystko cofnąć.' }] },
+  ],
 };
