@@ -109,7 +109,7 @@ payloads.forEach((value,i) => {
   add(tag+' — jaka minimalna liczba dodatnich odczytów odbierze samo body przy buforze 3 B?',reads,[reads+1,reads+2,reads+4],'To minimum ceil('+size+'/3). Rzeczywiste odczyty mogą być krótsze. Puste body wymaga zera dodatnich odczytów.',context);
   add(tag+' — ile bajtów body odebrać po HEAD z takimi samymi metadanymi?',0,[1,size+2,size+4],'Odpowiedź HEAD nie ma message body, niezależnie od metadanych długości.',context);
   const hex = size.toString(16).toUpperCase();
-  add(tag+' — jak zapisać rozmiar tej porcji w linii chunku?',hex,[size.toString(16)+'0',(size+1).toString(16).toUpperCase(),(size+3).toString(16).toUpperCase()],'Wartość rozmiaru zapisujemy hex. Przy pustej treści 0 oznacza chunk końcowy.',context);
+  add(tag+' — jak zapisać rozmiar tej porcji w linii chunku?',hex,[size?size.toString(16)+'0':'0A',(size+1).toString(16).toUpperCase(),(size+3).toString(16).toUpperCase()],'Wartość rozmiaru zapisujemy hex. Przy pustej treści 0 oznacza chunk końcowy.',context);
   ex(tag+' — wylicz Content-Length, minimalne odczyty do bufora 3 B i rozmiar hex.\\n'+context,
     'Użyj długości zakodowanych bajtów, zaokrąglenia w górę oraz zapisu szesnastkowego.',
     'Długość '+size+' B. Minimum '+reads+' dodatnich odczytów samego body. Rozmiar hex '+hex+'. Po HEAD odebrać 0 B body.');
