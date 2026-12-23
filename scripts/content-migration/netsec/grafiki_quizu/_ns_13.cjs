@@ -325,4 +325,300 @@ module.exports = {
       rows: [{ name: '6 i 6', desc: 'rozumieją się', tag: 'czekają', tone: 'host' }, { name: '6 i 8', desc: 'tylko szum', tag: 'psują sobie', tone: 'no' }, { name: '6 i 11', desc: 'nie słyszą się', tag: 'spokój', tone: 'ok' }],
       note: 'Częściowe nakładanie jest najgorsze.' }] },
   ],
+  '04': [
+    { plik: 'blizniak', pytania: [1, 2, 3, 77, 91, 92, 100], svg: ['przeplyw', {
+      title: 'Podstawiony punkt na parkingu',
+      alt: 'Ta sama nazwa sieci.',
+      steps: [{ code: 'laptop', lines: ['słyszy', '„Firma-WiFi”'], tone: 'net' }, { code: 'serwer', lines: ['pokaż', 'certyfikat'], tone: 'net' }, { code: 'obcy CA', lines: ['laptop', 'odmawia'], tone: 'ok' }, { code: 'bez sprawdzania', lines: ['laptop', 'podaje hasło'], tone: 'no' }],
+      note: 'Tylko certyfikat odróżnia prawdziwą sieć.' }] },
+    { plik: 'peap', pytania: [4, 5, 6, 75, 96], svg: ['warstwy', {
+      title: 'PEAP: szyfrowany, ale z kim?',
+      alt: 'Hasło w tunelu.',
+      rows: [{ name: 'serwer sprawdzony', desc: 'rozmowa z naszym RADIUS', tag: 'bezpiecznie', tone: 'ok' }, { name: 'serwer niesprawdzony', desc: 'odpowiedź dostaje oszust', tag: 'hasło znane', tone: 'no' }],
+      note: 'Dłuższe hasło nie pomoże.' }] },
+    { plik: 'psk', pytania: [7, 8, 9, 62, 81], svg: ['warstwy', {
+      title: 'Jedno hasło dla wszystkich',
+      alt: 'Kto je zna po 5 latach?',
+      rows: [{ name: 'WPA2-PSK', desc: 'każdy, kto kiedyś pracował', tag: 'wszyscy', tone: 'no' }, { name: 'WPA3-SAE', desc: 'jak wyżej, ale bez zgadywania', tag: 'wszyscy', tone: 'host' }, { name: '802.1X', desc: 'każdy ma własne wejście', tag: 'jedna osoba', tone: 'ok' }],
+      note: 'Osobne wejście można zamknąć jednej osobie.' }] },
+    { plik: 'daty', pytania: [10, 11, 12, 52, 53, 54, 89, 90], svg: ['warstwy', {
+      title: 'Kto się nie połączy?',
+      alt: 'Skończyła się ważność.',
+      rows: [{ name: 'certyfikat laptopa', desc: 'odpada ten jeden', tag: 'error 10', tone: 'host' }, { name: 'certyfikat serwera', desc: 'odpadają wszyscy naraz', tag: 'cisza', tone: 'no' }, { name: 'odnowienie w 70–80%', desc: 'sam, z zapasem', tag: 'nikt', tone: 'ok' }],
+      note: 'Data końca jest znana od pierwszego dnia.' }] },
+    { plik: 'bledy', pytania: [13, 14, 15, 71, 72, 73, 87, 88], svg: ['warstwy', {
+      title: 'Co mówi odmowa?',
+      alt: 'Kto i czego nie uznał.',
+      rows: [{ name: 'error 20', desc: 'serwer nie zna wystawcy', tag: 'obcy CA', tone: 'no' }, { name: 'error 10', desc: 'serwer patrzy na datę', tag: 'po terminie', tone: 'host' }, { name: 'unknown CA', desc: 'klient nie ufa serwerowi', tag: 'odmawia klient', tone: 'net' }, { name: 'Domain mismatch', desc: 'klientowi nie pasuje nazwa', tag: 'odmawia klient', tone: 'net' }],
+      note: 'Odmowa często znaczy, że wszystko działa.' }] },
+    { plik: 'odwolanie', pytania: [16, 17, 18], svg: ['przeplyw', {
+      title: 'Skradziony laptop',
+      alt: 'Certyfikat jeszcze ważny.',
+      steps: [{ code: 'konto', lines: ['usunięte,', 'laptop wchodzi'], tone: 'no' }, { code: 'CA', lines: ['certyfikat', 'odwołany'], tone: 'net' }, { code: 'RADIUS', lines: ['sprawdza', 'listę'], tone: 'net' }, { code: 'laptop', lines: ['dostaje', 'odmowę'], tone: 'ok' }],
+      note: 'Lista bez sprawdzania nic nie daje.' }] },
+    { plik: 'skok', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Setki odmów w minutę',
+      alt: 'Policz powody.',
+      rows: [{ name: 'ten sam powód', desc: 'u wszystkich', tag: 'nasza zmiana', tone: 'host' }, { name: 'różne powody', desc: 'z jednego miejsca', tag: 'ktoś próbuje', tone: 'no' }],
+      note: 'Alarm ustaw na nagły wzrost.' }] },
+    { plik: 'pmf', pytania: [22, 23, 24, 65], svg: ['warstwy', {
+      title: '„Rozłącz się!”',
+      alt: 'Kto to powiedział?',
+      rows: [{ name: 'bez PMF', desc: 'klient wierzy każdemu', tag: 'rozłączony', tone: 'no' }, { name: 'z PMF', desc: 'ramka musi być podpisana', tag: 'odrzuca fałszywą', tone: 'ok' }],
+      note: 'Bez nasłuchu wygląda to na słaby zasięg.' }] },
+    { plik: 'przejscie', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Tryb przejściowy',
+      alt: 'Tak silny jak słabsza połowa.',
+      rows: [{ name: 'WPA2 i WPA3', desc: 'można zmusić do WPA2', tag: 'słabszy', tone: 'no' }, { name: 'tylko WPA3', desc: 'nie ma do czego zejść', tag: 'silny', tone: 'ok' }, { name: 'stare urządzenia', desc: 'osobna nazwa i sieć', tag: 'z datą końca', tone: 'host' }],
+      note: 'Policz, kto jeszcze używa WPA2.' }] },
+    { plik: 'goscie', pytania: [28, 29, 30, 57, 97], svg: ['warstwy', {
+      title: 'Dokąd dojdzie gość?',
+      alt: 'Sprawdź z jego sieci.',
+      rows: [{ name: 'tylko inna nazwa', desc: 'widzi serwery', tag: 'wszędzie', tone: 'no' }, { name: 'osobny VLAN i ACL', desc: 'adresy prywatne zakazane', tag: 'tylko internet', tone: 'ok' }],
+      note: 'Nazwa sieci to tylko etykieta.' }] },
+    { plik: 'rogue', pytania: [31, 32, 33, 78], svg: ['przeplyw', {
+      title: 'Prywatny router pod biurkiem',
+      alt: 'Obca nazwa, nasz kabel.',
+      steps: [{ code: 'powietrze', lines: ['nieznany', 'nadajnik'], tone: 'host' }, { code: 'przełącznik', lines: ['ten MAC', 'jest na porcie 14'], tone: 'net' }, { code: 'port 14', lines: ['wyłączony', 'od razu'], tone: 'ok' }, { code: '802.1X', lines: ['następny', 'nie wejdzie'], tone: 'ok' }],
+      note: 'Punkt sąsiada na naszym porcie nie wisi.' }] },
+    { plik: 'blast', pytania: [34, 35, 36, 76], svg: ['przeplyw', {
+      title: 'Odmowa zamieniona na zgodę',
+      alt: 'RADIUS bez podpisu.',
+      steps: [{ code: 'RADIUS', lines: ['wysyła', 'Reject'], tone: 'net' }, { code: 'ktoś po drodze', lines: ['zmienia', 'na Accept'], tone: 'no' }, { code: 'punkt', lines: ['wierzy', 'i wpuszcza'], tone: 'no' }, { code: 'z atrybutem 80', lines: ['fałsz', 'widać'], tone: 'ok' }],
+      note: 'Docelowo całość w TLS, na porcie 2083.' }] },
+    { plik: 'zaufanie', pytania: [37, 38, 39, 93, 94], svg: ['warstwy', {
+      title: 'Komu ma ufać laptop?',
+      alt: 'Trzy ustawienia profilu.',
+      rows: [{ name: 'publiczne CA', desc: 'certyfikat kupi każdy', tag: 'każdemu', tone: 'no' }, { name: 'nasze CA', desc: 'także drukarce i WWW', tag: 'zbyt wielu', tone: 'host' }, { name: 'nasze CA + nazwa', desc: 'radius.lab.test', tag: 'jednemu', tone: 'ok' }],
+      note: 'Potrzebne są oba warunki naraz.' }] },
+    { plik: 'pseudonim', pytania: [40, 41, 42, 74, 95], svg: ['warstwy', {
+      title: 'Dwa imiona w jednym logowaniu',
+      alt: 'PEAP.',
+      rows: [{ name: 'w powietrzu', desc: 'widzi każdy', tag: 'anonymous', tone: 'host' }, { name: 'w tunelu', desc: 'widzi tylko serwer', tag: 'alice', tone: 'ok' }],
+      note: 'Do logów zapisuj imię z tunelu.' }] },
+    { plik: 'iot', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Kamera obok laptopów',
+      alt: 'Ktoś przejął kamerę.',
+      rows: [{ name: 'wspólna sieć i hasło', desc: 'jest już w środku', tag: 'laptopy', tone: 'no' }, { name: 'osobny VLAN i klucz', desc: 'dojdzie do rejestratora', tag: 'i koniec', tone: 'ok' }],
+      note: 'Każda kamera powinna mieć własny klucz.' }] },
+    { plik: 'historia', pytania: [46, 47, 48, 61, 64, 79], svg: ['warstwy', {
+      title: 'Czego używać?',
+      alt: 'Od najstarszego.',
+      rows: [{ name: 'WEP, RC4', desc: 'łamie się w minuty', tag: 'nigdy', tone: 'no' }, { name: 'WPA, TKIP', desc: 'łatka na stare urządzenia', tag: 'nigdy', tone: 'no' }, { name: 'WPA2, AES', desc: 'hasło można zgadywać', tag: 'długie hasło', tone: 'host' }, { name: 'WPA3, SAE', desc: 'zgadywanie odpada', tag: 'tak', tone: 'ok' }],
+      note: 'Dłuższy klucz WEP niczego nie zmienia.' }] },
+    { plik: 'sasiad', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Kogo wolno rozłączyć?',
+      alt: 'System WIPS.',
+      rows: [{ name: 'punkt sąsiada', desc: 'cudza sieć', tag: 'nie wolno', tone: 'no' }, { name: 'router na kablu firmy', desc: 'nasza sieć', tag: 'tak', tone: 'ok' }],
+      note: 'Resztę zgłoś, zamiast atakować.' }] },
+    { plik: 'log', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Kto był w sieci we wtorek?',
+      alt: 'Po incydencie.',
+      rows: [{ name: 'auth = no', desc: 'domyślnie', tag: 'nie wiadomo', tone: 'no' }, { name: 'auth = yes', desc: 'tylko na tym serwerze', tag: 'zniknie z nim', tone: 'host' }, { name: 'auth = yes i SIEM', desc: 'kopia gdzie indziej', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Po fakcie nie da się tego dopisać.' }] },
+    { plik: 'role', pytania: [67, 68, 69, 70, 85, 86], svg: ['przeplyw', {
+      title: 'Kto decyduje, czy wpuścić?',
+      alt: '802.1X.',
+      steps: [{ code: 'laptop', lines: ['prosi', 'EAP-TLS'], tone: 'net' }, { code: 'punkt', lines: ['tylko', 'pośredniczy'], tone: 'host' }, { code: 'RADIUS', lines: ['UDP 1812', 'decyduje'], tone: 'net' }, { code: 'Accept', lines: ['punkt', 'otwiera port'], tone: 'ok' }],
+      note: 'Challenge po drodze znaczy: mów dalej.' }] },
+    { plik: 'zgadywanie', pytania: [80, 82, 83, 84], svg: ['warstwy', {
+      title: 'Ile trwa zgadywanie hasła WPA2?',
+      alt: 'Jeden rdzeń, 236 prób na sekundę.',
+      rows: [{ name: '8 małych liter', desc: 'karta graficzna: dni', tag: '28 lat', tone: 'no' }, { name: '4 losowe słowa', desc: '7776 do potęgi 4', tag: '490 tysięcy lat', tone: 'ok' }, { name: 'hasło z wycieku', desc: 'jest na liście', tag: 'od razu', tone: 'no' }],
+      note: 'WPA3-SAE nie pozwala zgadywać z nagrania.' }] },
+    { plik: 'owe', pytania: [66, 98], svg: ['warstwy', {
+      title: 'Sieć dla gości bez hasła',
+      alt: 'Kto może podsłuchać?',
+      rows: [{ name: 'otwarta', desc: 'każdy w kawiarni', tag: 'wszystko', tone: 'no' }, { name: 'OWE', desc: 'każdy gość ma swój klucz', tag: 'nic', tone: 'ok' }],
+      note: 'OWE nie mówi jednak, czyja to sieć.' }] },
+  ],
+  '05': [
+    { plik: 'gniazdko', pytania: [1, 2, 3, 55, 56, 57], svg: ['warstwy', {
+      title: 'Obcy laptop w wolnym gniazdku',
+      alt: 'Sala konferencyjna.',
+      rows: [{ name: 'port bez pytania', desc: 'VLAN firmowy', tag: 'widzi serwery', tone: 'no' }, { name: 'port z 802.1X', desc: 'najpierw „kto to?”', tag: 'kwarantanna', tone: 'ok' }, { name: 'port wyłączony', desc: 'nikt go nie używa', tag: 'nic', tone: 'ok' }],
+      note: 'Trzeciej możliwości nie zostawiaj.' }] },
+    { plik: 'naprawa', pytania: [4, 5, 6, 65, 72, 76, 80, 83, 84], svg: ['przeplyw', {
+      title: 'Znany laptop bez poprawek',
+      alt: 'Droga powrotna bez wyjmowania kabla.',
+      steps: [{ code: 'certyfikat', lines: ['dobry', 'stan zły'], tone: 'host' }, { code: 'VLAN 900', lines: ['tylko', 'poprawki'], tone: 'net' }, { code: 'CoA', lines: ['„zapytaj', 'jeszcze raz”'], tone: 'net' }, { code: 'VLAN 10', lines: ['sieć', 'firmowa'], tone: 'ok' }],
+      note: 'Bez CoA czekasz do następnego sprawdzenia.' }] },
+    { plik: 'decyzje', pytania: [7, 8, 9, 10, 11, 12, 64, 66, 100], svg: ['warstwy', {
+      title: 'Kto dokąd trafi?',
+      alt: 'Wyniki laboratorium.',
+      rows: [{ name: 'dobry certyfikat i stan', desc: 'sieć firmowa', tag: 'VLAN 10', tone: 'ok' }, { name: 'znana drukarka', desc: 'tylko druk', tag: 'VLAN 40', tone: 'net' }, { name: 'nieznany MAC', desc: 'portal i rejestracja', tag: 'VLAN 999', tone: 'host' }, { name: 'certyfikat obcego CA', desc: 'error 20', tag: 'Reject', tone: 'no' }],
+      note: 'Accept nie znaczy jeszcze „wszędzie”.' }] },
+    { plik: 'podszycie', pytania: [13, 14, 15, 67, 69, 88, 89, 90], svg: ['warstwy', {
+      title: 'Laptop udaje drukarkę',
+      alt: 'Adres przepisany z naklejki.',
+      rows: [{ name: 'sama lista MAC', desc: 'adres się zgadza', tag: 'VLAN 40', tone: 'no' }, { name: 'wąska lista reguł', desc: 'dojdzie tylko do wydruku', tag: 'mała szkoda', tone: 'ok' }, { name: 'profilowanie', desc: 'drukarka jak Windows?', tag: 'alarm', tone: 'ok' }],
+      note: 'MAC nie jest sekretem.' }] },
+    { plik: 'pxe', pytania: [16, 17, 18, 70, 91, 92], svg: ['przeplyw', {
+      title: 'Dlaczego PXE nie startuje?',
+      alt: '30 s razy 3 próby.',
+      steps: [{ code: '0 s', lines: ['stacja prosi', 'o adres'], tone: 'net' }, { code: '30 s', lines: ['stacja', 'się poddaje'], tone: 'no' }, { code: '90 s', lines: ['port', 'się otwiera'], tone: 'host' }, { code: '10 s × 3', lines: ['po zmianie', '30 s'], tone: 'ok' }],
+      note: 'Albo przepuść DHCP i PXE od razu.' }] },
+    { plik: 'hostmode', pytania: [19, 20, 21, 37, 38, 39, 73, 93], svg: ['warstwy', {
+      title: 'Ile urządzeń na jednym porcie?',
+      alt: 'Tryby portu.',
+      rows: [{ name: 'single-host', desc: 'drugie nie wejdzie', tag: '1', tone: 'host' }, { name: 'multi-domain', desc: 'telefon i komputer', tag: '1 + 1', tone: 'ok' }, { name: 'multi-auth', desc: 'każde pytane osobno', tag: 'wiele', tone: 'ok' }, { name: 'multi-host', desc: 'reszta wchodzi za pierwszym', tag: 'bez pytania', tone: 'no' }],
+      note: 'Telefon z komputerem: multi-domain.' }] },
+    { plik: 'mostek', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Maszyna wirtualna na laptopie',
+      alt: 'Co widzi przełącznik?',
+      rows: [{ name: 'mostek', desc: 'drugi MAC na porcie', tag: 'naruszenie', tone: 'no' }, { name: 'NAT', desc: 'tylko MAC laptopa', tag: 'działa', tone: 'ok' }],
+      note: 'Laptop i certyfikat są w porządku.' }] },
+    { plik: 'awaria', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'RADIUS nie odpowiada',
+      alt: 'Kto wejdzie do sieci?',
+      rows: [{ name: 'jeden serwer', desc: 'nowe urządzenia czekają', tag: 'nikt nowy', tone: 'no' }, { name: 'dwa serwery', desc: 'drugi przejmuje', tag: 'wszyscy', tone: 'ok' }, { name: 'critical VLAN', desc: 'ustalone wcześniej miejsce', tag: 'ograniczony', tone: 'host' }],
+      note: 'Kto wszedł wcześniej, zwykle nadal działa.' }] },
+    { plik: 'coa', pytania: [28, 29, 30, 71], svg: ['przeplyw', {
+      title: 'EDR znalazł wirusa',
+      alt: 'Kto odetnie laptop?',
+      steps: [{ code: 'EDR', lines: ['wykrywa', 'wirusa'], tone: 'host' }, { code: 'NAC', lines: ['zmienia', 'decyzję'], tone: 'net' }, { code: 'UDP 3799', lines: ['CoA do', 'przełącznika'], tone: 'net' }, { code: 'kwarantanna', lines: ['po kilku', 'sekundach'], tone: 'ok' }],
+      note: 'Bez CoA laptop zostaje w VLAN 10.' }] },
+    { plik: 'etapy', pytania: [31, 32, 33, 34, 35, 36, 74, 75, 95, 96], svg: ['przeplyw', {
+      title: 'Jak włączyć NAC bez przestoju?',
+      alt: 'Po kolei, grupami.',
+      steps: [{ code: 'monitor', lines: ['patrzy,', 'nie blokuje'], tone: 'net' }, { code: 'low-impact', lines: ['DHCP i PXE', 'od razu'], tone: 'host' }, { code: 'closed', lines: ['tylko', 'EAPOL'], tone: 'ok' }, { code: 'od razu closed', lines: ['pół firmy', 'bez sieci'], tone: 'no' }],
+      note: 'Każdy etap ma mieć datę końca.' }] },
+    { plik: 'urlop', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Laptop po urlopie',
+      alt: 'Certyfikat skończył się w szufladzie.',
+      rows: [{ name: 'odnowienie w biurze', desc: 'nie wejdzie, żeby odnowić', tag: 'kwarantanna', tone: 'no' }, { name: 'przez VPN lub MDM', desc: 'odnowi się w domu', tag: 'działa', tone: 'ok' }],
+      note: 'Kod 10 w logu: data, a nie wystawca.' }] },
+    { plik: 'kwarantanna', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Co wolno w kwarantannie?',
+      alt: 'Lista na porcie.',
+      rows: [{ name: 'DHCP i DNS', desc: 'żeby w ogóle działać', tag: 'tak', tone: 'ok' }, { name: 'portal', desc: 'żeby się zgłosić', tag: 'tak', tone: 'ok' }, { name: 'serwery i internet', desc: 'wtedy to zwykła sieć', tag: 'nie', tone: 'no' }],
+      note: 'Nazwa VLAN-u niczego nie zatrzymuje.' }] },
+    { plik: 'aplikacja', pytania: [46, 47, 48, 97, 98], svg: ['warstwy', {
+      title: '„Z tej sieci są tylko pracownicy”',
+      alt: 'Aplikacja HR.',
+      rows: [{ name: 'sprawdza adres', desc: 'podszyty też go ma', tag: 'wpuszcza', tone: 'no' }, { name: 'sprawdza użytkownika', desc: 'logowanie w aplikacji', tag: 'wie, kto to', tone: 'ok' }],
+      note: 'Adres to podpowiedź, a nie tożsamość.' }] },
+    { plik: 'ot', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Ponowne pytanie o tożsamość',
+      alt: 'Ta sama przerwa, inna cena.',
+      rows: [{ name: 'laptop', desc: 'nikt nie zauważy', tag: 'sekunda', tone: 'ok' }, { name: 'sterownik w hali', desc: 'linia staje', tag: 'przestój', tone: 'no' }],
+      note: 'Hala potrzebuje własnej polityki.' }] },
+    { plik: 'vlan40', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Zgoda jest, a sieci nie ma',
+      alt: 'Drukarka na nowym piętrze.',
+      steps: [{ code: 'RADIUS', lines: ['Accept,', 'VLAN 40'], tone: 'ok' }, { code: 'przełącznik', lines: ['nie ma', 'VLAN 40'], tone: 'no' }, { code: 'port', lines: ['nie', 'działa'], tone: 'no' }, { code: 'nazwa', lines: ['taka sama', 'wszędzie'], tone: 'ok' }],
+      note: 'Skargę zapisze przełącznik, nie serwer.' }] },
+    { plik: 'wczoraj', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Kto był wczoraj na porcie 12?',
+      alt: 'Trzy miejsca.',
+      rows: [{ name: 'lista sesji', desc: 'tylko ta chwila', tag: 'nie wie', tone: 'no' }, { name: 'accounting', desc: 'początek i koniec', tag: 'wie', tone: 'ok' }, { name: 'kopia w SIEM', desc: 'zostaje dłużej', tag: 'wie', tone: 'ok' }],
+      note: 'Po fakcie nie da się tego dopisać.' }] },
+    { plik: 'atrybuty', pytania: [61, 62, 63, 81, 82], svg: ['warstwy', {
+      title: 'Co serwer mówi przełącznikowi?',
+      alt: 'Odpowiedź dla laptopa Alice.',
+      rows: [{ name: 'Tunnel-Type', desc: 'rodzaj przypisania', tag: 'VLAN', tone: 'net' }, { name: 'Tunnel-Medium-Type', desc: 'jaka sieć', tag: 'IEEE-802', tone: 'net' }, { name: 'Private-Group-Id', desc: 'numer VLAN', tag: '10', tone: 'ok' }, { name: 'Filter-Id', desc: 'nazwa listy reguł', tag: 'corp', tone: 'ok' }],
+      note: 'Lista corp musi już być na przełączniku.' }] },
+    { plik: 'mab', pytania: [68, 87, 99], svg: ['przeplyw', {
+      title: 'Urządzenie, które nie odpowiada',
+      alt: 'Od 802.1X do MAB.',
+      steps: [{ code: 'przełącznik', lines: ['pyta', 'trzy razy'], tone: 'net' }, { code: 'drukarka', lines: ['nie zna', '802.1X'], tone: 'host' }, { code: 'MAB', lines: ['Call-Check', 'i MAC'], tone: 'net' }, { code: 'RADIUS', lines: ['zna MAC', 'VLAN 40'], tone: 'ok' }],
+      note: 'Laptop umie odpowiedzieć, więc ma certyfikat.' }] },
+    { plik: 'nieudane', pytania: [85, 86], svg: ['warstwy', {
+      title: 'Zły certyfikat, a potem MAB',
+      alt: 'Dokąd wolno wpuścić?',
+      rows: [{ name: 'auth-fail VLAN', desc: 'osobne miejsce', tag: 'dobrze', tone: 'ok' }, { name: 'kwarantanna', desc: 'portal i nic więcej', tag: 'dobrze', tone: 'ok' }, { name: 'sieć firmowa', desc: 'bocznymi drzwiami', tag: 'nigdy', tone: 'no' }],
+      note: 'Po odmowie nie może być szerzej.' }] },
+  ],
+  '06': [
+    { plik: 'rura', pytania: [1, 2, 3, 71, 72, 87, 88, 89, 90], svg: ['warstwy', {
+      title: 'Dwa łącza, jedna koparka',
+      alt: 'MPLS i światłowód.',
+      rows: [{ name: 'ta sama rura', desc: 'koparka przecina oba', tag: '158 min/rok', tone: 'no' }, { name: 'osobne trasy', desc: 'zostaje drugie', tag: '54 min/rok', tone: 'ok' }, { name: 'kabel i radio', desc: 'nie ma wspólnej rury', tag: 'bezpieczniej', tone: 'ok' }],
+      note: 'Dwie faktury nie znaczą dwóch dróg.' }] },
+    { plik: 'brownout', pytania: [4, 5, 6, 68, 69, 95], svg: ['warstwy', {
+      title: 'Internet działa, ale słabo',
+      alt: '10 minut pogorszenia.',
+      rows: [{ name: 'stała droga', desc: 'głos zostaje na złym łączu', tag: '10 min', tone: 'no' }, { name: 'SD-WAN', desc: 'po 3 złych pomiarach', tag: '0,3 min', tone: 'ok' }],
+      note: 'Strona poczeka, rozmowa nie.' }] },
+    { plik: 'rundy', pytania: [7, 8, 9, 97, 98], svg: ['warstwy', {
+      title: '200 zapytań na jeden ekran',
+      alt: 'Liczy się droga, nie prędkość.',
+      rows: [{ name: 'w centrali', desc: '200 × 0,3 ms', tag: '60 ms', tone: 'ok' }, { name: '1500 km dalej', desc: '200 × 22 ms', tag: '4,4 s', tone: 'no' }, { name: 'jedno zapytanie', desc: '1 × 22 ms', tag: '22 ms', tone: 'ok' }],
+      note: 'Szybsze łącze nie skróci drogi.' }] },
+    { plik: 'cgnat', pytania: [10, 11, 12, 78, 99, 100], svg: ['przeplyw', {
+      title: 'Połączenie, o którym zapomniano',
+      alt: 'Punkt na LTE.',
+      steps: [{ code: 'baza', lines: ['połączenie', 'otwarte'], tone: 'net' }, { code: 'cisza', lines: ['kilka', 'minut'], tone: 'host' }, { code: 'operator', lines: ['usuwa', 'wpis'], tone: 'no' }, { code: 'odzew co 60 s', lines: ['wpis', 'zostaje'], tone: 'ok' }],
+      note: 'Obie strony myślą, że wciąż działa.' }] },
+    { plik: 'mathis', pytania: [13, 14, 15, 76, 77, 85, 86], svg: ['warstwy', {
+      title: 'Ile wyciśnie jedno połączenie TCP?',
+      alt: 'Łącza mają ponad 100 Mb/s.',
+      rows: [{ name: 'światłowód', desc: '16 ms, 0,01% strat', tag: '88 Mb/s', tone: 'ok' }, { name: 'LTE', desc: '45 ms, 0,5% strat', tag: '4,4 Mb/s', tone: 'host' }, { name: 'satelita GEO', desc: '600 ms, 0,1% strat', tag: '0,7 Mb/s', tone: 'no' }],
+      note: 'Większy pakiet nic nie da, kilka strumieni tak.' }] },
+    { plik: 'histereza', pytania: [16, 17, 18, 67, 96], svg: ['warstwy', {
+      title: 'Kiedy zmienić łącze?',
+      alt: 'Jak w termostacie.',
+      rows: [{ name: 'po każdym pomiarze', desc: 'tam i z powrotem', tag: 'rwie się', tone: 'no' }, { name: 'odejście', desc: 'po 3 złych', tag: '30 s', tone: 'ok' }, { name: 'powrót', desc: 'po 6 dobrych', tag: '60 s', tone: 'ok' }],
+      note: 'Powrót ma być trudniejszy niż odejście.' }] },
+    { plik: 'saas', pytania: [19, 20, 21, 70], svg: ['przeplyw', {
+      title: 'Dlaczego Microsoft 365 jest wolny?',
+      alt: 'Droga przez centralę.',
+      steps: [{ code: 'oddział', lines: ['wysyła', 'do centrali'], tone: 'net' }, { code: 'centrala', lines: ['firewall', 'dla wszystkich'], tone: 'no' }, { code: 'Microsoft', lines: ['dopiero', 'teraz'], tone: 'host' }, { code: 'ochrona w chmurze', lines: ['prosto', 'z oddziału'], tone: 'ok' }],
+      note: 'Centrala ma blisko i nie widzi problemu.' }] },
+    { plik: 'mpls', pytania: [22, 23, 24, 64, 79], svg: ['warstwy', {
+      title: 'Czy MPLS szyfruje?',
+      alt: 'Co widzi operator?',
+      rows: [{ name: 'sam MPLS', desc: 'oddziela klientów', tag: 'czyta treść', tone: 'no' }, { name: 'MPLS i IPsec', desc: 'szyfrujesz sam', tag: 'nic', tone: 'ok' }],
+      note: '„Prywatna” znaczy wydzielona, nie ukryta.' }] },
+    { plik: 'router', pytania: [25, 26, 27, 73, 74, 92, 93, 94], svg: ['warstwy', {
+      title: 'Ile minut bez sieci w roku?',
+      alt: 'Trzy łącza.',
+      rows: [{ name: 'jeden MPLS, router', desc: 'wszystko pojedyncze', tag: '315 min', tone: 'no' }, { name: '3 łącza, 1 router', desc: 'router to 52,6 z tego', tag: '53,6 min', tone: 'host' }, { name: '3 łącza, 2 routery', desc: 'nic pojedynczego', tag: '1,1 min', tone: 'ok' }],
+      note: 'Czwarte łącze nic by nie zmieniło.' }] },
+    { plik: 'sla', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Kto ma rację?',
+      alt: 'Reklamacja u operatora.',
+      rows: [{ name: 'operator', desc: 'swój wykres', tag: 'dowód', tone: 'net' }, { name: 'Ty bez sond', desc: '„było wolno”', tag: 'wrażenie', tone: 'no' }, { name: 'Ty z sondami', desc: 'zapis z całego miesiąca', tag: 'dowód', tone: 'ok' }],
+      note: 'Pomiaru z przeszłości nie zrobisz dziś.' }] },
+    { plik: 'klasy', pytania: [31, 32, 33, 58, 59, 60], svg: ['warstwy', {
+      title: 'Łącze pełne w poniedziałek o 9:00',
+      alt: 'Kto pierwszy?',
+      rows: [{ name: 'bez klas', desc: 'wygrywa, kto śle najwięcej', tag: 'ERP czeka', tone: 'no' }, { name: 'głos i ERP', desc: 'mają pierwszeństwo', tag: 'działa', tone: 'ok' }, { name: 'wideo i poprawki', desc: 'dostają resztę', tag: 'wolniej', tone: 'host' }],
+      note: 'Średnia z tygodnia tego nie pokaże.' }] },
+    { plik: 'nowy', pytania: [34, 35, 36, 55, 56, 57], svg: ['warstwy', {
+      title: 'Oddział otwiera się za tydzień',
+      alt: 'Co jest dostępne?',
+      rows: [{ name: 'światłowód', desc: 'za trzy miesiące', tag: 'potem', tone: 'host' }, { name: 'LTE, 5G, LEO', desc: 'od pierwszego dnia', tag: 'teraz', tone: 'ok' }, { name: 'LTE po przyłączeniu', desc: 'zostaje jako zapas', tag: 'na awarię', tone: 'ok' }],
+      note: 'Zasięg sprawdź w środku budynku.' }] },
+    { plik: 'upload', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: '„1 Gb/s” z reklamy',
+      alt: 'Zmierz w obie strony.',
+      rows: [{ name: 'pobieranie', desc: 'to widać w reklamie', tag: '1000 Mb/s', tone: 'ok' }, { name: 'wysyłanie', desc: 'to widać w umowie', tag: 'np. 100 Mb/s', tone: 'no' }],
+      note: 'Kopie i pliki lecą tą drugą drogą.' }] },
+    { plik: 'adres', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'Nowe łącze, a tunelu nie ma',
+      alt: 'Internet przy tym działa.',
+      steps: [{ code: 'nowe łącze', lines: ['inny', 'adres'], tone: 'host' }, { code: 'centrala', lines: ['zna', 'stary'], tone: 'no' }, { code: 'UDP 4500', lines: ['operator', 'blokuje?'], tone: 'no' }, { code: 'stały adres', lines: ['i NAT-T', 'działa'], tone: 'ok' }],
+      note: 'Adres od 100.64 zdradza CGNAT.' }] },
+    { plik: 'fizyka', pytania: [43, 44, 45, 62, 81, 82], svg: ['warstwy', {
+      title: 'Ile trwa sama droga tam i z powrotem?',
+      alt: 'Światłowód, 5 µs na kilometr.',
+      rows: [{ name: '300 km', desc: '45 rund w 200 ms', tag: '4,4 ms', tone: 'ok' }, { name: '1500 km', desc: '9 rund', tag: '22 ms', tone: 'host' }, { name: '7000 km', desc: 'jedna runda', tag: '103 ms', tone: 'no' }],
+      note: 'Światła nie przyspieszysz, możesz pytać rzadziej.' }] },
+    { plik: 'warianty', pytania: [46, 47, 48, 75, 91], svg: ['warstwy', {
+      title: 'Który wariant dla 5 oddziałów?',
+      alt: 'Cena i przestój w roku.',
+      rows: [{ name: 'A: sam MPLS', desc: '24 zł za Mb/s', tag: '315 min', tone: 'no' }, { name: 'C: trzy łącza', desc: '1,28 zł za Mb/s', tag: '54 min', tone: 'host' }, { name: 'D: C i drugi router', desc: '1,39 zł za Mb/s', tag: '1 min', tone: 'ok' }],
+      note: 'Najtańszy nie znaczy najlepszy.' }] },
+    { plik: 'orkiestrator', pytania: [49, 50, 51, 65, 66, 80], svg: ['warstwy', {
+      title: 'Jedno konto, wszystkie oddziały',
+      alt: 'Panel SD-WAN.',
+      rows: [{ name: 'samo hasło', desc: 'ktoś zmienia politykę', tag: 'wszędzie', tone: 'no' }, { name: 'drugi składnik', desc: 'samo hasło nie wystarczy', tag: 'chroni', tone: 'ok' }, { name: 'alarm przy zmianie', desc: 'widać od razu', tag: 'minuty', tone: 'ok' }],
+      note: 'Routery wykonują każdy rozkaz z panelu.' }] },
+    { plik: 'satelita', pytania: [52, 53, 54, 61, 63, 83, 84], svg: ['warstwy', {
+      title: 'Rozmowa przez satelitę',
+      alt: 'Wolno 150 ms w jedną stronę.',
+      rows: [{ name: 'GEO, 35 786 km', desc: 'samo światło', tag: '239 ms', tone: 'no' }, { name: 'LEO, 550 km', desc: 'samo światło', tag: '4 ms', tone: 'ok' }],
+      note: 'Lepszy kodek nie skróci drogi.' }] },
+  ],
 };
