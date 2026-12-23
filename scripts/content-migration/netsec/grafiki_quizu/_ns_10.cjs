@@ -740,4 +740,106 @@ module.exports = {
       rows: [{ name: 'peering', desc: 'droga do całej sieci', tag: 'pilnuje zapora', tone: 'host' }, { name: 'PrivateLink', desc: 'jedna usługa', tag: 'nic więcej', tone: 'ok' }],
       note: 'PrivateLink działa w jedną stronę.' }] },
   ],
+  '09': [
+    { plik: 'powrot', pytania: [1, 2, 3, 73, 78, 79, 81, 82, 86], svg: ['przeplyw', {
+      title: 'Gdzie ginie odpowiedź?',
+      alt: 'NACL: tylko port 5432.',
+      steps: [{ code: 'app', lines: ['z portu', '50000'], tone: 'net' }, { code: 'db', lines: ['pytanie', 'przyjęte'], tone: 'ok' }, { code: 'NACL db', lines: ['odpowiedź na', '50000: DENY'], tone: 'no' }, { code: 'app', lines: ['czeka', '3 s: timeout'], tone: 'no' }],
+      note: 'Otwórz na wyjściu porty 1024–65535.' }] },
+    { plik: 'kolejnosc', pytania: [4, 5, 6, 66, 67, 83, 84, 98], svg: ['warstwy', {
+      title: 'Kto pierwszy, ten decyduje',
+      alt: 'NACL z wariantu C.',
+      rows: [{ name: '90 deny', desc: 'pasuje', tag: '5 pakietów', tone: 'no' }, { name: '100 allow', desc: 'nikt tu nie dochodzi', tag: '0 pakietów', tone: 'host' }, { name: '* deny', desc: 'nikt tu nie dochodzi', tag: '0 pakietów', tone: 'host' }],
+      note: 'Mniejszy numer jest czytany wcześniej.' }] },
+    { plik: 'grupa', pytania: [7, 8, 9, 28, 29, 30, 70, 92], svg: ['warstwy', {
+      title: 'Kogo wpuści reguła „z sg-app”?',
+      alt: 'Baza, port 5432.',
+      rows: [{ name: 'zadanie z sg-app', desc: 'dowolny adres', tag: 'wejdzie', tone: 'ok' }, { name: 'zadanie z sg-web', desc: 'ta sama podsieć', tag: 'nie wejdzie', tone: 'no' }, { name: 'nowa instancja z sg-app', desc: 'nowy adres', tag: 'wejdzie', tone: 'ok' }],
+      note: 'Grupa działa jak wejściówka.' }] },
+    { plik: 'nowy', pytania: [10, 11, 12, 77], svg: ['warstwy', {
+      title: 'Jaki jest NACL na starcie?',
+      alt: 'Bez żadnych zmian.',
+      rows: [{ name: 'domyślny', desc: '100 allow all', tag: 'wszystko wolno', tone: 'host' }, { name: 'własny', desc: 'tylko * deny', tag: 'nic nie wolno', tone: 'no' }],
+      note: 'We własnym dopisz obie strony.' }] },
+    { plik: 'porty', pytania: [13, 14, 15, 68, 69], svg: ['warstwy', {
+      title: 'Skąd dzwoni klient?',
+      alt: 'Porty efemeryczne.',
+      rows: [{ name: 'Linux', desc: '32768–60999', tag: 'część', tone: 'host' }, { name: 'Windows', desc: '49152–65535', tag: 'część', tone: 'host' }, { name: 'NAT, load balancer', desc: '1024–65535', tag: 'szeroko', tone: 'host' }, { name: 'reguła NACL', desc: '1024–65535', tag: 'obejmie każdego', tone: 'ok' }],
+      note: 'Zakres jednego systemu odetnie resztę.' }] },
+    { plik: 'nat', pytania: [16, 17, 18], svg: ['przeplyw', {
+      title: 'Kto odpowiada: NAT czy serwer?',
+      alt: 'Droga powrotna z Internetu.',
+      steps: [{ code: 'serwer', lines: ['203.0.113.50', 'odpowiada'], tone: 'net' }, { code: 'NAT', lines: ['oddaje', 'instancji'], tone: 'ok' }, { code: 'NACL', lines: ['źródło:', '203.0.113.50'], tone: 'host' }, { code: 'instancja', lines: ['trzeba wpuścić', '1024–65535'], tone: 'ok' }],
+      note: 'NACL widzi adres serwera, nie NAT.' }] },
+    { plik: 'swiat', pytania: [19, 20, 21, 22, 23, 24], svg: ['warstwy', {
+      title: 'Co widzi skaner?',
+      alt: 'Źródło 0.0.0.0/0.',
+      rows: [{ name: '5432 dla świata', desc: 'baza', tag: 'tylko hasło', tone: 'no' }, { name: '22 dla świata', desc: 'SSH', tag: 'ciągłe próby', tone: 'no' }, { name: '5432 z sg-app', desc: 'baza', tag: 'nic nie widać', tone: 'ok' }, { name: 'Session Manager', desc: 'brak portu 22', tag: 'nic nie widać', tone: 'ok' }],
+      note: 'Sprawdź też ::/0, czyli IPv6.' }] },
+    { plik: 'egress', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Dokąd może wyjść aplikacja?',
+      alt: 'Zawężone wyjście w SG.',
+      rows: [{ name: 'baza', desc: 'na liście', tag: 'wyjdzie', tone: 'ok' }, { name: 'partner', desc: 'brak na liście', tag: 'cisza', tone: 'no' }, { name: 'partner', desc: 'dopisany, port 443', tag: 'wyjdzie', tone: 'ok' }],
+      note: 'Reguły wejścia nie mają tu znaczenia.' }] },
+    { plik: 'limit', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Ile reguł zmieści NACL?',
+      alt: 'Na jeden kierunek.',
+      rows: [{ name: 'domyślnie', desc: '20', tag: 'limit', tone: 'host' }, { name: 'po prośbie', desc: '40', tag: 'więcej nie można', tone: 'no' }, { name: 'połączone zakresy', desc: '2 × /25 to jeden /24', tag: 'mniej reguł', tone: 'ok' }],
+      note: 'Szczegóły trzymaj w SG.' }] },
+    { plik: 'brak', pytania: [34, 35, 36, 88, 95], svg: ['warstwy', {
+      title: 'Co mówi zapis?',
+      alt: 'Połączenie nie działa.',
+      rows: [{ name: 'REJECT na wejściu', desc: 'SG lub NACL', tag: 'zapora', tone: 'no' }, { name: 'REJECT na wyjściu', desc: 'NACL', tag: 'zapora', tone: 'no' }, { name: 'sam ACCEPT', desc: 'trasa lub aplikacja', tag: 'to nie zapora', tone: 'host' }],
+      note: 'Brak REJECT to też wskazówka.' }] },
+    { plik: 'czas', pytania: [37, 38, 39, 74], svg: ['warstwy', {
+      title: 'Kiedy zobaczysz rekord?',
+      alt: 'Zdarzenie o 12:00.',
+      rows: [{ name: 'okno 10 min', desc: 'zapis po oknie', tag: 'około 12:10', tone: 'host' }, { name: 'okno 1 min', desc: 'zapis po oknie', tag: 'około 12:01', tone: 'ok' }],
+      note: 'Do tego dolicz czas dostarczenia.' }] },
+    { plik: 'alb', pytania: [40, 41, 42, 89, 90], svg: ['warstwy', {
+      title: 'Cztery reguły NACL aplikacji',
+      alt: 'ALB → app:8080, app → db:5432.',
+      rows: [{ name: 'wejście z ALB', desc: '8080', tag: 'pytanie ALB', tone: 'ok' }, { name: 'wyjście do ALB', desc: '1024–65535', tag: 'odpowiedź', tone: 'host' }, { name: 'wyjście do db', desc: '5432', tag: 'pytanie do bazy', tone: 'ok' }, { name: 'wejście z db', desc: '1024–65535', tag: 'odpowiedź', tone: 'host' }],
+      note: 'Najczęściej brakuje odpowiedzi.' }] },
+    { plik: 'dwie', pytania: [43, 44, 45, 61, 62, 63, 64, 65, 91, 97], svg: ['warstwy', {
+      title: 'SG i NACL',
+      alt: 'Dwie różne zapory.',
+      rows: [{ name: 'gdzie', desc: 'SG: karta sieciowa', tag: 'NACL: podsieć', tone: 'net' }, { name: 'pamięć', desc: 'SG: pamięta', tag: 'NACL: nie', tone: 'ok' }, { name: 'zakaz', desc: 'SG: tylko zgody', tag: 'NACL: deny', tone: 'host' }, { name: 'kolejność', desc: 'SG: suma reguł', tag: 'NACL: numery', tone: 'net' }],
+      note: 'Szczegóły w SG, grube zakazy w NACL.' }] },
+    { plik: 'refused', pytania: [46, 47, 48, 72], svg: ['warstwy', {
+      title: 'Cisza czy odmowa?',
+      alt: 'Co widzi Java.',
+      rows: [{ name: 'timeout', desc: 'ktoś milczy', tag: 'zapora, trasa', tone: 'no' }, { name: 'refused', desc: 'maszyna odpowiada „nie”', tag: 'baza, port', tone: 'host' }],
+      note: 'Refused znaczy: zapory przepuściły.' }] },
+    { plik: 'konta', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Baza w innym koncie',
+      alt: 'Połączenie przez peering.',
+      rows: [{ name: 'sama nazwa grupy', desc: 'konto jej nie zna', tag: 'błąd', tone: 'no' }, { name: 'numer konta i grupa', desc: 'peering w regionie', tag: 'działa', tone: 'ok' }, { name: 'CIDR partnera', desc: 'zakres adresów', tag: 'działa', tone: 'ok' }],
+      note: 'Sprawdź wyjście u nas i wejście u nich.' }] },
+    { plik: 'karta', pytania: [52, 53, 54, 55, 56, 57, 87], svg: ['warstwy', {
+      title: 'Czyją grupę widzi baza?',
+      alt: 'Każdy ma inną kartę.',
+      rows: [{ name: 'zwykły pod w EKS', desc: 'karta węzła', tag: 'grupa węzła', tone: 'host' }, { name: 'pod z SG for Pods', desc: 'własna karta', tag: 'grupa poda', tone: 'ok' }, { name: 'zadanie ECS awsvpc', desc: 'własna karta', tag: 'grupa zadania', tone: 'ok' }, { name: 'Lambda w VPC', desc: 'własna karta', tag: 'grupa funkcji', tone: 'ok' }],
+      note: 'Do reguły bazy wpisz tę grupę.' }] },
+    { plik: 'drift', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Dlaczego reguła zniknęła?',
+      alt: 'Konsola i Terraform.',
+      steps: [{ code: 'konsola', lines: ['reguła', 'dodana ręcznie'], tone: 'host' }, { code: 'kod', lines: ['nic o niej', 'nie wie'], tone: 'net' }, { code: 'apply', lines: ['przywraca', 'stan z kodu'], tone: 'no' }, { code: 'reguła', lines: ['dopisz', 'do kodu'], tone: 'ok' }],
+      note: 'terraform plan pokaże to wcześniej.' }] },
+    { plik: 'cztery', pytania: [71, 80], svg: ['warstwy', {
+      title: 'Ile reguł na jedną rozmowę?',
+      alt: 'app → db:5432, dwie podsieci.',
+      rows: [{ name: 'NACL', desc: 'pytanie: 2, odpowiedź: 2', tag: '4', tone: 'host' }, { name: 'SG', desc: 'wyjście app, wejście db', tag: '2', tone: 'ok' }],
+      note: 'SG sama przepuszcza odpowiedzi.' }] },
+    { plik: 'rekord', pytania: [75, 76, 85, 93, 94], svg: ['warstwy', {
+      title: 'Jak czytać rekord?',
+      alt: 'Odpowiedź z wariantu A.',
+      rows: [{ name: '10.0.21.10, port 5432', desc: 'źródło', tag: 'mówi baza', tone: 'net' }, { name: '10.0.11.10, port 50000', desc: 'cel', tag: 'do aplikacji', tone: 'net' }, { name: '6', desc: 'protokół', tag: 'TCP', tone: 'ok' }, { name: 'REJECT', desc: 'akcja', tag: 'odrzucony', tone: 'no' }, { name: 'OK', desc: 'stan zapisu', tag: 'nie pakietu', tone: 'host' }],
+      note: 'Treści pakietu tu nie ma.' }] },
+    { plik: 'para', pytania: [96, 99, 100], svg: ['warstwy', {
+      title: 'A czy D?',
+      alt: 'Klient w obu ma timeout.',
+      rows: [{ name: 'A na karcie bazy', desc: 'ACCEPT, potem REJECT', tag: 'ginie odpowiedź', tone: 'no' }, { name: 'D na karcie bazy', desc: 'sam REJECT', tag: 'ginie pytanie', tone: 'no' }, { name: 'tcpdump na kliencie', desc: 'SYN i cisza', tag: 'nie rozróżni', tone: 'host' }],
+      note: 'Różnicę widać tylko po stronie bazy.' }] },
+  ],
 };
