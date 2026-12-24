@@ -340,4 +340,126 @@ module.exports = {
       rows: [{ name: 'ObjectInputStream', desc: 'nadawca wybiera klasy', tag: 'może kod', tone: 'no' }, { name: 'JSON do rekordu', desc: 'ty wybierasz pola', tag: 'tylko dane', tone: 'ok' }],
       note: 'Potem i tak sprawdź wartości pól.' }] },
   ],
+  '04': [
+    { plik: 'trojka', pytania: [1, 2, 3, 64, 65], svg: ['warstwy', {
+      title: 'Trzy pola, jeden alert',
+      alt: 'poczta + skrzynka-zgloszen + sourceRef',
+      rows: [{ name: 'M-1 pierwszy raz', desc: 'nowa trójka', tag: '201', tone: 'ok' }, { name: 'M-1 drugi raz', desc: 'ta trójka już jest', tag: '400', tone: 'host' }, { name: 'losowy numer', desc: 'zawsze nowa trójka', tag: 'duplikat', tone: 'no' }],
+      note: 'sourceRef licz z Message-ID, a nie losuj.' }] },
+    { plik: 'polacz', pytania: [4, 5, 6, 68, 80], svg: ['przeplyw', {
+      title: 'Dwa maile, wspólna domena',
+      alt: '5 śladów zmienia się w 4.',
+      steps: [{ code: 'M-1', lines: ['Pilna', 'faktura'], tone: 'net' }, { code: 'M-2', lines: ['Zmiana', 'hasła'], tone: 'net' }, { code: 'wspólne', lines: ['javaqvest', '.example'], tone: 'no' }, { code: 'sprawa', lines: ['jedna,', '4 ślady'], tone: 'ok' }],
+      note: 'Tytuły różne, a ślad ten sam.' }] },
+    { plik: 'robot', pytania: [7, 8, 9, 69, 77, 89, 90], svg: ['warstwy', {
+      title: 'Co mógł zrobić robot?',
+      alt: 'Gotowy profil analyst w TheHive 6.0.0.',
+      rows: [{ name: 'utwórz szablon', desc: 'brak prawa', tag: '403', tone: 'ok' }, { name: 'utwórz konto', desc: 'brak prawa', tag: '403', tone: 'ok' }, { name: 'usuń sprawę', desc: 'udało się', tag: '204', tone: 'no' }],
+      note: 'Testuj też to, co ma się nie udać.' }] },
+    { plik: 'obowiazkowe', pytania: [10, 11, 12, 66, 67], svg: ['warstwy', {
+      title: 'Czego pilnuje szablon?',
+      alt: 'Phishing: 7 zadań, 2 obowiązkowe.',
+      rows: [{ name: 'zachowaj .eml', desc: 'bez tego nie ma dowodu', tag: 'obowiązkowe', tone: 'no' }, { name: 'kto podał hasło?', desc: 'bez tego konto jest otwarte', tag: 'obowiązkowe', tone: 'no' }, { name: 'pozostałe 5', desc: 'pomagają nic nie pominąć', tag: 'zalecane', tone: 'net' }],
+      note: 'Z otwartym obowiązkowym: kod 400.' }] },
+    { plik: 'tlp', pytania: [13, 14, 15, 70], svg: ['warstwy', {
+      title: 'Analizator, który odmawia',
+      alt: 'max_tlp = 2',
+      rows: [{ name: 'CLEAR', desc: '0', tag: 'działa', tone: 'ok' }, { name: 'GREEN', desc: '1', tag: 'działa', tone: 'ok' }, { name: 'AMBER', desc: '2', tag: 'działa', tone: 'ok' }, { name: 'RED', desc: '3', tag: 'odmowa', tone: 'no' }],
+      note: 'Nie obniżaj oznaczenia, żeby ruszył.' }] },
+    { plik: 'brakdanych', pytania: [16, 17, 18, 73], svg: ['warstwy', {
+      title: 'info to nie safe',
+      alt: 'Cztery odpowiedzi analizatora.',
+      rows: [{ name: 'safe', desc: 'to nasza domena', tag: 'znana', tone: 'ok' }, { name: 'suspicious', desc: 'jedna litera inna niż nasza', tag: 'podejrzana', tone: 'host' }, { name: 'malicious', desc: 'była w dawnej sprawie', tag: 'znana, zła', tone: 'no' }, { name: 'info', desc: 'nikt o niej nie słyszał', tag: 'nie wiadomo', tone: 'net' }],
+      note: 'Nowa domena oszusta też da info.' }] },
+    { plik: 'ioc', pytania: [19, 20, 21, 61, 79, 95, 96], svg: ['warstwy', {
+      title: 'Od śladu do IoC',
+      alt: 'Co można wysłać do MISP?',
+      rows: [{ name: 'obserwabla', desc: 'coś, co zauważono', tag: 'jeszcze nie', tone: 'net' }, { name: 'IoC', desc: 'związek z atakiem potwierdzony', tag: 'wyślij', tone: 'ok' }, { name: 'nasz serwer', desc: 'był celem, nie sprawcą', tag: 'nigdy', tone: 'no' }],
+      note: 'Partner mógłby zablokować naszą pocztę.' }] },
+    { plik: 'konta', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Kto to zrobił?',
+      alt: 'Wpis w dzienniku sprawy.',
+      rows: [{ name: 'soc', desc: 'pięć osób zna hasło', tag: 'nie wiadomo', tone: 'no' }, { name: 'własne konto i MFA', desc: 'jedna osoba', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Gdy ktoś odchodzi, wyłączasz jedno konto.' }] },
+    { plik: 'haslo', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Hasło w notatce',
+      alt: 'Sprawę widzi 30 osób.',
+      steps: [{ code: 'notatka', lines: ['hasło', 'klienta'], tone: 'no' }, { code: 'kto widział?', lines: ['lista', 'dostępu'], tone: 'host' }, { code: 'zmień hasło', lines: ['stare', 'nie działa'], tone: 'ok' }, { code: 'usuń wpis', lines: ['z widoku', 'notatki'], tone: 'net' }],
+      note: 'Samo skasowanie notatki nie wystarczy.' }] },
+    { plik: 'limity', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Limit skończył się o 10:00',
+      alt: 'Zapytania na jeden alert.',
+      rows: [{ name: 'wszystkie', desc: 'także przy newsletterze', tag: '9', tone: 'no' }, { name: 'mały zestaw', desc: 'resztę włącza człowiek', tag: '2', tone: 'ok' }],
+      note: 'Liczba 2 to przykład. Dobierz własny zestaw.' }] },
+    { plik: 'czasy', pytania: [31, 32, 33, 91, 92], svg: ['przeplyw', {
+      title: 'Od zdarzenia do zamknięcia',
+      alt: 'Trzy odcinki czasu.',
+      steps: [{ code: '08:00', lines: ['zdarzenie', 'start'], tone: 'no' }, { code: '08:12', lines: ['alert', 'po 12 min'], tone: 'host' }, { code: '08:20', lines: ['przyjęcie', 'po 8 min'], tone: 'net' }, { code: '11:00', lines: ['zamknięcie', '3 h od startu'], tone: 'ok' }],
+      note: 'Czas wysłania to nie czas zdarzenia.' }] },
+    { plik: 'responder', pytania: [34, 35, 36, 62, 63], svg: ['warstwy', {
+      title: 'Pyta czy działa?',
+      alt: 'Dwa rodzaje programów w Cortex.',
+      rows: [{ name: 'analizator', desc: 'ocenia domenę', tag: 'sam', tone: 'ok' }, { name: 'responder', desc: 'blokuje dostawcę', tag: 'za zgodą', tone: 'host' }, { name: 'responder sam', desc: 'po jednym wyniku', tag: 'pomyłka boli', tone: 'no' }],
+      note: 'Zapisuj, kto uruchomił i dlaczego.' }] },
+    { plik: 'plik', pytania: [37, 38, 39, 78, 88], svg: ['warstwy', {
+      title: 'Skrót czy cały plik?',
+      alt: 'Umowa klienta.',
+      rows: [{ name: 'skrót', desc: 'nie zdradza treści', tag: 'najpierw', tone: 'ok' }, { name: 'lokalny sandbox', desc: 'plik zostaje w firmie', tag: 'potem', tone: 'net' }, { name: 'publiczny skaner', desc: 'mogą go pobrać inni', tag: 'nie', tone: 'no' }],
+      note: 'Sprawdź tryb analizatora.' }] },
+    { plik: 'szablon', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Lista, którą ktoś przeczyta',
+      alt: 'Szablon sprawy.',
+      rows: [{ name: '40 zadań', desc: 'wykonano 6', tag: 'ważne giną', tone: 'no' }, { name: 'kilka zadań', desc: 'obowiązkowe oznaczone', tag: 'da się użyć', tone: 'ok' }],
+      note: 'Sprawdź 20 ostatnich spraw i usuń zbędne.' }] },
+    { plik: 'licencja', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Dzień 15',
+      alt: 'Instalacja próbna TheHive.',
+      steps: [{ code: 'dzień 0', lines: ['działa', 'wszystko'], tone: 'ok' }, { code: 'dzień 14', lines: ['koniec', 'próby'], tone: 'host' }, { code: 'dzień 15', lines: ['tylko', 'odczyt'], tone: 'no' }, { code: 'licencja', lines: ['zapis', 'wraca'], tone: 'ok' }],
+      note: 'Ustaw przypomnienie przed terminem.' }] },
+    { plik: 'kopia', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Gdzie są sprawy?',
+      alt: 'Kontener został usunięty.',
+      rows: [{ name: 'w kontenerze', desc: 'znikają razem z nim', tag: 'stracone', tone: 'no' }, { name: 'na wolumenie', desc: 'przetrwają kontener', tag: 'są', tone: 'host' }, { name: 'w kopii', desc: 'przetrwają też wolumen', tag: 'odtworzone', tone: 'ok' }],
+      note: 'Kopię trzeba choć raz odtworzyć.' }] },
+    { plik: 'komunikat', pytania: [49, 50, 51, 83], svg: ['warstwy', {
+      title: 'Dwa razy 400',
+      alt: 'Kod nie wystarcza.',
+      rows: [{ name: 'already exists', desc: 'alert już jest', tag: 'w porządku', tone: 'ok' }, { name: 'title is missing', desc: 'program wysłał złe dane', tag: 'błąd', tone: 'no' }, { name: 'nowy tekst', desc: 'po aktualizacji TheHive', tag: 'test to złapie', tone: 'host' }],
+      note: 'Testuj z prawdziwym kontenerem.' }] },
+    { plik: 'pola', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Tekst czy ślad?',
+      alt: 'Adres 203.0.113.9 w alercie.',
+      rows: [{ name: 'w opisie', desc: 'przeczyta go tylko człowiek', tag: 'nie połączy', tone: 'no' }, { name: 'w observables', desc: 'system szuka podobnych spraw', tag: 'połączy', tone: 'ok' }],
+      note: 'Popraw mapowanie pól w SIEM.' }] },
+    { plik: 'wynik', pytania: [55, 56, 57, 76], svg: ['warstwy', {
+      title: 'Zamknięta, i co dalej?',
+      alt: 'Trzy pola na końcu sprawy.',
+      rows: [{ name: 'wynik', desc: 'czy to był atak?', tag: 'uczy regułę', tone: 'net' }, { name: 'skutek', desc: 'co stracono?', tag: 'uczy firmę', tone: 'host' }, { name: 'podsumowanie', desc: 'co zrobiono?', tag: 'uczy zespół', tone: 'ok' }],
+      note: 'Bez wyniku SIEM powtórzy ten sam błąd.' }] },
+    { plik: 'dostawca', pytania: [58, 59, 60, 97, 98], svg: ['warstwy', {
+      title: 'Ile widzi dostawca?',
+      alt: 'Trzy sposoby dostępu.',
+      rows: [{ name: 'główna organizacja', desc: 'wszystkie sprawy firmy', tag: 'za dużo', tone: 'no' }, { name: 'własna organizacja', desc: 'jedna udostępniona sprawa', tag: 'tyle trzeba', tone: 'ok' }, { name: 'data końca', desc: 'dostęp sam wygasa', tag: 'pamiętaj', tone: 'net' }],
+      note: 'Zapisz, kto, co i kiedy dostał.' }] },
+    { plik: 'pap', pytania: [71, 72, 87], svg: ['warstwy', {
+      title: 'Co wolno zrobić ze śladem?',
+      alt: 'PAP i domena napastnika.',
+      rows: [{ name: 'RED', desc: 'tylko własne logi', tag: 'bez śladu', tone: 'no' }, { name: 'AMBER', desc: 'pytanie do obcej bazy', tag: 'ostrożnie', tone: 'host' }, { name: 'GREEN', desc: 'wolno też zablokować', tag: 'działaj', tone: 'ok' }],
+      note: 'TLP mówi, komu pokazać. PAP, co zrobić.' }] },
+    { plik: 'cortex', pytania: [74, 75, 93, 94], svg: ['przeplyw', {
+      title: 'Plik na wejściu, plik na wyjściu',
+      alt: 'Jak działa analizator?',
+      steps: [{ code: 'input.json', lines: ['ślad', 'i TLP'], tone: 'net' }, { code: 'analizator', lines: ['osobny', 'kontener'], tone: 'ok' }, { code: 'proxy', lines: ['tylko jedno', 'API'], tone: 'host' }, { code: 'output.json', lines: ['wynik', 'to tekst'], tone: 'net' }],
+      note: 'Gniazdo Dockera daje władzę nad hostem.' }] },
+    { plik: 'odleglosc', pytania: [84, 85, 86], svg: ['warstwy', {
+      title: 'Ile zmian do javaquest?',
+      alt: 'Próg 2.',
+      rows: [{ name: 'javaqvest', desc: 'u zmienione na v', tag: '1', tone: 'no' }, { name: 'java-quest', desc: 'dodany myślnik', tag: '1', tone: 'no' }, { name: 'javaquest-logowanie', desc: '10 dodatkowych znaków', tag: '10', tone: 'host' }],
+      note: 'Druga reguła: zawiera naszą nazwę.' }] },
+    { plik: 'laptop', pytania: [81, 82], svg: ['warstwy', {
+      title: 'Skradziony laptop',
+      alt: 'Co najpierw?',
+      rows: [{ name: 'odwołaj sesje', desc: 'złodziej może działać już teraz', tag: 'minuty', tone: 'no' }, { name: 'sprawdź szyfrowanie', desc: 'czy dane da się odczytać?', tag: 'dzisiaj', tone: 'host' }, { name: 'nowy sprzęt', desc: 'pracownik chwilę poczeka', tag: 'jutro', tone: 'net' }],
+      note: 'Szyfrowanie zmienia ocenę ryzyka danych.' }] },
+  ],
 };
