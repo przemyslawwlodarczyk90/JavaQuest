@@ -32,9 +32,12 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest
 @EmbeddedKafka(partitions = 3, topics = {"alerty", "alerty.dlt", "zatrute", "bezklucza"}, bootstrapServersProperty = "spring.kafka.bootstrap-servers")
 class PrzeplywTest {
-    static final AtomicInteger POSTY = new AtomicInteger(), PYTANIA = new AtomicInteger(), AWARIE_503 = new AtomicInteger(7);
+    static final AtomicInteger POSTY = new AtomicInteger(), PYTANIA = new AtomicInteger();
     static final Set<String> KLUCZE = ConcurrentHashMap.newKeySet();
     static final String ZAWSZE_503 = "203.0.113.99";
+    /** Pierwsze pytanie o każdy z tych 7 adresów dostaje 503. Gdyby 7 błędów dostał jeden rekord, dobry alert trafiłby do DLT. */
+    static final Set<String> RAZ_503 = ConcurrentHashMap.newKeySet();
+    static { for (int i = 1; i <= 7; i++) RAZ_503.add("198.51.100." + i); }
 
     @Autowired KafkaTemplate<String, String> kafka;
     @Autowired EmbeddedKafkaBroker broker;
@@ -44,7 +47,8 @@ class PrzeplywTest {
         var s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         s.createContext("/reputacja/", x -> {
             PYTANIA.incrementAndGet();
-            boolean zle = x.getRequestURI().getPath().endsWith(ZAWSZE_503) || AWARIE_503.getAndDecrement() > 0;
+            String ip = x.getRequestURI().getPath().substring("/reputacja/".length());
+            boolean zle = ip.equals(ZAWSZE_503) || RAZ_503.remove(ip);
             byte[] b = "{\"ocena\":42}".getBytes(StandardCharsets.UTF_8);
             x.getResponseHeaders().set("Content-Type", "application/json");
             x.sendResponseHeaders(zle ? 503 : 200, zle ? -1 : b.length);
@@ -81,7 +85,7 @@ class PrzeplywTest {
         try (var c = konsument("czytelnik-dlt", new StringDeserializer())) {
             c.subscribe(List.of("alerty.dlt"));
             long koniec = System.nanoTime() + Duration.ofSeconds(40).toNanos();
-            while (System.nanoTime() < koniec && (dlt.size() < 5 || KLUCZE.size() < 200)) c.poll(Duration.ofMillis(200)).forEach(r -> dlt.add(r.value()));
+            while (System.nanoTime() < koniec && (dlt.size() < 5 || POSTY.get() < 215)) c.poll(Duration.ofMillis(200)).forEach(r -> dlt.add(r.value()));
             Thread.sleep(700);                                     // czy nie przyjdzie nic więcej?
             c.poll(Duration.ofMillis(300)).forEach(r -> dlt.add(r.value()));
         }
