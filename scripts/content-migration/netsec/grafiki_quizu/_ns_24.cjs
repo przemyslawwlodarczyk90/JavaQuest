@@ -800,4 +800,121 @@ module.exports = {
       steps: [{ code: 'jdeps', lines: ['pisze', 'listę'], tone: 'net' }, { code: 'Ty', lines: ['dopisujesz', 'ukryte'], tone: 'host' }, { code: 'jlink', lines: ['składa', 'JRE'], tone: 'ok' }, { code: 'testy', lines: ['znajdą, czego', 'brakuje'], tone: 'ok' }],
       note: 'Obraz zbuduje się bez słowa nawet z luką na liście.' }] },
   ],
+  '09': [
+    { plik: 'zmienna', pytania: [1, 2, 3, 84, 100], svg: ['przeplyw', {
+      title: 'Kod grzeczny, CI nie',
+      alt: 'admin_cidr',
+      steps: [{ code: 'kod w PR', lines: ['10.99.0.0/24', 'wygląda dobrze'], tone: 'ok' }, { code: 'CI', lines: ['TF_VAR=', '0.0.0.0/0'], tone: 'no' }, { code: 'plan', lines: ['pokazuje', '0.0.0.0/0'], tone: 'host' }, { code: 'validation', lines: ['odmawia', 'od razu'], tone: 'ok' }],
+      note: 'Kod mówił prawdę, tylko nie całą.' }] },
+    { plik: 'dwarazy', pytania: [4, 5, 6], svg: ['warstwy', {
+      title: 'Dwie rzeczy naraz',
+      alt: 'Baza i internet.',
+      rows: [{ name: 'publicly_accessible', desc: 'baza ma publiczny adres', tag: 'droga', tone: 'no' }, { name: '5432 z 0.0.0.0/0', desc: 'zapora wpuszcza każdego', tag: 'otwarta', tone: 'no' }, { name: 'SG aplikacji', desc: 'wejdzie tylko aplikacja', tag: 'zamknięta', tone: 'ok' }],
+      note: 'Gdy obie są otwarte, zostaje już tylko hasło.' }] },
+    { plik: 'petla', pytania: [7, 8, 9, 68, 83], svg: ['warstwy', {
+      title: 'Pętla, w której schował się port',
+      alt: 'Kod i plan.',
+      rows: [{ name: 'kod: ingress', desc: 'port 22', tag: '1 blok', tone: 'host' }, { name: 'kod: dynamic', desc: 'for_each = var.app_ports', tag: '1 blok', tone: 'host' }, { name: 'plan', desc: '22, 8080 i 5432', tag: '3 reguły', tone: 'ok' }],
+      note: 'W planie nie ma już pętli ani zmiennych.' }] },
+    { plik: 'stan', pytania: [10, 11, 12, 67, 77], svg: ['przeplyw', {
+      title: 'Gdzie zostaje hasło?',
+      alt: 'password i stan Terraform.',
+      steps: [{ code: 'zmienna', lines: ['hasło poza', 'kodem'], tone: 'host' }, { code: 'plan', lines: ['hasło', 'w środku'], tone: 'no' }, { code: 'stan', lines: ['hasło', 'w środku'], tone: 'no' }, { code: 'Secrets Manager', lines: ['w stanie', 'tylko adres'], tone: 'ok' }],
+      note: 'sensitive ukrywa hasło tylko na ekranie.' }] },
+    { plik: 'wylaczniki', pytania: [13, 14, 15, 96], svg: ['warstwy', {
+      title: 'Cztery wyłączniki i plomba',
+      alt: 'Bucket z fakturami.',
+      rows: [{ name: 'block_public_acls', desc: 'nie dodasz publicznej ACL', tag: 'true', tone: 'ok' }, { name: 'ignore_public_acls', desc: 'stare ACL nic nie dają', tag: 'true', tone: 'ok' }, { name: 'block_public_policy', desc: 'nie dodasz publicznej polityki', tag: 'true', tone: 'ok' }, { name: 'restrict_public_…', desc: 'stara polityka nic nie daje', tag: 'true', tone: 'ok' }],
+      note: 'SCP pilnuje, żeby nikt ich nie wyłączył.' }] },
+    { plik: 'gniazdo', pytania: [16, 17, 18, 92], svg: ['przeplyw', {
+      title: 'Ściana z dziurą',
+      alt: 'docker.sock w kontenerze.',
+      steps: [{ code: 'kontener', lines: ['ma', 'docker.sock'], tone: 'no' }, { code: 'polecenie', lines: ['uruchom mi', 'nowy'], tone: 'no' }, { code: 'nowy', lines: ['widzi cały', 'dysk węzła'], tone: 'no' }, { code: 'włamywacz', lines: ['jest rootem', 'na węźle'], tone: 'no' }],
+      note: 'Tylko do odczytu? Przez gniazdo i tak wydaje się polecenia.' }] },
+    { plik: 'sciany', pytania: [19, 20, 21, 52, 53, 54, 75], svg: ['warstwy', {
+      title: 'Ile zostaje ścian?',
+      alt: 'Pod Security Standards.',
+      rows: [{ name: 'privileged', desc: 'prawie żadna', tag: 'wszystko wolno', tone: 'no' }, { name: 'baseline', desc: 'znane ucieczki zamknięte', tag: 'niezłe', tone: 'host' }, { name: 'restricted', desc: 'nonroot, bez dodatkowych praw', tag: 'najlepsze', tone: 'ok' }],
+      note: 'Poziomu „strict” nie ma, choć brzmi ostrzej.' }] },
+    { plik: 'dwapody', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Dwa pody, jedna nazwa',
+      alt: 'sklep:latest',
+      rows: [{ name: 'pod z poniedziałku', desc: 'latest', tag: 'wersja 41', tone: 'ok' }, { name: 'pod z czwartku', desc: 'latest', tag: 'wersja 43', tone: 'no' }, { name: '@sha256:…', desc: 'zawsze ta sama', tag: 'wersja 41', tone: 'ok' }],
+      note: 'Tag 1.4 też da się przestawić.' }] },
+    { plik: 'pamiec', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Kto zjadł pamięć?',
+      alt: 'Węzeł z trzema podami.',
+      rows: [{ name: 'raport, bez limitu', desc: 'zjadł wszystko', tag: 'winny', tone: 'no' }, { name: 'sklep', desc: 'stał obok', tag: 'padł', tone: 'no' }, { name: 'raport, limit 1 GiB', desc: 'padnie tylko on', tag: 'sklep żyje', tone: 'ok' }],
+      note: 'Większy węzeł tylko przesunie ten sam dzień.' }] },
+    { plik: 'slepa', pytania: [28, 29, 30, 65, 66, 69, 89], svg: ['warstwy', {
+      title: 'Ślepa i zadowolona',
+      alt: 'Ta sama polityka, dwa pliki.',
+      rows: [{ name: 'plan.json', desc: 'zna ten format', tag: '9 naruszeń', tone: 'ok' }, { name: 'main.tf', desc: 'nie rozumie, więc milczy', tag: '0 naruszeń', tone: 'no' }, { name: 'test ze złym planem', desc: 'sprawdza, czy umie krzyknąć', tag: 'musi być 1', tone: 'ok' }],
+      note: 'Zero może znaczyć „czysto” albo „nic nie widzę”.' }] },
+    { plik: 'drzwi', pytania: [31, 32, 33, 79, 95], svg: ['warstwy', {
+      title: 'Dwoje drzwi do klastra',
+      alt: 'Gdzie stoi kontrola?',
+      rows: [{ name: 'PR i CI', desc: 'Checkov, Conftest', tag: 'pilnowane', tone: 'ok' }, { name: 'kubectl z laptopa', desc: 'CI o tym nie wie', tag: 'otwarte', tone: 'no' }, { name: 'sam klaster', desc: 'pyta o każdy obiekt', tag: 'pilnowane', tone: 'ok' }],
+      note: 'Tryb Audit zapisze naruszenie, ale wpuści.' }] },
+    { plik: 'tydzien', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Dlaczego wyłączono skaner?',
+      alt: 'Pierwszy tydzień.',
+      steps: [{ code: 'poniedziałek', lines: ['300 blokad', 'naraz'], tone: 'no' }, { code: 'piątek', lines: ['skaner', 'wyłączony'], tone: 'no' }, { code: 'inaczej', lines: ['blokuj', 'groźne'], tone: 'ok' }, { code: 'stare', lines: ['zapisz jako', 'baseline'], tone: 'ok' }],
+      note: 'Bramka, która blokuje wszystko, przegra z pośpiechem.' }] },
+    { plik: 'urodziny', pytania: [37, 38, 39, 71, 87, 88], svg: ['warstwy', {
+      title: 'Wyjątek ma drugie urodziny',
+      alt: 'checkov:skip',
+      rows: [{ name: 'dlaczego?', desc: 'testy, decyzja R-18', tag: 'jest', tone: 'ok' }, { name: 'kto?', desc: 'właściciel decyzji', tag: 'jest', tone: 'ok' }, { name: 'do kiedy?', desc: 'w labie nikt nie wpisał', tag: 'brak', tone: 'no' }],
+      note: 'Bez daty „na razie” trwa latami.' }] },
+    { plik: 'reka', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Ręka w konsoli',
+      alt: 'Kod i rzeczywistość.',
+      rows: [{ name: 'kod', desc: 'port 22 z VPN', tag: 'zamknięty', tone: 'ok' }, { name: 'AWS po kliknięciu', desc: 'port 22 z 0.0.0.0/0', tag: 'otwarty', tone: 'no' }, { name: 'AWS Config', desc: 'porównuje i zgłasza', tag: 'różnica', tone: 'ok' }],
+      note: 'Checkov czyta tylko kod, więc ręki nie zobaczy.' }] },
+    { plik: 'styl', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Ten sam port, dwa zapisy',
+      alt: 'Security Group.',
+      rows: [{ name: 'blok ingress', desc: 'stara polityka go zna', tag: 'złapany', tone: 'ok' }, { name: '…_ingress_rule', desc: 'stara polityka go nie zna', tag: 'ominął', tone: 'no' }, { name: 'reguła na oba i test', desc: 'zna jeden i drugi', tag: 'złapany', tone: 'ok' }],
+      note: 'Zakaz nowego stylu cofnąłby Was do gorszego.' }] },
+    { plik: 'paczka', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Plan w publicznej paczce',
+      alt: 'Artefakt CI.',
+      steps: [{ code: 'plan.json', lines: ['zmiany', 'i hasło'], tone: 'host' }, { code: 'artefakt', lines: ['pobiera', 'każdy'], tone: 'no' }, { code: 'zamazanie', lines: ['pominie', 'inne pole'], tone: 'host' }, { code: 'poufny', lines: ['dla kilku', 'osób, 1 dzień'], tone: 'ok' }],
+      note: 'Traktuj plan jak hasło, a nie jak log.' }] },
+    { plik: 'portierzy', pytania: [49, 50, 51, 97], svg: ['warstwy', {
+      title: 'Gdy portier zasłabnie',
+      alt: 'Webhook nie odpowiada.',
+      rows: [{ name: 'Fail, 1 replika', desc: 'nikt nie wejdzie', tag: 'stoi', tone: 'no' }, { name: 'Ignore', desc: 'wejdzie każdy', tag: 'otwarte', tone: 'no' }, { name: 'Fail, 3 repliki', desc: 'stoją jeszcze dwie', tag: 'działa', tone: 'ok' }],
+      note: 'Wbudowana polityka CEL nie ma czego przewrócić.' }] },
+    { plik: 'danie', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Przepis i gotowe danie',
+      alt: 'Helm.',
+      rows: [{ name: 'szablon', desc: '{{ .Values.image }}', tag: 'puste miejsce', tone: 'host' }, { name: 'helm template', desc: 'sklep:latest', tag: 'widać błąd', tone: 'ok' }],
+      note: 'Skanuj osobno dla każdego środowiska, bo wartości są inne.' }] },
+    { plik: 'kartka', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Hasło czy adres sejfu?',
+      alt: 'env w manifeście.',
+      rows: [{ name: 'value: Haslo…', desc: 'hasło na kartce w gicie', tag: 'źle', tone: 'no' }, { name: 'base64 w YAML', desc: 'ta sama kartka, inny alfabet', tag: 'źle', tone: 'no' }, { name: 'valueFrom', desc: 'tylko nazwa sekretu', tag: 'dobrze', tone: 'ok' }],
+      note: 'Hasło, które było w gicie, i tak wymień.' }] },
+    { plik: 'wyniki', pytania: [61, 62, 63, 64, 80, 81, 82, 85, 86, 91, 93, 94], svg: ['warstwy', {
+      title: 'Przed i po',
+      alt: 'Wyniki labu.',
+      rows: [{ name: 'Conftest, plan', desc: 'przed i po', tag: '9 → 0', tone: 'ok' }, { name: 'Checkov, kod', desc: 'przed i po', tag: '27 → 3', tone: 'ok' }, { name: 'Kyverno, Deployment', desc: 'przed i po', tag: '6 → 0', tone: 'ok' }, { name: 'Checkov, Deployment', desc: 'przed i po, 86% mniej', tag: '21 → 3', tone: 'ok' }],
+      note: 'Trzy pozostałe trzeba obejrzeć i ocenić.' }] },
+    { plik: 'jezyki', pytania: [70, 74, 78, 98], svg: ['warstwy', {
+      title: 'Kto mówi jakim językiem?',
+      alt: 'Silniki polityk.',
+      rows: [{ name: 'Conftest, Gatekeeper', desc: 'w środku OPA', tag: 'Rego', tone: 'net' }, { name: 'Kyverno 1.20', desc: 'ValidatingPolicy', tag: 'CEL', tone: 'ok' }, { name: 'sam Kubernetes', desc: 'ValidatingAdmissionPolicy', tag: 'CEL', tone: 'ok' }, { name: 'stare ClusterPolicy', desc: 'widać je, ale nie działają', tag: 'przepisz', tone: 'no' }],
+      note: 'Najgroźniejsza jest reguła, która tylko wygląda na działającą.' }] },
+    { plik: 'autogen', pytania: [72, 73], svg: ['warstwy', {
+      title: 'Na kogo działa reguła dla Pod?',
+      alt: 'Kyverno.',
+      rows: [{ name: 'tylko Pod', desc: 'Deployment wejdzie, a pody nie', tag: 'dziwna cisza', tone: 'host' }, { name: 'z autogen', desc: 'Deployment odrzucony od razu', tag: 'jasny błąd', tone: 'ok' }, { name: 'MutatingPolicy', desc: 'dopisuje seccomp w drzwiach', tag: 'poprawia', tone: 'ok' }],
+      note: 'Błąd widać wtedy tam, gdzie ktoś wpisał polecenie.' }] },
+    { plik: 'piec', pytania: [90], svg: ['warstwy', {
+      title: 'Pięć za jednym razem',
+      alt: 'Protokół -1 z ::/0.',
+      rows: [{ name: '22', desc: 'SSH', tag: 'otwarty', tone: 'no' }, { name: '3389', desc: 'RDP', tag: 'otwarty', tone: 'no' }, { name: '5432 i 3306', desc: 'PostgreSQL i MySQL', tag: 'otwarte', tone: 'no' }, { name: '6379', desc: 'Redis', tag: 'otwarty', tone: 'no' }],
+      note: '„Wszystkie protokoły” obejmuje każdy port z listy.' }] },
+  ],
 };
