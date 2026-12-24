@@ -203,4 +203,106 @@ module.exports = {
       rows: [{ name: 'średnia', desc: 'jeden 420 ciągnie wszystko', tag: '87,5', tone: 'no' }, { name: 'mediana', desc: '(21 + 22) / 2', tag: '21,5', tone: 'ok' }],
       note: 'Mediana ledwo drgnie, więc widać, kto odstaje.' }] },
   ],
+  '03': [
+    { plik: 'klamka', pytania: [1, 2, 3, 4, 5, 6, 67, 81], svg: ['warstwy', {
+      title: 'Klamka czy ciężarówka?',
+      alt: 'Ten sam alert SQL injection.',
+      rows: [{ name: 'kod 400', desc: 'drzwi nie puściły', tag: '373 B', tone: 'host' }, { name: 'kod 200, zwykły rozmiar', desc: 'niewinne wyszukiwanie', tag: '2 969 B', tone: 'ok' }, { name: 'kod 200, ogromny', desc: 'wyjechała cała baza', tag: '1 454 318 B', tone: 'no' }],
+      note: 'Patrz na to, co wyszło, a nie tylko na nazwę alertu.' }] },
+    { plik: 'manekin', pytania: [7, 8, 9, 89, 90], svg: ['warstwy', {
+      title: 'Alarm pomylił człowieka z manekinem',
+      alt: '„student union select committee”.',
+      rows: [{ name: 'dwa słowa', desc: 'union i select', tag: 'fałszywy alarm', tone: 'no' }, { name: 'całe zdanie', desc: 'union select ... from', tag: 'prawdziwa próba', tone: 'ok' }],
+      note: 'Dziurę i tak zamykają zapytania parametryzowane.' }] },
+    { plik: 'oddzwon', pytania: [10, 11, 12, 13, 14, 15, 68, 87, 88], svg: ['przeplyw', {
+      title: 'Liścik „oddzwoń”',
+      alt: 'JNDI w nagłówku.',
+      steps: [{ code: 'liścik', lines: ['dostały go', 'oba serwery'], tone: 'host' }, { code: 'odpowiedź', lines: ['oba dały', 'kod 200'], tone: 'net' }, { code: '10.28.3.80', lines: ['nie zadzwonił', 'próba'], tone: 'ok' }, { code: '10.28.3.21', lines: ['zadzwonił', 'po sekundzie'], tone: 'no' }],
+      note: 'Kod 200 znaczy tylko, że skrzynka przyjęła liścik.' }] },
+    { plik: 'kamery', pytania: [16, 17, 18, 82], svg: ['warstwy', {
+      title: 'Dwie kamery, jeden człowiek',
+      alt: 'Ten sam flow_id.',
+      rows: [{ name: 'alert 8', desc: 'prosi o plik passwd', tag: 'wchodzi', tone: 'host' }, { name: 'alert 9', desc: 'plik jest w odpowiedzi', tag: 'wychodzi z nim', tone: 'no' }],
+      note: 'Jedna sprawa. Ważniejszy jest skutek.' }] },
+    { plik: 'straznik', pytania: [19, 20, 21, 22, 23, 24, 83], svg: ['warstwy', {
+      title: 'Strażnik i baza, która dzwoni',
+      alt: 'Dwa alerty o curl.',
+      rows: [{ name: 'monitoring', desc: 'co minutę ta sama trasa', tag: 'legalne', tone: 'ok' }, { name: 'serwer bazy', desc: 'pobrał program i długo rozmawiał', tag: 'incydent', tone: 'no' }],
+      note: 'Zwolnij strażnika, a nie wszystkich w kurtkach.' }] },
+    { plik: 'pieczec', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Paczka z programem',
+      alt: 'Plik zaczyna się od MZ.',
+      rows: [{ name: 'MZ', desc: 'to znaczy tylko „program”', tag: 'jeszcze nic', tone: 'host' }, { name: 'domena, podpis, skrót', desc: 'paczka ma pieczęć producenta', tag: 'wpuść', tone: 'ok' }],
+      note: 'Nazwę „update” może mieć każdy plik.' }] },
+    { plik: 'dkim', pytania: [28, 29, 30, 80], svg: ['warstwy', {
+      title: 'Długie pytanie poczty',
+      alt: 'Alert o długiej nazwie DNS.',
+      rows: [{ name: 'serwer poczty', desc: 'w odpowiedzi v=DKIM1', tag: 'legalne', tone: 'ok' }, { name: 'zwykły laptop', desc: 'setki długich nazw', tag: 'sprawdź', tone: 'no' }],
+      note: 'Wyjątek daj tylko poczcie i tylko dla DKIM.' }] },
+    { plik: 'numer', pytania: [31, 32, 33, 84], svg: ['warstwy', {
+      title: 'Nie ma takiego numeru',
+      alt: 'Domena .top.',
+      rows: [{ name: 'NXDOMAIN', desc: 'rozmowy nie było', tag: 'bez skutku', tone: 'ok' }, { name: 'skąd miał link?', desc: 'ktoś mu go podał', tag: 'sprawdź', tone: 'host' }],
+      note: 'Za pomyłkę w numerze nie odłącza się laptopa.' }] },
+    { plik: 'inspektor', pytania: [34, 35, 36, 69, 70], svg: ['warstwy', {
+      title: 'Inspektor puka do wszystkich',
+      alt: 'Skan 60 adresów.',
+      rows: [{ name: 'w zgłoszonym oknie', desc: 'pukanie prawdziwe i zamówione', tag: 'legalne', tone: 'ok' }, { name: 'poza oknem', desc: 'ten sam komputer', tag: 'alarm', tone: 'no' }],
+      note: 'To nie fałszywy alarm. Reguła powiedziała prawdę.' }] },
+    { plik: 'klucze', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Klucz za kluczem',
+      alt: '14 sesji SSH w minutę.',
+      rows: [{ name: 'Suricata', desc: 'widzi czternaście prób', tag: 'skutku nie zna', tone: 'host' }, { name: 'log sshd', desc: 'żaden klucz nie pasował', tag: 'bez skutku', tone: 'ok' }],
+      note: 'Schowaj drzwi za VPN, zamiast zmieniać port.' }] },
+    { plik: 'pocztowka', pytania: [43, 44, 45, 71, 100], svg: ['warstwy', {
+      title: 'Hasło na pocztówce',
+      alt: 'Basic po HTTP.',
+      rows: [{ name: 'dziś', desc: 'każdy po drodze może przeczytać', tag: 'zła konfiguracja', tone: 'no' }, { name: 'TLS i nowe hasło', desc: 'pocztówka w kopercie', tag: 'naprawione', tone: 'ok' }],
+      note: 'Napastnika nie ma, ale praca jest: dla właściciela usługi.' }] },
+    { plik: 'wyjscie', pytania: [46, 47, 48, 74], svg: ['warstwy', {
+      title: 'Alarm przy wyjściu ze sklepu',
+      alt: 'direction: to_client.',
+      rows: [{ name: 'src_ip', desc: 'sklep, bo to on odpowiada', tag: 'nasz serwer', tone: 'net' }, { name: 'dest_ip', desc: 'ten, kto przyszedł', tag: 'napastnik', tone: 'no' }],
+      note: 'Blokada src_ip odcięłaby własny serwer.' }] },
+    { plik: 'kamera', pytania: [49, 50, 51, 63], svg: ['warstwy', {
+      title: 'Kamera drzwi nie zamknie',
+      alt: 'action: allowed.',
+      rows: [{ name: 'IDS', desc: 'ogląda kopię ruchu', tag: 'nic nie blokuje', tone: 'host' }, { name: 'IPS', desc: 'stoi na drodze', tag: 'może zatrzymać', tone: 'ok' }],
+      note: '„allowed” nie znaczy, że ruch był dobry.' }] },
+    { plik: 'koperty', pytania: [52, 53, 54, 78], svg: ['warstwy', {
+      title: 'Listy już w kopertach',
+      alt: 'TLS dochodzi do serwerów.',
+      rows: [{ name: 'przed balanserem', desc: 'widać tylko kopertę', tag: 'URL ukryty', tone: 'no' }, { name: 'za balanserem albo log', desc: 'list już otwarty', tag: 'URL widać', tone: 'ok' }],
+      note: 'Nowe reguły nie prześwietlą papieru.' }] },
+    { plik: 'listonosz', pytania: [55, 56, 57, 97, 98], svg: ['warstwy', {
+      title: 'Wszystko przynosi ten sam listonosz',
+      alt: 'Adres CDN.',
+      rows: [{ name: 'src_ip', desc: 'adres pośrednika', tag: 'to nie nadawca', tone: 'host' }, { name: 'od swojego proxy', desc: 'prawdziwy klient', tag: 'wierz', tone: 'ok' }, { name: 'od klienta', desc: 'wpisze, co zechce', tag: 'nie wierz', tone: 'no' }],
+      note: 'Blokując CDN, odetniesz wszystkich.' }] },
+    { plik: 'gazety', pytania: [58, 59, 60, 75, 76, 93, 94], svg: ['warstwy', {
+      title: 'Wszystkie gazety świata',
+      alt: 'Zestaw ET Open.',
+      rows: [{ name: '9000 alertów INFO', desc: 'nikt ich nie czyta', tag: 'szum', tone: 'no' }, { name: 'wybrane kategorie', desc: 'to, co stoi za czujnikiem', tag: 'na biurko', tone: 'ok' }, { name: 'INFO i HUNTING', desc: 'gdy masz czas i pytanie', tag: 'do szafy', tone: 'net' }],
+      note: 'Reguł nie jest za mało, tylko za dużo.' }] },
+    { plik: 'kolejka', pytania: [64, 65, 66, 91, 92], svg: ['warstwy', {
+      title: 'Jedynka nie zawsze pierwsza',
+      alt: 'Severity i skutek.',
+      rows: [{ name: 'sev 1, kod 404', desc: 'zamknięta klamka', tag: 'może poczekać', tone: 'host' }, { name: 'sev 2, treść passwd', desc: 'plik już wyszedł', tag: 'teraz', tone: 'no' }],
+      note: 'Z 14 jedynek tylko 6 dotyczyło incydentów.' }] },
+    { plik: 'pamiec', pytania: [85, 86], svg: ['warstwy', {
+      title: 'Dwa przejścia przez duży plik',
+      alt: 'Grupowanie po flow_id.',
+      rows: [{ name: 'pierwsze', desc: 'zapisz numery z alertów', tag: 'mała lista', tone: 'net' }, { name: 'drugie', desc: 'zbierz tylko te rozmowy', tag: 'mieści się', tone: 'ok' }],
+      note: 'flow_id czytaj jako long, bo ma do 64 bitów.' }] },
+    { plik: 'kartka', pytania: [77, 95, 96], svg: ['warstwy', {
+      title: 'Cisza z wyrwanej kartki',
+      alt: 'kernel_drops 8%.',
+      rows: [{ name: 'alert, który przyszedł', desc: 'dalej jest faktem', tag: 'wierz', tone: 'ok' }, { name: 'alert, którego nie ma', desc: 'może przepadł', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Napisz „nierozstrzygnięte” i czego brakuje.' }] },
+    { plik: 'powtorka', pytania: [99], svg: ['warstwy', {
+      title: 'Puść nagranie jeszcze raz',
+      alt: 'Po zmianie reguł.',
+      rows: [{ name: 'siedem ważnych', desc: 'mają zadzwonić jak dawniej', tag: 'zostaje 7', tone: 'ok' }, { name: 'szum', desc: 'ma zniknąć', tag: 'mniej', tone: 'net' }],
+      note: 'Sam mniejszy licznik niczego nie dowodzi.' }] },
+  ],
 };
