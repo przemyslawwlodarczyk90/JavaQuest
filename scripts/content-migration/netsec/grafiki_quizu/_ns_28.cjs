@@ -815,4 +815,106 @@ module.exports = {
       steps: [{ code: '1', lines: ['skróty', 'i duplikaty'], tone: 'ok' }, { code: '2', lines: ['znane pliki', 'odłóż'], tone: 'ok' }, { code: '3', lines: ['typ inny', 'niż nazwa'], tone: 'no' }, { code: '4', lines: ['reszta', 'po kolei'], tone: 'host' }],
       note: 'Obrazek, który jest programem, idzie na początek.' }] },
   ],
+  '09': [
+    { plik: 'klamki', pytania: [1, 2, 3, 61, 62, 81], svg: ['warstwy', {
+      title: 'Sześćdziesiąt klamek',
+      alt: 'Skan serwera srv-www.',
+      rows: [{ name: 'otwarte', desc: 'odpowiedź SYN+ACK', tag: '80 i 8080', tone: 'no' }, { name: 'pozostałe 58', desc: 'nikt nie wpuścił', tag: 'odłóż', tone: 'ok' }],
+      note: 'Następnego śladu szukaj za tymi, które puściły.' }] },
+    { plik: 'kartka', pytania: [4, 5, 6, 7, 8, 9, 63, 73, 91], svg: ['przeplyw', {
+      title: 'Kartka z kodem przy drzwiach',
+      alt: 'Od /actuator/env do panelu.',
+      steps: [{ code: '41,6 s', lines: ['env oddaje', 'kod panelu'], tone: 'no' }, { code: '45,0 s', lines: ['bez kodu', '401'], tone: 'net' }, { code: '45,0 s', lines: ['z kodem', '200'], tone: 'no' }, { code: '48,0 s', lines: ['zostawia', 'pudełko'], tone: 'no' }],
+      note: 'Nie zgadywał hasła. Przeczytał je.' }] },
+    { plik: 'pudelko', pytania: [10, 11, 12, 64, 82, 86], svg: ['warstwy', {
+      title: 'Pudełko na zapleczu',
+      alt: 'wtyczka.jar w panelu.',
+      rows: [{ name: 'skasować od razu', desc: 'znika dowód, gość zostaje', tag: 'nie rób', tone: 'no' }, { name: 'skrót i porównanie', desc: 'czy to nasza wtyczka?', tag: 'najpierw to', tone: 'ok' }],
+      note: 'Potem obejrzyj cały serwer, a nie samą wtyczkę.' }] },
+    { plik: 'widac', pytania: [13, 14, 15, 40, 41, 42, 72, 79, 85], svg: ['warstwy', {
+      title: 'Co widać, a co tylko pasuje',
+      alt: 'Pewność w raporcie.',
+      rows: [{ name: 'pobranie agent.bin', desc: 'jest w pakietach', tag: 'fakt', tone: 'ok' }, { name: 'uruchomienie kodu', desc: 'pasuje do kolejności', tag: 'prawdopodobne', tone: 'host' }, { name: 'start procesu', desc: 'pcap tego nie pokaże', tag: 'zapytaj EDR', tone: 'no' }],
+      note: 'Kupił nóż. Czy nim ciął, tego nie widziano.' }] },
+    { plik: 'elf', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Pierwsze litery zdradzają',
+      alt: 'Plik agent.bin.',
+      rows: [{ name: 'nazwa .bin', desc: 'ktoś ją wpisał', tag: 'nic nie mówi', tone: 'host' }, { name: '7F i ELF', desc: 'początek pliku', tag: 'program Linuksa', tone: 'no' }],
+      note: 'Zbadaj go za szybą, a nie na swoim laptopie.' }] },
+    { plik: 'zegar', pytania: [19, 20, 21, 22, 23, 24, 65, 66, 67, 75], svg: ['warstwy', {
+      title: 'Najrówniej tyka niewinny',
+      alt: 'Dwa regularne ruchy.',
+      rows: [{ name: 'lap-ola', desc: '5,0 s bez odchyleń, od początku', tag: 'monitoring', tone: 'ok' }, { name: 'srv-www', desc: '4,9 s, zaczął po pobraniu', tag: 'C2', tone: 'no' }],
+      note: 'Patrz, dokąd dzwoni i od kiedy.' }] },
+    { plik: 'drzwi', pytania: [25, 26, 27, 68, 69, 83, 88], svg: ['warstwy', {
+      title: 'Pukał do domów, których nie ma',
+      alt: 'Ile adresów sprawdził srv-www?',
+      rows: [{ name: 'TCP', desc: 'tylko istniejące domy', tag: '3', tone: 'no' }, { name: 'ARP', desc: 'każde „kto tu mieszka?”', tag: '30', tone: 'ok' }],
+      note: 'Bez odpowiedzi ARP pakiet SYN nie wychodzi.' }] },
+    { plik: 'walizka', pytania: [28, 29, 30, 31, 32, 33, 70, 71, 84], svg: ['warstwy', {
+      title: 'Spakowane próżniowo',
+      alt: 'Od bazy do wysyłki.',
+      rows: [{ name: 'z bazy', desc: '102 293 B', tag: 'luzem', tone: 'host' }, { name: 'wysłane', desc: '17 642 B, początek 1F 8B', tag: 'gzip', tone: 'no' }, { name: 'po rozpakowaniu', desc: 'wiersze bez nagłówka', tag: '2400 osób', tone: 'no' }],
+      note: 'Mniej bajtów nie znaczy mniej danych.' }] },
+    { plik: 'czujki', pytania: [34, 35, 36, 74], svg: ['warstwy', {
+      title: 'Czujki były tylko przy oknach',
+      alt: 'Alerty i cała historia.',
+      rows: [{ name: 'alerty zobaczyły', desc: 'skan, env, ELF, wysyłkę', tag: '4 kroki', tone: 'ok' }, { name: 'nie zobaczyły', desc: 'logowania, wtyczki, ARP, bazy', tag: 'luka', tone: 'no' }],
+      note: 'Dołóż czujki tam, gdzie ich brakowało.' }] },
+    { plik: 'plakietka', pytania: [37, 38, 39, 77], svg: ['warstwy', {
+      title: 'Plakietka „Java”',
+      alt: 'Kto naprawdę dzwoni?',
+      rows: [{ name: 'User-Agent', desc: 'Java-http-client', tag: 'każdy to wpisze', tone: 'host' }, { name: 'JA4', desc: 'podaje rękę jak curl', tag: 'trudniej udać', tone: 'ok' }],
+      note: 'Nie szukaj błędu w bibliotece, której tam nie było.' }] },
+    { plik: 'zakaz', pytania: [43, 44, 45, 80, 96], svg: ['warstwy', {
+      title: 'Zakaz wstępu i wisząca kartka',
+      alt: 'Zalecenie po incydencie.',
+      rows: [{ name: 'blokada adresu', desc: 'jutro przyjdzie z innego', tag: 'za mało', tone: 'no' }, { name: 'zamknięte env', desc: 'kartka zdjęta', tag: 'przyczyna', tone: 'ok' }, { name: 'nowe hasła', desc: 'panel i baza', tag: 'stary kod martwy', tone: 'ok' }],
+      note: 'Usuń powód, a nie jednego gościa.' }] },
+    { plik: 'imie', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Woła sam siebie',
+      alt: 'Dziwna nazwa w DNS przy starcie.',
+      rows: [{ name: 'nazwa kontenera', desc: 'jedna, zawsze ta sama', tag: 'własne imię', tone: 'ok' }, { name: 'DGA', desc: 'setki różnych nazw', tag: 'atak', tone: 'no' }],
+      note: 'Zapisz skreślony trop. Ktoś też na niego trafi.' }] },
+    { plik: 'ciasto', pytania: [49, 50, 51, 76], svg: ['warstwy', {
+      title: 'Ciasto upieczone drugi raz',
+      alt: 'Dwa uruchomienia labu.',
+      rows: [{ name: 'wczoraj', desc: 'raport i prawda.json', tag: 'pasują do siebie', tone: 'ok' }, { name: 'dziś', desc: 'raport i prawda.json', tag: 'pasują do siebie', tone: 'ok' }, { name: 'pomieszane', desc: 'różne skróty', tag: 'nic nie znaczy', tone: 'no' }],
+      note: 'Porównuj tylko to, co z jednego pieczenia.' }] },
+    { plik: 'kolumny', pytania: [52, 53, 54, 89, 90], svg: ['warstwy', {
+      title: 'Co było w walizce?',
+      alt: 'Pytanie kierownika o hasła.',
+      rows: [{ name: 'w tym pliku', desc: 'id, imię, e-mail', tag: 'bez haseł', tone: 'ok' }, { name: 'wcześniej', desc: 'kamery jeszcze nie było', tag: 'nie wiemy', tone: 'no' }],
+      note: '72 godziny liczą się od stwierdzenia naruszenia.' }] },
+    { plik: 'kamera', pytania: [55, 56, 57, 93, 94], svg: ['warstwy', {
+      title: 'Kamera włączona minutę przed',
+      alt: 'Początek zapisu.',
+      rows: [{ name: 'pcap', desc: 'od minuty przed skanem', tag: 'krótko', tone: 'host' }, { name: 'log WWW', desc: 'ścieżki z 90 dni', tag: 'długo', tone: 'ok' }, { name: 'przepływy', desc: 'adresy i porty', tag: 'długo', tone: 'ok' }],
+      note: 'Pisz „pierwszy widoczny kontakt”.' }] },
+    { plik: 'prad', pytania: [58, 59, 60, 95], svg: ['warstwy', {
+      title: 'Nie gaś światła',
+      alt: 'Izolacja serwera.',
+      rows: [{ name: 'wyłączenie', desc: 'znikają klucze i procesy', tag: 'ślady przepadły', tone: 'no' }, { name: 'odcięcie sieci', desc: 'napastnik też traci dostęp', tag: 'ślady zostają', tone: 'ok' }],
+      note: 'Potem zrzut pamięci, a na końcu dysk.' }] },
+    { plik: 'wyjscie', pytania: [78, 87], svg: ['warstwy', {
+      title: 'Trzy kroki przez jedne drzwi',
+      alt: 'Lista dozwolonych wyjść.',
+      rows: [{ name: 'pobranie', desc: 'agent.bin', tag: 'stop', tone: 'ok' }, { name: 'meldowanie', desc: 'co 4,9 s na port 443', tag: 'stop', tone: 'ok' }, { name: 'wysyłka', desc: '2400 rekordów', tag: 'stop', tone: 'ok' }],
+      note: 'Serwer aplikacji ma krótką listę znajomych.' }] },
+    { plik: 'admin', pytania: [97, 98], svg: ['warstwy', {
+      title: 'A może to administrator?',
+      alt: 'Druga hipoteza.',
+      rows: [{ name: 'za', desc: 'prawdziwe konto i plik JAR', tag: 'pasuje', tone: 'host' }, { name: 'przeciw', desc: 'skan i szukanie /.env', tag: 'nie pasuje', tone: 'no' }, { name: 'rozstrzygnie', desc: 'zgłoszenie i właściciel konta', tag: 'zapytaj', tone: 'ok' }],
+      note: 'Zapisana i skreślona hipoteza wzmacnia raport.' }] },
+    { plik: 'kolega', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Daj raport koledze',
+      alt: 'Czy da się to powtórzyć?',
+      rows: [{ name: 'ten sam wynik', desc: 'filtry i numery ramek są', tag: 'dobry raport', tone: 'ok' }, { name: 'utknął', desc: 'brakuje polecenia', tag: 'popraw', tone: 'no' }],
+      note: 'Napisz też, czego nie wiesz i kto to wie.' }] },
+    { plik: 'pamiec', pytania: [92], svg: ['warstwy', {
+      title: 'Lista, która tylko rośnie',
+      alt: 'Mapa nieudanych logowań.',
+      rows: [{ name: 'bez sprzątania', desc: 'każda pomyłka zostaje', tag: 'brak pamięci', tone: 'no' }, { name: 'z terminem', desc: 'starsze niż okno znikają', tag: 'stały rozmiar', tone: 'ok' }],
+      note: 'Napastnik może wysłać miliony zmyślonych nazw.' }] },
+  ],
 };
