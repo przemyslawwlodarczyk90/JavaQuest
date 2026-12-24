@@ -1174,4 +1174,121 @@ module.exports = {
       steps: [{ code: 'jedna', lines: ['400 : 50', '= 8 Mb/s'], tone: 'host' }, { code: 'zamknij', lines: ['wyjście', 'kamer'], tone: 'ok' }, { code: 'restart', lines: ['usuwa wirusa,', 'nie hasło'], tone: 'no' }, { code: 'hasło', lines: ['i firmware', 'nowe'], tone: 'ok' }],
       note: 'Bez nowego hasła robot wróci po chwili.' }] },
   ],
+  '11': [
+    { plik: 'zgubiony', pytania: [1, 2, 3, 66, 67, 77, 83, 84], svg: ['warstwy', {
+      title: 'Co działa, gdy telefon jest bez sieci?',
+      alt: 'Zgłoszenie po 2 godzinach.',
+      rows: [{ name: 'zdalne wymazanie', desc: 'telefon musi usłyszeć', tag: 'czeka', tone: 'no' }, { name: 'zamknięcie sesji', desc: 'dzieje się na serwerze', tag: '125 minut', tone: 'ok' }, { name: 'blokada i szyfr', desc: 'już są w telefonie', tag: '0', tone: 'ok' }],
+      note: '125 minut to 120 do zgłoszenia i 5 na działanie.' }] },
+    { plik: 'sesja', pytania: [4, 5, 6, 90], svg: ['warstwy', {
+      title: 'Jak długo złodziej czyta pocztę?',
+      alt: 'Skradziony telefon.',
+      rows: [{ name: 'token 90 dni', desc: 'serwer nic nie wie', tag: '90 dni', tone: 'no' }, { name: 'sesje zamknięte', desc: 'nowego tokenu nie dostanie', tag: 'do 10 minut', tone: 'ok' }],
+      note: 'Potem pokaż serwerowi stary token, ma być 401.' }] },
+    { plik: 'wymaz', pytania: [7, 8, 9, 65, 87], svg: ['warstwy', {
+      title: 'Co zniknie z prywatnego telefonu?',
+      alt: 'Pracownik odchodzi.',
+      rows: [{ name: 'pełne wymazanie', desc: 'praca, zdjęcia, wszystko', tag: 'za dużo', tone: 'no' }, { name: 'selektywne', desc: 'tylko profil służbowy', tag: 'w sam raz', tone: 'ok' }],
+      note: 'Ustaw to w systemie, a nie licz na uwagę człowieka.' }] },
+    { plik: 'root', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Kogo zapytać o stan telefonu?',
+      alt: 'Telefon z root.',
+      rows: [{ name: 'aplikacja w telefonie', desc: 'powie, co jej każą', tag: 'nie wierz', tone: 'no' }, { name: 'serwer i atestacja', desc: 'sprawdza podpis producenta', tag: 'wierz', tone: 'ok' }],
+      note: 'Sprawdź też, że zwykły telefon dalej wchodzi.' }] },
+    { plik: 'sim', pytania: [13, 14, 15, 72], svg: ['przeplyw', {
+      title: 'Jak ukraść numer?',
+      alt: 'SIM swap.',
+      steps: [{ code: 'oszust', lines: ['„zgubiłem', 'kartę”'], tone: 'no' }, { code: 'operator', lines: ['wydaje', 'nową'], tone: 'host' }, { code: 'SMS', lines: ['kody idą', 'do oszusta'], tone: 'no' }, { code: 'passkey', lines: ['SMS już', 'niepotrzebny'], tone: 'ok' }],
+      note: 'Telefon właściciela jest cały, tylko bez zasięgu.' }] },
+    { plik: 'droga', pytania: [16, 17, 18, 88], svg: ['warstwy', {
+      title: 'Co zrobią ludzie po zakazie?',
+      alt: 'Pełne MDM albo nic.',
+      rows: [{ name: 'zakaz bez wyboru', desc: 'pliki na prywatnej poczcie', tag: 'gorzej', tone: 'no' }, { name: 'profil służbowy', desc: 'firma nie widzi zdjęć', tag: 'zgodzą się', tone: 'ok' }, { name: 'telefon firmowy', desc: 'dla tych, co nie chcą', tag: 'też dobrze', tone: 'ok' }],
+      note: 'Zapytaj, czego się boją.' }] },
+    { plik: 'dostep', pytania: [19, 20, 21, 68, 69, 95], svg: ['warstwy', {
+      title: 'Im ważniejsze, tym więcej wymagasz',
+      alt: '200 telefonów.',
+      rows: [{ name: 'komunikator', desc: 'blokada i szyfr', tag: '187', tone: 'ok' }, { name: 'poczta', desc: 'i rejestracja, łatki do 90 dni', tag: '123', tone: 'host' }, { name: 'panel', desc: 'firmowy, zero uwag, do 45 dni', tag: '51', tone: 'no' }],
+      note: 'Prywatny nie wejdzie do panelu, nawet zgodny.' }] },
+    { plik: 'qr', pytania: [22, 23, 24, 73], svg: ['przeplyw', {
+      title: 'Naklejka na parkingu',
+      alt: 'Quishing.',
+      steps: [{ code: 'kod QR', lines: ['adresu', 'nie widać'], tone: 'host' }, { code: 'strona', lines: ['jedna inna', 'litera'], tone: 'no' }, { code: 'hasło', lines: ['człowiek', 'wpisze'], tone: 'no' }, { code: 'passkey', lines: ['nie zna', 'tej strony'], tone: 'ok' }],
+      note: 'Kłódka nic nie mówi, bo certyfikat dostanie każdy.' }] },
+    { plik: 'uprawnienia', pytania: [25, 26, 27, 71], svg: ['warstwy', {
+      title: 'Dlaczego skaner widzi bank?',
+      alt: 'Aplikacja spoza sklepu.',
+      rows: [{ name: 'aparat', desc: 'żeby zeskanować', tag: 'potrzebny', tone: 'ok' }, { name: 'ułatwienia dostępu', desc: 'czyta cały ekran', tag: 'po co?', tone: 'no' }, { name: 'spoza sklepu', desc: 'nikt jej nie sprawdził', tag: 'podejrzane', tone: 'no' }],
+      note: 'Po usunięciu zmień hasło do banku.' }] },
+    { plik: 'apk', pytania: [28, 29, 30, 99, 100], svg: ['warstwy', {
+      title: 'Co może wiedzieć aplikacja?',
+      alt: 'APK rozpakuje każdy.',
+      rows: [{ name: 'klucz do płatności', desc: 'wyjmą w minutę', tag: 'na serwer', tone: 'no' }, { name: 'liczenie rabatu', desc: 'przerobią', tag: 'na serwer', tone: 'no' }, { name: 'pokazanie wyniku', desc: 'nie ma czego kraść', tag: 'w aplikacji', tone: 'ok' }],
+      note: 'Klucz, który już wyszedł, zmień.' }] },
+    { plik: 'rotacja', pytania: [31, 32, 33, 80, 89], svg: ['przeplyw', {
+      title: 'Jak wykryć kopię tokenu?',
+      alt: 'Każdy działa raz.',
+      steps: [{ code: 'telefon', lines: ['oddaje A,', 'dostaje B'], tone: 'ok' }, { code: 'złodziej', lines: ['też oddaje', 'A'], tone: 'no' }, { code: 'serwer', lines: ['„A już', 'zużyto”'], tone: 'host' }, { code: 'koniec', lines: ['wyloguj', 'obu'], tone: 'ok' }],
+      note: 'Serwer nie wie, który jest prawdziwy.' }] },
+    { plik: 'push', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Co widzi sąsiad w autobusie?',
+      alt: 'Ekran jest zablokowany.',
+      rows: [{ name: 'kwota i nazwisko', desc: 'wszystko', tag: 'wyciek', tone: 'no' }, { name: '„masz wiadomość”', desc: 'nic ważnego', tag: 'dobrze', tone: 'ok' }],
+      note: 'Resztę pobierz po odblokowaniu.' }] },
+    { plik: 'wsparcie', pytania: [37, 38, 39, 98], svg: ['warstwy', {
+      title: 'Działa czy jest bezpieczny?',
+      alt: 'Łatki.',
+      rows: [{ name: '20 dni spóźnienia', desc: 'przypomnij i daj termin', tag: 'drobiazg', tone: 'ok' }, { name: '140 dni', desc: 'panel zamknięty', tag: 'ogranicz', tone: 'host' }, { name: 'rok po wsparciu', desc: 'łatek już nie będzie', tag: 'wymień', tone: 'no' }],
+      note: 'Datę końca wsparcia sprawdź przy zakupie.' }] },
+    { plik: 'kiosk', pytania: [40, 41, 42, 79], svg: ['warstwy', {
+      title: 'Co ma umieć skaner?',
+      alt: 'Magazyn.',
+      rows: [{ name: 'zwykły Android', desc: 'filmy, sklep, przeglądarka', tag: 'za dużo', tone: 'no' }, { name: 'kiosk (COBO)', desc: 'jedna aplikacja', tag: 'tyle, ile trzeba', tone: 'ok' }],
+      note: 'Przy okazji bateria wytrzyma całą zmianę.' }] },
+    { plik: 'hotspot', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Którędy wyszedł laptop?',
+      alt: 'Filtr stoi na łączu firmy.',
+      steps: [{ code: 'laptop', lines: ['łączy się', 'z telefonem'], tone: 'host' }, { code: 'telefon', lines: ['własny', 'internet'], tone: 'no' }, { code: 'filtr', lines: ['nic', 'nie widzi'], tone: 'no' }, { code: 'naprawa', lines: ['ochrona', 'w laptopie'], tone: 'ok' }],
+      note: 'W logu filtra tego nie będzie.' }] },
+    { plik: 'kara', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Ile kosztuje strach?',
+      alt: 'Czas do zgłoszenia.',
+      rows: [{ name: 'boi się kary', desc: 'dzwoni po 4 dniach', tag: '4 dni', tone: 'no' }, { name: '„nic ci nie grozi”', desc: 'dzwoni od razu', tag: 'poniżej 2 h', tone: 'ok' }],
+      note: 'Tej liczby nie skróci żaden program.' }] },
+    { plik: 'kod', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Co otwiera kod ekranu?',
+      alt: 'Podejrzany w barze.',
+      rows: [{ name: 'telefon', desc: 'kod wystarczy', tag: 'trudno', tone: 'host' }, { name: 'zmiana hasła konta', desc: 'kod też wystarczył', tag: 'nie powinien', tone: 'no' }, { name: 'po naprawie', desc: 'twarz i godzina czekania', tag: 'stanie', tone: 'ok' }],
+      note: 'Dłuższy kod też da się podejrzeć.' }] },
+    { plik: 'spyware', pytania: [52, 53, 54, 97], svg: ['przeplyw', {
+      title: 'Ostrzeżenie od producenta',
+      alt: 'Atak bez kliknięcia.',
+      steps: [{ code: 'sprawdź', lines: ['na koncie,', 'nie z linku'], tone: 'net' }, { code: 'zostaw', lines: ['telefon,', 'to dowód'], tone: 'host' }, { code: 'CERT', lines: ['poproś', 'o pomoc'], tone: 'ok' }, { code: 'nowy', lines: ['tryb', 'blokady'], tone: 'ok' }],
+      note: 'Wymazanie skasuje jedyne ślady.' }] },
+    { plik: 'helpdesk', pytania: [55, 56, 57, 93, 94], svg: ['warstwy', {
+      title: '„Tu Marek, zgubiłem telefon”',
+      alt: 'Co wolno zrobić od razu?',
+      rows: [{ name: 'zamknąć sesje', desc: 'najwyżej zaloguje się znowu', tag: 'od razu', tone: 'ok' }, { name: 'dodać nowy numer', desc: 'oszust dostanie konto', tag: 'nigdy tak', tone: 'no' }, { name: 'telefon do Marka', desc: 'numer weź z kadr', tag: 'potem', tone: 'net' }],
+      note: 'Numer na ekranie można podrobić.' }] },
+    { plik: 'ciagle', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Czy wczorajsza zgodność wystarczy?',
+      alt: 'Łatki się starzeją.',
+      rows: [{ name: 'raz, przy rejestracji', desc: 'po miesiącu nikt nie wie', tag: 'za mało', tone: 'no' }, { name: 'przy każdym wejściu', desc: 'stare łatki, brak poczty', tag: 'dobrze', tone: 'ok' }, { name: 'po aktualizacji', desc: 'wejście wraca samo', tag: 'bez helpdesku', tone: 'ok' }],
+      note: 'Człowiek naprawi to sam.' }] },
+    { plik: 'skroty', pytania: [61, 62, 63, 64], svg: ['warstwy', {
+      title: 'Czyj telefon?',
+      alt: 'Cztery skróty.',
+      rows: [{ name: 'BYOD', desc: 'mój, używam w pracy', tag: 'mój', tone: 'host' }, { name: 'CYOD', desc: 'wybieram z listy', tag: 'zwykle firmy', tone: 'net' }, { name: 'COPE', desc: 'firmy, prywatnie też wolno', tag: 'firmy', tone: 'ok' }, { name: 'COBO', desc: 'tylko praca', tag: 'firmy', tone: 'ok' }],
+      note: 'MDM pilnuje telefonu, a MAM tylko aplikacji firmowych.' }] },
+    { plik: 'liczby', pytania: [70, 81, 82], svg: ['warstwy', {
+      title: 'Co najbardziej zwiększy dostęp do poczty?',
+      alt: '123 z 200.',
+      rows: [{ name: 'brak rejestracji', desc: 'wytłumacz i ułatw', tag: '42', tone: 'no' }, { name: 'stare łatki', desc: 'przypominaj', tag: '37', tone: 'host' }, { name: 'brak blokady', desc: 'nie luzuj', tag: '9', tone: 'net' }],
+      note: 'Nie dodawaj, bo jeden telefon może mieć kilka uwag.' }] },
+    { plik: 'cyfry', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Czy złodziej zgadnie w 10 próbach?',
+      alt: 'Potem telefon się wymazuje.',
+      rows: [{ name: '4 cyfry', desc: '10 : 10 000', tag: '0,1%', tone: 'host' }, { name: '6 cyfr', desc: '10 : 1 000 000', tag: '0,001%', tone: 'ok' }, { name: '1234 albo data', desc: 'jest wśród pierwszych prób', tag: 'łatwo', tone: 'no' }],
+      note: 'Rachunek działa tylko dla losowego kodu.' }] },
+  ],
 };
