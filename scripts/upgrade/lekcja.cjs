@@ -37,6 +37,7 @@ for (const [nr, z] of Object.entries(opis.zadania || {})) {
   Object.assign(lesson.exercises[nr - 1], z);
 }
 // zamiany: [[stare, nowe], ...] w tekstach teorii i zadan (bez kodu teorii)
+const brak = [];
 for (const [stare, nowe] of opis.zamiany || []) {
   let trafien = 0;
   const zamien = (o, k) => {
@@ -46,8 +47,9 @@ for (const [stare, nowe] of opis.zamiany || []) {
   };
   lesson.theory.forEach((t) => zamien(t, 'body'));
   lesson.exercises.forEach((e) => ['prompt', 'hint', 'solution'].forEach((k) => zamien(e, k)));
-  if (!trafien) throw Error('Nie znaleziono: ' + stare);
+  if (!trafien) brak.push(stare);
 }
+if (brak.length) throw Error('Nie znaleziono: ' + brak.join(' | '));
 for (const [nr, p] of Object.entries(opis.quiz || {})) {
   const q = lesson.quiz[nr - 1];
   if (!q) throw Error('Brak pytania ' + nr);
