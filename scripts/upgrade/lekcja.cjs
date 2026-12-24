@@ -53,7 +53,10 @@ if (brak.length) throw Error('Nie znaleziono: ' + brak.join(' | '));
 for (const [nr, p] of Object.entries(opis.quiz || {})) {
   const q = lesson.quiz[nr - 1];
   if (!q) throw Error('Brak pytania ' + nr);
-  if (p.q) q.question = p.q;
+  // samo "Co wypisze:" bez kodu skraca naglowek, a kod z dotychczasowej tresci zostaje
+  const kodWTresci = p.q === 'Co wypisze:' && !p.kod && !q.code;
+  if (kodWTresci && !q.question.includes('\n')) throw Error('Pytanie bez kodu: ' + nr);
+  if (p.q) q.question = kodWTresci ? p.q + q.question.slice(q.question.indexOf('\n')) : p.q;
   if (p.kod) q.code = p.kod;
   for (const l of 'ABCD') if (p[l]) q.options[l] = p[l];
   if (p.ok) q.correct = p.ok;
