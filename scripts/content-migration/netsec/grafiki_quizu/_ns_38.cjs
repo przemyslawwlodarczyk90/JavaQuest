@@ -121,4 +121,126 @@ module.exports = {
       rows: [{ name: 'bez szyfrowania', desc: 'sprzęt i dane', tag: '15 000', tone: 'no' }, { name: 'z szyfrowaniem', desc: 'głównie sprzęt', tag: '1500', tone: 'ok' }, { name: 'koszt', desc: 'szyfrowanie laptopów', tag: '2000', tone: 'net' }],
       note: 'Szyfrowanie nie zatrzyma złodzieja, ale ukryje dane.' }] },
   ],
+  '02': [
+    { plik: 'sciezka', pytania: [1, 2, 3, 65, 69, 70, 83, 99], svg: ['warstwy', {
+      title: 'Skąd się bierze 7,5 godziny?',
+      alt: 'Obiecano 4.',
+      rows: [{ name: 'decyzja', desc: 'zebranie ludzi', tag: '1 h', tone: 'net' }, { name: 'sekrety', desc: 'hasła do bazy', tag: '1,5 h', tone: 'host' }, { name: 'baza', desc: 'najdłuższy krok', tag: '3 h', tone: 'no' }, { name: 'logowanie', desc: 'potrzebuje bazy', tag: '1 h', tone: 'host' }, { name: 'płatności', desc: 'potrzebują logowania', tag: '1 h', tone: 'host' }],
+      note: 'Każdy krok czeka na poprzedni.' }] },
+    { plik: 'plany', pytania: [4, 5, 6, 66, 67], svg: ['warstwy', {
+      title: 'Ta sama awaria, cztery plany',
+      alt: 'Kiedy wracają płatności?',
+      rows: [{ name: 'kto głośniej prosi', desc: 'strata 31 005 zł', tag: '12,5 h', tone: 'no' }, { name: 'według BIA', desc: 'strata 18 160 zł', tag: '7,5 h', tone: 'host' }, { name: 'BIA, klucze w biurze', desc: 'strata 54 700 zł', tag: '18 h', tone: 'no' }, { name: 'replika i klucze', desc: 'strata 5980 zł', tag: '4 h', tone: 'ok' }],
+      note: 'O kolejności decyduj przed awarią.' }] },
+    { plik: 'sejf', pytania: [7, 8, 9], svg: ['przeplyw', {
+      title: 'Hasła są, ale w sejfie',
+      alt: 'Sobota, godzina 22.',
+      steps: [{ code: 'baza', lines: ['potrzebuje', 'hasła'], tone: 'net' }, { code: 'hasło', lines: ['leży', 'w sejfie'], tone: 'host' }, { code: 'sejf', lines: ['w zamkniętym', 'biurze'], tone: 'no' }, { code: 'awaryjnie', lines: ['dwie osoby,', '30 minut'], tone: 'ok' }],
+      note: 'Budynek też jest zależnością.' }] },
+    { plik: 'rpo', pytania: [10, 11, 12, 61, 62], svg: ['przeplyw', {
+      title: 'RTO patrzy w przód, RPO w tył',
+      alt: 'Awaria o 12:50.',
+      steps: [{ code: '12:00', lines: ['ostatnia', 'kopia'], tone: 'net' }, { code: 'do 12:50', lines: ['zakupy', 'giną'], tone: 'no' }, { code: '12:50', lines: ['jest', 'awaria'], tone: 'no' }, { code: 'później', lines: ['usługa', 'wraca'], tone: 'ok' }],
+      note: 'RPO to pierwszy odcinek, RTO ostatni.' }] },
+    { plik: 'niespojne', pytania: [13, 14, 15], svg: ['przeplyw', {
+      title: 'Lekcja bez pliku',
+      alt: 'Dwie kopie z różnych godzin.',
+      steps: [{ code: '01:00', lines: ['kopia', 'plików'], tone: 'net' }, { code: '09:00', lines: ['nowa lekcja', 'i jej plik'], tone: 'host' }, { code: '12:00', lines: ['kopia', 'bazy'], tone: 'net' }, { code: 'powrót', lines: ['lekcja jest,', 'pliku nie ma'], tone: 'no' }],
+      note: 'Porównaj godziny obu kopii.' }] },
+    { plik: 'priorytety', pytania: [16, 17, 18, 46, 47, 48, 76, 77], svg: ['warstwy', {
+      title: 'Co może poczekać?',
+      alt: 'Strata po 24 godzinach.',
+      rows: [{ name: 'płatności, RTO 4 h', desc: '53 200 zł', tag: 'pierwsze', tone: 'no' }, { name: 'lekcje, RTO 8 h', desc: '16 000 zł', tag: 'drugie', tone: 'host' }, { name: 'raporty, RTO 168 h', desc: '240 zł', tag: 'na końcu', tone: 'ok' }],
+      note: 'Gdy wszystko jest pierwsze, nic nie jest.' }] },
+    { plik: 'wiki', pytania: [19, 20, 21, 74], svg: ['warstwy', {
+      title: 'Plan ratowania wiki jest w wiki',
+      alt: 'Sieć firmy nie działa.',
+      rows: [{ name: 'plan w intranecie', desc: 'nie da się wejść', tag: 'niedostępny', tone: 'no' }, { name: 'wydruk u dyżurnego', desc: 'działa bez prądu', tag: 'dostępny', tone: 'ok' }, { name: 'kopia w telefonie', desc: 'otwiera się bez sieci', tag: 'dostępny', tone: 'ok' }],
+      note: 'Sprawdź też listę telefonów.' }] },
+    { plik: 'petla', pytania: [22, 23, 24, 79, 84], svg: ['przeplyw', {
+      title: 'Kto zrobi pierwszy krok?',
+      alt: 'Baza i logowanie.',
+      steps: [{ code: 'baza', lines: ['czeka na', 'logowanie'], tone: 'no' }, { code: 'logowanie', lines: ['czeka na', 'bazę'], tone: 'no' }, { code: 'awaryjne', lines: ['konto bez', 'logowania'], tone: 'ok' }, { code: 'baza', lines: ['rusza', 'pierwsza'], tone: 'ok' }],
+      note: 'Narysuj strzałki i szukaj koła.' }] },
+    { plik: 'ludzie', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Co daje trzecia osoba?',
+      alt: 'Kroki 1,5 h, 3 h, 1 h i 1 h.',
+      rows: [{ name: 'trzecia osoba', desc: 'czeka razem z innymi', tag: '6,5 h', tone: 'no' }, { name: 'szybsza poczta', desc: 'jest poza tym ciągiem', tag: '6,5 h', tone: 'no' }, { name: 'szybsza baza', desc: 'np. 1 h zamiast 3 h', tag: '4,5 h', tone: 'ok' }],
+      note: 'Skracaj to, na co wszyscy czekają.' }] },
+    { plik: 'wrt', pytania: [28, 29, 30, 63, 64, 75], svg: ['przeplyw', {
+      title: 'Serwer działa, sprzedaż jeszcze nie',
+      alt: 'RTO, WRT i MTPD.',
+      steps: [{ code: 'awaria', lines: ['start', 'zegara'], tone: 'no' }, { code: 'RTO', lines: ['system', 'działa'], tone: 'net' }, { code: 'WRT', lines: ['sprawdź', '200 zamówień'], tone: 'host' }, { code: 'sprzedaż', lines: ['przed', 'MTPD'], tone: 'ok' }],
+      note: 'RTO i WRT razem muszą zmieścić się w MTPD.' }] },
+    { plik: 'sla', pytania: [31, 32, 33, 91, 92], svg: ['warstwy', {
+      title: 'Co obiecuje 99,9%?',
+      alt: '30 dni to 43 200 minut.',
+      rows: [{ name: '0,1% miesiąca', desc: 'tyle może nie działać', tag: '43 minuty', tone: 'net' }, { name: 'awaria trwa 6 godzin', desc: 'umowa złamana', tag: 'zniżka', tone: 'host' }, { name: 'kiedy wróci?', desc: 'tego 99,9% nie mówi', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Miej własne obejście.' }] },
+    { plik: 'pora', pytania: [34, 35, 36, 86], svg: ['warstwy', {
+      title: 'Ta sama awaria, dwie ceny',
+      alt: 'Kiedy się zdarzyła?',
+      rows: [{ name: '5. dzień miesiąca', desc: 'faktury poczekają', tag: 'spokojnie', tone: 'ok' }, { name: 'ostatni dzień', desc: 'termin rozliczeń', tag: 'pilne', tone: 'no' }, { name: 'tydzień egzaminów', desc: 'lekcje: 4 h zamiast 8 h', tag: 'pilne', tone: 'no' }],
+      note: 'Zapytaj właściciela o najgorszy dzień.' }] },
+    { plik: 'zastepca', pytania: [37, 38, 39, 93, 94, 98], svg: ['przeplyw', {
+      title: 'Celina leci samolotem',
+      alt: 'Kto odtworzy usługę?',
+      steps: [{ code: 'plan', lines: ['zadzwoń', 'do Celiny'], tone: 'no' }, { code: 'zastępca', lines: ['ma prawa', 'i hasła'], tone: 'net' }, { code: 'próba', lines: ['robi to', 'sam'], tone: 'ok' }, { code: 'awaria', lines: ['plan', 'działa'], tone: 'ok' }],
+      note: 'Czytałem instrukcję to nie próba.' }] },
+    { plik: 'papier', pytania: [40, 41, 42, 89, 90], svg: ['przeplyw', {
+      title: '300 faktur na papierze',
+      alt: 'Obejście ma początek i koniec.',
+      steps: [{ code: 'start', lines: ['kto', 'decyduje?'], tone: 'net' }, { code: 'papier', lines: ['trzy dni', 'pracy'], tone: 'host' }, { code: 'wpisanie', lines: ['kto i', 'do kiedy?'], tone: 'no' }, { code: 'kontrola', lines: ['sumy', 'się zgadzają'], tone: 'ok' }],
+      note: 'Na końcu usuń niepotrzebne listy.' }] },
+    { plik: 'stara', pytania: [43, 44, 45, 80], svg: ['warstwy', {
+      title: 'BIA sprzed trzech lat',
+      alt: 'Czego nie zna plan?',
+      rows: [{ name: 'wtedy', desc: 'jedna aplikacja i baza', tag: 'opisane', tone: 'ok' }, { name: 'dziś', desc: 'mikroserwisy i kolejka', tag: 'nieopisane', tone: 'no' }, { name: 'nowa usługa', desc: 'od razu przegląd', tag: 'dopisz', tone: 'net' }],
+      note: 'Zmiana systemu jest powodem przeglądu.' }] },
+    { plik: 'proba', pytania: [49, 50, 51, 78, 97, 100], svg: ['warstwy', {
+      title: 'Co sprawdziła próba?',
+      alt: 'Od pingu do zakupu.',
+      rows: [{ name: 'ping odpowiada', desc: 'sieć działa', tag: 'za mało', tone: 'no' }, { name: 'serwer wstał', desc: 'a dane i hasła?', tag: 'za mało', tone: 'host' }, { name: 'klient kupił kurs', desc: 'cała droga działa', tag: 'udana', tone: 'ok' }],
+      note: 'Wynik z datą jest dowodem dla klienta.' }] },
+    { plik: 'ttl', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Świat pamięta stary adres',
+      alt: 'TTL 24 godziny.',
+      steps: [{ code: 'tydzień temu', lines: ['TTL skrócony', 'do 5 minut'], tone: 'ok' }, { code: 'awaria', lines: ['nowy', 'adres'], tone: 'no' }, { code: '5 minut', lines: ['klienci', 'już trafiają'], tone: 'ok' }, { code: 'bez tego', lines: ['nawet', 'cała doba'], tone: 'no' }],
+      note: 'W czasie awarii jest już za późno.' }] },
+    { plik: 'kto', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Kto zna cenę godziny?',
+      alt: 'Skąd wziąć RTO?',
+      rows: [{ name: 'administrator', desc: 'zna serwery', tag: 'czas powrotu', tone: 'net' }, { name: 'właściciel procesu', desc: 'zna klientów i straty', tag: 'cel', tone: 'ok' }, { name: 'razem', desc: 'podpisują tę samą liczbę', tag: 'RTO', tone: 'ok' }],
+      note: 'Jedna osoba zna tylko połowę.' }] },
+    { plik: 'zero', pytania: [58, 59, 60, 95, 96], svg: ['warstwy', {
+      title: 'Ile kosztuje zero?',
+      alt: 'RPO dla zakupów.',
+      rows: [{ name: 'RPO 0', desc: 'zapis w dwóch miejscach naraz', tag: '60 000 rocznie', tone: 'no' }, { name: 'RPO 15 minut', desc: 'dziennik zmian co chwilę', tag: '6000 rocznie', tone: 'ok' }, { name: 'strata z 15 minut', desc: 'odtworzysz z danych operatora', tag: '200 zł', tone: 'host' }],
+      note: 'Różnica to 54 000 zł rocznie.' }] },
+    { plik: 'dziedziczenie', pytania: [68, 73], svg: ['warstwy', {
+      title: 'Cichy, a najważniejszy',
+      alt: 'Kto korzysta z sekretów?',
+      rows: [{ name: 'płatności', desc: 'RTO 4 h', tag: 'najostrzejsze', tone: 'no' }, { name: 'lekcje', desc: 'RTO 8 h', tag: 'łagodniejsze', tone: 'host' }, { name: 'menedżer sekretów', desc: 'korzystają z niego 4 z 5 usług', tag: 'do 4 h', tone: 'net' }],
+      note: 'Zależność bierze najostrzejsze wymaganie.' }] },
+    { plik: 'bcp', pytania: [71, 72], svg: ['warstwy', {
+      title: 'Dwa plany na jeden dzień',
+      alt: 'Płatności nie działają.',
+      rows: [{ name: 'BCP', desc: 'zapisz klientów, link wyślij później', tag: 'firma pracuje', tone: 'ok' }, { name: 'DRP', desc: 'sekrety, baza, logowanie', tag: 'system wraca', tone: 'net' }],
+      note: 'Zacznij od procesu, a nie od serwera.' }] },
+    { plik: 'strata', pytania: [81, 82], svg: ['warstwy', {
+      title: '10 godzin bez płatności',
+      alt: 'Stawka rośnie po 4 godzinach.',
+      rows: [{ name: 'pierwsze 4 h', desc: '4 razy 800', tag: '3200', tone: 'host' }, { name: 'następne 6 h', desc: '6 razy 2500', tag: '15 000', tone: 'no' }, { name: 'razem', desc: 'jedna awaria', tag: '18 200', tone: 'no' }],
+      note: 'Pomnóż oszczędność przez awarie w roku.' }] },
+    { plik: 'certyfikat', pytania: [85], svg: ['warstwy', {
+      title: 'Można poczekać, nie można zgubić',
+      alt: 'Dwa różne pytania.',
+      rows: [{ name: 'RTO certyfikatów', desc: 'kiedy muszą wrócić?', tag: '2 dni', tone: 'ok' }, { name: 'RPO certyfikatów', desc: 'ile wolno zgubić?', tag: '1 h', tone: 'no' }, { name: 'RPO forum', desc: 'ile wolno zgubić?', tag: '24 h', tone: 'ok' }],
+      note: 'Krótkie RPO nie wymaga krótkiego RTO.' }] },
+    { plik: 'replika', pytania: [87, 88], svg: ['przeplyw', {
+      title: 'Replika powtórzy pomyłkę',
+      alt: 'Błędny DELETE o 14:03.',
+      steps: [{ code: '14:03', lines: ['DELETE', 'bez WHERE'], tone: 'no' }, { code: 'replika', lines: ['usuwa', 'to samo'], tone: 'no' }, { code: 'kopia', lines: ['stan', 'z nocy'], tone: 'net' }, { code: 'WAL', lines: ['zmiany', 'do 14:02'], tone: 'ok' }],
+      note: 'Replika na awarię, kopia na pomyłkę.' }] },
+  ],
 };
