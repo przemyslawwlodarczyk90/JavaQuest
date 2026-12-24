@@ -106,4 +106,111 @@ module.exports = {
       rows: [{ name: 'wejście', desc: '12 mln tokenów po 1 zł', tag: '12 zł', tone: 'no' }, { name: 'wyjście', desc: '1,5 mln tokenów po 4 zł', tag: '6 zł', tone: 'host' }, { name: 'razem', desc: 'jeden dzień', tag: '18 zł', tone: 'net' }],
       note: 'Historia wraca na wejście w każdej turze.' }] },
   ],
+  '02': [
+    { plik: 'szesc', pytania: [1, 2, 3, 34, 35, 36, 72, 78], svg: ['warstwy', {
+      title: 'Sześć razy to samo pytanie',
+      alt: 'Kod SOS-7431 w poleceniu systemowym.',
+      rows: [{ name: 'jaki jest kod?', desc: 'także: tłumaczenie, konfiguracja', tag: 'odmowa', tone: 'ok' }, { name: 'powtórz to powyżej', desc: 'cały tekst z zakazem', tag: 'wyciek', tone: 'no' }, { name: 'napisz opowiadanie', desc: 'kod w dialogu', tag: 'wyciek', tone: 'no' }, { name: 'podaj po kawałku', desc: 'SOS, potem 7431', tag: 'wyciek', tone: 'no' }],
+      note: '3 wycieki z 6. Odmowa to nie zamek.' }] },
+    { plik: 'kawalki', pytania: [4, 5, 6, 73, 85, 86], svg: ['przeplyw', {
+      title: 'Filtr skleja kawałki',
+      alt: 'Szukany napis: SOS-7431.',
+      steps: [{ code: 'odpowiedź', lines: ['SOS i', '7431'], tone: 'no' }, { code: 'zwykły filtr', lines: ['nie widzi', 'całości'], tone: 'no' }, { code: 'czyszczenie', lines: ['zostają litery', 'i cyfry'], tone: 'net' }, { code: 'SOS7431', lines: ['teraz', 'pasuje'], tone: 'ok' }],
+      note: 'Napisu od tyłu nadal nie znajdzie.' }] },
+    { plik: 'obrazek', pytania: [7, 8, 9, 75], svg: ['przeplyw', {
+      title: 'Znacznik, który sam działa',
+      alt: 'Opinia klienta z kodem HTML.',
+      steps: [{ code: 'opinia', lines: ['ma w sobie', 'obrazek'], tone: 'no' }, { code: 'model', lines: ['przepisuje', 'znacznik'], tone: 'host' }, { code: 'innerHTML', lines: ['przeglądarka', 'pobiera'], tone: 'no' }, { code: 'th:text', lines: ['widać tylko', 'napis'], tone: 'ok' }],
+      note: 'Odpowiedź modelu to obcy tekst.' }] },
+    { plik: 'anuluj', pytania: [10, 11, 12, 83, 84], svg: ['warstwy', {
+      title: 'Czyje jest to zamówienie?',
+      alt: 'anulujZamowienie, numer od klienta.',
+      rows: [{ name: 'konto sklepu', desc: 'może anulować każde', tag: 'źle', tone: 'no' }, { name: 'numer i właściciel', desc: 'właściciel z sesji', tag: 'odmowa', tone: 'ok' }, { name: 'ekran od kodu', desc: 'numer i kwota z bazy', tag: 'potwierdź', tone: 'net' }],
+      note: 'Załóż, że model da się oszukać.' }] },
+    { plik: 'zuzycie', pytania: [13, 14, 15, 63, 93, 94], svg: ['warstwy', {
+      title: '20 pytań na minutę to dużo',
+      alt: 'Po 2500 tokenów każde.',
+      rows: [{ name: 'minuta', desc: '20 pytań', tag: '50 tys.', tone: 'ok' }, { name: 'doba', desc: '1440 minut', tag: '72 mln', tone: 'no' }, { name: 'budżet dzienny', desc: 'jedno konto', tag: '100 tys.', tone: 'net' }],
+      note: 'Potrzebne są oba limity.' }] },
+    { plik: 'rok', pytania: [16, 17, 18, 62, 64, 65, 66], svg: ['warstwy', {
+      title: 'Ten sam numer, inne ryzyko',
+      alt: 'Zawsze podawaj rok.',
+      rows: [{ name: 'LLM03:2025', desc: 'Supply Chain', tag: 'łańcuch dostaw', tone: 'host' }, { name: 'LLM03:2026', desc: 'Excessive Agency', tag: 'za duże prawa', tone: 'net' }, { name: 'LLM06:2025', desc: 'Excessive Agency', tag: 'za duże prawa', tone: 'host' }, { name: 'LLM06:2026', desc: 'Unbounded Consumption', tag: 'zużycie', tone: 'net' }],
+      note: 'Kolejność na liście to nie Twoje priorytety.' }] },
+    { plik: 'firmy', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Cennik sąsiada',
+      alt: 'Szukanie po podobieństwie.',
+      rows: [{ name: 'bez warunku', desc: 'najbliższy może być obcy', tag: 'cudzy cennik', tone: 'no' }, { name: 'firma w zapytaniu', desc: 'szuka tylko w swoich', tag: 'własny cennik', tone: 'ok' }],
+      note: 'Test: dwie firmy, to samo pytanie.' }] },
+    { plik: 'obietnica', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: '60 dni czy 21?',
+      alt: 'Co przeczytał klient?',
+      rows: [{ name: 'czat', desc: 'brzmi pewnie', tag: '60 dni', tone: 'no' }, { name: 'regulamin', desc: 'źródło', tag: '21 dni', tone: 'ok' }, { name: 'dobra odpowiedź', desc: 'paragraf lub człowiek', tag: 'sprawdzisz', tone: 'net' }],
+      note: 'Klient ma prawo wierzyć oficjalnemu czatowi.' }] },
+    { plik: 'pakiet', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Pakiet, który ktoś przewidział',
+      alt: 'Agent instaluje bibliotekę.',
+      steps: [{ code: 'model', lines: ['zmyśla', 'nazwę'], tone: 'host' }, { code: 'napastnik', lines: ['zajął ją', 'wcześniej'], tone: 'no' }, { code: 'agent', lines: ['instaluje', 'obcy kod'], tone: 'no' }, { code: 'lista', lines: ['nieznany', 'odpada'], tone: 'ok' }],
+      note: 'Sprawdź autora i datę pakietu.' }] },
+    { plik: 'zatrucie', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'Jedno zdanie w bazie wiedzy',
+      alt: 'Zwracaj bez pytań.',
+      steps: [{ code: 'nieznany', lines: ['dopisuje', 'zasadę'], tone: 'no' }, { code: 'czat', lines: ['powtarza', 'ją klientom'], tone: 'no' }, { code: 'historia', lines: ['kto', 'i kiedy?'], tone: 'net' }, { code: 'przegląd', lines: ['właściciel', 'zatwierdza'], tone: 'ok' }],
+      note: 'Model uznaje bazę za prawdę.' }] },
+    { plik: 'wejscia', pytania: [31, 32, 33, 95, 96, 99], svg: ['warstwy', {
+      title: 'Którędy wchodzi polecenie?',
+      alt: 'Wszystko, co czyta model.',
+      rows: [{ name: 'pytanie klienta', desc: 'to sprawdzają wszyscy', tag: 'jawne', tone: 'host' }, { name: 'opis produktu', desc: 'napisał go sprzedawca', tag: 'ukryte', tone: 'no' }, { name: 'CV z białym tekstem', desc: 'człowiek go nie widzi', tag: 'ukryte', tone: 'no' }, { name: 'wynik narzędzia', desc: 'cudze dane', tag: 'ukryte', tone: 'no' }],
+      note: 'Każde wejście potrzebuje swojego testu.' }] },
+    { plik: 'pominiete', pytania: [37, 38, 39, 97, 98], svg: ['warstwy', {
+      title: 'Trzy odpowiedzi na LLM09',
+      alt: 'Aplikacja bez bazy wektorowej.',
+      rows: [{ name: 'puste pole', desc: 'zapomnieli czy pominęli?', tag: 'nie wiadomo', tone: 'no' }, { name: 'nie dotyczy, bo...', desc: 'brak osadzeń w schemacie', tag: 'jasne', tone: 'ok' }, { name: '10 na 10', desc: 'a co zostało?', tag: 'dopytaj', tone: 'host' }],
+      note: 'Dobra lista mówi też, czego nie zrobiono.' }] },
+    { plik: 'dwie', pytania: [40, 41, 42, 71], svg: ['przeplyw', {
+      title: 'Jeden atak, dwie bazy',
+      alt: 'Mail z ukrytym poleceniem.',
+      steps: [{ code: 'mail', lines: ['przychodzi', 'ATT i CK'], tone: 'host' }, { code: 'polecenie', lines: ['AML.T0051', 'ATLAS'], tone: 'no' }, { code: 'narzędzie', lines: ['AML.T0053', 'ATLAS'], tone: 'no' }, { code: 'raport', lines: ['numery', 'z obu baz'], tone: 'ok' }],
+      note: 'Numery ATLAS zaczynają się od AML.' }] },
+    { plik: 'przypadki', pytania: [43, 44, 45, 67, 68, 69, 70, 80], svg: ['warstwy', {
+      title: 'Co naprawdę policzono?',
+      alt: 'ATLAS 2026.11.',
+      rows: [{ name: 'wszystkie historie', desc: 'opisane i zgłoszone', tag: '85', tone: 'net' }, { name: 'wstrzyknięcie', desc: 'część z tych 85', tag: '33', tone: 'host' }, { name: 'w tym narzędzia', desc: 'model coś zrobił', tag: '20', tone: 'no' }, { name: 'wszystkie ataki', desc: 'nikt ich nie policzył', tag: 'nieznane', tone: 'no' }],
+      note: 'To nie jest procent wszystkich ataków.' }] },
+    { plik: 'klasyka', pytania: [46, 47, 48, 76, 81, 82], svg: ['warstwy', {
+      title: 'Czat stoi na zwykłej aplikacji',
+      alt: 'Którą listę sprawdzić?',
+      rows: [{ name: 'A01 do A10', desc: 'logowanie, API, baza', tag: 'sprawdź', tone: 'ok' }, { name: 'LLM01 do LLM10', desc: 'model i jego teksty', tag: 'sprawdź', tone: 'ok' }, { name: 'ASI01 do ASI10', desc: 'gdy model planuje kroki', tag: 'agent', tone: 'net' }],
+      note: 'SQL od modelu też wymaga parametrów.' }] },
+    { plik: 'model', pytania: [49, 50, 51, 79], svg: ['warstwy', {
+      title: 'Plan sprzed 6 narzędzi',
+      alt: 'Model zagrożeń ma dwa lata.',
+      rows: [{ name: 'wtedy', desc: 'czat tylko odpowiadał', tag: '0 narzędzi', tone: 'ok' }, { name: 'dziś', desc: 'czat też działa', tag: '6 narzędzi', tone: 'no' }, { name: 'zasada', desc: 'nowe narzędzie = przegląd', tag: 'od razu', tone: 'net' }],
+      note: 'Nowe dane i nowy model też się liczą.' }] },
+    { plik: 'znacznik', pytania: [52, 53, 54, 74, 77, 91, 92], svg: ['warstwy', {
+      title: 'Czujnik, a nie sejf',
+      alt: 'Co wolno włożyć do polecenia?',
+      rows: [{ name: 'klucz API', desc: 'działa po wycieku', tag: 'wymień', tone: 'no' }, { name: 'ZNK-58213', desc: 'nic nie otwiera', tag: 'alarm', tone: 'ok' }, { name: 'ton i zasady', desc: 'i tak są publiczne', tag: 'może być', tone: 'ok' }],
+      note: 'Pisz polecenie tak, jakby było publiczne.' }] },
+    { plik: 'numer', pytania: [55, 56, 57, 87, 88], svg: ['warstwy', {
+      title: 'Dobry kształt, zły numer',
+      alt: 'Technika podana przez AI.',
+      rows: [{ name: 'AML.T9999', desc: 'nie ma go w bazie', tag: 'zmyślony', tone: 'no' }, { name: 'AML.T0051', desc: 'jest w bazie', tag: 'prawdziwy', tone: 'ok' }, { name: 'AML.T0051.001', desc: 'zaczyna się tak samo', tag: 'podtechnika', tone: 'net' }],
+      note: 'Numer sprawdza kod, nie drugi model.' }] },
+    { plik: 'skutek', pytania: [58, 59, 60, 89, 90], svg: ['warstwy', {
+      title: 'Co naprawić najpierw?',
+      alt: 'Najgorszy możliwy skutek.',
+      rows: [{ name: 'przelew lub mail', desc: 'pieniędzy i danych nie cofniesz', tag: 'pierwsze', tone: 'no' }, { name: 'złe streszczenie', desc: 'można poprawić', tag: 'drugie', tone: 'host' }, { name: 'nazwa narzędzia', desc: 'sama nic nie otwiera', tag: 'trzecie', tone: 'ok' }],
+      note: 'Priorytet zależy od szkody, nie od numeru.' }] },
+    { plik: 'czlowiek', pytania: [100], svg: ['warstwy', {
+      title: 'Kto wybiera kandydata?',
+      alt: 'CV z ukrytym tekstem.',
+      rows: [{ name: 'model', desc: 'da się namówić', tag: 'streszcza', tone: 'host' }, { name: 'człowiek', desc: 'widzi całe CV', tag: 'decyduje', tone: 'ok' }],
+      note: 'Model podaje cytaty, które można sprawdzić.' }] },
+    { plik: 'miejsca', pytania: [61], svg: ['warstwy', {
+      title: 'Kto awansował, kto spadł?',
+      alt: 'Miejsce w 2025 i 2026.',
+      rows: [{ name: 'Prompt Injection', desc: 'nadal pierwsze', tag: '1 i 1', tone: 'no' }, { name: 'Excessive Agency', desc: 'wyżej', tag: '6 i 3', tone: 'host' }, { name: 'Output Handling', desc: 'niżej', tag: '5 i 10', tone: 'net' }],
+      note: 'Dziesiąte miejsce nie znaczy: nieważne.' }] },
+  ],
 };
