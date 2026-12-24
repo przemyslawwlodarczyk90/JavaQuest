@@ -1011,4 +1011,101 @@ module.exports = {
       rows: [{ name: 'honeytoken', desc: 'klucz, rekord, dokument', tag: 'rzecz', tone: 'ok' }, { name: 'honeypot niski', desc: 'drzwi namalowane na ścianie', tag: 'miejsce', tone: 'ok' }, { name: 'honeypot wysoki', desc: 'cały działający system', tag: 'ryzyko', tone: 'host' }],
       note: 'Cisza znaczy tylko, że nikt ich nie dotknął.' }] },
   ],
+  '12': [
+    { plik: 'wejscie', pytania: [1, 2, 3, 62, 63, 99], svg: ['przeplyw', {
+      title: 'Kim jestem, co wiem, pobierz',
+      alt: 'Pierwsze dwie minuty.',
+      steps: [{ code: '09:41:07', lines: ['POST', '/api/import'], tone: 'host' }, { code: '09:41:08', lines: ['java', 'uruchamia sh'], tone: 'no' }, { code: 'env', lines: ['czyta', 'zmienne'], tone: 'no' }, { code: '09:43:30', lines: ['rusza', 'pobrany plik'], tone: 'no' }],
+      note: 'Sekunda przed powłoką zwykle leży żądanie, które otworzyło drzwi.' }] },
+    { plik: 'rodzic', pytania: [4, 5, 6, 88, 91, 92], svg: ['warstwy', {
+      title: 'Kto jest rodzicem?',
+      alt: 'Ta sama powłoka sh.',
+      rows: [{ name: 'ci-agent', desc: 'restart.sh na obu serwerach', tag: 'wdrożenie', tone: 'ok' }, { name: 'java', desc: 'id, env, curl na jednym', tag: 'włamanie', tone: 'no' }, { name: 'kod w samej JVM', desc: 'nie ma nowego procesu', tag: 'reguła milczy', tone: 'host' }],
+      note: 'Pytaj o rodzica, a nie o każdą powłokę.' }] },
+    { plik: 'klamki', pytania: [7, 8, 9, 10, 11, 12], svg: ['warstwy', {
+      title: 'Kto szarpał za klamki?',
+      alt: 'Odpowiedzi 404.',
+      rows: [{ name: '10.20.9.9', desc: '400 razy, zgłoszony skaner', tag: 'swój', tone: 'ok' }, { name: '198.51.100.23', desc: '90 razy, potem POST i 500', tag: 'włamywacz', tone: 'no' }],
+      note: 'Większa liczba nie znaczy większy kłopot.' }] },
+    { plik: 'zegar', pytania: [13, 14, 15, 64, 65, 83, 84], svg: ['warstwy', {
+      title: 'Zalogował się, zanim zadzwonił',
+      alt: 'Jedno połączenie w dwóch logach.',
+      rows: [{ name: 'log bazy', desc: 'zegar 7 minut z tyłu', tag: '10:13:05', tone: 'no' }, { name: 'przepływ', desc: 'dobry zegar', tag: '10:20:05', tone: 'ok' }, { name: 'po poprawce', desc: 'osobne pole, oryginał zostaje', tag: '10:20:05', tone: 'ok' }],
+      note: 'Porównaj tysiące par, a nie jedną.' }] },
+    { plik: 'klucz', pytania: [16, 17, 18, 43, 44, 45, 72, 78, 95], svg: ['przeplyw', {
+      title: 'Klucz do archiwum w kuchni',
+      alt: 'Hasło konta raport.',
+      steps: [{ code: 'zmienne', lines: ['obce hasło', 'w sklepie'], tone: 'no' }, { code: 'env', lines: ['włamywacz', 'czyta'], tone: 'no' }, { code: 'baza', lines: ['logowanie', 'ze sklepu'], tone: 'no' }, { code: 'powinno', lines: ['tylko z', 'raporty-01'], tone: 'ok' }],
+      note: 'Każda usługa niech zna tylko swoje hasła.' }] },
+    { plik: 'rowny', pytania: [19, 20, 21, 22, 23, 24, 68, 69, 85, 86], svg: ['warstwy', {
+      title: 'Równiejszy jest uczciwy',
+      alt: 'Połączenia co 60 sekund.',
+      rows: [{ name: '192.0.2.10', desc: 'oba serwery, od rana', tag: 'wahanie 0,4 s', tone: 'ok' }, { name: '203.0.113.80', desc: 'jeden serwer, od 09:43', tag: 'wahanie 4,4 s', tone: 'no' }],
+      note: 'Patrz na cel, liczbę hostów i początek, a nie na równość.' }] },
+    { plik: 'kopia', pytania: [25, 26, 27, 67, 73], svg: ['warstwy', {
+      title: 'Sto razy więcej i nic złego',
+      alt: 'Wysłane z serwerów.',
+      rows: [{ name: '4,8 GB', desc: 'do magazynu kopii, jest zgłoszenie', tag: 'kopia', tone: 'ok' }, { name: '47,5 MB', desc: 'do nieznanego adresu', tag: 'kradzież', tone: 'no' }],
+      note: 'Kto szuka największej liczby, ten ją znajdzie i się pomyli.' }] },
+    { plik: 'wysylka', pytania: [28, 29, 30, 79, 100], svg: ['przeplyw', {
+      title: 'Przeczytał, spakował, wysłał',
+      alt: 'Dane klientów.',
+      steps: [{ code: '10:23', lines: ['duże', 'odczyty'], tone: 'no' }, { code: 'eksport.gz', lines: ['plik', 'w /tmp'], tone: 'no' }, { code: '10:45', lines: ['47,5 MB', 'na zewnątrz'], tone: 'no' }, { code: 'treść', lines: ['szyfrowana,', 'to wniosek'], tone: 'host' }],
+      note: 'Ilość jest faktem, zawartość wnioskiem.' }] },
+    { plik: 'domena', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Przebrana za CDN',
+      alt: 'cdn-static-sync.example.',
+      rows: [{ name: 'prawdziwy CDN', desc: 'pytają o niego wszyscy', tag: 'zwykłe', tone: 'ok' }, { name: 'ta domena', desc: 'pyta jeden serwer, od dziś', tag: 'podejrzane', tone: 'no' }],
+      note: 'Zablokuj i dzwoń, gdy ktoś jeszcze o nią zapyta.' }] },
+    { plik: 'osoby', pytania: [34, 35, 36, 66, 77, 93, 94], svg: ['warstwy', {
+      title: 'Strony to nie ludzie',
+      alt: 'Ile osób dotyczy wyciek?',
+      rows: [{ name: 'trzy odczyty', desc: '48 000 + 48 000 + 46 210', tag: '142 210', tone: 'host' }, { name: 'różne osoby', desc: 'ktoś mógł być dwa razy', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Napisz, że liczba osób jest jeszcze nieznana.' }] },
+    { plik: 'gumka', pytania: [37, 38, 39, 76, 90], svg: ['przeplyw', {
+      title: 'Nie wyłączaj prądu',
+      alt: 'Przejęty serwer.',
+      steps: [{ code: 'odetnij sieć', lines: ['ale zostaw', 'włączony'], tone: 'ok' }, { code: 'pamięć', lines: ['zrób', 'kopię'], tone: 'ok' }, { code: 'poprawka', lines: ['załataj', 'import'], tone: 'ok' }, { code: 'nowy host', lines: ['czysty', 'obraz'], tone: 'ok' }],
+      note: 'Restart na początku działa jak gumka do śladów.' }] },
+    { plik: 'przedpokoj', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Zmieniasz zamek, a on stoi w środku',
+      alt: 'Kolejność ma znaczenie.',
+      rows: [{ name: 'hasło, potem izolacja', desc: 'przeczyta też nowe', tag: 'na nic', tone: 'no' }, { name: 'izolacja, potem hasło', desc: 'już nie ma go w środku', tag: 'działa', tone: 'ok' }],
+      note: 'Beacon po wymianie hasła znaczy, że nadal słucha.' }] },
+    { plik: 'niewidze', pytania: [46, 47, 48, 89], svg: ['warstwy', {
+      title: '„Nie widzę” to nie „nie ma”',
+      alt: 'Serwer sklep-api-2.',
+      rows: [{ name: 'sprawdzono', desc: 'powłoki, domena, adres, konto', tag: 'brak śladów', tone: 'ok' }, { name: 'kod w pamięci JVM', desc: 'logi tego nie pokażą', tag: 'nie wiadomo', tone: 'host' }, { name: 'ten sam import', desc: 'ta sama dziura', tag: 'wyłącz też tu', tone: 'no' }],
+      note: 'Pusty wynik z pustego logu nic nie znaczy.' }] },
+    { plik: 'cisza', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Zamilkł, choć nikt go nie ruszał',
+      alt: 'Beacon po 12:19.',
+      rows: [{ name: 'śpi', desc: 'obudzi się o innej porze', tag: 'możliwe', tone: 'host' }, { name: 'inny numer', desc: 'dzwoni pod drugi adres', tag: 'możliwe', tone: 'host' }, { name: 'odszedł', desc: 'nikt tego nie sprawdził', tag: 'nie zakładaj', tone: 'no' }],
+      note: 'Zamknij sprawę dopiero, gdy zabierzesz dostęp.' }] },
+    { plik: 'telefon', pytania: [52, 53, 54, 70, 71, 87], svg: ['przeplyw', {
+      title: 'Zadzwoń, zanim napiszesz raport',
+      alt: 'Ile było czasu?',
+      steps: [{ code: '09:41', lines: ['powłoka', 'z javy'], tone: 'no' }, { code: '10:06', lines: ['można było', 'odciąć'], tone: 'ok' }, { code: '10:23', lines: ['pierwszy', 'duży odczyt'], tone: 'no' }, { code: '10:45', lines: ['dane', 'wychodzą'], tone: 'no' }],
+      note: '42 minuty wystarczyły, żeby zdążyć.' }] },
+    { plik: 'kraj', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Adres to nie narodowość',
+      alt: 'Kto za tym stoi?',
+      rows: [{ name: 'adres IP', desc: 'gdzie stoi wynajęty serwer', tag: 'wiadomo', tone: 'ok' }, { name: 'kto go wynajął', desc: 'adres tego nie mówi', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'W raporcie podaj adres i na tym skończ.' }] },
+    { plik: 'numer', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Jeden numer sprawy',
+      alt: 'trace.id.',
+      steps: [{ code: 'proxy', lines: ['nadaje', 'abc123'], tone: 'ok' }, { code: 'log web', lines: ['POST', 'abc123'], tone: 'ok' }, { code: 'aplikacja', lines: ['wyjątek', 'abc123'], tone: 'ok' }, { code: 'SIEM', lines: ['jedno', 'zapytanie'], tone: 'ok' }],
+      note: 'Bez numeru zostaje zgadywanie po godzinie.' }] },
+    { plik: 'nitka', pytania: [61, 74, 75, 80, 81, 82], svg: ['przeplyw', {
+      title: 'Po nitce do kłębka',
+      alt: 'Pivot w tym śledztwie.',
+      steps: [{ code: 'powłoka', lines: ['sklep-api-1', '09:41'], tone: 'no' }, { code: 'beacon', lines: ['203.0.113.80', '09:43'], tone: 'no' }, { code: 'konto', lines: ['raport', '10:20'], tone: 'no' }, { code: 'baza', lines: ['klienci', '10:23'], tone: 'no' }],
+      note: '439 z 29 105 zdarzeń. Szukaj tego, co się powtarza.' }] },
+    { plik: 'mury', pytania: [96, 97, 98], svg: ['warstwy', {
+      title: 'Gdzie dało się go zatrzymać?',
+      alt: 'Zmiany po incydencie.',
+      rows: [{ name: 'obraz bez sh i curl', desc: 'nie ma czym pobrać', tag: 'platforma', tone: 'ok' }, { name: '/tmp z noexec', desc: 'plik nie ruszy', tag: 'platforma', tone: 'ok' }, { name: 'lista wyjść', desc: 'nie ma dokąd wysłać', tag: 'sieć', tone: 'ok' }],
+      note: 'Każda zmiana ma nazwisko i termin, a na koniec próbny atak.' }] },
+  ],
 };
