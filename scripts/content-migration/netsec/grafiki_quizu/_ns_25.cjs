@@ -86,4 +86,106 @@ module.exports = {
       rows: [{ name: 'klient', desc: 'ustawienia, klucze, brak MFA', tag: '7', tone: 'no' }, { name: 'dostawca', desc: 'Storm-0558', tag: '1', tone: 'host' }],
       note: 'Najczęściej wystarczyło jedno ustawienie.' }] },
   ],
+  '02': [
+    { plik: 'gwiazdka', pytania: [1, 2, 3, 64, 65, 82, 89], svg: ['warstwy', {
+      title: 'Co otwiera gwiazdka?',
+      alt: 'Odczyt z S3.',
+      rows: [{ name: 'Resource: *', desc: 'każdy bucket, też z kopią', tag: 'za dużo', tone: 'no' }, { name: 'sklep-zalaczniki/*', desc: 'także eksport/klienci.csv', tag: 'za dużo', tone: 'host' }, { name: '…/faktury/*', desc: 'jeden katalog', tag: 'w sam raz', tone: 'ok' }],
+      note: 'Szeroka polityka wpuściła 9 z 9 nadużyć, minimalna żadnego.' }] },
+    { plik: 'usluga', pytania: [4, 5, 6, 66, 67, 69, 81], svg: ['warstwy', {
+      title: 'Co kryje się w s3:*?',
+      alt: 'Wildcard akcji.',
+      rows: [{ name: 'GetObject, PutObject', desc: 'aplikacja robi to codziennie', tag: 'potrzebne', tone: 'ok' }, { name: 'PutBucketPolicy', desc: 'zmienia zamki w drzwiach', tag: 'po co?', tone: 'no' }, { name: 'DeleteBucket', desc: 'usuwa bucket', tag: 'po co?', tone: 'no' }, { name: 'nowa akcja za rok', desc: 'wejdzie sama, bez pytania', tag: 'nieznana', tone: 'no' }],
+      note: 'Przez 90 dni aplikacja użyła tylko 8 akcji.' }] },
+    { plik: 'klucz', pytania: [7, 8, 9, 90], svg: ['przeplyw', {
+      title: 'Zabrać klucz, zostawić dane',
+      alt: 'KMS.',
+      steps: [{ code: 'kms:*', lines: ['wolno też', 'usunąć klucz'], tone: 'no' }, { code: 'czekanie', lines: ['od 7', 'do 30 dni'], tone: 'host' }, { code: 'klucz znika', lines: ['dane', 'to szum'], tone: 'no' }, { code: 'Twoja rola', lines: ['odszyfruj', 'i nic więcej'], tone: 'ok' }],
+      note: 'Kopia zaszyfrowana tym samym kluczem też przepada.' }] },
+    { plik: 'passrole', pytania: [10, 11, 12, 68, 73], svg: ['przeplyw', {
+      title: 'Pożyczona przepustka',
+      alt: 'PassRole i RunInstances.',
+      steps: [{ code: 'deweloper', lines: ['nie ma', 'praw admina'], tone: 'ok' }, { code: 'tworzy EC2', lines: ['podaje jej', 'rolę admina'], tone: 'no' }, { code: 'loguje się', lines: ['i bierze', 'jej klucze'], tone: 'no' }, { code: 'obrona', lines: ['jedna rola,', 'jedna usługa'], tone: 'ok' }],
+      note: 'Każde z tych uprawnień osobno wygląda niewinnie.' }] },
+    { plik: 'pudelko', pytania: [13, 14, 15, 70, 72], svg: ['warstwy', {
+      title: 'Pudełko czy to, co w środku?',
+      alt: 'ARN w S3.',
+      rows: [{ name: 'arn:aws:s3:::bucket', desc: 'ListBucket', tag: 'pudełko', tone: 'net' }, { name: 'arn:aws:s3:::bucket/*', desc: 'GetObject, PutObject', tag: 'pliki', tone: 'ok' }, { name: 'GetObject na pudełku', desc: 'adres nigdy nie pasuje', tag: 'Deny', tone: 'no' }],
+      note: 'AWS przyjmie taką politykę bez słowa, linter nie.' }] },
+    { plik: 'literowka', pytania: [16, 17, 18, 71, 91, 92], svg: ['warstwy', {
+      title: 'Jedna litera',
+      alt: 'aws:RequestedRegon.',
+      rows: [{ name: 'Allow, StringEquals', desc: 'klucza nie ma, nie pasuje', tag: 'nikt nie wejdzie', tone: 'no' }, { name: 'Deny, StringNotEquals', desc: 'klucza nie ma, więc pasuje', tag: 'nikt nie wejdzie', tone: 'no' }, { name: 'linter przed wdrożeniem', desc: '„nie znam takiego klucza”', tag: 'minuta', tone: 'ok' }],
+      note: 'JSON jest przy tym całkiem poprawny.' }] },
+    { plik: 'regiony', pytania: [19, 20, 21, 58, 59, 60, 85], svg: ['warstwy', {
+      title: 'Zakaz z wyjątkami',
+      alt: 'SCP regionów.',
+      rows: [{ name: 'EC2 w eu-central-1', desc: 'region z listy', tag: 'wolno', tone: 'ok' }, { name: 'EC2 w us-east-1', desc: 'region spoza listy', tag: 'zakaz', tone: 'ok' }, { name: 'IAM bez wyjątku', desc: 'działa z us-east-1', tag: 'firma stoi', tone: 'no' }, { name: 'IAM w NotAction', desc: 'zakaz go nie dotyczy', tag: 'wolno', tone: 'ok' }],
+      note: 'Otwarcie całego us-east-1 zdjęłoby ochronę.' }] },
+    { plik: 'kamera', pytania: [22, 23, 24, 74], svg: ['warstwy', {
+      title: 'Kto może wyłączyć kamerę?',
+      alt: 'SCP i CloudTrail.',
+      rows: [{ name: 'admin bez SCP', desc: 'może wszystko', tag: 'wyłączy', tone: 'no' }, { name: 'admin ze SCP', desc: 'jawny zakaz z góry', tag: 'nie wyłączy', tone: 'ok' }, { name: 'rola bezpieczeństwa', desc: 'wyjątek po ARN', tag: 'wyłączy', tone: 'host' }],
+      note: 'Alarm powie dopiero, że kamery już nie ma.' }] },
+    { plik: 'granica', pytania: [25, 26, 27, 28, 29, 30, 83, 84, 87, 88], svg: ['warstwy', {
+      title: '„Wszystko”, ale do 3. piętra',
+      alt: 'Rola z Allow * i granicą.',
+      rows: [{ name: 's3:GetObject', desc: 'polityka tak, granica tak', tag: 'Allow', tone: 'ok' }, { name: 'ec2:RunInstances', desc: 'polityka tak, granica milczy', tag: 'Deny', tone: 'no' }, { name: 'iam:CreateUser', desc: 'polityka tak, granica zabrania', tag: 'Deny', tone: 'no' }],
+      note: 'Liczy się część wspólna, a milczenie to też „nie”.' }] },
+    { plik: 'tagi', pytania: [31, 32, 33, 34, 35, 36, 75, 95, 96], svg: ['warstwy', {
+      title: 'Tag jak kolor opaski',
+      alt: 'ABAC, tabela zespołu płatności.',
+      rows: [{ name: 'rola: platnosci', desc: 'taki sam tag', tag: 'Allow', tone: 'ok' }, { name: 'rola: sklep', desc: 'inny tag', tag: 'Deny', tone: 'no' }, { name: 'rola bez tagu', desc: 'nie ma czego porównać', tag: 'Deny', tone: 'no' }],
+      note: 'Kto może zmienić tag, sam wybiera sobie zespół.' }] },
+    { plik: 'zastepca', pytania: [37, 38, 39, 79, 97, 98], svg: ['przeplyw', {
+      title: 'Uczciwy, ale oszukany',
+      alt: 'Confused deputy.',
+      steps: [{ code: 'obcy klient', lines: ['podaje adres', 'Waszej roli'], tone: 'no' }, { code: 'dostawca', lines: ['wchodzi', 'w dobrej wierze'], tone: 'host' }, { code: 'bez hasła', lines: ['rola', 'go wpuszcza'], tone: 'no' }, { code: 'ExternalId', lines: ['hasło obcego', 'nie pasuje'], tone: 'ok' }],
+      note: 'Numer konta dostawcy jest dla wszystkich klientów ten sam.' }] },
+    { plik: 'notaction', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: '„Wszystko oprócz”',
+      alt: 'NotAction.',
+      rows: [{ name: 'Allow + NotAction', desc: 'wolno też to, co powstanie', tag: 'groźne', tone: 'no' }, { name: 'Deny + NotAction', desc: 'zakaz z listą wyjątków', tag: 'rozsądne', tone: 'ok' }, { name: 'Allow + Action', desc: 'wolno to, co wypisano', tag: 'najlepsze', tone: 'ok' }],
+      note: 'To samo słowo, a sens zależy od Effect.' }] },
+    { plik: 'kwartal', pytania: [43, 44, 45, 76], svg: ['przeplyw', {
+      title: 'Czego nie widać w 90 dni?',
+      alt: 'Generowanie polityki.',
+      steps: [{ code: 'logi', lines: ['90 dni,', '8 akcji'], tone: 'ok' }, { code: 'polityka', lines: ['tylko to,', 'co widać'], tone: 'host' }, { code: 'raport', lines: ['raz w roku,', 'odmowa'], tone: 'no' }, { code: 'kod i testy', lines: ['dopisz', 'rzadkie akcje'], tone: 'ok' }],
+      note: 'Powrót do gwiazdki naprawi raport i otworzy resztę.' }] },
+    { plik: 'szuflada', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Uprawnienia tylko rosną',
+      alt: 'Przegląd.',
+      steps: [{ code: 'rok 1', lines: ['potrzebne', '10'], tone: 'ok' }, { code: 'rok 2', lines: ['doszło 15,', 'nic nie zabrano'], tone: 'host' }, { code: 'rok 3', lines: ['nikt nie wie,', 'po co są'], tone: 'no' }, { code: 'co kwartał', lines: ['lista', 'nieużywanych'], tone: 'ok' }],
+      note: 'Zapytany zespół zawsze powie: lepiej zostawić.' }] },
+    { plik: 'wersja', pytania: [49, 50, 51, 93, 94], svg: ['przeplyw', {
+      title: 'Sam sobie przepustkę',
+      alt: 'CreatePolicyVersion.',
+      steps: [{ code: 'rola CI', lines: ['mało wolno', 'i jedno iam'], tone: 'host' }, { code: 'nowa wersja', lines: ['Allow *', 'i gotowe'], tone: 'no' }, { code: 'minutę później', lines: ['wolno', 'wszystko'], tone: 'no' }, { code: 'granica', lines: ['wyżej', 'nie wejdzie'], tone: 'ok' }],
+      note: 'Jedno uprawnienie iam bywa warte tyle co wszystkie.' }] },
+    { plik: 'sesja', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Wycinek na jedno zadanie',
+      alt: 'Polityka sesji.',
+      rows: [{ name: 'bez --policy', desc: 'cała rola', tag: 'za dużo', tone: 'no' }, { name: 'krótszy czas', desc: 'cała rola, ale na 15 minut', tag: 'nadal za dużo', tone: 'host' }, { name: 'z --policy', desc: 'tylko odczyt S3', tag: 'w sam raz', tone: 'ok' }],
+      note: 'Wycinek nigdy nie da więcej niż sama rola.' }] },
+    { plik: 'stale', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Klucz czy bilet?',
+      alt: 'Początek identyfikatora.',
+      rows: [{ name: 'AKIA…', desc: 'użytkownik, ważny do usunięcia', tag: 'na lata', tone: 'no' }, { name: 'wymiana co 90 dni', desc: 'złodziej ma do 90 dni', tag: 'nadal długo', tone: 'host' }, { name: 'ASIA…', desc: 'rola, wymienia się sam', tag: 'na godziny', tone: 'ok' }],
+      note: 'Aplikacja nie jest człowiekiem, więc nie potrzebuje konta.' }] },
+    { plik: 'kolejnosc', pytania: [61, 62, 63, 77, 78, 86], svg: ['warstwy', {
+      title: 'Kto rozdaje, a kto zabiera?',
+      alt: 'Rodzaje polityk.',
+      rows: [{ name: 'przy roli', desc: 'lista na przepustce', tag: 'daje', tone: 'ok' }, { name: 'przy zasobie', desc: 'lista na drzwiach, z Principal', tag: 'daje', tone: 'ok' }, { name: 'SCP, RCP', desc: 'regulamin budynku', tag: 'tylko ogranicza', tone: 'host' }, { name: 'granica, sesja', desc: '„najwyżej tyle”', tag: 'tylko ogranicza', tone: 'host' }, { name: 'jawne Deny', desc: 'gdziekolwiek stoi', tag: 'wygrywa', tone: 'no' }],
+      note: 'SCP nie działa na koncie zarządzającym.' }] },
+    { plik: 'konta', pytania: [80], svg: ['warstwy', {
+      title: 'Ile zgód potrzeba?',
+      alt: 'Dostęp do zasobu.',
+      rows: [{ name: 'to samo konto', desc: 'przy roli albo przy zasobie', tag: 'jedna', tone: 'ok' }, { name: 'dwa konta', desc: 'przy roli i przy zasobie', tag: 'dwie', tone: 'host' }],
+      note: 'SCP i granice obowiązują przy tym dalej.' }] },
+    { plik: 'ci', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Trzy pytania przed wdrożeniem',
+      alt: 'Polityki w CI.',
+      rows: [{ name: 'ValidatePolicy', desc: 'czy jest poprawna?', tag: 'literówki', tone: 'ok' }, { name: 'no-new-access', desc: 'czy daje więcej niż stara?', tag: 'rozszerzenie', tone: 'ok' }, { name: 'SimulateCustom', desc: 'czy ta akcja przejdzie?', tag: 'Allow lub Deny', tone: 'ok' }],
+      note: 'Żadne z nich nie dotyka prawdziwych danych.' }] },
+  ],
 };
