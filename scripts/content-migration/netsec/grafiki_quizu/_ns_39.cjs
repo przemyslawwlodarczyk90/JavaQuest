@@ -788,4 +788,116 @@ module.exports = {
       rows: [{ name: 'Wi-Fi i komórka', desc: 'wychodzisz z domu', tag: 'zwykłe', tone: 'ok' }, { name: 'dwa adresy naraz', desc: 'ta sama sesja', tag: 'podejrzane', tone: 'no' }, { name: 'nowy administrator', desc: 'wyłącz, nie usuwaj', tag: 'dowód', tone: 'net' }],
       note: 'Sama zmiana adresu to za mało.' }] },
   ],
+  '08': [
+    { plik: 'siedemdziesiat', pytania: [1, 2, 61, 63], svg: ['przeplyw', {
+      title: '78 minut na świecie',
+      alt: '19 lipca 2024, czas UTC.',
+      steps: [{ code: '04:09', lines: ['rusza', 'nowa reguła'], tone: 'host' }, { code: 'zaraz potem', lines: ['niebieski', 'ekran'], tone: 'no' }, { code: '05:27', lines: ['producent', 'cofa plik'], tone: 'ok' }, { code: 'kolejne dni', lines: ['ręczna', 'naprawa'], tone: 'host' }],
+      note: 'Cofnięcie pliku nie włącza komputerów.' }] },
+    { plik: 'przerwa', pytania: [4, 5, 6, 70, 71, 72, 78, 99], svg: ['warstwy', {
+      title: 'Kto był szybszy: plik czy alarm?',
+      alt: '2000 stacji, alarm po 78 minutach.',
+      rows: [{ name: 'wszyscy naraz', desc: 'brak przerwy', tag: 'padło 2000', tone: 'no' }, { name: 'przerwa 60 minut', desc: 'krótsza niż 78', tag: 'padło 1208', tone: 'no' }, { name: 'przerwa 120 minut', desc: 'dłuższa niż 78', tag: 'padło 20', tone: 'ok' }],
+      note: 'Przerwa musi być dłuższa od alarmu.' }] },
+    { plik: 'kasy', pytania: [7, 8, 9], svg: ['warstwy', {
+      title: 'Sto takich samych laptopów',
+      alt: 'Kto był w pierwszej grupie?',
+      rows: [{ name: 'laptopy informatyków', desc: 'sprawdzone', tag: 'działa', tone: 'ok' }, { name: 'kasy w sklepach', desc: 'nikt nie zapytał', tag: 'nie startują', tone: 'no' }, { name: 'każdy ważny typ', desc: 'po jednej maszynie', tag: 'dobra próba', tone: 'ok' }],
+      note: 'Liczy się różnorodność, nie liczba.' }] },
+    { plik: 'klucze', pytania: [10, 11, 12, 76, 77, 82, 92], svg: ['warstwy', {
+      title: 'Klucz w zamkniętym domu',
+      alt: '48 cyfr BitLocker.',
+      rows: [{ name: 'tylko na serwerze', desc: 'serwer też nie działa', tag: 'brak klucza', tone: 'no' }, { name: 'druga kopia poza domeną', desc: 'dostępna w dniu awarii', tag: 'otwierasz', tone: 'ok' }],
+      note: 'Sprawdź pięć losowych stacji.' }] },
+    { plik: 'kolejnosc', pytania: [13, 14, 15, 40, 41, 42, 75], svg: ['warstwy', {
+      title: 'Kto pierwszy?',
+      alt: '10 techników, 15 minut na stację.',
+      rows: [{ name: '60 najważniejszych', desc: 'pacjenci i płatności', tag: '1,5 godziny', tone: 'ok' }, { name: 'następne 280', desc: 'razem 340', tag: '8,5 godziny', tone: 'net' }, { name: 'wszystkie 2000', desc: 'biuro na końcu', tag: '50 godzin', tone: 'host' }],
+      note: 'Kto głośniej dzwoni, ten nie jest ważniejszy.' }] },
+    { plik: 'oszust', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Darmowa naprawa z maila',
+      alt: 'Dzień po głośnej awarii.',
+      rows: [{ name: 'link w wiadomości', desc: 'logo umie skopiować każdy', tag: 'oszust', tone: 'no' }, { name: 'strona producenta', desc: 'adres wpisany ręcznie', tag: 'instrukcja', tone: 'ok' }, { name: 'strona firmy', desc: 'ludzie wiedzą, gdzie szukać', tag: 'jeden adres', tone: 'ok' }],
+      note: 'Podaj dobry adres, zanim zrobi to oszust.' }] },
+    { plik: 'usunac', pytania: [19, 20, 21, 49, 50, 51, 87, 88], svg: ['warstwy', {
+      title: 'Usunąć czy mieć dwa?',
+      alt: 'Po awarii ochrony.',
+      rows: [{ name: 'usunąć EDR', desc: 'nikt nie zobaczy ataku', tag: 'duże ryzyko', tone: 'no' }, { name: 'dwa różne EDR', desc: 'padnie połowa, pracy więcej', tag: 'drogo', tone: 'host' }, { name: 'jeden i etapy', desc: 'zły plik trafia do 1%', tag: 'dobry wybór', tone: 'ok' }],
+      note: 'Dwa programy tylko tam, gdzie boli.' }] },
+    { plik: 'gwiazdka', pytania: [22, 23, 24, 65], svg: ['warstwy', {
+      title: 'Gwiazdka ukryła błąd',
+      alt: 'Pole 21, a program ma 20.',
+      rows: [{ name: 'gwiazdka', desc: 'program tam nie zagląda', tag: 'test zielony', tone: 'host' }, { name: 'dokładna wartość', desc: 'program szuka pola 21', tag: 'awaria', tone: 'no' }, { name: 'dobry test', desc: 'każde pole po kolei', tag: 'widać błąd', tone: 'ok' }],
+      note: 'Błąd czekał od lutego do lipca.' }] },
+    { plik: 'dwadziescia', pytania: [25, 26, 27, 64, 66], svg: ['warstwy', {
+      title: '21 czy 20?',
+      alt: 'Kto ile liczył?',
+      rows: [{ name: 'reguła', desc: 'oczekuje', tag: '21', tone: 'host' }, { name: 'walidator', desc: 'ta sama pomyłka', tag: '21', tone: 'no' }, { name: 'program', desc: 'tyle naprawdę dostaje', tag: '20', tone: 'ok' }],
+      note: 'Pytaj program, a nie dokument.' }] },
+    { plik: 'dom', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'Laptop w domu',
+      alt: 'Dlaczego zdalnie się nie da?',
+      steps: [{ code: 'start', lines: ['laptop', 'się włącza'], tone: 'host' }, { code: 'ekran', lines: ['niebieski', 'i znowu'], tone: 'no' }, { code: 'sieć', lines: ['dopiero', 'po logowaniu'], tone: 'no' }, { code: 'pomoc', lines: ['telefon', 'lub kurier'], tone: 'ok' }],
+      note: 'Serwery wróciły, a laptopy czekają.' }] },
+    { plik: 'pobrano', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: '100% wdrożone. I co z tego?',
+      alt: 'Co naprawdę wiesz?',
+      rows: [{ name: 'plik pobrano', desc: 'doszedł do stacji', tag: 'początek', tone: 'host' }, { name: 'po restarcie', desc: 'czy wstała?', tag: 'ważniejsze', tone: 'net' }, { name: 'zgłasza się po 30 min', desc: 'pracuje normalnie', tag: 'dowód', tone: 'ok' }],
+      note: 'Cisza to problem, a nie zgoda.' }] },
+    { plik: 'pody', pytania: [34, 35, 36, 79, 80, 89, 90], svg: ['warstwy', {
+      title: 'Dwanaście kopii, jeden zły plik',
+      alt: 'Aplikacja Java.',
+      rows: [{ name: 'wszystkie naraz', desc: 'restart wczyta to samo', tag: '0 z 12', tone: 'no' }, { name: 'najpierw jedna', desc: 'reszta na starej wersji', tag: '11 z 12', tone: 'ok' }, { name: 'zły plik odrzucony', desc: 'działa ostatnia dobra wersja', tag: '12 z 12', tone: 'ok' }],
+      note: 'Kopie nie chronią przed wspólnym błędem.' }] },
+    { plik: 'teams', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Gdzie są numery?',
+      alt: 'Komputery nie działają.',
+      steps: [{ code: 'numery', lines: ['są', 'w Teams'], tone: 'host' }, { code: 'Teams', lines: ['jest na', 'laptopie'], tone: 'host' }, { code: 'laptop', lines: ['niebieski', 'ekran'], tone: 'no' }, { code: 'kartka', lines: ['działa', 'zawsze'], tone: 'ok' }],
+      note: 'Zbierzcie się raz bez laptopów.' }] },
+    { plik: 'dwakanaly', pytania: [43, 44, 45, 95], svg: ['warstwy', {
+      title: 'Dwoje drzwi',
+      alt: 'Co wstrzymała firma?',
+      rows: [{ name: 'nowa wersja programu', desc: 'firma czeka na etapy', tag: 'wstrzymane', tone: 'ok' }, { name: 'nowe reguły', desc: 'szły od razu do wszystkich', tag: 'otwarte', tone: 'no' }],
+      note: 'Pytaj dostawcę o każdy kanał osobno.' }] },
+    { plik: 'arkusz', pytania: [46, 47, 48, 91], svg: ['warstwy', {
+      title: 'Klucze na czacie',
+      alt: 'Dostęp ma 400 osób.',
+      rows: [{ name: 'usunięcie arkusza', desc: 'zrzuty ekranu zostają', tag: 'za mało', tone: 'no' }, { name: 'wymiana kluczy', desc: 'stare nic nie otworzą', tag: 'dobrze', tone: 'ok' }, { name: 'raport', desc: 'numer klucza, bez cyfr', tag: 'bezpieczny', tone: 'ok' }],
+      note: 'Awaria minie, a arkusz zostanie.' }] },
+    { plik: 'kwadrans', pytania: [52, 53, 54, 73, 74, 81], svg: ['warstwy', {
+      title: '5 minut na papierze',
+      alt: 'Jedna naprawa.',
+      rows: [{ name: 'plan', desc: 'samo klikanie', tag: '5 minut', tone: 'host' }, { name: 'naprawdę', desc: 'dojście, klucz, start', tag: '15 minut', tone: 'no' }, { name: 'termin dla ludzi', desc: 'ze zmierzonego czasu', tag: 'uczciwy', tone: 'ok' }],
+      note: 'Zmierz dziesięć pełnych napraw.' }] },
+    { plik: 'atakczy', pytania: [55, 56, 57, 93, 94], svg: ['warstwy', {
+      title: 'Atak czy awaria?',
+      alt: '07:20, nie działa 900 komputerów.',
+      rows: [{ name: 'grupa awaria', desc: 'co mają tylko zepsute?', tag: 'plik z 04:09', tone: 'host' }, { name: 'grupa atak', desc: 'obce logowania, dziwny ruch', tag: 'brak śladów', tone: 'net' }, { name: 'nazwa sprawy', desc: 'zmienia się po dowodach', tag: 'spokojnie', tone: 'ok' }],
+      note: 'Dwie małe grupy pracują jednocześnie.' }] },
+    { plik: 'wnioski', pytania: [58, 59, 60, 100], svg: ['przeplyw', {
+      title: 'Żeby nie było drugi raz',
+      alt: 'Po awarii.',
+      steps: [{ code: 'brak', lines: ['kto to', 'poprawi?'], tone: 'host' }, { code: 'termin', lines: ['jaki', 'dzień?'], tone: 'net' }, { code: 'próba', lines: ['5 maszyn', 'udaje awarię'], tone: 'net' }, { code: 'stop', lines: ['wdrożenie', 'staje samo'], tone: 'ok' }],
+      note: 'Podpis pod raportem niczego nie zatrzyma.' }] },
+    { plik: 'jadro', pytania: [67, 68, 69], svg: ['warstwy', {
+      title: 'Dlaczego padł cały komputer?',
+      alt: 'Ten sam błąd, inne miejsce.',
+      rows: [{ name: 'zwykły program', desc: 'zamyka się sam', tag: 'komputer działa', tone: 'host' }, { name: 'sterownik w jądrze', desc: 'środek systemu', tag: 'niebieski ekran', tone: 'no' }],
+      note: 'Nikt nic nie ukradł, a praca stanęła.' }] },
+    { plik: 'limit', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Kiedy się zatrzymać?',
+      alt: 'Limit: 2% niesprawnych.',
+      rows: [{ name: '1 z 20', desc: 'w małej grupie to dużo', tag: '5%, stop', tone: 'no' }, { name: 'co czwarta', desc: 'druga grupa', tag: '25%, stop', tone: 'no' }, { name: 'wszystkie zdrowe', desc: 'można iść dalej', tag: '0%, dalej', tone: 'ok' }],
+      note: 'Trzecia grupa w ogóle nie rusza.' }] },
+    { plik: 'sto20', pytania: [85, 86], svg: ['przeplyw', {
+      title: 'Ile czekać?',
+      alt: 'Czas do następnej grupy.',
+      steps: [{ code: '0', lines: ['pierwsza', 'grupa'], tone: 'net' }, { code: '90 minut', lines: ['ktoś', 'zauważa'], tone: 'host' }, { code: '120 minut', lines: ['ktoś', 'decyduje'], tone: 'host' }, { code: 'potem', lines: ['następna', 'grupa'], tone: 'ok' }],
+      note: 'Pilna reguła: krócej, ale też od małej grupy.' }] },
+    { plik: 'laptopy', pytania: [97, 98], svg: ['warstwy', {
+      title: 'Czy 60 laptopów się zwróci?',
+      alt: 'Po 3000 zł za sztukę.',
+      rows: [{ name: 'zakup', desc: '60 x 3000', tag: '180 000 zł', tone: 'host' }, { name: 'jedna awaria', desc: 'skrócona o godzinę', tag: '40 000 zł', tone: 'ok' }, { name: 'zwrot', desc: '180 000 / 40 000', tag: '4,5 awarii', tone: 'net' }],
+      note: 'Gdy chodzi o życie, nie licz pieniędzy.' }] },
+  ],
 };
