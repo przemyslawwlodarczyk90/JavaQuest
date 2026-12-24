@@ -335,4 +335,121 @@ module.exports = {
       steps: [{ code: 'kabel', lines: ['LACP', 'kilka naraz'], tone: 'ok' }, { code: 'przełącznik', lines: ['STP', 'budzi zapas'], tone: 'net' }, { code: 'brama', lines: ['VRRP', 'drugi router'], tone: 'ok' }, { code: 'trasa', lines: ['większy AD', 'czeka'], tone: 'host' }],
       note: 'Każda warstwa ma swój zapas.' }] },
   ],
+  '04': [
+    { plik: 'wybor', pytania: [32, 44, 55, 60, 61], svg: ['warstwy', {
+      title: 'Kto wygrywa: prefiks, AD czy koszt?',
+      alt: 'Zawsze w tej kolejności.',
+      rows: [{ name: '1. prefiks', desc: '/24 przed /16 i /8', tag: 'najdłuższy', tone: 'ok' }, { name: '2. AD', desc: 'statyczna 1, OSPF 110', tag: 'najmniejsze', tone: 'net' }, { name: '3. koszt', desc: 'w jednym protokole', tag: 'najmniejszy', tone: 'host' }, { name: 'zapas z AD 200', desc: 'czeka, aż OSPF zniknie', tag: 'objazd', tone: 'net' }],
+      note: '[110/20] czytaj: AD 110, koszt 20.' }] },
+    { plik: 'osiemset', pytania: [22, 30, 31, 53, 83, 99], svg: ['warstwy', {
+      title: 'Co ile skacze maska?',
+      alt: '10.22.145.8/21.',
+      rows: [{ name: '/21 skacze co 8', desc: '136, 144, 152', tag: 'blok 144-151', tone: 'ok' }, { name: 'ostatni adres', desc: 'tuż przed 152.0', tag: '151.255', tone: 'host' }, { name: 'wildcard /22', desc: '255 minus 252', tag: '0.0.3.255', tone: 'net' }, { name: '/28', desc: '16 - 2', tag: '14 hostów', tone: 'net' }],
+      note: '145 leży w bloku, który zaczyna się od 144.' }] },
+    { plik: 'sasiad', pytania: [5, 7, 17, 27, 33, 74], svg: ['warstwy', {
+      title: 'Dlaczego nie są sąsiadami?',
+      alt: 'OSPF, jedno łącze.',
+      rows: [{ name: 'area 0 i area 1', desc: 'obszar jest wspólny dla łącza', tag: 'brak', tone: 'no' }, { name: 'hello 10 i 5', desc: 'czasy muszą być równe', tag: 'brak', tone: 'no' }, { name: 'passive-interface', desc: 'nie szuka sąsiadów', tag: 'tak ma być', tone: 'host' }, { name: 'zgodne ustawienia', desc: 'stan Full', tag: 'jest', tone: 'ok' }],
+      note: 'Dead to cztery razy hello: 40 sekund.' }] },
+    { plik: 'stany', pytania: [6, 47, 68], svg: ['warstwy', {
+      title: 'Trzy rodzaje: nie działa',
+      alt: 'Co pokazuje interfejs?',
+      rows: [{ name: 'admin. down', desc: 'ktoś wpisał shutdown', tag: 'no shutdown', tone: 'host' }, { name: 'down / down', desc: 'brak kabla lub sygnału', tag: 'kabel', tone: 'no' }, { name: 'up / down', desc: 'prąd jest, rozmowy brak', tag: 'warstwa 2', tone: 'net' }],
+      note: 'Nie biegnij do szafy przy shutdown.' }] },
+    { plik: 'tag', pytania: [2, 62, 21, 54, 95, 100], svg: ['przeplyw', {
+      title: 'Droga ramki z VLAN 10',
+      alt: 'Access i trunk.',
+      steps: [{ code: 'komputer', lines: ['bez', 'etykiety'], tone: 'net' }, { code: 'port access', lines: ['wie:', 'to VLAN 10'], tone: 'ok' }, { code: 'trunk', lines: ['dokleja', 'tag 10'], tone: 'host' }, { code: 'router', lines: ['podinterfejs', '.10'], tone: 'ok' }],
+      note: 'Native VLAN jedzie bez tagu: oba końce równe.' }] },
+    { plik: 'acl', pytania: [43, 48, 87, 91], svg: ['warstwy', {
+      title: 'Czego nie widać w ACL',
+      alt: 'Reguła dla VLAN 20.',
+      rows: [{ name: 'permit tcp ... eq 443', desc: 'tylko HTTPS', tag: 'wpuść', tone: 'ok' }, { name: 'tego nie widać', desc: 'deny ip any any', tag: 'reszta: stop', tone: 'no' }, { name: 'zero trafień', desc: 'zły port lub kierunek', tag: 'sprawdź', tone: 'host' }],
+      note: 'Rozszerzoną stawiaj blisko źródła.' }] },
+    { plik: 'lacp', pytania: [29, 67, 92], svg: ['warstwy', {
+      title: 'Kto zacznie rozmowę?',
+      alt: 'EtherChannel z LACP.',
+      rows: [{ name: 'active + active', desc: 'obaj mówią', tag: 'działa', tone: 'ok' }, { name: 'active + passive', desc: 'jeden mówi', tag: 'działa', tone: 'ok' }, { name: 'passive + passive', desc: 'obaj czekają', tag: 'cisza', tone: 'no' }],
+      note: 'Litera P przy porcie znaczy: pracuje.' }] },
+    { plik: 'root', pytania: [46, 80, 93, 51], svg: ['warstwy', {
+      title: 'Kto rządzi drzewem STP?',
+      alt: 'Najmniejsza liczba wygrywa.',
+      rows: [{ name: '4096', desc: 'ustawione przez Ciebie', tag: 'root', tone: 'ok' }, { name: '32768, stary MAC', desc: 'tak jest fabrycznie', tag: 'przegrywa', tone: 'net' }, { name: 'drugie łącze', desc: 'czeka na awarię', tag: 'discarding', tone: 'host' }],
+      note: 'Bez priorytetu wygra najstarszy przełącznik.' }] },
+    { plik: 'biurko', pytania: [3, 35, 37, 76, 81], svg: ['warstwy', {
+      title: 'Mały switch pod biurkiem',
+      alt: 'Co robi port?',
+      rows: [{ name: 'PortFast', desc: 'od razu gotowy', tag: 'wygoda', tone: 'ok' }, { name: 'BPDU Guard', desc: 'przyszło BPDU, wyłącz', tag: 'err-disabled', tone: 'no' }, { name: 'port security', desc: 'drugi MAC', tag: 'err-disabled', tone: 'no' }, { name: 'bez ochrony', desc: 'MAC skacze po portach', tag: 'pętla', tone: 'host' }],
+      note: 'PortFast bez BPDU Guard to ryzyko.' }] },
+    { plik: 'aaa', pytania: [4, 14, 39], svg: ['warstwy', {
+      title: 'Trzy razy A',
+      alt: 'TACACS+.',
+      rows: [{ name: 'authentication', desc: 'kim jesteś?', tag: 'Ala', tone: 'ok' }, { name: 'authorization', desc: 'co Ci wolno?', tag: 'tylko show', tone: 'net' }, { name: 'accounting', desc: 'co zrobiłeś?', tag: 'zapis', tone: 'host' }],
+      note: 'Na VTY zostaw tylko SSH.' }] },
+    { plik: 'dhcp', pytania: [11, 20, 96, 97], svg: ['przeplyw', {
+      title: 'Adres jest, Internetu nie ma',
+      alt: 'Zła brama w ofercie.',
+      steps: [{ code: 'Offer', lines: ['brama', '.57'], tone: 'no' }, { code: 'Request', lines: ['biorę', 'tę ofertę'], tone: 'host' }, { code: 'drukarka obok', lines: ['działa', 'bez bramy'], tone: 'ok' }, { code: 'Internet', lines: ['pakiety', 'giną'], tone: 'no' }],
+      note: '169.254 znaczy: nikt nie odpowiedział.' }] },
+    { plik: 'snooping', pytania: [8, 9], svg: ['warstwy', {
+      title: 'Kto może rozdawać adresy?',
+      alt: 'DHCP snooping i DAI.',
+      rows: [{ name: 'port do serwera', desc: 'trusted', tag: 'oferty wolno', tone: 'ok' }, { name: 'port użytkownika', desc: 'oferta wyrzucona', tag: 'nie wolno', tone: 'no' }, { name: 'ARP: brama to ja', desc: 'lista mówi: dostał .57', tag: 'wyrzucone', tone: 'no' }],
+      note: 'DAI korzysta z listy od snoopingu.' }] },
+    { plik: 'powrot', pytania: [16, 57, 90], svg: ['przeplyw', {
+      title: 'Ping to dwie podróże',
+      alt: 'VLAN 10 do serwera.',
+      steps: [{ code: 'PC', lines: ['brama', 'jest'], tone: 'ok' }, { code: 'router A', lines: ['zna', 'drogę'], tone: 'ok' }, { code: 'serwer', lines: ['wysyła', 'odpowiedź'], tone: 'ok' }, { code: 'router B', lines: ['brak trasy', 'powrotnej'], tone: 'no' }],
+      note: 'Sprawdź trasę i ACL po obu stronach.' }] },
+    { plik: 'hsrp', pytania: [52, 73], svg: ['przeplyw', {
+      title: 'Brama, która nie znika',
+      alt: 'HSRP: A 110, B 100.',
+      steps: [{ code: 'A', lines: ['active', 'brama .1'], tone: 'ok' }, { code: 'A pada', lines: ['B bierze', 'adres .1'], tone: 'host' }, { code: 'A wraca', lines: ['bez preempt', 'zostaje B'], tone: 'net' }, { code: 'A wraca', lines: ['z preempt', 'znów A'], tone: 'ok' }],
+      note: 'Komputery nic nie zmieniają.' }] },
+    { plik: 'ipv6', pytania: [1, 10, 24, 70, 88], svg: ['warstwy', {
+      title: 'Kto to jest w IPv6?',
+      alt: 'Po początku adresu.',
+      rows: [{ name: 'fe80::', desc: 'tylko na tym łączu', tag: 'link-local', tone: 'net' }, { name: 'ff02::1', desc: 'wszyscy na tym łączu', tag: 'grupa', tone: 'host' }, { name: '::1', desc: 'Ty sam', tag: 'loopback', tone: 'ok' }, { name: '2001:db8::', desc: 'przykłady w książkach', tag: 'dokumentacja', tone: 'net' }],
+      note: 'Zamiast ARP działa Neighbor Discovery.' }] },
+    { plik: 'ansible', pytania: [12, 15, 25], svg: ['warstwy', {
+      title: 'Drugi raz nic się nie dzieje',
+      alt: 'Ansible, opis portu.',
+      rows: [{ name: '1. uruchomienie', desc: 'opis się zmienia', tag: 'changed=1', tone: 'host' }, { name: '2. uruchomienie', desc: 'już jest dobrze', tag: 'changed=0', tone: 'ok' }, { name: 'ktoś zmienił ręcznie', desc: 'inaczej niż w pliku', tag: 'drift', tone: 'no' }],
+      note: 'Inventory mówi, na których urządzeniach.' }] },
+    { plik: 'ai', pytania: [42, 50, 66, 82], svg: ['przeplyw', {
+      title: 'AI podpowiada, Ty decydujesz',
+      alt: 'Zmiana trasy.',
+      steps: [{ code: 'dane', lines: ['bez haseł', 'i klientów'], tone: 'ok' }, { code: 'AI', lines: ['trzy', 'pomysły'], tone: 'host' }, { code: 'Ty', lines: ['sprawdzasz', 'każdy'], tone: 'net' }, { code: 'zgoda', lines: ['próba', 'w oknie zmian'], tone: 'ok' }],
+      note: 'Pewny ton to nie dowód.' }] },
+    { plik: 'syslog', pytania: [13, 40, 77], svg: ['warstwy', {
+      title: 'Mniejsza liczba, większy pożar',
+      alt: 'Poziomy sysloga.',
+      rows: [{ name: '0', desc: 'system nie działa', tag: 'alarm', tone: 'no' }, { name: '4', desc: 'ostrzeżenie', tag: 'uwaga', tone: 'host' }, { name: '6', desc: 'zwykła informacja', tag: 'spokój', tone: 'ok' }],
+      note: 'Trzymaj kopię na innym serwerze.' }] },
+    { plik: 'pat', pytania: [34, 69], svg: ['warstwy', {
+      title: 'Jeden adres dla wszystkich',
+      alt: 'PAT.',
+      rows: [{ name: '10.0.0.5:51000', desc: '203.0.113.2:40001', tag: 'Ala', tone: 'ok' }, { name: '10.0.0.6:51000', desc: '203.0.113.2:40002', tag: 'Bartek', tone: 'net' }],
+      note: 'Inside od domu, outside od Internetu.' }] },
+    { plik: 'poe', pytania: [26, 56], svg: ['warstwy', {
+      title: 'Policz, zanim podłączysz',
+      alt: 'Dwa krótkie rachunki.',
+      rows: [{ name: 'PoE', desc: '370 - 20 x 18', tag: '10 W', tone: 'host' }, { name: 'następna kamera', desc: 'potrzebuje 18 W', tag: 'nie wstanie', tone: 'no' }, { name: 'SNR', desc: '-45 - (-90)', tag: '45 dB', tone: 'ok' }],
+      note: 'Wolny port to jeszcze nie wolny prąd.' }] },
+    { plik: 'odkryj', pytania: [23, 36, 64, 85], svg: ['warstwy', {
+      title: 'Kto jest po drugiej stronie kabla?',
+      alt: 'Trzy polecenia.',
+      rows: [{ name: 'show cdp neighbors', desc: 'tylko świat Cisco', tag: 'sąsiad i port', tone: 'net' }, { name: 'show lldp neighbors', desc: 'różni producenci', tag: 'sąsiad i port', tone: 'ok' }, { name: 'show mac address-t.', desc: 'który MAC na którym porcie', tag: 'komputery', tone: 'host' }],
+      note: 'Mniej chodzenia z latarką.' }] },
+    { plik: 'drukarka', pytania: [94, 89, 45], svg: ['warstwy', {
+      title: 'Kto nie umie się zalogować?',
+      alt: 'Port z 802.1X.',
+      rows: [{ name: 'komputer', desc: 'certyfikat', tag: 'VLAN biura', tone: 'ok' }, { name: 'drukarka, MAB', desc: 'sam MAC, łatwy do podrobienia', tag: 'mały VLAN', tone: 'host' }, { name: 'gość', desc: 'osobne zasady', tag: 'VLAN gości', tone: 'net' }],
+      note: 'Mniej pewności to mniej praw.' }] },
+    { plik: 'tunel', pytania: [38, 72], svg: ['warstwy', {
+      title: 'Pakiet w pakiecie',
+      alt: 'IPsec.',
+      rows: [{ name: 'IKEv2', desc: 'najpierw klucze', tag: 'umowa', tone: 'net' }, { name: 'tryb tunelu', desc: 'stary nagłówek też ukryty', tag: 'cały pakiet', tone: 'ok' }, { name: 'tryb transportowy', desc: 'stare adresy widać', tag: 'tylko dane', tone: 'host' }],
+      note: 'Szyfruje ESP, a nie IKE.' }] },
+  ],
 };
