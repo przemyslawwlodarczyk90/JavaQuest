@@ -730,4 +730,101 @@ module.exports = {
       steps: [{ code: '40 plików', lines: ['jak', 'co dzień'], tone: 'ok' }, { code: 'powyżej p99', lines: ['dużo', 'więcej'], tone: 'host' }, { code: 'MFA', lines: ['potwierdź', 'jeszcze raz'], tone: 'ok' }, { code: 'właściciel', lines: ['dostaje', 'wiadomość'], tone: 'ok' }],
       note: 'Uczciwy straci chwilę, a złodziej utknie.' }] },
   ],
+  '09': [
+    { plik: 'klucze', pytania: [1, 2, 3, 62, 81, 82], svg: ['przeplyw', {
+      title: 'Złodziej ma klucze Ani',
+      alt: 'Trzy alerty, jedna historia.',
+      steps: [{ code: '08:06', lines: ['203.0.113.50', 'zgaduje hasła'], tone: 'host' }, { code: '08:21', lines: ['ten sam adres', 'wchodzi jako Ania'], tone: 'no' }, { code: '08:43', lines: ['konto Ani', 'eksport klientów'], tone: 'no' }, { code: 'sprawa', lines: ['A03 + A07', '+ A12'], tone: 'ok' }],
+      note: 'Uprawnienia mówią, co wolno kontu, a nie kto przy nim siedzi.' }] },
+    { plik: 'cztery', pytania: [4, 5, 6, 13, 14, 15, 67, 68], svg: ['warstwy', {
+      title: 'Cztery wyniki, nie dwa',
+      alt: 'Czym skończył się triage?',
+      rows: [{ name: 'incydent', desc: 'atak i skutek', tag: 'reaguj', tone: 'no' }, { name: 'próba', desc: 'atak bez skutku', tag: 'sprawdź innych', tone: 'host' }, { name: 'legalne', desc: 'prawda, ale nasze', tag: 'wąski wyjątek', tone: 'ok' }, { name: 'fałszywy', desc: 'nic takiego nie było', tag: 'popraw regułę', tone: 'net' }],
+      note: 'Od wyniku zależy, co zrobisz dalej.' }] },
+    { plik: 'powloka', pytania: [7, 8, 9], svg: ['przeplyw', {
+      title: 'Dwie minuty',
+      alt: 'Host sklep-api-2.',
+      steps: [{ code: '08:30', lines: ['dziwne', 'żądanie do API'], tone: 'host' }, { code: '08:32', lines: ['java', 'otwiera powłokę'], tone: 'no' }, { code: '08:52', lines: ['rzadka', 'domena'], tone: 'no' }, { code: 'izolacja', lines: ['bez', 'wyłączania'], tone: 'ok' }],
+      note: 'Po restarcie pamięć zniknie razem z dowodami.' }] },
+    { plik: 'wyjatek', pytania: [10, 11, 12, 52, 53, 54], svg: ['warstwy', {
+      title: 'Jak szeroka jest dziura?',
+      alt: 'Wyjątek od reguły.',
+      rows: [{ name: 'cały segment sieci', desc: 'znikły też prawdziwe ataki', tag: 'za szeroko', tone: 'no' }, { name: 'jeden adres i godziny', desc: 'z właścicielem i datą końca', tag: 'w sam raz', tone: 'ok' }],
+      note: 'Sprawdź, co wpadło w wyjątek przez ostatnie 30 dni.' }] },
+    { plik: 'podroz', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Jan nie poleciał do Holandii',
+      alt: 'Niemożliwa podróż.',
+      rows: [{ name: 'biuro', desc: 'adres z Polski', tag: 'laptop Jana', tone: 'ok' }, { name: 'VPN', desc: 'adres serwera VPN', tag: 'ten sam laptop', tone: 'ok' }, { name: 'obcy', desc: 'inny kraj', tag: 'inne urządzenie', tone: 'no' }],
+      note: 'Naucz regułę adresów VPN, zamiast ją wyłączać.' }] },
+    { plik: 'poczta', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Hasło nowe, kopie dalej lecą',
+      alt: 'Skrzynka Marka.',
+      steps: [{ code: 'klik', lines: ['fałszywa', 'strona'], tone: 'no' }, { code: 'reguła', lines: ['kopia listów', 'na zewnątrz'], tone: 'no' }, { code: 'nowe hasło', lines: ['reguła', 'dalej działa'], tone: 'host' }, { code: 'usuń regułę', lines: ['i wyloguj', 'wszędzie'], tone: 'ok' }],
+      note: 'Zapytaj też innych, którzy dostali ten list.' }] },
+    { plik: 'portier', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Aplikacja widzi portiera',
+      alt: 'Adres klienta za proxy.',
+      rows: [{ name: 'bez nagłówka', desc: '10.20.0.5, czyli proxy', tag: 'zawsze to samo', tone: 'no' }, { name: 'X-Forwarded-For', desc: 'dopisało własne proxy', tag: 'adres klienta', tone: 'ok' }, { name: 'nagłówek od klienta', desc: 'wpisał, co chciał', tag: 'ignoruj', tone: 'no' }],
+      note: 'Ufaj tylko temu, co dopisało Twoje proxy.' }] },
+    { plik: 'winda', pytania: [25, 26, 27, 71, 72], svg: ['warstwy', {
+      title: 'Jechali tą samą windą',
+      alt: 'Co łączy alerty?',
+      rows: [{ name: 'konto anna.k', desc: 'należy do jednej osoby', tag: 'łącz', tone: 'ok' }, { name: '203.0.113.50', desc: 'jeden napastnik', tag: 'łącz', tone: 'ok' }, { name: '10.20.0.5', desc: 'proxy całej firmy', tag: 'nie łącz', tone: 'no' }],
+      note: 'Przez proxy sprawa urosła z 3 do 6 alertów.' }] },
+    { plik: 'halas', pytania: [28, 29, 30, 73, 89, 90], svg: ['warstwy', {
+      title: 'Połowa hałasu z trzech reguł',
+      alt: '109 alertów dziennie.',
+      rows: [{ name: 'trzy reguły', desc: 'przed strojeniem', tag: '58', tone: 'no' }, { name: 'pozostałe', desc: 'bez zmian', tag: '51', tone: 'net' }, { name: 'po strojeniu', desc: 'zostaje jedna czwarta z 58', tag: '66 razem', tone: 'ok' }],
+      note: 'Po strojeniu puść próbny atak, żeby nie oślepnąć.' }] },
+    { plik: 'wanna', pytania: [31, 32, 33, 74, 75, 76, 80, 85, 86], svg: ['warstwy', {
+      title: 'Leje się więcej, niż spływa',
+      alt: '1170 minut pracy dziennie.',
+      rows: [{ name: '109 alertów x 12', desc: 'brakuje 138 min co dzień', tag: '112%', tone: 'no' }, { name: '66 alertów x 12', desc: 'zostaje zapas', tag: '68%', tone: 'ok' }],
+      note: 'Powyżej 100% kolejka rośnie i sama nie zniknie.' }] },
+    { plik: 'punkty', pytania: [34, 35, 36, 77, 83, 84], svg: ['warstwy', {
+      title: 'Cichy wygrywa z głośnym',
+      alt: 'Priorytet dwóch alertów.',
+      rows: [{ name: 'A12, ważność 1', desc: '10 + baza 30 + powiązanie 20', tag: '60', tone: 'no' }, { name: 'A20, ważność 4', desc: '40 + zwykły laptop 10', tag: '50', tone: 'host' }],
+      note: 'Reguła nie wie, gdzie zadzwoniła.' }] },
+    { plik: 'kanal', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Zapytałeś złodzieja',
+      alt: 'Kto potwierdza zmianę?',
+      rows: [{ name: 'ta sama skrzynka', desc: '„tak, to ja”', tag: 'nic nie znaczy', tone: 'no' }, { name: 'telefon ze spisu', desc: 'numer spoza stopki maila', tag: 'potwierdzenie', tone: 'ok' }],
+      note: 'Pytaj drogą, której napastnik nie ma w ręku.' }] },
+    { plik: 'notatka', pytania: [37, 38, 39, 43, 44, 45, 95, 96], svg: ['warstwy', {
+      title: '„Ok” to nie dowód',
+      alt: 'Notatka dla następnej osoby.',
+      rows: [{ name: '„FP, ok”', desc: 'na co patrzył?', tag: 'start od zera', tone: 'no' }, { name: 'fakty i dowody', desc: 'zapytania i godziny', tag: 'pracujesz dalej', tone: 'ok' }, { name: 'czego nie wiemy', desc: 'wprost', tag: 'wiesz, co robić', tone: 'ok' }],
+      note: 'Sprawy otwarte przekazuj z nazwiskiem.' }] },
+    { plik: 'kwadrans', pytania: [46, 47, 48, 78, 79], svg: ['przeplyw', {
+      title: 'Kwadrans i decyzja',
+      alt: 'Limit czasu na triage.',
+      steps: [{ code: '0 min', lines: ['L1 bierze', 'alert'], tone: 'ok' }, { code: '15 min', lines: ['nadal', 'nie wiadomo'], tone: 'host' }, { code: 'L2', lines: ['dostaje listę', 'braków'], tone: 'ok' }, { code: 'kolejka', lines: ['rusza', 'dalej'], tone: 'ok' }],
+      note: '„Nie wiem” to też wynik, a FP trzeba udowodnić.' }] },
+    { plik: 'kolejnosc', pytania: [49, 50, 51, 64, 65, 66, 69, 70, 99, 100], svg: ['warstwy', {
+      title: 'Kto pierwszy?',
+      alt: 'Czekanie incydentów w minutach.',
+      rows: [{ name: 'ważność z reguły', desc: 'najgorszy miał jedynkę', tag: '96,4', tone: 'no' }, { name: 'kolejność przyjścia', desc: 'zwykła kolejka', tag: '63,4', tone: 'host' }, { name: 'priorytet z kontekstem', desc: 'zasób i powiązania', tag: '29,6', tone: 'ok' }, { name: 'sprawy i dołączanie', desc: 'nowy alert do otwartej', tag: '14,6', tone: 'ok' }],
+      note: 'Średnia wszystkich alertów tej różnicy nie pokaże.' }] },
+    { plik: 'agent', pytania: [55, 56, 57, 97, 98], svg: ['warstwy', {
+      title: 'Lekarz też kłuje igłą',
+      alt: 'Agent dołącza się do JVM.',
+      rows: [{ name: 'agent APM', desc: 'znany skrót, jest zgłoszenie', tag: 'przepuść', tone: 'ok' }, { name: 'ten sam ruch', desc: 'nieznany skrót', tag: 'alarm', tone: 'no' }, { name: 'grupa administratorów', desc: 'pomyłka zbyt kosztowna', tag: 'człowiek', tone: 'host' }],
+      note: 'Automat zamyka tylko to, co zgadza się w kilku polach.' }] },
+    { plik: 'zegar', pytania: [58, 59, 60, 93, 94], svg: ['przeplyw', {
+      title: 'Zegar już tyka',
+      alt: 'Od stwierdzenia naruszenia.',
+      steps: [{ code: '0 h', lines: ['stwierdzone', 'naruszenie'], tone: 'no' }, { code: '24 h', lines: ['NIS2: wczesne', 'ostrzeżenie'], tone: 'host' }, { code: '72 h', lines: ['RODO:', 'zgłoszenie'], tone: 'host' }, { code: 'potem', lines: ['uzupełniasz', 'szczegóły'], tone: 'ok' }],
+      note: 'Dzwoń do inspektora od razu, a nie po śledztwie.' }] },
+    { plik: 'milion', pytania: [87, 88], svg: ['warstwy', {
+      title: '99% skuteczności, 1% racji',
+      alt: 'Na milion zdarzeń.',
+      rows: [{ name: '100 ataków', desc: 'wykryte 99', tag: '99', tone: 'ok' }, { name: '999 900 zwykłych', desc: '1% pomyłek', tag: '9 999', tone: 'no' }, { name: 'wszystkie alerty', desc: 'prawdziwy co setny', tag: '10 098', tone: 'host' }],
+      note: 'Ataków jest tak mało, że pomyłki je zasypują.' }] },
+    { plik: 'enum', pytania: [91, 92, 61, 63], svg: ['warstwy', {
+      title: '„Nie wiem” to też odpowiedź',
+      alt: 'Czy był skutek?',
+      rows: [{ name: 'boolean', desc: 'tak albo nie', tag: 'trzeba zgadywać', tone: 'no' }, { name: 'TAK', desc: 'jest dowód', tag: 'INCYDENT', tone: 'no' }, { name: 'NIE', desc: 'jest dowód', tag: 'PRÓBA', tone: 'host' }, { name: 'NIEZNANY', desc: 'dowodu brak', tag: 'badaj dalej', tone: 'ok' }],
+      note: 'Switch bez default nie pozwoli pominąć nowej wartości.' }] },
+  ],
 };
