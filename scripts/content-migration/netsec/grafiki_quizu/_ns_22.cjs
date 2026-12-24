@@ -233,4 +233,121 @@ module.exports = {
       rows: [{ name: 'łatać', desc: 'co miesiąc 360 miejsc', tag: 'bez końca', tone: 'no' }, { name: 'usunąć', desc: 'raz i spokój', tag: '360 mniej', tone: 'ok' }],
       note: 'Najpierw 15 serwerów z krytyczną luką (25% z 60).' }] },
   ],
+  '03': [
+    { plik: 'office', pytania: [1, 2, 3, 85, 86], svg: ['przeplyw', {
+      title: 'Dlaczego raport nie powstaje?',
+      alt: 'Reguła ASR dla Office.',
+      steps: [{ code: 'Excel', lines: ['makro', 'uruchamia'], tone: 'net' }, { code: 'raport.exe', lines: ['nowy', 'proces'], tone: 'host' }, { code: 'reguła', lines: ['tak robią', 'ataki'], tone: 'no' }, { code: 'wyjątek', lines: ['ten plik,', 'ta reguła'], tone: 'ok' }],
+      note: 'Inny program z Excela ma nadal dawać 1121.' }] },
+    { plik: 'liczba', pytania: [4, 5, 6, 75, 76, 81], svg: ['warstwy', {
+      title: 'Która reguła jest gotowa?',
+      alt: '30 dni audytu.',
+      rows: [{ name: 'lsass', desc: '793 wpisy, agent działa bez tego', tag: 'blokuj', tone: 'ok' }, { name: 'Office', desc: '109 wpisów, księgowość stanie', tag: 'wyjątek', tone: 'host' }, { name: 'PsExec i WMI', desc: '2346 wpisów, stanie zarządzanie', tag: 'czekaj', tone: 'no' }],
+      note: 'Liczy się, co się zepsuje, a nie ile jest wpisów.' }] },
+    { plik: 'sciezka', pytania: [7, 8, 9, 69], svg: ['warstwy', {
+      title: 'Co wpuszcza reguła ścieżki?',
+      alt: 'AppLocker.',
+      rows: [{ name: 'Program Files', desc: 'zwykły użytkownik nic nie wrzuci', tag: 'bezpiecznie', tone: 'ok' }, { name: 'D:\\Narzedzia', desc: 'wrzuci każdy', tag: 'wejdzie każdy', tone: 'no' }],
+      note: 'Sprawdź prawa zapisu przez icacls.' }] },
+    { plik: 'reguly', pytania: [10, 11, 12, 13, 14, 15, 68, 70, 83, 84], svg: ['warstwy', {
+      title: 'Po czym poznać program?',
+      alt: 'Cztery sposoby.',
+      rows: [{ name: 'ścieżka', desc: 'kto stoi w kolejce VIP', tag: 'wrzucony obcy', tone: 'no' }, { name: 'skrót', desc: 'dokładnie ten plik', tag: 'aktualizacja', tone: 'host' }, { name: 'wydawca', desc: 'każdy z legitymacją', tag: 'stara wersja', tone: 'host' }, { name: 'wydawca i wersja', desc: 'legitymacja i data', tag: 'najlepiej', tone: 'ok' }],
+      note: 'JAR w java.exe przejdzie przez wszystkie cztery.' }] },
+    { plik: 'jar', pytania: [16, 17, 18, 67, 95, 96], svg: ['przeplyw', {
+      title: 'Kto sprawdził JAR?',
+      alt: 'Kontrola aplikacji.',
+      steps: [{ code: 'java.exe', lines: ['podpis', 'jest dobry'], tone: 'ok' }, { code: 'Windows', lines: ['„proszę', 'wejść”'], tone: 'net' }, { code: 'Java', lines: ['czyta', 'obcy JAR'], tone: 'no' }, { code: 'nikt', lines: ['JAR-a nie', 'sprawdził'], tone: 'no' }],
+      note: 'Katalog z JAR ma być zamknięty do zapisu.' }] },
+    { plik: 'bitlocker', pytania: [19, 20, 21, 73], svg: ['przeplyw', {
+      title: 'Skąd pytanie o klucz?',
+      alt: 'Po aktualizacji UEFI.',
+      steps: [{ code: 'UEFI', lines: ['zmieniło', 'się'], tone: 'host' }, { code: 'TPM', lines: ['nie poznaje', 'komputera'], tone: 'net' }, { code: 'BitLocker', lines: ['prosi', 'o klucz'], tone: 'host' }, { code: 'katalog', lines: ['klucz', 'jest / nie ma'], tone: 'no' }],
+      note: 'Zapisz klucze wszystkich stacji i zrób próbę.' }] },
+    { plik: 'laps', pytania: [22, 23, 24, 71], svg: ['warstwy', {
+      title: 'Ile stacji otwiera jedno hasło?',
+      alt: 'Konto Administrator.',
+      rows: [{ name: 'hasło z obrazu', desc: 'wszędzie takie samo', tag: '200', tone: 'no' }, { name: 'Windows LAPS', desc: 'każda ma inne i zmienne', tag: '1', tone: 'ok' }],
+      note: 'Długość hasła niczego tu nie zmienia.' }] },
+    { plik: 'build', pytania: [25, 26, 27, 87, 88], svg: ['warstwy', {
+      title: 'Jak przyspieszyć build?',
+      alt: '9 minut i 6 minut.',
+      rows: [{ name: 'wyłączyć Defendera', desc: '5001 w dzienniku', tag: 'nie', tone: 'no' }, { name: 'zmierzyć', desc: 'co zabiera te 3 minuty', tag: 'najpierw', tone: 'net' }, { name: 'Dev Drive', desc: 'skan idzie obok', tag: 'szybciej', tone: 'ok' }],
+      note: 'Tamper Protection pilnuje, by nikt nie zgasił ochrony.' }] },
+    { plik: 'audyt', pytania: [28, 29, 30, 61, 62, 77, 82], svg: ['przeplyw', {
+      title: 'Audyt to dopiero początek',
+      alt: 'ASR, tryb 2.',
+      steps: [{ code: 'audyt', lines: ['30 dni', 'zapisuje'], tone: 'net' }, { code: 'kto?', lines: ['program', 'i właściciel'], tone: 'host' }, { code: 'wyjątek', lines: ['jeden', 'i wąski'], tone: 'host' }, { code: 'blokada', lines: ['tryb 1', 'zatrzymuje'], tone: 'ok' }],
+      note: 'Podejrzane zbadaj od razu, bo audyt nic nie zatrzymał.' }] },
+    { plik: 'wykluczenie', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Ile wykluczono?',
+      alt: 'Zgłoszenie: wolny build.',
+      rows: [{ name: 'potrzebne', desc: 'target jednego projektu', tag: 'mało', tone: 'ok' }, { name: 'zrobione', desc: 'C:\\Users: poczta, Pobrane', tag: 'wszystko', tone: 'no' }],
+      note: 'Wrzuć EICAR do Pobranych i zobacz, czy zniknie.' }] },
+    { plik: 'podpis', pytania: [34, 35, 36, 93], svg: ['przeplyw', {
+      title: 'W jakiej kolejności podpisywać?',
+      alt: 'jpackage w CI.',
+      steps: [{ code: 'EXE i DLL', lines: ['podpisz', 'środek'], tone: 'net' }, { code: 'MSI', lines: ['zapakuj', 'i podpisz'], tone: 'net' }, { code: 'czas', lines: ['dodaj', 'znacznik'], tone: 'host' }, { code: 'test', lines: ['czysty', 'komputer'], tone: 'ok' }],
+      note: 'Na Twoim komputerze zadziała zawsze.' }] },
+    { plik: 'czas', pytania: [37, 38, 39, 79], svg: ['warstwy', {
+      title: 'Podpis po wygaśnięciu certyfikatu',
+      alt: 'Podpisano rok temu.',
+      rows: [{ name: 'bez znacznika', desc: 'kiedy? nie wiadomo', tag: 'nieważny', tone: 'no' }, { name: 'ze znacznikiem', desc: 'czas potwierdził obcy serwer', tag: 'ważny', tone: 'ok' }],
+      note: 'Sprawdź pole TimeStamperCertificate.' }] },
+    { plik: 'bit', pytania: [40, 41, 42, 65, 66, 94], svg: ['warstwy', {
+      title: 'Co mówi podpis?',
+      alt: 'Trzy pliki z labu.',
+      rows: [{ name: 'java.exe', desc: 'f961fb8d…', tag: 'Valid', tone: 'ok' }, { name: 'kopia gdzie indziej', desc: 'f961fb8d…', tag: 'Valid', tone: 'ok' }, { name: 'zmieniony bit', desc: '65997bea…', tag: 'HashMismatch', tone: 'no' }],
+      note: 'Podpis pilnuje zawartości, a nie miejsca.' }] },
+    { plik: 'smb', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Skaner zna tylko SMBv1',
+      alt: 'Co zrobić?',
+      rows: [{ name: 'włączyć SMBv1', desc: 'otworzy się dla wszystkich', tag: 'nie', tone: 'no' }, { name: 'firmware lub SFTP', desc: 'ten sam skaner, inna droga', tag: 'dobrze', tone: 'ok' }, { name: 'wymiana', desc: 'gdy nie ma nowszego firmware', tag: 'dobrze', tone: 'ok' }],
+      note: 'Audyt SMB1 pokaże, czy jest jedyny.' }] },
+    { plik: 'admin', pytania: [46, 47, 48, 72], svg: ['warstwy', {
+      title: 'Kto może wyłączyć zaporę?',
+      alt: 'Stacja biurowa.',
+      rows: [{ name: 'administrator', desc: 'ma do tego prawo', tag: 'może', tone: 'no' }, { name: 'zwykły użytkownik', desc: 'prawa tylko na chwilę', tag: 'nie może', tone: 'ok' }],
+      note: 'Sprawdź, kto należy do grupy Administratorzy.' }] },
+    { plik: 'konto', pytania: [49, 50, 51, 80], svg: ['warstwy', {
+      title: 'Co może usługa Java?',
+      alt: 'Po włamaniu.',
+      rows: [{ name: 'LocalSystem', desc: 'jak root', tag: 'cały komputer', tone: 'no' }, { name: 'NT SERVICE\\shop', desc: 'tylko swój katalog', tag: 'jeden pokój', tone: 'ok' }],
+      note: 'sc qc pokaże, na jakim koncie działa.' }] },
+    { plik: 'fale', pytania: [52, 53, 54, 91, 92], svg: ['przeplyw', {
+      title: '200 stacji w czterech falach',
+      alt: 'Audyt 30 dni, potem 4 × 7.',
+      steps: [{ code: '5%', lines: ['10', 'stacji'], tone: 'net' }, { code: '15%', lines: ['30,', 'razem 40'], tone: 'net' }, { code: '30%', lines: ['60,', 'razem 100'], tone: 'host' }, { code: '50%', lines: ['100,', 'razem 200'], tone: 'ok' }],
+      note: '30 + 28 = 58 dni.' }] },
+    { plik: 'win10', pytania: [55, 56, 57, 78, 99], svg: ['przeplyw', {
+      title: 'Kiedy skończył się Windows 10?',
+      alt: '14.10.2025.',
+      steps: [{ code: 'do 14.10', lines: ['zwykłe', 'poprawki'], tone: 'ok' }, { code: 'potem', lines: ['tylko', 'z ESU'], tone: 'host' }, { code: 'bez ESU', lines: ['cisza', 'i dziury'], tone: 'no' }, { code: 'decyzja', lines: ['wymiana', '7 stacji'], tone: 'net' }],
+      note: 'ESU kupuje czas, a nie nowy system.' }] },
+    { plik: 'spooler', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Po co drukarka kontrolerowi domeny?',
+      alt: 'Print Spooler.',
+      rows: [{ name: 'kontroler domeny', desc: 'trzyma wszystkie hasła', tag: 'bez drukarek', tone: 'no' }, { name: 'serwer wydruku', desc: 'po to stoi', tag: 'tak', tone: 'ok' }],
+      note: 'Wyłącz przez GPO, bo ręcznie wróci po restarcie.' }] },
+    { plik: 'numery', pytania: [63, 64], svg: ['warstwy', {
+      title: 'Audyt czy blokada?',
+      alt: 'Numery w dzienniku.',
+      rows: [{ name: 'ASR', desc: '1122 audyt', tag: '1121 blokada', tone: 'net' }, { name: 'AppLocker', desc: '8003 audyt', tag: '8004 blokada', tone: 'host' }, { name: 'App Control', desc: '3076 audyt', tag: '3077 blokada', tone: 'ok' }],
+      note: 'ASR jest odwrotny: blokada ma mniejszy numer.' }] },
+    { plik: 'laptop', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Skradziony laptop z BitLockerem',
+      alt: 'Sam TPM.',
+      rows: [{ name: 'wyłączony', desc: 'dysk nieczytelny, lepiej z PIN', tag: 'chroni', tone: 'ok' }, { name: 'uśpiony', desc: 'klucz jest w pamięci', tag: 'słabiej', tone: 'host' }, { name: 'odblokowany', desc: 'złodziej ma otwarty dysk', tag: 'nie chroni', tone: 'no' }],
+      note: 'Krótka blokada ekranu i hibernacja.' }] },
+    { plik: 'zapora', pytania: [97, 98], svg: ['warstwy', {
+      title: 'Kto wejdzie przez RDP?',
+      alt: '10.0.9.0/28.',
+      rows: [{ name: '10.0.9.14', desc: 'od .0 do .15', tag: 'wejdzie', tone: 'ok' }, { name: '10.0.9.20', desc: 'poza zakresem', tag: 'nie wejdzie', tone: 'no' }],
+      note: '/28 to 16 adresów. Reguły tylko z GPO.' }] },
+    { plik: 'analyzer', pytania: [74, 100], svg: ['warstwy', {
+      title: '188 z 200. To dobrze?',
+      alt: 'Raport miesięczny.',
+      rows: [{ name: 'sama liczba', desc: 'nie wiadomo', tag: '?', tone: 'host' }, { name: 'miesiąc temu 170', desc: 'idzie w górę', tag: 'dobrze', tone: 'ok' }, { name: 'miesiąc temu 199', desc: 'idzie w dół', tag: 'szukaj', tone: 'no' }],
+      note: 'Podaj też, skąd jest liczba.' }] },
+  ],
 };
