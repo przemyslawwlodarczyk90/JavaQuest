@@ -208,4 +208,116 @@ module.exports = {
       rows: [{ name: 'Ania', desc: 'czyta wersję 5, zapisuje 6', tag: 'udane', tone: 'ok' }, { name: 'Bartek', desc: 'też czytał 5, a jest 6', tag: 'odmowa', tone: 'no' }],
       note: 'Bez @Version zmiana Ani by przepadła.' }] },
   ],
+  '03': [
+    { plik: 'tautologia', pytania: [1, 2, 3, 61, 62, 64, 97], svg: ['warstwy', {
+      title: 'Co przeczytała baza?',
+      alt: 'email = x’ OR ’1’=’1',
+      rows: [{ name: 'sklejone', desc: 'adres x albo 1 równa się 1', tag: '5 klientów', tone: 'no' }, { name: 'parametr', desc: 'taki dziwny adres', tag: 'pusta lista', tone: 'ok' }],
+      note: 'Na koncie z małymi prawami tautologia też oddała 5.' }] },
+    { plik: 'union', pytania: [4, 5, 6, 63, 78], svg: ['przeplyw', {
+      title: 'Dwie tabele w jednym wyniku',
+      alt: 'UNION.',
+      steps: [{ code: 'szukaj', lines: ['klienci', 'na „zzz”'], tone: 'net' }, { code: 'UNION', lines: ['doklej', 'tabelę users'], tone: 'no' }, { code: 'app_full', lines: ['wynik:', '2 skróty haseł'], tone: 'no' }, { code: 'app_least', lines: ['permission', 'denied'], tone: 'ok' }],
+      note: 'Parametr zamyka dziurę, uprawnienia zamykają szafę.' }] },
+    { plik: 'kolejnosc', pytania: [7, 8, 9, 65, 81, 84], svg: ['warstwy', {
+      title: 'Lista, która odpowiada „tak” i „nie”',
+      alt: 'ORDER BY z warunkiem.',
+      rows: [{ name: 'prawda', desc: '104, 102, 101, 103, 105', tag: 'tak', tone: 'no' }, { name: 'fałsz', desc: '105, 103, 101, 102, 104', tag: 'nie', tone: 'no' }, { name: 'allow-lista', desc: 'id, total, status', tag: 'reszta: 400', tone: 'ok' }],
+      note: 'Nazwy kolumny nie da się podać jako parametru.' }] },
+    { plik: 'szesc', pytania: [83], svg: ['przeplyw', {
+      title: 'Dlaczego 6 pytań na znak?',
+      alt: 'Dzielenie na pół.',
+      steps: [{ code: '64', lines: ['pierwsza', 'połowa?'], tone: 'net' }, { code: '32, 16', lines: ['i znowu', 'na pół'], tone: 'net' }, { code: '8, 4, 2', lines: ['i znowu', 'na pół'], tone: 'net' }, { code: '1', lines: ['po szóstym', 'pytaniu'], tone: 'ok' }],
+      note: '60 znaków × 6 = najwyżej 360 pytań.' }] },
+    { plik: 'srednik', pytania: [10, 11, 12, 66, 89, 92], svg: ['warstwy', {
+      title: 'Jeden średnik, dwa polecenia',
+      alt: 'id = 1; UPDATE …',
+      rows: [{ name: 'sklejone', desc: 'odczyt, a potem zmiana roli', tag: 'ADMIN', tone: 'no' }, { name: 'Long.parseLong', desc: 'to nie jest liczba', tag: '400', tone: 'ok' }, { name: 'konto bez UPDATE', desc: 'baza odmawia', tag: 'denied', tone: 'ok' }],
+      note: 'Tu nie było ani jednego apostrofu.' }] },
+    { plik: 'ping', pytania: [13, 14, 15, 70, 71], svg: ['warstwy', {
+      title: '127.0.0.1; id',
+      alt: 'Powłoka i lista argumentów.',
+      rows: [{ name: 'sh -c', desc: 'średnik zaczyna drugie polecenie', tag: 'uid=0(root)', tone: 'no' }, { name: 'lista argumentów', desc: 'średnik to zwykły znak', tag: 'zły adres', tone: 'ok' }],
+      note: 'Sprawdź też początek: „-f” to opcja.' }] },
+    { plik: 'ldap', pytania: [16, 17, 18, 72, 75, 90], svg: ['warstwy', {
+      title: 'Login z gwiazdką',
+      alt: 'LDAP.',
+      rows: [{ name: 'uid=*', desc: 'ktokolwiek', tag: 'wszyscy', tone: 'no' }, { name: 'uid=\\2a', desc: 'ktoś o nazwie „gwiazdka”', tag: 'nikt', tone: 'ok' }],
+      note: 'JNDI z {0} zamieni znaki za Ciebie.' }] },
+    { plik: 'dwazamki', pytania: [19, 20, 21, 43, 44, 45, 80, 85, 86, 98], svg: ['warstwy', {
+      title: 'Co wolno któremu kontu?',
+      alt: 'Role w PostgreSQL.',
+      rows: [{ name: 'postgres', desc: 'wszystko, nawet programy', tag: 'za dużo', tone: 'no' }, { name: 'właściciel, Flyway', desc: 'zmienia tabele przy wdrożeniu', tag: 'rzadko', tone: 'host' }, { name: 'aplikacja', desc: 'czyta i zapisuje swoje', tag: 'na co dzień', tone: 'ok' }, { name: 'aplikacja: audit_log', desc: 'tylko dopisuje', tag: 'INSERT', tone: 'ok' }],
+      note: 'To drugi zamek, a nie naprawa kodu.' }] },
+    { plik: 'cisza', pytania: [22, 23, 24, 58, 59, 60, 67, 69], svg: ['warstwy', {
+      title: 'Gdzie zostaje ślad?',
+      alt: 'Trzy próby.',
+      rows: [{ name: 'sam apostrof', desc: 'zatrzymał go sterownik', tag: 'log aplikacji', tone: 'host' }, { name: 'udany atak', desc: 'poprawny SQL', tag: 'w bazie cisza', tone: 'no' }, { name: 'brak uprawnień', desc: 'baza odmówiła', tag: 'log bazy', tone: 'ok' }],
+      note: 'Udana kradzież nie jest błędem.' }] },
+    { plik: 'sygnal', pytania: [25, 26, 27, 68, 87, 88], svg: ['warstwy', {
+      title: 'Który sygnał prawie nie myli?',
+      alt: 'Alarmy.',
+      rows: [{ name: 'apostrof', desc: 'może to O’Brien', tag: 'myli', tone: 'host' }, { name: 'wyjątek SQL', desc: 'kilka z jednego adresu', tag: 'raczej atak', tone: 'net' }, { name: 'permission denied', desc: 'aplikacja tam nie chodzi', tag: 'atak', tone: 'no' }],
+      note: 'traceId połączy odmowę z żądaniem.' }] },
+    { plik: 'mybatis', pytania: [28, 29, 30, 73, 99], svg: ['warstwy', {
+      title: 'Jeden znak różnicy',
+      alt: 'MyBatis.',
+      rows: [{ name: '#{email}', desc: 'osobne okienko', tag: 'oddziela', tone: 'ok' }, { name: '${email}', desc: 'wkleja tekst do zapytania', tag: 'skleja', tone: 'no' }],
+      note: 'Szukaj ${ w plikach XML, a nie w Javie.' }] },
+    { plik: 'jpa', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Czy JPA chroni?',
+      alt: 'createQuery.',
+      rows: [{ name: '… = :email', desc: 'osobne okienko', tag: 'tak', tone: 'ok' }, { name: '… = ’ + email', desc: 'zwykłe sklejanie', tag: 'nie', tone: 'no' }],
+      note: 'Plus psuje każde z tych narzędzi.' }] },
+    { plik: 'procent', pytania: [34, 35, 36, 79], svg: ['warstwy', {
+      title: 'Klient szuka „100%”',
+      alt: 'LIKE.',
+      rows: [{ name: '%', desc: 'cokolwiek', tag: 'wszystko', tone: 'no' }, { name: '\\% i ESCAPE', desc: 'znak procentu', tag: '100%', tone: 'ok' }],
+      note: 'Sam parametr tu nie wystarczy.' }] },
+    { plik: 'bomba', pytania: [37, 38, 39, 77], svg: ['przeplyw', {
+      title: 'Bomba z opóźnieniem',
+      alt: 'Drugi rząd.',
+      steps: [{ code: 'formularz', lines: ['parametr,', 'wszystko dobrze'], tone: 'ok' }, { code: 'baza', lines: ['tekst', 'czeka'], tone: 'net' }, { code: 'raport', lines: ['skleja', 'z zapytaniem'], tone: 'no' }, { code: 'wybuch', lines: ['tydzień', 'później'], tone: 'no' }],
+      note: '„Z naszej bazy” nie znaczy „od nas”.' }] },
+    { plik: 'obrien', pytania: [40, 41, 42, 91], svg: ['warstwy', {
+      title: 'Klient O’Brien',
+      alt: 'Walidacja i parametr.',
+      rows: [{ name: 'zakaz apostrofu', desc: 'klient nie założy konta', tag: 'źle', tone: 'no' }, { name: 'zakaz apostrofu', desc: '1 OR 1=1 przejdzie', tag: 'źle', tone: 'no' }, { name: 'parametr', desc: 'apostrof to litera nazwiska', tag: 'dobrze', tone: 'ok' }],
+      note: 'Walidacja pilnuje długości i formatu.' }] },
+    { plik: 'plik', pytania: [46, 47, 48, 93, 94], svg: ['warstwy', {
+      title: 'Co może zrobić nazwa pliku?',
+      alt: 'convert + plik.',
+      rows: [{ name: 'kot.png', desc: 'jeden argument', tag: 'dobrze', tone: 'ok' }, { name: 'x.png -write y', desc: 'trzy argumenty', tag: 'nowa opcja', tone: 'no' }, { name: 'nazwa z serwera', desc: 'a7f3.png', tag: 'bez wpływu', tone: 'ok' }],
+      note: 'Najlepiej nie uruchamiać programu wcale.' }] },
+    { plik: 'spel', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Klient napisał program',
+      alt: 'SpEL.',
+      rows: [{ name: 'tekst z żądania', desc: 'serwer go wykona', tag: 'zły pomysł', tone: 'no' }, { name: 'wyrażenie w kodzie', desc: 'napisał je programista', tag: 'w porządku', tone: 'ok' }, { name: 'lista opcji', desc: 'klient tylko wybiera', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Szukaj w kodzie ExpressionParser.' }] },
+    { plik: 'crlf', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Enter w nagłówku',
+      alt: 'Location z parametrem.',
+      rows: [{ name: 'Location: /start', desc: 'to miało być', tag: 'jeden', tone: 'ok' }, { name: 'enter', desc: 'kończy linię', tag: '\\r\\n', tone: 'host' }, { name: 'Set-Cookie: …', desc: 'dopisał obcy', tag: 'drugi', tone: 'no' }],
+      note: 'Framework odrzuci enter, ale adres sprawdź sam.' }] },
+    { plik: 'waf', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Strażnik szuka dwóch słów',
+      alt: 'WAF.',
+      rows: [{ name: 'UNION SELECT', desc: 'znany wzór', tag: 'zatrzyma', tone: 'ok' }, { name: 'UNION/**/SELECT', desc: 'dla bazy to samo', tag: 'przepuści', tone: 'no' }, { name: 'parametr w kodzie', desc: 'nie ma czego szukać', tag: 'naprawia', tone: 'ok' }],
+      note: 'WAF daje czas i widok, a nie naprawę.' }] },
+    { plik: 'sast', pytania: [95, 96], svg: ['przeplyw', {
+      title: 'Kiedy narzędzie ma się odezwać?',
+      alt: 'SAST w PR.',
+      steps: [{ code: 'PR', lines: ['autor jeszcze', 'pamięta kod'], tone: 'ok' }, { code: 'SAST', lines: ['plus', 'w zapytaniu'], tone: 'no' }, { code: 'pomyłka?', lines: ['powód', 'i drugi podpis'], tone: 'host' }, { code: 'reguła', lines: ['zostaje', 'włączona'], tone: 'ok' }],
+      note: 'Wyłączona reguła nie odezwie się nigdy.' }] },
+    { plik: 'testy', pytania: [82, 100], svg: ['warstwy', {
+      title: 'Czy poprawka nie zepsuła wyszukiwarki?',
+      alt: 'Dwa rodzaje testów.',
+      rows: [{ name: 'ładunek', desc: 'ma nic nie znaleźć', tag: 'odporny', tone: 'ok' }, { name: 'zwykłe dane', desc: 'mają znaleźć klienta', tag: 'działa', tone: 'ok' }, { name: 'sam ładunek', desc: 'przejdzie też pusty kod', tag: 'za mało', tone: 'no' }],
+      note: 'Kod, który odrzuca wszystko, też jest „odporny”.' }] },
+    { plik: 'numery', pytania: [74, 76], svg: ['warstwy', {
+      title: 'Jaki to numer?',
+      alt: 'CWE.',
+      rows: [{ name: 'CWE-89', desc: 'SQL', tag: 'A05', tone: 'net' }, { name: 'CWE-78', desc: 'polecenia systemu', tag: 'A05', tone: 'net' }, { name: 'CWE-90', desc: 'LDAP', tag: 'A05', tone: 'net' }, { name: 'CWE-79', desc: 'XSS', tag: 'A05', tone: 'net' }],
+      note: 'W wydaniu 2021 było to A03.' }] },
+  ],
 };
