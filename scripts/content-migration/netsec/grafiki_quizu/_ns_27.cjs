@@ -397,4 +397,106 @@ module.exports = {
       rows: [{ name: 'czysty', desc: 'ta wersja reguł', tag: 'wpuść', tone: 'ok' }, { name: 'za długo albo błąd', desc: 'nie wiesz, co to', tag: 'odrzuć', tone: 'no' }, { name: 'zmiana reguł', desc: 'stary wynik nieważny', tag: 'skanuj znów', tone: 'host' }],
       note: '„Nie zdążyłem” nie znaczy „czysty”.' }] },
   ],
+  '05': [
+    { plik: 'bomba', pytania: [1, 2, 3], svg: ['warstwy', {
+      title: '„Bomba” w recenzji filmu',
+      alt: 'python-requests w ruchu.',
+      rows: [{ name: 'szukaj wszędzie', desc: 'post na forum o bibliotece', tag: 'alarm', tone: 'no' }, { name: 'http.user_agent', desc: 'tylko pole nadawcy', tag: 'cisza', tone: 'ok' }],
+      note: 'Bufor mówi, w której rubryce patrzeć.' }] },
+    { plik: 'zdjecie', pytania: [4, 5, 6], svg: ['warstwy', {
+      title: 'Zdjęcie jednego złodzieja',
+      alt: 'Kto wychodzi z serwera?',
+      rows: [{ name: 'lista złych', desc: 'python-requests tak, curl nie', tag: 'przeszedł', tone: 'no' }, { name: 'lista swoich', desc: 'swój jest tylko klient Javy', tag: 'curl zgłoszony', tone: 'ok' }],
+      note: 'Lista złych nigdy nie jest pełna.' }] },
+    { plik: 'kotlet', pytania: [7, 8, 9, 73, 89, 90], svg: ['warstwy', {
+      title: 'Kot i kotlet',
+      alt: 'Reguła na zly.example.',
+      rows: [{ name: 'zly.example', desc: 'kropka z przodu, koniec z tyłu', tag: 'pasuje', tone: 'ok' }, { name: 'a.zly.example', desc: 'dziecko tej domeny', tag: 'pasuje', tone: 'ok' }, { name: 'niezly.example', desc: 'przed „zly” nie ma kropki', tag: 'nie pasuje', tone: 'host' }, { name: 'zly.example.com', desc: 'to nie jest koniec nazwy', tag: 'nie pasuje', tone: 'host' }],
+      note: 'dotprefix pilnuje początku, a endswith końca.' }] },
+    { plik: 'tabliczka', pytania: [10, 11, 12, 70, 97, 98], svg: ['warstwy', {
+      title: 'Tabliczka na drzwiach',
+      alt: 'SSH na dwóch portach.',
+      rows: [{ name: 'po numerze portu', desc: '443 wygląda jak HTTPS', tag: 'przeszło', tone: 'no' }, { name: 'po protokole', desc: 'ssh to ssh na każdym porcie', tag: 'alarm', tone: 'ok' }],
+      note: 'Potem sprawdź, jaki program je otworzył. Może to Git.' }] },
+    { plik: 'tegopana', pytania: [13, 14, 15, 71, 81], svg: ['przeplyw', {
+      title: '„Tego pana już zgłaszałem”',
+      alt: 'Jeden alert na 600 sekund.',
+      steps: [{ code: 'SSH na 443', lines: ['ten sam', 'adres'], tone: 'host' }, { code: 'alert', lines: ['cisza na', '600 s'], tone: 'ok' }, { code: 'SSH na 4444', lines: ['100 sekund', 'później'], tone: 'no' }, { code: 'reguła', lines: ['ten adres', 'już był'], tone: 'no' }],
+      note: 'W dzienniku połączeń drugi tunel nadal widać.' }] },
+    { plik: 'klasa', pytania: [16, 17, 18, 66, 67], svg: ['przeplyw', {
+      title: 'Zadzwonił czy wszedł?',
+      alt: 'Pobranie pliku .class.',
+      steps: [{ code: 'pytanie', lines: ['daj', 'Applet.class'], tone: 'host' }, { code: 'karteczka', lines: ['flowbits', 'bez alertu'], tone: 'net' }, { code: '404', lines: ['nic nie', 'dostał: cisza'], tone: 'ok' }, { code: 'CA FE BA BE', lines: ['dostał', 'klasę: alarm'], tone: 'no' }],
+      note: 'Samo pytanie mówi tylko, czego ktoś chciał.' }] },
+    { plik: 'mleko', pytania: [19, 20, 21, 83], svg: ['warstwy', {
+      title: 'Mleczarz też przychodzi co dzień',
+      alt: 'Połączenia co minutę.',
+      rows: [{ name: 'monitoring', desc: 'GET do znanego adresu', tag: 'swój', tone: 'ok' }, { name: 'beacon', desc: 'mały POST do obcego adresu', tag: 'atak', tone: 'no' }],
+      note: 'Reguła tylko liczy. Równości odstępów nie mierzy.' }] },
+    { plik: 'progi', pytania: [22, 23, 24, 72, 76, 77, 91], svg: ['warstwy', {
+      title: 'Trzy sposoby na dziesięć listów',
+      alt: '30 trafień w jednym oknie, N = 10.',
+      rows: [{ name: 'limit', desc: 'pierwsze 10, potem cisza', tag: '10 alertów', tone: 'host' }, { name: 'threshold', desc: 'co dziesiąty', tag: '3 alerty', tone: 'net' }, { name: 'both', desc: 'po dziesięciu, tylko raz', tag: '1 alert', tone: 'ok' }],
+      note: 'both to czekanie na N i jeden telefon na okno.' }] },
+    { plik: 'nazwisko', pytania: [25, 26, 27, 68, 69], svg: ['warstwy', {
+      title: 'Długie nazwisko to nie przestępstwo',
+      alt: 'Szukanie DGA.',
+      rows: [{ name: 'po wyglądzie nazwy', desc: 'googletagmanager.com', tag: '15 pomyłek', tone: 'no' }, { name: 'seria NXDOMAIN', desc: 'ciągle „nie ma takiej nazwy”', tag: '0 pomyłek', tone: 'ok' }],
+      note: 'Wylosowane nazwy zwykle nie istnieją.' }] },
+    { plik: 'kapie', pytania: [28, 29, 30, 85, 86], svg: ['warstwy', {
+      title: 'Kapie za wolno na to wiadro',
+      alt: 'Próg 10 w oknie.',
+      rows: [{ name: 'DGA co 2 minuty', desc: 'w 60 s jest najwyżej 1', tag: 'cisza', tone: 'no' }, { name: 'beacon co 120 s', desc: 'w 900 s zmieści się najwyżej 8', tag: 'cisza', tone: 'no' }, { name: 'SIEM, cała doba', desc: '720 prób co 2 minuty', tag: 'widać', tone: 'ok' }],
+      note: 'Dziesięć żądań ma dziewięć przerw: 9 x 120 = 1080 s.' }] },
+    { plik: 'budynek', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Strażnik nie zna Waszego budynku',
+      alt: 'HOME_NET.',
+      rows: [{ name: 'bez 10.20.0.0/16', desc: 'serwery są dla niego obce', tag: 'milczy', tone: 'no' }, { name: 'z 10.20.0.0/16', desc: 'wie, co jest w środku', tag: 'pilnuje', tone: 'ok' }],
+      note: 'Zrób próbny atak w każdej podsieci.' }] },
+    { plik: 'koperta', pytania: [34, 35, 36, 64, 80, 88], svg: ['warstwy', {
+      title: 'List w zaklejonej kopercie',
+      alt: 'Co widać w HTTPS?',
+      rows: [{ name: 'adres strony, treść', desc: 'w środku koperty', tag: 'nie widać', tone: 'no' }, { name: 'nazwa serwera (SNI)', desc: 'zwykle na kopercie', tag: 'często widać', tone: 'host' }, { name: 'kiedy i ile', desc: 'waga i data', tag: 'widać', tone: 'ok' }],
+      note: 'O treść zapytaj logi aplikacji.' }] },
+    { plik: 'literowka', pytania: [37, 38, 39, 74, 75], svg: ['przeplyw', {
+      title: 'http.useragent bez podkreślnika',
+      alt: 'Droga reguły.',
+      steps: [{ code: 'PR', lines: ['nowa', 'reguła'], tone: 'host' }, { code: 'suricata -T', lines: ['nie zna', 'tego słowa'], tone: 'no' }, { code: 'CI', lines: ['nie puszcza', 'dalej'], tone: 'ok' }, { code: 'czujnik', lines: ['działa', 'po staremu'], tone: 'ok' }],
+      note: '-T sprawdza reguły, a -r czyta nagranie.' }] },
+    { plik: 'przedarta', pytania: [40, 41, 42, 78], svg: ['przeplyw', {
+      title: 'Kartka przedarta na pół',
+      alt: 'Nagłówek w dwóch pakietach.',
+      steps: [{ code: 'pakiet 1', lines: ['początek:', 'python-'], tone: 'no' }, { code: 'pakiet 2', lines: ['reszta:', 'requests'], tone: 'no' }, { code: 'Suricata', lines: ['skleja', 'strumień'], tone: 'ok' }, { code: 'bufor', lines: ['całe', 'słowo'], tone: 'ok' }],
+      note: 'Najpierw skleja, dopiero potem czyta.' }] },
+    { plik: 'rozmowa', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Słyszysz jedną stronę rozmowy',
+      alt: 'Ruch asymetryczny.',
+      rows: [{ name: 'SYN', desc: '„halo?”', tag: 'słychać', tone: 'ok' }, { name: 'SYN-ACK', desc: 'odpowiedź idzie inną drogą', tag: 'nie słychać', tone: 'no' }, { name: 'established', desc: 'czy ktoś odebrał?', tag: 'nie zadziała', tone: 'no' }],
+      note: 'Popraw podsłuch, a nie reguły.' }] },
+    { plik: 'numery', pytania: [46, 47, 48, 49, 50, 51, 61, 62, 79], svg: ['warstwy', {
+      title: 'Numer i wydanie',
+      alt: 'sid i rev.',
+      rows: [{ name: 'zmiana treści, rev 1', desc: 'dwie wersje nie do rozróżnienia', tag: 'bałagan', tone: 'no' }, { name: 'ten sam sid', desc: 'dwie reguły, zostaje jedna', tag: 'znika', tone: 'no' }, { name: 'sid od miliona, rev +1', desc: 'CI sprawdza powtórki', tag: 'porządek', tone: 'ok' }],
+      note: 'sid mówi która reguła, a rev która jej wersja.' }] },
+    { plik: 'kajdanki', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Nowy ochroniarz bez kajdanek',
+      alt: 'Od alertu do blokady.',
+      steps: [{ code: 'alert', lines: ['tylko', 'patrzy'], tone: 'ok' }, { code: 'przegląd', lines: ['kogo by', 'zatrzymał?'], tone: 'host' }, { code: 'powrót', lines: ['plan', 'gotowy'], tone: 'ok' }, { code: 'drop', lines: ['teraz może', 'blokować'], tone: 'no' }],
+      note: 'Od razu z drop zatrzymał płatności klientów.' }] },
+    { plik: 'buty', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Dwie osoby w takich samych butach',
+      alt: 'Odcisk JA4.',
+      rows: [{ name: 'firmowe narzędzie', desc: 'ta sama biblioteka TLS', tag: 'ten sam odcisk', tone: 'ok' }, { name: 'złośliwy program', desc: 'ta sama biblioteka TLS', tag: 'ten sam odcisk', tone: 'no' }],
+      note: 'Dodaj cel i proces. Sam odcisk nie rozstrzygnie.' }] },
+    { plik: 'celnik', pytania: [58, 59, 60, 95, 96], svg: ['warstwy', {
+      title: 'Celnik z 60 000 pytań',
+      alt: 'Za dużo reguł.',
+      rows: [{ name: 'wszystkie reguły', desc: 'kolejka ucieka bokiem', tag: 'gubi pakiety', tone: 'no' }, { name: 'tylko Wasze systemy', desc: 'zdąży sprawdzić każdego', tag: 'strata bliska 0', tone: 'ok' }],
+      note: 'Zgubiony pakiet to atak, którego nikt nie zobaczy.' }] },
+    { plik: 'dwarazy', pytania: [92, 94, 99, 100], svg: ['warstwy', {
+      title: 'Nagranie kontra życie',
+      alt: 'Test na pcap.',
+      rows: [{ name: 'ten sam pcap', desc: 'dwa silniki, te same trafienia?', tag: 'porównanie', tone: 'ok' }, { name: 'zero pomyłek w teście', desc: 'ruch był wymyślony', tag: 'to nie zero', tone: 'host' }],
+      note: 'Prawdziwy ruch jest dziwniejszy, niż wymyślisz.' }] },
+  ],
 };
