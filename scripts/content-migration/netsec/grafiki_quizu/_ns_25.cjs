@@ -188,4 +188,96 @@ module.exports = {
       rows: [{ name: 'ValidatePolicy', desc: 'czy jest poprawna?', tag: 'literówki', tone: 'ok' }, { name: 'no-new-access', desc: 'czy daje więcej niż stara?', tag: 'rozszerzenie', tone: 'ok' }, { name: 'SimulateCustom', desc: 'czy ta akcja przejdzie?', tag: 'Allow lub Deny', tone: 'ok' }],
       note: 'Żadne z nich nie dotyka prawdziwych danych.' }] },
   ],
+  '03': [
+    { plik: 'mfa', pytania: [1, 2, 3], svg: ['warstwy', {
+      title: 'Drugi składnik',
+      alt: 'ConsoleLogin, D1.',
+      rows: [{ name: 'Success, MFA: No', desc: 'wystarczyło hasło', tag: 'luka', tone: 'no' }, { name: 'Failure ×12', desc: 'ktoś zgaduje hasła', tag: 'alarm', tone: 'host' }, { name: 'Success, MFA: Yes', desc: 'hasło i drugi składnik', tag: 'dobrze', tone: 'ok' }],
+      note: 'Prośba w mailu zawsze zostawi kogoś bez MFA.' }] },
+    { plik: 'kamera', pytania: [4, 5, 6, 64, 65, 76, 79, 81], svg: ['przeplyw', {
+      title: 'Kto wyłącza kamerę',
+      alt: 'D2.',
+      steps: [{ code: 'Level6', lines: ['trzy próby,', 'trzy odmowy'], tone: 'host' }, { code: 'DeleteTrail', lines: ['root,', 'udane'], tone: 'no' }, { code: 'EventBridge', lines: ['alarm', 'od razu'], tone: 'ok' }, { code: 'inne konto', lines: ['nagrywa', 'dalej'], tone: 'ok' }],
+      note: 'Włączenie kamery z powrotem nie odda straconych minut.' }] },
+    { plik: 'klamka', pytania: [7, 8, 9, 82, 93, 94], svg: ['warstwy', {
+      title: 'Szarpanie za klamkę',
+      alt: 'CreateAccessKey.',
+      rows: [{ name: 'AccessDenied ×25', desc: 'ktoś próbuje dorobić klucz', tag: 'alarm', tone: 'no' }, { name: 'OK, rola pipeline', desc: 'tak ma być', tag: 'cisza', tone: 'ok' }, { name: 'OK, ktoś inny', desc: 'klucz już dorobiony', tag: 'wyłącz klucz', tone: 'no' }],
+      note: 'Zdarzenia IAM trafiają do us-east-1, tam postaw regułę.' }] },
+    { plik: 'root', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Za ostre narzędzie',
+      alt: 'Konto root.',
+      rows: [{ name: 'codzienna praca', desc: 'żadna polityka IAM go nie zatrzyma', tag: 'nie', tone: 'no' }, { name: 'rzecz tylko dla roota', desc: 'raz w roku, z kluczem sprzętowym', tag: 'tak', tone: 'ok' }, { name: 'każde użycie', desc: 'dzwoni do bezpieczeństwa', tag: 'alarm', tone: 'host' }],
+      note: 'Rola admina daje się ograniczyć, root nie.' }] },
+    { plik: 'adresy', pytania: [13, 14, 15, 49, 50, 51, 66, 83, 84], svg: ['warstwy', {
+      title: 'Ile adresów ma jeden klucz?',
+      alt: 'D5.',
+      rows: [{ name: 'aplikacja', desc: 'NAT i CI', tag: 'kilka', tone: 'ok' }, { name: 'klucz Level6', desc: 'leży w internecie', tag: '1839', tone: 'no' }, { name: 'klucz backup', desc: 'leży w internecie', tag: '4562', tone: 'no' }],
+      note: 'Pierwsze pytanie złodzieja to zwykle GetCallerIdentity: kim jestem?' }] },
+    { plik: 'kopanie', pytania: [16, 17, 18, 67, 68, 80, 85, 86], svg: ['warstwy', {
+      title: 'Kopanie na cudzy rachunek',
+      alt: 'D6, 5 najgorszych dni.',
+      rows: [{ name: 'próby', desc: 'i3.metal w 15 regionach', tag: '1 309 249', tone: 'no' }, { name: 'naprawdę', desc: 'zatrzymały limity', tag: '0 udanych', tone: 'ok' }, { name: 'gdyby udał się 1%', desc: '13 092 maszyny przez dobę', tag: '1,57 mln USD', tone: 'host' }],
+      note: 'Alarm kosztów przychodzi dopiero po kilku godzinach.' }] },
+    { plik: 'kali', pytania: [19, 20, 21, 69], svg: ['warstwy', {
+      title: 'Podpis narzędzia',
+      alt: 'User-Agent, D7.',
+      rows: [{ name: 'kali, umówiony test', desc: 'tester z umową', tag: 'zapisz', tone: 'ok' }, { name: 'kali, nikt nie wie', desc: '835 adresów', tag: 'działaj', tone: 'no' }, { name: 'podpis zmieniony', desc: 'to samo narzędzie', tag: 'niewidoczny', tone: 'host' }],
+      note: 'Podpis łapie tylko tych, którzy go nie zmienili.' }] },
+    { plik: 'sesja', pytania: [22, 23, 24, 70, 71, 89, 90], svg: ['przeplyw', {
+      title: 'Klucze wyszły z domu',
+      alt: 'D8.',
+      steps: [{ code: 'EC2', lines: ['klucz ASIA,', 'sesja i-…'], tone: 'ok' }, { code: '644 adresy', lines: ['spoza AWS,', 'ta sama sesja'], tone: 'no' }, { code: 'unieważnij', lines: ['sesje', 'roli'], tone: 'ok' }, { code: 'IMDSv2', lines: ['zamknij', 'drogę wycieku'], tone: 'ok' }],
+      note: 'Klucz AKIA działa do wyłączenia, ASIA wygasa sam.' }] },
+    { plik: 'teczki', pytania: [25, 26, 27, 72, 98], svg: ['warstwy', {
+      title: 'Wszedł, ale co wyniósł?',
+      alt: 'Management i data events.',
+      rows: [{ name: 'management events', desc: 'zmiana ustawień, od razu', tag: 'włączone', tone: 'ok' }, { name: 'data events', desc: 'kto odczytał który plik', tag: 'włącz sam', tone: 'no' }, { name: 'Event history', desc: '90 dni, bez odczytów', tag: 'za mało', tone: 'host' }],
+      note: 'W Google odczyty też trzeba włączyć samemu.' }] },
+    { plik: 'pietra', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Kamera na jednym piętrze',
+      alt: 'Trail i regiony.',
+      rows: [{ name: 'eu-central-1', desc: 'jest trail', tag: 'widać', tone: 'ok' }, { name: '14 innych regionów', desc: 'tu uruchamia maszyny', tag: 'nie widać', tone: 'no' }, { name: 'trail wieloregionowy', desc: 'także regiony puste', tag: 'widać', tone: 'ok' }],
+      note: 'Pusty region jest dla włamywacza najwygodniejszy.' }] },
+    { plik: 'sejf', pytania: [31, 32, 33, 43, 44, 45, 74, 87, 88], svg: ['warstwy', {
+      title: 'Gdzie leży nagranie?',
+      alt: 'Log archive.',
+      rows: [{ name: 'to samo konto', desc: 'ma do niego klucz włamywacz', tag: 'zniknie', tone: 'no' }, { name: 'konto log archive', desc: 'produkcja tylko dopisuje', tag: 'zostanie', tone: 'ok' }, { name: 'Object Lock', desc: 'nie skasuje nawet admin', tag: 'zostanie', tone: 'ok' }, { name: 'podpisane skróty', desc: 'widać każdą poprawkę', tag: 'dowód', tone: 'ok' }],
+      note: 'Szyfrowanie nie chroni przed skasowaniem.' }] },
+    { plik: 'partycje', pytania: [34, 35, 36, 75, 91], svg: ['warstwy', {
+      title: 'Tydzień czy całe lata?',
+      alt: 'Koszt Atheny.',
+      rows: [{ name: 'bez daty', desc: 'czyta wszystkie lata', tag: 'drogo', tone: 'no' }, { name: 'LIMIT 10', desc: 'też czyta prawie wszystko', tag: 'drogo', tone: 'no' }, { name: 'timestamp >= …', desc: 'czyta 7 dni', tag: 'tanio', tone: 'ok' }],
+      note: 'Płacisz za to, co przeczytane, a nie za to, co pokazane.' }] },
+    { plik: 'blizniaki', pytania: [37, 38, 39, 99, 100], svg: ['warstwy', {
+      title: 'Bliźniaki w logu',
+      alt: 'Ta sama rola.',
+      rows: [{ name: 'aws-sdk-java/2.x', desc: 'aplikacja czy złodziej?', tag: 'nie wiadomo', tone: 'no' }, { name: '… sklep/2.3.0', desc: 'aplikacja się podpisała', tag: 'aplikacja', tone: 'ok' }, { name: 'requestId', desc: 'ten sam numer po obu stronach', tag: 'to żądanie', tone: 'ok' }],
+      note: 'Który klient kliknął, wie tylko log aplikacji.' }] },
+    { plik: 'internal', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Obcy czy swój?',
+      alt: 'sourceIPAddress.',
+      rows: [{ name: 'AWS Internal', desc: 'usługa działa dla Ciebie', tag: 'swój', tone: 'ok' }, { name: '….amazonaws.com', desc: 'usługa działa dla Ciebie', tag: 'swój', tone: 'ok' }, { name: 'adres spoza AWS', desc: 'rola maszyny, a adres obcy', tag: 'sprawdź', tone: 'no' }],
+      note: 'Wyłączenie całej reguły ukryłoby też prawdziwych obcych.' }] },
+    { plik: 'snapshot', pytania: [46, 47, 48, 95, 96], svg: ['przeplyw', {
+      title: 'Wyciek, którego nie widzi zapora',
+      alt: 'Udostępniony snapshot.',
+      steps: [{ code: 'baza', lines: ['kopia', 'na dysku'], tone: 'ok' }, { code: 'Modify…', lines: ['„udostępnij', 'temu kontu”'], tone: 'no' }, { code: 'obce konto', lines: ['kopiuje', 'wewnątrz AWS'], tone: 'no' }, { code: 'CloudTrail', lines: ['zapisał,', 'komu'], tone: 'ok' }],
+      note: 'Log bazy milczy, bo nikt się z nią nie łączył.' }] },
+    { plik: 'dns', pytania: [52, 53, 54, 77], svg: ['warstwy', {
+      title: 'Kto pytał o kopalnię?',
+      alt: 'Trzy różne logi.',
+      rows: [{ name: 'VPC Flow Logs', desc: 'adres i port', tag: 'bez nazwy', tone: 'host' }, { name: 'CloudTrail', desc: 'wywołania AWS', tag: 'nic o DNS', tone: 'no' }, { name: 'Resolver query logs', desc: 'kto pytał o jaką nazwę', tag: 'pełna nazwa', tone: 'ok' }],
+      note: 'DNS Firewall zatrzyma to, co zapis tylko pokaże.' }] },
+    { plik: 'dni', pytania: [55, 56, 57, 73], svg: ['przeplyw', {
+      title: 'Dzień 120',
+      alt: 'Retencja.',
+      steps: [{ code: 'dzień 0', lines: ['ktoś', 'wchodzi'], tone: 'no' }, { code: 'dzień 90', lines: ['Event history', 'to gubi'], tone: 'host' }, { code: 'dzień 120', lines: ['ktoś', 'zauważa'], tone: 'no' }, { code: 'trail w S3', lines: ['rok', 'i dłużej'], tone: 'ok' }],
+      note: 'Straconych dni nie odzyska się żadnym ustawieniem.' }] },
+    { plik: 'zrodla', pytania: [58, 59, 60, 78, 92, 97], svg: ['warstwy', {
+      title: 'Jeden panel na wszystko',
+      alt: 'SIEM.',
+      rows: [{ name: 'AWS', desc: 'CloudTrail', tag: 'kto co zmienił', tone: 'net' }, { name: 'Azure', desc: 'Activity Log, a logowania w Entra', tag: 'kto co zmienił', tone: 'net' }, { name: 'SIEM', desc: 'te i EDR razem', tag: 'cała historia', tone: 'ok' }],
+      note: 'Sam dzwonek bez nagrania zostawia analityka z niczym.' }] },
+  ],
 };
