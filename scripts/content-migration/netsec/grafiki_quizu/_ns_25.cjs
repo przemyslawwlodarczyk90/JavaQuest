@@ -566,4 +566,91 @@ module.exports = {
       rows: [{ name: 'Policy', desc: 'co sprawdzać, w języku CEL', tag: 'warunek', tone: 'net' }, { name: 'Binding', desc: 'gdzie i co zrobić, gdy źle', tag: 'bez kube-system', tone: 'net' }],
       note: 'Działa od wersji 1.30 bez doinstalowania czegokolwiek.' }] },
   ],
+  '07': [
+    { plik: 'wyjscie', pytania: [1, 2, 3, 52, 53, 54, 78], svg: ['warstwy', {
+      title: 'Dokąd sięga ten pod?',
+      alt: 'Pola w treści żądania.',
+      rows: [{ name: 'hostPath', desc: 'dysk węzła', tag: 'klucze węzła', tone: 'no' }, { name: 'privileged', desc: 'bez ogrodzenia', tag: 'urządzenia węzła', tone: 'no' }, { name: 'hostNetwork, hostPID', desc: 'sieć i procesy węzła', tag: 'cudzy ruch', tone: 'no' }, { name: 'zwykły pod', desc: 'tylko swój kontener', tag: 'nic z węzła', tone: 'ok' }],
+      note: 'Poziom Metadata zapisze tylko, że pod powstał.' }] },
+    { plik: 'dwieoczy', pytania: [4, 5, 6, 7, 8, 9, 34, 35, 36, 70, 73, 81, 91, 92, 99], svg: ['przeplyw', {
+      title: 'Kto co widzi?',
+      alt: 'API i węzeł.',
+      steps: [{ code: 'exec', lines: ['widzi', 'API'], tone: 'net' }, { code: 'cat token', lines: ['widzi', 'Falco na węźle'], tone: 'host' }, { code: 'list secrets', lines: ['widzi', 'API'], tone: 'net' }, { code: 'java → sh', lines: ['widzi', 'Falco na węźle'], tone: 'host' }],
+      note: 'Jedno źródło zawsze pokaże tylko pół historii.' }] },
+    { plik: 'karta', pytania: [10, 11, 12, 80, 84, 88], svg: ['warstwy', {
+      title: 'Karta w obcych rękach',
+      alt: 'Konto usługi.',
+      rows: [{ name: 'program z poda', desc: 'klient Javy, adres poda', tag: 'zwyczajne', tone: 'ok' }, { name: 'kubectl', desc: 'program tak nie robi', tag: 'alarm', tone: 'no' }, { name: 'adres spoza podów', desc: 'nagłówek łatwo podrobić, adres trudniej', tag: 'alarm', tone: 'no' }],
+      note: 'Sama nazwa konta wygląda za każdym razem tak samo.' }] },
+    { plik: 'klucz', pytania: [13, 14, 15, 72, 100], svg: ['warstwy', {
+      title: 'Dorobiony klucz',
+      alt: 'ClusterRoleBinding.',
+      rows: [{ name: 'skradziony token', desc: 'umiera razem z podem', tag: 'na chwilę', tone: 'host' }, { name: 'nowe wiązanie', desc: 'cluster-admin dla siebie', tag: 'zostaje', tone: 'no' }, { name: 'Q4', desc: 'każda zmiana ról w logu', tag: 'wykryte', tone: 'ok' }],
+      note: 'W zwykły dzień nikt nie rozdaje cluster-admin.' }] },
+    { plik: 'dwaimiona', pytania: [16, 17, 18, 67, 87], svg: ['warstwy', {
+      title: 'Dwa imiona w jednym wpisie',
+      alt: 'Podszywanie się.',
+      rows: [{ name: 'user', desc: 'system:admin, kto się zalogował', tag: 'mylące', tone: 'no' }, { name: 'impersonatedUser', desc: 'dev-anna, za kogo działał', tag: 'ten', tone: 'ok' }, { name: 'bez --as', desc: 'impersonatedUser jest puste', tag: 'bierz user', tone: 'host' }],
+      note: 'Bez tego cały atak wygląda na pracę administratora.' }] },
+    { plik: 'czasownik', pytania: [19, 20, 21, 68, 69, 96], svg: ['warstwy', {
+      title: 'Jedno polecenie, dwa zapisy',
+      alt: 'kubectl exec w logu.',
+      rows: [{ name: 'dawniej, SPDY', desc: 'create', tag: 'pods/exec', tone: 'host' }, { name: 'teraz, WebSocket', desc: 'get, kod 101', tag: 'pods/exec', tone: 'host' }, { name: 'reguła na create', desc: 'milczy', tag: 'ślepa', tone: 'no' }, { name: 'reguła na exec', desc: 'czasownik bez znaczenia', tag: 'działa', tone: 'ok' }],
+      note: 'Reguła dobra w styczniu może milczeć w czerwcu.' }] },
+    { plik: 'poziomy', pytania: [22, 23, 24, 50, 64, 65, 66, 89, 90, 97, 98], svg: ['warstwy', {
+      title: 'Ile zapisać?',
+      alt: 'Poziomy audytu.',
+      rows: [{ name: 'sekrety', desc: 'Metadata: kto i kiedy, bez treści', tag: 'bez haseł', tone: 'ok' }, { name: 'prośby o token', desc: 'Request: odpowiedź ma token', tag: 'bez tokenu', tone: 'ok' }, { name: 'role i webhooki', desc: 'RequestResponse: każde słowo', tag: 'cała zmiana', tone: 'ok' }, { name: 'wszystko z treścią', desc: 'hasła trafiają do SIEM', tag: 'wyciek', tone: 'no' }],
+      note: 'None dla sekretów ukryłoby także kradzież.' }] },
+    { plik: 'szum', pytania: [25, 26, 27, 62, 63, 85, 86], svg: ['warstwy', {
+      title: '8 z 41',
+      alt: 'Alarmy Falco w labie.',
+      rows: [{ name: 'start klastra', desc: 'konta i ustawienia systemowe', tag: '33 alarmy', tone: 'host' }, { name: 'atak', desc: 'pod, exec, token, sekrety', tag: '8 alarmów', tone: 'no' }, { name: 'wyjątki dla systemu', desc: 'ludzie dalej uruchamiają alarm', tag: 'zostaje atak', tone: 'ok' }],
+      note: 'Wyłączenie całej reguły ukryje też człowieka.' }] },
+    { plik: 'skrzynka', pytania: [28, 29, 30, 75], svg: ['warstwy', {
+      title: 'Czarna skrzynka w chmurze',
+      alt: 'Audyt klastra.',
+      rows: [{ name: 'EKS', desc: 'włącz typ audit', tag: 'CloudWatch', tone: 'host' }, { name: 'AKS', desc: 'włącz diagnostic settings', tag: 'Log Analytics', tone: 'host' }, { name: 'GKE', desc: 'zmiany zapisuje od razu', tag: 'Audit Logs', tone: 'ok' }],
+      note: 'Tego, co było przed włączeniem, nie odzyskasz.' }] },
+    { plik: 'jedyna', pytania: [31, 32, 33, 55, 56, 57], svg: ['przeplyw', {
+      title: 'Jedyny egzemplarz',
+      alt: 'Dokąd idzie log?',
+      steps: [{ code: 'API server', lines: ['pisze', 'zdarzenie'], tone: 'ok' }, { code: 'plik', lines: ['ginie', 'z węzłem'], tone: 'no' }, { code: 'batch', lines: ['paczkami,', 'bez czekania'], tone: 'ok' }, { code: 'SIEM', lines: ['kopia', 'poza węzłem'], tone: 'ok' }],
+      note: 'W trybie blocking wolny odbiornik spowalnia cały klaster.' }] },
+    { plik: 'kubesystem', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Kto założył ten pod?',
+      alt: 'kube-system.',
+      rows: [{ name: 'kontroler', desc: 'klaster dba o siebie', tag: 'cisza', tone: 'ok' }, { name: 'pipeline', desc: 'aktualizacja dodatku', tag: 'sprawdź zmianę', tone: 'host' }, { name: 'człowiek', desc: 'kto to i po co?', tag: 'alarm', tone: 'no' }],
+      note: 'Nazwa podobna do systemowej o niczym nie świadczy.' }] },
+    { plik: 'java', pytania: [40, 41, 42, 93, 94], svg: ['warstwy', {
+      title: 'Kto uruchomił sh?',
+      alt: 'Rodzic procesu.',
+      rows: [{ name: 'runc', desc: 'ktoś wszedł przez exec', tag: 'sprawdź kto', tone: 'host' }, { name: 'java', desc: 'dziura w aplikacji', tag: 'włamanie', tone: 'no' }, { name: 'proc.pname', desc: 'bywa nazwą wątku JVM', tag: 'myli', tone: 'no' }, { name: 'proc.pexe', desc: 'ścieżka programu, /java', tag: 'pewne', tone: 'ok' }],
+      note: 'Sklep nigdy sam nie uruchamia powłoki.' }] },
+    { plik: 'anonim', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Ktoś bez imienia',
+      alt: 'system:anonymous.',
+      rows: [{ name: '/healthz, 200', desc: 'load balancer pyta o zdrowie', tag: 'zwyczajne', tone: 'ok' }, { name: 'secrets, 403', desc: 'ktoś próbował', tag: 'uwaga', tone: 'host' }, { name: 'secrets, 200', desc: 'ktoś dostał', tag: 'alarm', tone: 'no' }],
+      note: 'Przed wyłączeniem sprawdź, czy używa tego kontrola zdrowia.' }] },
+    { plik: 'webhook', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Dopisek do każdego poda',
+      alt: 'Mutujący webhook.',
+      steps: [{ code: 'nowy pod', lines: ['manifest', 'bez zmian'], tone: 'ok' }, { code: 'webhook', lines: ['adres', 'podmieniony'], tone: 'no' }, { code: 'odpowiedź', lines: ['dopisuje', 'swój kontener'], tone: 'no' }, { code: 'klaster', lines: ['uruchamia', 'oba'], tone: 'no' }],
+      note: 'W samych podach zobaczysz dopiero skutek.' }] },
+    { plik: 'nowakarta', pytania: [49, 51, 77], svg: ['warstwy', {
+      title: 'Dwie drogi do tokenu',
+      alt: 'T1528.',
+      rows: [{ name: 'exec i cat', desc: 'bierze token z poda', tag: 'widzi Falco', tone: 'host' }, { name: 'create token', desc: 'prosi API o nowy', tag: 'widzi audyt', tone: 'host' }],
+      note: 'Krótszy czas pomaga, ale można poprosić o następny.' }] },
+    { plik: 'proba', pytania: [58, 59, 60, 82, 95], svg: ['przeplyw', {
+      title: 'Próbny pożar',
+      alt: 'Test detekcji.',
+      steps: [{ code: 'odegraj', lines: ['exec,', 'token, sekrety'], tone: 'net' }, { code: 'Falco', lines: ['alarm', 'się włącza?'], tone: 'host' }, { code: 'SIEM', lines: ['doszedł', 'z kontekstem?'], tone: 'host' }, { code: 'dyżur', lines: ['wie,', 'co robić?'], tone: 'ok' }],
+      note: 'Co kwartał i po każdej aktualizacji klastra.' }] },
+    { plik: 'techniki', pytania: [76, 83], svg: ['warstwy', {
+      title: 'Numer kroku',
+      alt: 'ATT&CK Containers.',
+      rows: [{ name: 'T1610, T1611', desc: 'pod i wyjście na węzeł', tag: 'krok 1', tone: 'net' }, { name: 'T1609', desc: 'exec', tag: 'krok 2', tone: 'net' }, { name: 'T1528', desc: 'kradzież tokenu', tag: 'krok 3', tone: 'net' }, { name: 'T1552.007', desc: 'sekrety przez API', tag: 'krok 4', tone: 'net' }, { name: 'T1098', desc: 'wiązanie cluster-admin', tag: 'krok 5', tone: 'net' }],
+      note: 'Pięć zapytań do logu znalazło pięć kroków.' }] },
+  ],
 };
