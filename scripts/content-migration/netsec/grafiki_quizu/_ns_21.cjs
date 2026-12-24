@@ -589,4 +589,121 @@ module.exports = {
       rows: [{ name: 'CDN', desc: 'przed Twoim łączem', tag: 'zalew', tone: 'ok' }, { name: 'ingress', desc: 'przed aplikacją', tag: 'własne reguły', tone: 'ok' }, { name: 'panel firmowy', desc: 'proxy, które pyta „kto to?”', tag: 'bez internetu', tone: 'net' }],
       note: 'Panelu nie wystawiaj publicznie wcale.' }] },
   ],
+  '06': [
+    { plik: 'zdzieranie', pytania: [1, 2, 3, 71, 72, 83, 84], svg: ['przeplyw', {
+      title: 'Jak zniknęło szyfrowanie?',
+      alt: 'Poczta na porcie 587.',
+      steps: [{ code: 'serwer', lines: ['„mam', 'STARTTLS”'], tone: 'ok' }, { code: 'pośrednik', lines: ['wycina', 'ten wiersz'], tone: 'no' }, { code: 'enable', lines: ['„trudno”,', 'hasło otwarcie'], tone: 'no' }, { code: 'required', lines: ['„to nie', 'wysyłam”'], tone: 'ok' }],
+      note: 'Niczego nie złamano, wystarczyło wyciąć jeden wiersz.' }] },
+    { plik: 'ldap', pytania: [4, 5, 6, 40, 41, 42, 78], svg: ['warstwy', {
+      title: 'Czy LDAPS wystarczy?',
+      alt: '5 lat na porcie 389.',
+      rows: [{ name: 'do wczoraj', desc: 'hasło leciało otwarcie', tag: 'ktoś mógł mieć', tone: 'no' }, { name: 'od dziś LDAPS', desc: 'to samo hasło, nowa droga', tag: 'dalej może mieć', tone: 'host' }, { name: 'nowe hasło', desc: 'stare nie działa', tag: 'dopiero teraz', tone: 'ok' }],
+      note: 'Nowa droga nie cofa starego podsłuchu.' }] },
+    { plik: 'metody', pytania: [7, 8, 9, 13, 14, 15, 76], svg: ['warstwy', {
+      title: 'Którędy wejdzie hasło?',
+      alt: 'sshd i dwa pytania.',
+      rows: [{ name: 'PasswordAuthentication', desc: 'no', tag: 'zamknięte', tone: 'ok' }, { name: 'KbdInteractive…', desc: 'yes, pyta przez PAM', tag: 'otwarte', tone: 'no' }, { name: 'publickey', desc: 'klucz', tag: 'zostaje', tone: 'ok' }],
+      note: 'sshd -T pokaże, co naprawdę obowiązuje.' }] },
+    { plik: 'sesja', pytania: [10, 11, 12, 77], svg: ['przeplyw', {
+      title: 'Jak nie zamknąć się na zewnątrz?',
+      alt: 'Zmiana sshd_config.',
+      steps: [{ code: 'sshd -t', lines: ['czy plik', 'jest poprawny'], tone: 'net' }, { code: 'reload', lines: ['stare okno', 'otwarte'], tone: 'ok' }, { code: 'nowe okno', lines: ['spróbuj', 'wejść'], tone: 'net' }, { code: 'działa', lines: ['zamknij', 'stare'], tone: 'ok' }],
+      note: 'Gdy już nie wejdziesz, zostaje konsola.' }] },
+    { plik: 'ftps', pytania: [16, 17, 18, 69, 70, 97], svg: ['warstwy', {
+      title: 'Ile portów na jeden plik?',
+      alt: 'Zapora i partner.',
+      rows: [{ name: 'FTPS', desc: '990 i losowy port na dane', tag: 'zapora blokuje', tone: 'no' }, { name: 'FTPS, stały zakres', desc: '990 i np. 50000–50100', tag: 'trzeba otworzyć', tone: 'host' }, { name: 'SFTP', desc: 'wszystko w SSH', tag: 'tylko 22', tone: 'ok' }],
+      note: 'SFTP to nie FTP w TLS.' }] },
+    { plik: 'snmp', pytania: [19, 20, 21, 68, 74], svg: ['warstwy', {
+      title: 'Co widać po drodze?',
+      alt: 'Monitoring routera.',
+      rows: [{ name: 'v2c', desc: 'nazwa „public” i odpowiedzi', tag: 'wszystko', tone: 'no' }, { name: 'v3 authNoPriv', desc: 'odpowiedzi', tag: 'treść', tone: 'host' }, { name: 'v3 authPriv', desc: 'nic', tag: 'zaszyfrowane', tone: 'ok' }],
+      note: 'Porty 161 i 162 zostają te same.' }] },
+    { plik: 'telnet', pytania: [22, 23, 24, 61, 62, 82], svg: ['warstwy', {
+      title: 'Co zrobić ze starym Telnetem?',
+      alt: 'Przełącznik bez SSH.',
+      rows: [{ name: 'nowy firmware', desc: 'może już ma SSH', tag: 'sprawdź', tone: 'ok' }, { name: 'brak nowego', desc: 'osobna sieć i wejście przez jump', tag: 'na chwilę', tone: 'host' }, { name: 'trudne hasło', desc: 'i tak leci otwarcie', tag: 'nie pomoże', tone: 'no' }],
+      note: 'Wpisz datę wymiany.' }] },
+    { plik: 'audyt', pytania: [25, 26, 27, 75, 87, 88], svg: ['warstwy', {
+      title: 'Czy każdy „fail” jest zły?',
+      alt: 'ssh-audit, 7 pozycji.',
+      rows: [{ name: '3des, md5, sha1, group1', desc: 'naprawdę stare', tag: 'usuń', tone: 'no' }, { name: 'ecdsa-nistp256', desc: 'opinia autorów', tag: 'oceń', tone: 'host' }, { name: 'mldsa44', desc: 'nowszy od narzędzia', tag: 'zostaw', tone: 'ok' }],
+      note: '„Unknown” znaczy „nie znam”.' }] },
+    { plik: 'kara', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'Dlaczego audyt przestał działać?',
+      alt: 'PerSourcePenalties.',
+      steps: [{ code: 'skan', lines: ['wiele połączeń', 'naraz'], tone: 'net' }, { code: 'sshd', lines: ['„to', 'atak”'], tone: 'host' }, { code: 'kara', lines: ['adres', 'odrzucany'], tone: 'no' }, { code: 'wyjątek', lines: ['tylko dla', 'audytu'], tone: 'ok' }],
+      note: 'Czas kary znajdziesz w logu.' }] },
+    { plik: 'host', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Z kim rozmawia skrypt?',
+      alt: 'StrictHostKeyChecking.',
+      rows: [{ name: 'no', desc: 'z każdym, kto odbierze', tag: 'wdroży do obcego', tone: 'no' }, { name: 'yes i known_hosts', desc: 'tylko z zapisanym kluczem', tag: 'zatrzyma się', tone: 'ok' }],
+      note: 'Klucze hostów rozdaj razem z konfiguracją.' }] },
+    { plik: 'mta', pytania: [34, 35, 36, 73, 95, 96], svg: ['warstwy', {
+      title: 'Kto wymusi TLS między serwerami?',
+      alt: 'Port 25.',
+      rows: [{ name: 'samo STARTTLS', desc: '„jeśli można”', tag: 'da się wyciąć', tone: 'no' }, { name: 'MTA-STS testing', desc: 'błędy tylko w raporcie', tag: 'zacznij tak', tone: 'host' }, { name: 'MTA-STS enforce', desc: 'bez TLS nie dostarczaj', tag: 'wymusza', tone: 'ok' }],
+      note: 'Po zmianie pliku zmień też id w DNS.' }] },
+    { plik: 'syslog', pytania: [37, 38, 39, 67], svg: ['warstwy', {
+      title: 'Ile błędów jest w tym logu?',
+      alt: '514/UDP z hasłem.',
+      rows: [{ name: 'droga', desc: 'otwarta', tag: 'TLS, 6514', tone: 'no' }, { name: 'treść', desc: 'hasło w logu', tag: 'usuń z kodu', tone: 'no' }, { name: 'hasło', desc: 'już wyciekło', tag: 'zmień', tone: 'no' }],
+      note: 'Naprawienie jednego nie wystarczy.' }] },
+    { plik: 'numer', pytania: [43, 44, 45, 99], svg: ['warstwy', {
+      title: 'Co mówi numer portu?',
+      alt: '443 i 587.',
+      rows: [{ name: '443', desc: 'może tam być cokolwiek', tag: 'tylko numer', tone: 'no' }, { name: 'openssl s_client', desc: 'jest certyfikat czy nie', tag: 'dowód', tone: 'ok' }, { name: 'ssl.log, ten sam uid', desc: 'TLS się zaczął', tag: 'dowód', tone: 'ok' }],
+      note: 'Na 587 klient może wcale nie włączyć TLS.' }] },
+    { plik: 'szyfr', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Dlaczego się nie dogadali?',
+      alt: 'no matching cipher found.',
+      steps: [{ code: 'klient', lines: ['znam tylko', '3des'], tone: 'host' }, { code: 'serwer', lines: ['znam', 'aes, chacha'], tone: 'ok' }, { code: 'wspólne', lines: ['nic,', 'więc koniec'], tone: 'no' }, { code: 'naprawa', lines: ['nowy', 'klient'], tone: 'ok' }],
+      note: 'Powrót 3DES osłabiłby wszystkich.' }] },
+    { plik: 'konta', pytania: [49, 50, 51, 85, 86], svg: ['warstwy', {
+      title: 'Kto ma wejść przez SSH?',
+      alt: 'AllowGroups ssh-users.',
+      rows: [{ name: 'administrator', desc: 'jest w grupie', tag: 'wolno', tone: 'ok' }, { name: 'www-data', desc: 'konto strony, nie jest w grupie', tag: 'odmowa', tone: 'no' }, { name: 'partner', desc: 'tylko pliki, w swoim katalogu', tag: 'bez powłoki', tone: 'host' }],
+      note: 'Katalog chroot musi należeć do root.' }] },
+    { plik: 'agent', pytania: [52, 53, 54, 79], svg: ['warstwy', {
+      title: 'Co może root na bastionie?',
+      alt: 'Droga do serwera.',
+      rows: [{ name: 'agent forwarding', desc: 'poprosi Twój agent o podpis', tag: 'użyje klucza', tone: 'no' }, { name: 'ProxyJump', desc: 'widzi zaszyfrowany strumień', tag: 'nic', tone: 'ok' }, { name: 'klucz z dotknięciem', desc: 'bez palca nie podpisze', tag: 'nic', tone: 'ok' }],
+      note: 'Klucza nie trzeba kopiować, żeby go użyć.' }] },
+    { plik: 'mqtt', pytania: [55, 56, 57, 81], svg: ['warstwy', {
+      title: 'Co jest w pierwszym pakiecie?',
+      alt: 'Czujnik i broker.',
+      rows: [{ name: '1883, CONNECT', desc: 'login i hasło', tag: 'każdy przeczyta', tone: 'no' }, { name: '8883, CONNECT', desc: 'w środku TLS', tag: 'nikt', tone: 'ok' }],
+      note: 'Potem zamknij 1883, bo inaczej ktoś zostanie.' }] },
+    { plik: 'port', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Co daje port 2222?',
+      alt: 'SSH z hasłem.',
+      rows: [{ name: '2222 i hasło', desc: 'skaner znajdzie w minutę', tag: 'dalej zgadują', tone: 'no' }, { name: '22 i klucz', desc: 'znajdzie, ale nie wejdzie', tag: 'spokój', tone: 'ok' }],
+      note: 'Zniknie hałas w logu, a nie zagrożenie.' }] },
+    { plik: 'porty', pytania: [63, 64, 65, 66], svg: ['warstwy', {
+      title: 'Który port po zaszyfrowaniu?',
+      alt: 'Najczęściej mylone.',
+      rows: [{ name: 'LDAP 389', desc: 'LDAPS', tag: '636', tone: 'net' }, { name: 'IMAP 143', desc: 'IMAPS', tag: '993', tone: 'net' }, { name: 'POP3 110', desc: 'POP3S', tag: '995', tone: 'net' }, { name: 'DNS 53', desc: 'DoT', tag: '853', tone: 'net' }],
+      note: 'DoH idzie przez 443, jak zwykła strona.' }] },
+    { plik: 'kwant', pytania: [80], svg: ['przeplyw', {
+      title: 'Nagrać dziś, odczytać później',
+      alt: 'mlkem768x25519.',
+      steps: [{ code: 'dziś', lines: ['ktoś', 'nagrywa'], tone: 'host' }, { code: 'za 10 lat', lines: ['komputer', 'kwantowy'], tone: 'no' }, { code: 'x25519', lines: ['da się', 'policzyć'], tone: 'no' }, { code: 'mlkem', lines: ['dalej', 'zamknięte'], tone: 'ok' }],
+      note: 'Hybryda łączy oba, więc trzeba złamać oba.' }] },
+    { plik: 'test', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Kiedy test naprawdę chroni?',
+      alt: 'Serwer bez STARTTLS.',
+      rows: [{ name: 'jest wyjątek', desc: 'hasło mogło już wyjść', tag: 'za mało', tone: 'host' }, { name: 'serwer nie widział AUTH', desc: 'hasło nie wyszło', tag: 'dowód', tone: 'ok' }, { name: 'bez required', desc: 'ten sam test ma paść', tag: 'kontrola', tone: 'net' }],
+      note: 'Test, który zawsze przechodzi, niczego nie sprawdza.' }] },
+    { plik: 'kolejnosc', pytania: [91, 92, 98, 100], svg: ['warstwy', {
+      title: 'Co naprawić najpierw?',
+      alt: 'Co otworzy to hasło?',
+      rows: [{ name: 'LDAP kadr', desc: 'konto w całej domenie', tag: '1', tone: 'no' }, { name: '4 przełączniki', desc: 'cała sieć', tag: '2', tone: 'host' }, { name: '35 drukarek', desc: 'informacje o drukarkach', tag: '3', tone: 'net' }],
+      note: 'Licz skutek, a nie urządzenia.' }] },
+    { plik: 'certy', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Ile wpisów trzeba pilnować?',
+      alt: '120 osób, 800 serwerów.',
+      rows: [{ name: 'authorized_keys', desc: '120 × 800', tag: '96 000', tone: 'no' }, { name: 'certyfikaty SSH', desc: 'jedno CA na serwerach', tag: '800', tone: 'ok' }],
+      note: 'Odejście osoby: nie wydajesz następnego certyfikatu.' }] },
+  ],
 };
