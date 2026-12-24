@@ -1116,4 +1116,96 @@ module.exports = {
       rows: [{ name: 'obrót 400 mln', desc: '2,5% to 10 mln, mniej niż 15', tag: '15 mln', tone: 'net' }, { name: 'obrót 600 mln', desc: '2,5% to 15 mln', tag: '15 mln', tone: 'host' }, { name: 'obrót 2 mld', desc: '2,5% to 50 mln', tag: '50 mln', tone: 'no' }],
       note: 'To górna granica. 20 mln i 4% to RODO.' }] },
   ],
+  '12': [
+    { plik: 'klucz', pytania: [1, 2, 3, 34, 35, 36, 77, 84], svg: ['przeplyw', {
+      title: 'Plik czysty, kasa otwarta',
+      alt: 'Klucz płatności w gicie.',
+      steps: [{ code: 'poniedziałek', lines: ['klucz w pliku', 'trafia do gita'], tone: 'no' }, { code: 'wtorek', lines: ['plik', 'poprawiony'], tone: 'host' }, { code: 'środa', lines: ['klucz nadal', 'otwiera kasę'], tone: 'no' }, { code: 'wymiana', lines: ['stary klucz', 'nie działa'], tone: 'ok' }],
+      note: 'Przepisanie historii nie dosięgnie cudzych kopii.' }] },
+    { plik: 'ciagnie', pytania: [4, 5, 6, 64, 65, 78, 93, 94], svg: ['warstwy', {
+      title: 'Kto przyprowadził dziurę?',
+      alt: 'Zależności wydania.',
+      rows: [{ name: 'Wasz pom.xml', desc: 'commons-text 1.9', tag: 'CVE-2022-42889', tone: 'no' }, { name: 'lista runtime', desc: '41 bibliotek, też tych ukrytych', tag: 'pytaj OSV', tone: 'ok' }, { name: 'VEX', desc: 'jest, ale nas nie dotyczy', tag: 'powód i data', tone: 'host' }],
+      note: 'Wyłączona bramka wpuści też następną dziurę.' }] },
+    { plik: 'dwamaszyny', pytania: [7, 8, 9, 66, 67], svg: ['warstwy', {
+      title: 'Dwie maszyny, jeden kod',
+      alt: 'K4.',
+      rows: [{ name: 'przed', desc: 'godzina budowania w paczce', tag: 'inny SHA-256', tone: 'no' }, { name: 'po', desc: 'stała data w pom.xml', tag: 'ten sam', tone: 'ok' }, { name: 'zawsze jedna maszyna', desc: 'różnicy po prostu nie widać', tag: 'schowane', tone: 'host' }],
+      note: 'Testy mówią, że działa, a nie, że to ten sam plik.' }] },
+    { plik: 'skrzynka', pytania: [10, 11, 12, 68, 69], svg: ['warstwy', {
+      title: 'Co dostaje włamywacz?',
+      alt: 'K6.',
+      rows: [{ name: 'pełny JDK', desc: 'root, bash, 170 MB', tag: 'wszystko', tone: 'no' }, { name: 'pełny JDK z USER', desc: 'zwykły użytkownik, bash', tag: 'narzędzia', tone: 'host' }, { name: 'distroless', desc: '65532, bez powłoki, 70 MB', tag: 'prawie nic', tone: 'ok' }],
+      note: 'Aplikacja działa tak samo we wszystkich trzech.' }] },
+    { plik: 'plomba', pytania: [13, 14, 15, 43, 44, 45, 72, 85, 86], svg: ['przeplyw', {
+      title: 'Kiedy przybić plombę?',
+      alt: 'Podpis i kontrole.',
+      steps: [{ code: 'zły porządek', lines: ['plomba', 'przed kontrolą'], tone: 'no' }, { code: 'znaczy tylko', lines: ['„byliśmy', 'tutaj”'], tone: 'host' }, { code: 'dobry', lines: ['K1–K6', 'przeszły'], tone: 'ok' }, { code: 'potem', lines: ['plomba', 'i do klastra'], tone: 'ok' }],
+      note: 'Wariant „przed” nie dostał plomby i tak miało być.' }] },
+    { plik: 'manifest', pytania: [16, 17, 18, 73], svg: ['warstwy', {
+      title: 'Cztery uwagi do jednego pliku',
+      alt: 'K8.',
+      rows: [{ name: 'privileged: true', desc: 'kontener może wszystko', tag: 'usuń', tone: 'no' }, { name: 'brak runAsNonRoot', desc: 'rusza jako root', tag: 'dopisz', tone: 'no' }, { name: ':latest', desc: 'nie wiadomo co', tag: 'daj digest', tone: 'no' }, { name: 'brak limitu', desc: 'zje cały węzeł', tag: 'dopisz', tone: 'no' }],
+      note: 'Klaster zrobi dokładnie to, co napisano.' }] },
+    { plik: 'glupie', pytania: [19, 20, 21, 70, 74, 87, 88], svg: ['warstwy', {
+      title: 'Zapytaj o coś głupiego',
+      alt: 'GET /zamowienia/x',
+      rows: [{ name: 'przed', desc: '400 i 4386 B śladu stosu', tag: 'plan wnętrza', tone: 'no' }, { name: 'po', desc: '400 i 98 B', tag: '„zły numer”', tone: 'ok' }, { name: 'server.error.…', desc: 'Boot 4 pomija bez słowa', tag: 'pułapka', tone: 'host' }],
+      note: 'Kod 400 był dobry od początku, treść już nie.' }] },
+    { plik: 'laptop', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Skąd przyjechał obraz?',
+      alt: 'Proweniencja.',
+      rows: [{ name: 'brak papierów', desc: 'nikt nie wie', tag: 'stop', tone: 'no' }, { name: 'laptop-ola', desc: 'builder spoza listy', tag: 'stop', tone: 'no' }, { name: 'ci.firma.pl', desc: 'builder i repo z listy', tag: 'wpuść', tone: 'ok' }],
+      note: 'Sam fakt, że papier istnieje, to za mało.' }] },
+    { plik: 'wiki', pytania: [25, 26, 27, 75, 82, 91, 92, 100], svg: ['warstwy', {
+      title: '„Przeszło”, ale co?',
+      alt: 'Dowód dla audytora.',
+      rows: [{ name: 'strona w wiki', desc: 'każdy może ją poprawić', tag: 'słowo', tone: 'no' }, { name: 'zrzut ekranu', desc: 'zielony znaczek bez numeru', tag: 'słowo', tone: 'no' }, { name: 'atestacja', desc: 'digest, wyniki, podpis', tag: 'dowód', tone: 'ok' }],
+      note: 'Kto ma obraz, ma i raport.' }] },
+    { plik: 'miesiac', pytania: [28, 29, 30, 49, 50, 51, 96], svg: ['przeplyw', {
+      title: 'Czyste w dniu wydania',
+      alt: 'SBOM, który ktoś czyta.',
+      steps: [{ code: '1 marca', lines: ['wydanie', '0 dziur'], tone: 'ok' }, { code: '28 marca', lines: ['świat odkrywa', 'dziurę'], tone: 'no' }, { code: '28 marca', lines: ['spis mówi:', 'macie ją'], tone: 'ok' }, { code: '30 marca', lines: ['łatka', 'wydana'], tone: 'ok' }],
+      note: 'Lista w artefakcie CI zniknęłaby, zanim ktoś by jej użył.' }] },
+    { plik: 'pamiec', pytania: [31, 32, 33, 80], svg: ['warstwy', {
+      title: 'Każdemu osobna granica',
+      alt: 'Pamięć runnera.',
+      rows: [{ name: 'Maven', desc: 'MAVEN_OPTS', tag: '384 MB', tone: 'ok' }, { name: 'testy', desc: 'argLine, osobny proces', tag: '256 MB', tone: 'ok' }, { name: 'kontener', desc: 'docker run --memory', tag: '400 MB', tone: 'ok' }],
+      note: 'MAVEN_OPTS nie obejmie testów.' }] },
+    { plik: 'tag', pytania: [37, 38, 39, 76, 99], svg: ['warstwy', {
+      title: 'Numer ten sam, środek inny',
+      alt: 'Tag 2.3.0.',
+      rows: [{ name: 'test w piątek', desc: ':2.3.0', tag: 'obraz A', tone: 'ok' }, { name: 'wdrożenie potem', desc: ':2.3.0', tag: 'obraz B', tone: 'no' }, { name: 'po digeście', desc: '@sha256:d378…', tag: 'obraz A', tone: 'ok' }],
+      note: 'Zakaz nadpisywania działa tylko w jednym rejestrze.' }] },
+    { plik: 'rok', pytania: [40, 41, 42, 52, 53, 54], svg: ['przeplyw', {
+      title: 'Rok czerwonych raportów',
+      alt: 'Audit i Deny.',
+      steps: [{ code: 'Audit', lines: ['widzi', 'i wpuszcza'], tone: 'no' }, { code: 'po roku', lines: ['nikt już', 'nie czyta'], tone: 'no' }, { code: 'data', lines: ['ustalona', 'z góry'], tone: 'host' }, { code: 'Deny', lines: ['widzi', 'i zatrzymuje'], tone: 'ok' }],
+      note: 'Najpierw blokuj najgroźniejsze, a resztę po kolei.' }] },
+    { plik: 'pokoj', pytania: [46, 47, 48, 89, 90, 98], svg: ['warstwy', {
+      title: 'Jeden pokój czy dwa?',
+      alt: 'Joby w pipeline.',
+      rows: [{ name: 'jeden job', desc: 'cudzy kod i pieczątka razem', tag: 'groźne', tone: 'no' }, { name: 'job build', desc: 'cudzy kod, bez kluczy', tag: 'bezpieczne', tone: 'ok' }, { name: 'job release', desc: 'klucze, za czyjąś zgodą', tag: 'bezpieczne', tone: 'ok' }],
+      note: 'Kroki w jednym jobie to wciąż jeden pokój.' }] },
+    { plik: 'baza', pytania: [55, 56, 57, 71], svg: ['warstwy', {
+      title: 'Łatka jest, ale nie u Ciebie',
+      alt: 'Trzy bazy w dniu labu.',
+      rows: [{ name: 'Debian', desc: 'libc6 poprawione', tag: 'gotowe', tone: 'ok' }, { name: 'cc-debian12', desc: 'jeszcze nie przebudowany', tag: '2 dziury', tone: 'no' }, { name: 'cc-debian13', desc: 'ma już łatki', tag: '0', tone: 'ok' }],
+      note: 'apt upgrade nie zadziała, bo w distroless nie ma apt.' }] },
+    { plik: 'droga', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Co stało się po drodze?',
+      alt: 'Sprawdzanie przy wejściu.',
+      steps: [{ code: 'CI', lines: ['sprawdzony,', 'zielony'], tone: 'ok' }, { code: 'rejestr', lines: ['ktoś podmienia', 'tag'], tone: 'no' }, { code: 'klaster', lines: ['nie pyta,', 'uruchamia'], tone: 'no' }, { code: 'klaster', lines: ['pyta,', 'odrzuca'], tone: 'ok' }],
+      note: 'Zielony wynik CI dotyczy obrazu sprzed drogi.' }] },
+    { plik: 'osiem', pytania: [61, 62, 63, 81, 83, 95], svg: ['warstwy', {
+      title: 'Osiem bramek',
+      alt: 'Dwa warianty w labie.',
+      rows: [{ name: 'przed', desc: 'przeszły K3 i K5', tag: '2 z 8, 25%', tone: 'no' }, { name: 'po', desc: 'w 47 sekund', tag: '8 z 8, 100%', tone: 'ok' }],
+      note: 'Osiem kontroli nie musi znaczyć długiego czekania.' }] },
+    { plik: 'slepe', pytania: [97], svg: ['warstwy', {
+      title: 'Czego nie widzi żadna bramka?',
+      alt: 'Klient A i zamówienie klienta B.',
+      rows: [{ name: 'gitleaks, OSV, Trivy', desc: 'nie ma sekretu ani CVE', tag: 'zielono', tone: 'host' }, { name: 'Kyverno', desc: 'manifest wzorowy', tag: 'zielono', tone: 'host' }, { name: 'test uprawnień', desc: 'A dostał cudze zamówienie', tag: 'czerwono', tone: 'ok' }],
+      note: 'Dla skanera odpowiedź 200 wygląda poprawnie.' }] },
+  ],
 };
