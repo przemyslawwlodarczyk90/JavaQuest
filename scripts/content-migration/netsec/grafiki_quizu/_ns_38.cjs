@@ -1,0 +1,124 @@
+module.exports = {
+  '01': [
+    { plik: 'ale', pytania: [1, 2, 3, 61, 62, 63, 64], svg: ['warstwy', {
+      title: 'Podobna średnia, inne życie',
+      alt: 'SLE razy ARO to ALE.',
+      rows: [{ name: 'awaria hostingu', desc: '30 000 razy 1,5 w roku', tag: '45 000', tone: 'net' }, { name: 'ransomware', desc: '540 000 razy 0,1 w roku', tag: '54 000', tone: 'no' }, { name: 'gdy się zdarzy', desc: 'awaria 30 000, ransomware 540 000', tag: '18 razy więcej', tone: 'no' }],
+      note: 'Średnia nie płaci faktur.' }] },
+    { plik: 'zolte', pytania: [4, 5, 6, 55, 56, 57, 89], svg: ['warstwy', {
+      title: 'Co znaczy 3?',
+      alt: 'Skala z opisem.',
+      rows: [{ name: '2 rzadko', desc: 'raz na 5-20 lat', tag: 'ransomware', tone: 'ok' }, { name: '3 możliwe', desc: 'raz na 2-5 lat', tag: 'przejęte konto', tone: 'host' }, { name: '5 bardzo częste', desc: 'kilka razy w roku', tag: 'awaria hostingu', tone: 'no' }],
+      note: 'Bez opisu każdy rozumie cyfrę inaczej.' }] },
+    { plik: 'zdanie', pytania: [7, 8, 9, 79], svg: ['przeplyw', {
+      title: 'Ryzyko w jednym zdaniu',
+      alt: 'Zamiast słowa cyberatak.',
+      steps: [{ code: 'przyczyna', lines: ['biblioteka', 'bez wsparcia'], tone: 'host' }, { code: 'zdarzenie', lines: ['obcy uruchamia', 'kod'], tone: 'no' }, { code: 'skutek', lines: ['sklep stoi,', 'dane wyciekają'], tone: 'no' }, { code: 'działanie', lines: ['aktualizuj', 'w 7 dni'], tone: 'ok' }],
+      note: 'Z przyczyny widać, co zrobić.' }] },
+    { plik: 'wlasciciel', pytania: [10, 11, 12, 76], svg: ['warstwy', {
+      title: 'Kto decyduje?',
+      alt: 'Dziesięć ryzyk i dział IT.',
+      rows: [{ name: 'IT', desc: 'nie ma imienia ani budżetu', tag: 'nikt', tone: 'no' }, { name: 'Darek', desc: 'zna temat, nie ma budżetu', tag: 'doradza', tone: 'net' }, { name: 'Ewa', desc: 'ma budżet i ponosi skutek', tag: 'decyduje', tone: 'ok' }],
+      note: 'Wpisz imię i datę.' }] },
+    { plik: 'polisa', pytania: [13, 14, 15, 72, 95, 96], svg: ['warstwy', {
+      title: 'Kiedy polisa pomaga?',
+      alt: 'Limit 500 000, udział własny 30 000.',
+      rows: [{ name: 'strata 30 000', desc: 'mieści się w udziale własnym', tag: 'wypłata 0', tone: 'host' }, { name: 'strata 540 000', desc: 'po udziale własnym do limitu', tag: 'do 500 000', tone: 'ok' }, { name: 'brak MFA', desc: 'warunek niespełniony', tag: 'odmowa', tone: 'no' }],
+      note: 'Warunki sprawdzaj co kwartał.' }] },
+    { plik: 'netto', pytania: [16, 17, 18, 19, 71], svg: ['warstwy', {
+      title: 'Co się opłaca?',
+      alt: 'Spadek ALE minus koszt.',
+      rows: [{ name: 'passkeys', desc: '57 000 minus 6000', tag: '51 000', tone: 'ok' }, { name: 'kopia i testy', desc: '56 250 minus 14 000', tag: '42 250', tone: 'ok' }, { name: 'laptopy', desc: '13 500 minus 2000', tag: '11 500', tone: 'ok' }, { name: 'drugi hosting', desc: '47 700 minus 95 000', tag: '-47 300', tone: 'no' }],
+      note: 'Umowa z klientem może zmienić decyzję.' }] },
+    { plik: 'rok', pytania: [20, 21, 46, 47, 48, 68, 69, 70], svg: ['warstwy', {
+      title: 'Typowy rok i zły rok',
+      alt: '50 000 symulowanych lat.',
+      rows: [{ name: 'połowa lat', desc: 'strata mniejsza niż', tag: '217 000', tone: 'ok' }, { name: 'średnia', desc: 'podnoszą ją drogie lata', tag: '391 000', tone: 'net' }, { name: 'raz na 20 lat', desc: 'strata większa niż', tag: '1 322 000', tone: 'no' }, { name: 'to samo z kopią', desc: 'strata większa niż', tag: '1 033 000', tone: 'host' }],
+      note: 'Zapytaj, czy firma przeżyje zły rok.' }] },
+    { plik: 'akceptacja', pytania: [22, 23, 24, 73, 80, 92], svg: ['warstwy', {
+      title: 'Zgoda czy cisza?',
+      alt: 'Ryzyko zostaje w obu przypadkach.',
+      rows: [{ name: 'ktoś coś mówił', desc: 'po roku nikt nie pamięta', tag: 'zaniedbanie', tone: 'no' }, { name: 'podpis, powód i data', desc: 'wiadomo, kto i do kiedy', tag: 'akceptacja', tone: 'ok' }, { name: 'data minęła', desc: 'trzeba zdecydować znowu', tag: 'wygasła', tone: 'host' }],
+      note: 'Brak decyzji nie jest akceptacją.' }] },
+    { plik: 'grosze', pytania: [25, 26, 27, 84], svg: ['warstwy', {
+      title: '53 918,27 zł z sufitu',
+      alt: 'Częstość podano na oko.',
+      rows: [{ name: '53 918,27', desc: 'udaje pewność', tag: 'źle', tone: 'no' }, { name: 'około 54 000', desc: 'uczciwe zaokrąglenie', tag: 'lepiej', tone: 'host' }, { name: '20-100 tysięcy', desc: 'przykładowy przedział i źródło', tag: 'dobrze', tone: 'ok' }],
+      note: 'Wynik nie jest pewniejszy niż dane.' }] },
+    { plik: 'cvss', pytania: [28, 29, 30, 75], svg: ['warstwy', {
+      title: '9,8 czy 6,5?',
+      alt: 'Ta liczba to jeszcze nie ryzyko.',
+      rows: [{ name: '9,8 w teście', desc: 'kod nie trafia na produkcję', tag: 'może poczekać', tone: 'host' }, { name: '6,5 w publicznym API', desc: 'obok są dane klientów', tag: 'najpierw', tone: 'no' }],
+      note: 'Pytaj: używany, dostępny, jakie dane?' }] },
+    { plik: 'rezydualne', pytania: [31, 32, 33, 65], svg: ['przeplyw', {
+      title: 'Ile zostało po passkeys?',
+      alt: 'Ryzyko R2.',
+      steps: [{ code: 'przed', lines: ['48 000', 'rocznie'], tone: 'no' }, { code: 'kontrola', lines: ['częstość', 'razy 0,15'], tone: 'net' }, { code: 'dowód', lines: ['czy naprawdę', 'włączone?'], tone: 'host' }, { code: 'po', lines: ['7200', 'rocznie'], tone: 'ok' }],
+      note: 'Rzadko zostaje zero.' }] },
+    { plik: 'mnozenie', pytania: [34, 35, 36, 78, 87, 88], svg: ['warstwy', {
+      title: '50%, 40% i 30% to nie 120%',
+      alt: 'Ryzyko 100 000 zł.',
+      rows: [{ name: 'po pierwszej', desc: '100 000 razy 0,5', tag: '50 000', tone: 'no' }, { name: 'po drugiej', desc: '50 000 razy 0,6', tag: '30 000', tone: 'host' }, { name: 'po trzeciej', desc: '30 000 razy 0,7', tag: '21 000', tone: 'ok' }],
+      note: 'Druga kontrola działa tylko na resztę.' }] },
+    { plik: 'razem', pytania: [37, 38, 39, 77], svg: ['przeplyw', {
+      title: 'Dwa ryzyka, jedna przyczyna',
+      alt: 'Ransomware i zła kopia.',
+      steps: [{ code: 'konto', lines: ['ma dostęp', 'do obu'], tone: 'host' }, { code: 'pliki', lines: ['już', 'zaszyfrowane'], tone: 'no' }, { code: 'kopie', lines: ['też', 'zniszczone'], tone: 'no' }, { code: 'powrót', lines: ['nie ma', 'z czego'], tone: 'no' }],
+      note: 'Dodaj do rejestru scenariusz łączny.' }] },
+    { plik: 'kri', pytania: [40, 41, 42, 67, 83], svg: ['warstwy', {
+      title: 'Wskaźnik, który coś uruchamia',
+      alt: 'Podatności KEV starsze niż 7 dni.',
+      rows: [{ name: '0', desc: 'wszystko w terminie', tag: 'spokój', tone: 'ok' }, { name: '1', desc: 'próg', tag: 'zadanie na dziś', tone: 'host' }, { name: '5', desc: 'sytuacja się pogarsza', tag: 'do Ewy', tone: 'no' }],
+      note: 'Bez progu i działania to tylko wykres. Progi przykładowe.' }] },
+    { plik: 'cztery', pytania: [43, 44, 45, 74], svg: ['warstwy', {
+      title: 'Skany dowodów: cztery wyjścia',
+      alt: 'Co zrobić z ryzykiem?',
+      rows: [{ name: 'nie zbieraj', desc: 'nie ma czego ukraść', tag: 'unikasz', tone: 'ok' }, { name: 'zaszyfruj', desc: 'trudniej ukraść', tag: 'ograniczasz', tone: 'net' }, { name: 'kup polisę', desc: 'ktoś pokryje część', tag: 'przenosisz', tone: 'host' }, { name: 'podpisz zgodę', desc: 'ryzyko zostaje', tag: 'akceptujesz', tone: 'no' }],
+      note: 'Najpierw zapytaj, po co są te skany.' }] },
+    { plik: 'audyt', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Czwórka zmieniła się w dwójkę',
+      alt: 'Co się naprawdę zmieniło?',
+      rows: [{ name: 'jutro jest audyt', desc: 'ryzyko takie samo', tag: 'bez podstaw', tone: 'no' }, { name: 'włączono passkeys', desc: 'jest dowód działania', tag: 'uzasadnione', tone: 'ok' }],
+      note: 'Zmianę sprawdza druga osoba.' }] },
+    { plik: 'urlop', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Kto zastąpi Celinę?',
+      alt: 'Próba przed urlopem.',
+      steps: [{ code: 'Celina', lines: ['zna', 'wszystko'], tone: 'host' }, { code: 'instrukcja', lines: ['spisane', 'kroki'], tone: 'net' }, { code: 'Darek', lines: ['próbuje', 'sam'], tone: 'net' }, { code: 'działa', lines: ['usługa', 'odtworzona'], tone: 'ok' }],
+      note: 'Spis haseł to jeszcze nie zastępstwo.' }] },
+    { plik: 'wyjatek', pytania: [58, 59, 60, 97, 98], svg: ['przeplyw', {
+      title: 'Wyjątek, który się kończy',
+      alt: 'Biblioteka z KEV, 21 dni.',
+      steps: [{ code: '19.12', lines: ['powód', 'i podpis'], tone: 'net' }, { code: 'w trakcie', lines: ['import', 'wyłączony'], tone: 'host' }, { code: '9.01', lines: ['termin', 'mija'], tone: 'no' }, { code: 'build', lines: ['czeka na', 'decyzję'], tone: 'ok' }],
+      note: 'Data przypomina, a osłona chroni.' }] },
+    { plik: 'testy', pytania: [81, 82], svg: ['warstwy', {
+      title: 'Czy testy migracji się opłacają?',
+      alt: 'Baza za 300 000 zł.',
+      rows: [{ name: 'SLE', desc: '300 000 razy 0,2', tag: '60 000', tone: 'no' }, { name: 'ALE bez testów', desc: '60 000 razy 0,25', tag: '15 000', tone: 'host' }, { name: 'ALE z testami', desc: '60 000 razy 0,05', tag: '3000', tone: 'ok' }, { name: 'zysk', desc: '15 000 minus 3000 minus 5000', tag: '7000', tone: 'ok' }],
+      note: 'Nie zapomnij o koszcie samych testów.' }] },
+    { plik: 'zachlanna', pytania: [85], svg: ['warstwy', {
+      title: 'Co zostaje po zakupach?',
+      alt: 'Budżet 20 000 zł.',
+      rows: [{ name: 'R1 po kopii', desc: '54 000 razy 0,25', tag: '13 500', tone: 'net' }, { name: 'R2 po passkeys', desc: '48 000 razy 0,15', tag: '7200', tone: 'net' }, { name: 'razem', desc: 'było 102 000', tag: '20 700', tone: 'ok' }],
+      note: 'Policz oba ryzyka, nie jedno.' }] },
+    { plik: 'zachlanna2', pytania: [86], svg: ['warstwy', {
+      title: 'Najlepszy krok, gorszy koszyk',
+      alt: 'Przykład: budżet 10.',
+      rows: [{ name: 'A: koszt 6, zysk 7', desc: 'bierze największy zysk', tag: 'razem 7', tone: 'host' }, { name: 'B i C: koszt po 5', desc: 'zysk po 6', tag: 'razem 12', tone: 'ok' }],
+      note: 'Po kupieniu A nie starcza na B ani na C.' }] },
+    { plik: 'iloczyn', pytania: [90, 99, 100], svg: ['warstwy', {
+      title: 'Dwa razy 10 punktów',
+      alt: 'Prawdopodobieństwo razy skutek.',
+      rows: [{ name: '2 razy 5', desc: 'rzadko, ale bardzo drogo', tag: '10', tone: 'no' }, { name: '5 razy 2', desc: 'często i tanio', tag: '10', tone: 'net' }],
+      note: 'Mapa wybiera tematy, a nie liczy pieniędzy.' }] },
+    { plik: 'piec', pytania: [93, 94], svg: ['warstwy', {
+      title: '23% rocznie przez 5 lat',
+      alt: 'Szansa na zły rok.',
+      rows: [{ name: 'jeden dobry rok', desc: '1 minus 0,233', tag: '77%', tone: 'ok' }, { name: 'pięć dobrych z rzędu', desc: '0,767 pięć razy przez siebie', tag: '27%', tone: 'host' }, { name: 'co najmniej jeden zły', desc: 'reszta', tag: '73%', tone: 'no' }],
+      note: 'Zakładamy, że firma nic nie poprawia.' }] },
+    { plik: 'laptop', pytania: [91], svg: ['warstwy', {
+      title: 'Laptop zginął',
+      alt: 'Średnio na rok.',
+      rows: [{ name: 'bez szyfrowania', desc: 'sprzęt i dane', tag: '15 000', tone: 'no' }, { name: 'z szyfrowaniem', desc: 'głównie sprzęt', tag: '1500', tone: 'ok' }, { name: 'koszt', desc: 'szyfrowanie laptopów', tag: '2000', tone: 'net' }],
+      note: 'Szyfrowanie nie zatrzyma złodzieja, ale ukryje dane.' }] },
+  ],
+};
