@@ -554,4 +554,116 @@ module.exports = {
       rows: [{ name: 'szybki', desc: 'wiele firm w jednym oknie', tag: 'alarm', tone: 'ok' }, { name: 'wolny', desc: 'po jednej firmie na okno', tag: 'cisza', tone: 'no' }, { name: 'druga reguła', desc: 'nowy plik na serwerze', tag: 'alarm', tone: 'ok' }],
       note: 'Połącz regułę początku i regułę szkody.' }] },
   ],
+  '06': [
+    { plik: 'martwe', pytania: [1, 2, 3, 61, 78], svg: ['warstwy', {
+      title: 'Konto, którego nikt nie pilnuje',
+      alt: 'vpn077.',
+      rows: [{ name: '410 dni bez użycia', desc: 'nikt nie zauważy obcego', tag: 'cisza', tone: 'host' }, { name: 'hasło z wycieku', desc: 'napastnik je przepisuje', tag: 'znane', tone: 'no' }, { name: 'brak MFA', desc: 'nic więcej nie trzeba', tag: 'otwarte', tone: 'no' }, { name: 'wyłączone konto', desc: 'próba budzi alarm', tag: 'zamknięte', tone: 'ok' }],
+      note: 'Tak weszli do Colonial Pipeline.' }] },
+    { plik: 'procent', pytania: [4, 5, 6, 70, 71, 72], svg: ['warstwy', {
+      title: '95,8% brzmi dobrze',
+      alt: '240 kont VPN.',
+      rows: [{ name: 'z MFA', desc: 'ładny procent', tag: '230', tone: 'ok' }, { name: 'bez MFA', desc: 'o tych raport milczy', tag: '10', tone: 'host' }, { name: 'bez MFA i z wyciekiem', desc: 'wejście samym hasłem', tag: '2', tone: 'no' }],
+      note: 'Napastnik nie potrzebuje średniej.' }] },
+    { plik: 'zasieg', pytania: [7, 8, 9, 52, 53, 54, 63, 83], svg: ['warstwy', {
+      title: 'Działa, czy sprawdzone?',
+      alt: 'Produkcja po ataku na biuro.',
+      rows: [{ name: 'pompy pracują', desc: 'lampka zielona', tag: 'brak objawów', tone: 'host' }, { name: 'ruch IT i OT', desc: 'nikt nie zajrzał', tag: 'nie wiemy', tone: 'no' }, { name: 'po kontroli', desc: 'połączenia zamknięte', tag: 'sprawdzone', tone: 'ok' }],
+      note: 'Brak objawów to jeszcze nie wynik.' }] },
+    { plik: 'faktury', pytania: [10, 11, 12], svg: ['przeplyw', {
+      title: 'Hala działa, a firma stoi',
+      alt: 'Czego potrzebuje produkcja?',
+      steps: [{ code: 'zamówienie', lines: ['z biura', 'komu?'], tone: 'net' }, { code: 'hala', lines: ['robi', 'towar'], tone: 'ok' }, { code: 'faktura', lines: ['system', 'zaszyfrowany'], tone: 'no' }, { code: 'papier', lines: ['zapis', 'na potem'], tone: 'ok' }],
+      note: 'Narysuj całą drogę, nie tylko maszyny.' }] },
+    { plik: 'wspolne', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Drzwi w ścianie',
+      alt: 'Serwis producenta.',
+      rows: [{ name: 'jedno konto', desc: 'wchodzi do biura i do hali', tag: 'łączy sieci', tone: 'no' }, { name: 'własne konto, na czas', desc: 'przez serwer pośredni', tag: 'widać kto', tone: 'ok' }],
+      note: 'Dłuższe wspólne hasło nadal jest wspólne.' }] },
+    { plik: 'dlugie', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: '20 znaków i nic z tego',
+      alt: 'Hasło w cudzym wycieku.',
+      rows: [{ name: 'zgadywanie', desc: 'trwałoby bardzo długo', tag: 'mocne', tone: 'ok' }, { name: 'przepisanie z listy', desc: 'trwa sekundę', tag: 'bezbronne', tone: 'no' }, { name: 'nowe hasło i klucz', desc: 'samo hasło nie wystarczy', tag: 'dobrze', tone: 'ok' }],
+      note: 'Miernik siły nie zna wycieków.' }] },
+    { plik: 'okup', pytania: [19, 20, 21, 22, 23, 24, 65, 66, 67, 93, 94], svg: ['warstwy', {
+      title: 'Co daje zapłata?',
+      alt: 'Colonial, 75 bitcoinów.',
+      rows: [{ name: 'narzędzie', desc: 'działało bardzo wolno', tag: 'ratowały kopie', tone: 'host' }, { name: 'pieniądze', desc: 'wróciło 63,7 z 75 monet', tag: '85%, wyjątek', tone: 'host' }, { name: 'skradzione dane', desc: 'nikt nie udowodni usunięcia', tag: 'brak dowodu', tone: 'no' }, { name: 'sankcje', desc: 'zapłata może łamać prawo', tag: 'spytaj prawnika', tone: 'no' }],
+      note: 'Najpierw kopie, prawnik i policja.' }] },
+    { plik: 'umowa', pytania: [25, 26, 27, 80], svg: ['przeplyw', {
+      title: 'Umowa się skończyła, konto nie',
+      alt: 'Kto miał je wyłączyć?',
+      steps: [{ code: 'umowa', lines: ['koniec', 'rok temu'], tone: 'net' }, { code: 'dział IT', lines: ['nikt', 'nie powiedział'], tone: 'host' }, { code: 'konto', lines: ['nadal', 'wpuszcza'], tone: 'no' }, { code: 'automat', lines: ['koniec umowy', 'zamyka konto'], tone: 'ok' }],
+      note: 'To samo dotyczy kont technicznych.' }] },
+    { plik: 'strony', pytania: [28, 29, 30, 76, 77], svg: ['warstwy', {
+      title: '80 stron planu',
+      alt: 'Praca bez komputerów.',
+      rows: [{ name: 'dokument', desc: 'co powinno się udać', tag: 'nadzieja', tone: 'host' }, { name: 'rozmowa przy stole', desc: 'kto o czym decyduje', tag: 'wychodzą braki', tone: 'net' }, { name: 'zmiana bez IT', desc: '4 godziny ręcznie', tag: 'umiemy', tone: 'ok' }],
+      note: 'Ćwicz co pół roku.' }] },
+    { plik: 'noc', pytania: [31, 32, 33, 95, 96], svg: ['przeplyw', {
+      title: '03:12, konto po roku przerwy',
+      alt: 'Co robi SOC?',
+      steps: [{ code: 'sygnał', lines: ['martwe konto', 'się budzi'], tone: 'host' }, { code: 'sprzęt', lines: ['nikt go', 'nie zna'], tone: 'no' }, { code: 'telefon', lines: ['numer', 'z listy kadr'], tone: 'net' }, { code: 'nie ja', lines: ['sesja', 'zamknięta'], tone: 'ok' }],
+      note: 'Nie dzwoń na numer podany przy logowaniu.' }] },
+    { plik: 'wylacz', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Kabel czy prąd?',
+      alt: 'Zaatakowany serwer.',
+      rows: [{ name: 'wyłącz prąd', desc: 'pamięć znika', tag: 'brak dowodów', tone: 'no' }, { name: 'odetnij sieć', desc: 'napastnik nie ma dostępu', tag: 'dowody są', tone: 'ok' }],
+      note: 'W pamięci może leżeć nawet klucz.' }] },
+    { plik: 'informacja', pytania: [37, 38, 39, 46, 47, 48], svg: ['warstwy', {
+      title: 'Kto powie to pierwszy?',
+      alt: 'Pierwsza godzina.',
+      rows: [{ name: 'firma milczy', desc: 'zdjęcie ekranu w sieci', tag: 'plotka', tone: 'no' }, { name: 'dwa różne terminy', desc: 'ludzie kupują na zapas', tag: 'kolejki', tone: 'no' }, { name: 'jeden wspólny tekst', desc: 'firma i urząd mówią to samo', tag: 'spokój', tone: 'ok' }],
+      note: 'Krótko i w ciągu 60 minut.' }] },
+    { plik: 'piecset', pytania: [40, 41, 42, 91, 92], svg: ['warstwy', {
+      title: '90 000 sztuk na linię',
+      alt: 'Kto sprawdza plan?',
+      rows: [{ name: 'biuro', desc: 'może się pomylić lub być przejęte', tag: '90 000', tone: 'no' }, { name: 'linia bez limitu', desc: 'robi, co każą', tag: 'awaria', tone: 'no' }, { name: 'linia z limitem 0-500', desc: 'odrzuca plan', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Linia sama pobiera plan i sama go bada.' }] },
+    { plik: 'sterownik', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Płyta bez odtwarzacza',
+      alt: 'Kopia sterownika.',
+      steps: [{ code: 'plik', lines: ['kopia', 'jest'], tone: 'ok' }, { code: 'program', lines: ['był', 'w biurze'], tone: 'no' }, { code: 'licencja', lines: ['czy', 'działa?'], tone: 'host' }, { code: 'laptop', lines: ['zestaw', 'obok hali'], tone: 'ok' }],
+      note: 'Odtwórz zapasowy sterownik bez sieci biura.' }] },
+    { plik: 'numer', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Numer w zaszyfrowanej poczcie',
+      alt: 'Jak zebrać zespół?',
+      rows: [{ name: 'poczta', desc: 'atak ją zabrał', tag: 'brak numeru', tone: 'no' }, { name: 'kartka w portfelu', desc: 'atak jej nie sięga', tag: 'jest numer', tone: 'ok' }],
+      note: 'Próba: wszyscy razem w 15 minut.' }] },
+    { plik: 'awaryjne', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Konto na najgorszy dzień',
+      alt: 'Nie ma MFA. Co zamiast?',
+      rows: [{ name: 'hasło w sejfie', desc: 'nikt go nie zna na co dzień', tag: 'ochrona', tone: 'ok' }, { name: 'alarm', desc: 'budzi dwie osoby', tag: 'ochrona', tone: 'ok' }, { name: 'nic z tego', desc: 'cichy wyjątek', tag: 'otwarte drzwi', tone: 'no' }],
+      note: 'Po użyciu zmień hasło.' }] },
+    { plik: 'prog', pytania: [58, 59, 60, 73, 74, 81, 82], svg: ['warstwy', {
+      title: 'Stop czy dalej?',
+      alt: 'Postój 8 mln, awaria 60 mln.',
+      rows: [{ name: 'szansa 10%', desc: 'średnio 6 mln', tag: 'taniej dalej', tone: 'host' }, { name: 'próg 13,3%', desc: '8 / 60', tag: 'po równo', tone: 'net' }, { name: 'szansa 20%', desc: 'średnio 12 mln', tag: 'taniej stanąć', tone: 'no' }, { name: 'ktoś może ucierpieć', desc: 'nie liczysz pieniędzy', tag: 'stop', tone: 'ok' }],
+      note: 'Zapytaj, skąd wzięto szansę.' }] },
+    { plik: 'trzecia', pytania: [75, 89, 90], svg: ['warstwy', {
+      title: 'Jest trzecia droga',
+      alt: 'Postój 4,5 mln, awaria 30 mln.',
+      rows: [{ name: 'próg', desc: '4,5 / 30', tag: '15%', tone: 'net' }, { name: 'ocena zespołu', desc: 'niepewna i blisko progu', tag: '10%', tone: 'host' }, { name: 'pół dnia kontroli', desc: 'kosztuje 0,75 mln', tag: 'wiesz więcej', tone: 'ok' }],
+      note: 'Kontrola jest tańsza niż pomyłka.' }] },
+    { plik: 'maj', pytania: [62, 64, 68, 69], svg: ['przeplyw', {
+      title: 'Pięć dni bez rurociągu',
+      alt: 'Maj 2021.',
+      steps: [{ code: '29 kwietnia', lines: ['wejście', 'przez VPN'], tone: 'no' }, { code: '7 maja', lines: ['biuro', 'zaszyfrowane'], tone: 'no' }, { code: '7 maja', lines: ['rurociąg', 'stop'], tone: 'host' }, { code: '12 maja', lines: ['powrót', 'do pracy'], tone: 'ok' }],
+      note: 'Pompy były sprawne, zaatakowano biuro.' }] },
+    { plik: 'decyzje', pytania: [85, 86], svg: ['warstwy', {
+      title: 'Dwa konta bez MFA',
+      alt: 'Program przeglad().',
+      rows: [{ name: 'bezmfa', desc: 'hasła nikt nie zna', tag: 'POPRAW', tone: 'host' }, { name: 'wyciek', desc: 'hasło jest na liście', tag: 'WYLACZ_TERAZ', tone: 'no' }, { name: 'brak daty użycia', desc: 'nie wiemy, więc nie ryzykujemy', tag: 'WYLACZ_TERAZ', tone: 'no' }],
+      note: 'Brak danych nie znaczy: w porządku.' }] },
+    { plik: 'kolumny', pytania: [84, 99, 100], svg: ['warstwy', {
+      title: 'Trzy kolumny dla zarządu',
+      alt: '15 minut przed spotkaniem.',
+      rows: [{ name: 'wiemy', desc: '60 serwerów zaszyfrowanych', tag: 'fakt', tone: 'ok' }, { name: 'przypuszczamy', desc: 'hasło było w wycieku', tag: 'domysł', tone: 'host' }, { name: 'nie wiemy', desc: 'czy użyto serwera serwisu', tag: 'puste pole', tone: 'no' }],
+      note: 'Puste pole jest lepsze niż zmyślone.' }] },
+    { plik: 'wydatki', pytania: [97, 98, 87, 88], svg: ['warstwy', {
+      title: '300 tysięcy czy 2 miliony?',
+      alt: 'Masz milion.',
+      rows: [{ name: 'klucze i porządek', desc: 'zamyka 2 znane wejścia', tag: '300 tys.', tone: 'ok' }, { name: 'nowy panel SOC', desc: 'pokaże ładniej włamanie', tag: '2 mln', tone: 'no' }],
+      note: 'Na końcu spróbuj wejść samym hasłem.' }] },
+  ],
 };
