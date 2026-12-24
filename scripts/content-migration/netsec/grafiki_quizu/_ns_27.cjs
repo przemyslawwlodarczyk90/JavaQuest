@@ -91,4 +91,106 @@ module.exports = {
       rows: [{ name: 'bez uprzedzenia', desc: 'SOC dowiaduje się z alarmów', tag: 'seria alarmów', tone: 'no' }, { name: 'zgłoszone wcześniej', desc: 'test: tu ma być cisza', tag: 'spokój', tone: 'ok' }],
       note: 'Nie wyłączaj reguły dla całej javy.' }] },
   ],
+  '02': [
+    { plik: 'przemianowana', pytania: [1, 2, 3, 61, 62, 63, 73], svg: ['przeplyw', {
+      title: 'Ulica przemianowana i podzielona',
+      alt: 'Taktyka Defense Evasion.',
+      steps: [{ code: 'do v18', lines: ['Defense Evasion', 'TA0005'], tone: 'host' }, { code: 'v19', lines: ['podział', 'na dwie'], tone: 'net' }, { code: 'Stealth', lines: ['chowa się', 'TA0005'], tone: 'ok' }, { code: 'Impairment', lines: ['psuje ochronę', 'TA0112'], tone: 'ok' }],
+      note: 'Każdą regułę przejrzyj, zanim wybierzesz nową nazwę.' }] },
+    { plik: 'nastepca', pytania: [4, 5, 6, 37, 38, 39, 64, 74, 87, 88, 91, 92], svg: ['przeplyw', {
+      title: 'Sprawę prowadzi teraz kto inny',
+      alt: 'Unieważniona technika.',
+      steps: [{ code: 'T1562.001', lines: ['revoked', '= true'], tone: 'no' }, { code: 'revoked-by', lines: ['strzałka', 'do następcy'], tone: 'host' }, { code: 'T1685', lines: ['nowy', 'numer'], tone: 'ok' }, { code: 'człowiek', lines: ['czy opis', 'pasuje?'], tone: 'ok' }],
+      note: 'Nie ma strzałki? Wtedy decyduje człowiek.' }] },
+    { plik: 'kamera', pytania: [7, 8, 9, 71, 80, 81, 82], svg: ['warstwy', {
+      title: 'Kamera to nie strażnik',
+      alt: '369 technik z labu.',
+      rows: [{ name: 'brak danych', desc: 'nie ma kamery', tag: '99', tone: 'no' }, { name: 'część danych', desc: 'widać tylko kawałek', tag: '230', tone: 'host' }, { name: 'dane', desc: 'nagrywa, nikt nie patrzy', tag: '33', tone: 'host' }, { name: 'reguła bez testu', desc: 'ktoś chyba patrzy', tag: '3', tone: 'net' }, { name: 'reguła z testem', desc: 'zadzwoniła na próbie', tag: '4', tone: 'ok' }],
+      note: 'Jeden zielony kolor zlewa te pięć stanów.' }] },
+    { plik: 'okna', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Zamknięto jedno okno',
+      alt: 'Technika T1053.',
+      rows: [{ name: 'T1053.003 cron', desc: 'reguła działa', tag: 'zamknięte', tone: 'ok' }, { name: 'T1053.006 timer systemd', desc: 'tędy wszedł', tag: 'otwarte', tone: 'no' }],
+      note: 'Licz okna, a nie domy.' }] },
+    { plik: 'zakupy', pytania: [13, 14, 15, 68, 69, 70, 90], svg: ['przeplyw', {
+      title: 'Kupuj po jednym i licz',
+      alt: 'Techniki z kompletem danych.',
+      steps: [{ code: 'start', lines: ['5 źródeł', '35'], tone: 'host' }, { code: '+ polecenia', lines: ['Command', '59'], tone: 'ok' }, { code: '+ pliki', lines: ['File Access', '89'], tone: 'ok' }, { code: '+ trzy kolejne', lines: ['treść, ruch, zmiany', '186'], tone: 'ok' }],
+      note: 'Po każdym zakupie policz zysk od nowa.' }] },
+    { plik: 'zupa', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Przepis na trzy składniki',
+      alt: 'Powłoka uniksowa na Linuksie.',
+      rows: [{ name: 'mapa danych', desc: 'jest 1 z 3 komponentów', tag: 'część danych', tone: 'host' }, { name: 'próba reguły', desc: 'atak wywołał alert', tag: 'działa', tone: 'ok' }],
+      note: 'O regule mówi próba, a nie lista składników.' }] },
+    { plik: 'winda', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Parter i awaria windy',
+      alt: 'Firma z samym Linuksem.',
+      rows: [{ name: 'Linux, kontenery', desc: 'to mamy', tag: 'na mapie', tone: 'ok' }, { name: 'Windows, macOS', desc: 'tego u nas nie ma', tag: 'poza mapą', tone: 'host' }],
+      note: 'Nie zaznaczaj ich jako „pokryte”.' }] },
+    { plik: 'rowery', pytania: [22, 23, 24, 72, 83, 84], svg: ['warstwy', {
+      title: 'Popularne nie znaczy Twoje',
+      alt: 'Serwer API sklepu.',
+      rows: [{ name: 'T1566.001 załącznik', desc: '89 użyć, ale nikt tu nie czyta poczty', tag: 'mniej ważne', tone: 'host' }, { name: 'T1105 pobranie', desc: '120 użyć, częste po włamaniu', tag: 'pilne', tone: 'no' }],
+      note: 'Popularność to podpowiedź, a nie Twoje ryzyko.' }] },
+    { plik: 'okladka', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Nie oceniaj po okładce',
+      alt: 'Suspicious Java Activity.',
+      rows: [{ name: 'tytuł', desc: 'każdy myśli o czym innym', tag: 'zgadywanie', tone: 'no' }, { name: 'warunek reguły', desc: 'java uruchamia powłokę', tag: 'T1059.004', tone: 'ok' }],
+      note: 'Napisz jedno zdanie uzasadnienia i daj drugiej osobie.' }] },
+    { plik: 'plot', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Dziury w płocie nie ma na mapie',
+      alt: 'Cudze zamówienia przez API.',
+      rows: [{ name: 'ATT&CK', desc: 'zachowania włamywaczy', tag: 'nie ma', tone: 'no' }, { name: 'OWASP API', desc: 'błędy w aplikacjach', tag: 'jest', tone: 'ok' }, { name: 'własna reguła', desc: 'jedno konto, dużo cudzych', tag: 'napisz sam', tone: 'ok' }],
+      note: 'Tylko Ty wiesz, które zamówienie jest czyje.' }] },
+    { plik: 'straz', pytania: [31, 32, 33, 40, 41, 42], svg: ['warstwy', {
+      title: '„Mamy EDR” to za mało',
+      alt: 'O co zapytać źródło.',
+      rows: [{ name: 'na ilu serwerach?', desc: 'agent jest na 60%', tag: 'luka 40%', tone: 'no' }, { name: 'jak długo pamięta?', desc: 'dzień, a szukacie po tygodniu', tag: 'za krótko', tone: 'no' }, { name: 'do kiedy naprawa?', desc: 'termin i nazwisko', tag: 'zapisane', tone: 'ok' }],
+      note: 'Porównaj spis serwerów z tymi, które coś przysyłają.' }] },
+    { plik: 'linijka', pytania: [34, 35, 36, 97], svg: ['warstwy', {
+      title: 'Zmienili linijkę, nie pokój',
+      alt: 'Dwa raporty, te same reguły.',
+      rows: [{ name: 'stara wersja', desc: 'lista technik sprzed zmiany', tag: '73%', tone: 'host' }, { name: 'nowa wersja', desc: 'inna lista, wynik niższy', tag: 'spadek', tone: 'no' }],
+      note: 'Policz raz w obu wersjach, a zobaczysz, co naprawdę się zmieniło.' }] },
+    { plik: 'schowal', pytania: [43, 44, 45, 93], svg: ['warstwy', {
+      title: 'Schował się czy wyłączył kamerę?',
+      alt: 'Po co to zrobił?',
+      rows: [{ name: 'usunął plik po sobie', desc: 'zaciera ślady', tag: 'Stealth', tone: 'net' }, { name: 'zatrzymał EDR', desc: 'psuje ochronę', tag: 'Impairment', tone: 'no' }, { name: 'wysłał dane', desc: 'wynosi łup', tag: 'Exfiltration', tone: 'host' }],
+      note: 'Pytaj o cel, a nie o użyte polecenie.' }] },
+    { plik: 'karteczka', pytania: [46, 47, 48, 75], svg: ['przeplyw', {
+      title: 'Karteczka dla robota',
+      alt: 'Pośredni prompt injection.',
+      steps: [{ code: 'obcy', lines: ['ukrył rozkaz', 'w dokumencie'], tone: 'no' }, { code: 'użytkownik', lines: ['prosi', 'o streszczenie'], tone: 'ok' }, { code: 'chatbot', lines: ['czyta', 'i słucha'], tone: 'no' }, { code: 'narzędzie', lines: ['niech pyta', 'człowieka'], tone: 'ok' }],
+      note: 'T1698: rozkaz przyszedł w treści. T1699: pisze go sam rozmówca.' }] },
+    { plik: 'folia', pytania: [49, 50, 51, 77], svg: ['warstwy', {
+      title: 'Folia z innej mapy',
+      alt: 'Warstwa Navigatora.',
+      rows: [{ name: 'warstwa z v18', desc: 'numery nie trafiają w pola', tag: 'brak kolorów', tone: 'no' }, { name: 'warstwa z v20', desc: 'ta sama wersja co mapa', tag: 'kolory są', tone: 'ok' }],
+      note: 'Zajrzyj do pola versions.attack.' }] },
+    { plik: 'przepis', pytania: [52, 53, 54, 65, 66], svg: ['warstwy', {
+      title: 'Przepis to nie obiad',
+      alt: 'Z czego składa się opis.',
+      rows: [{ name: 'DET', desc: 'jak rozpoznać technikę', tag: 'strategia', tone: 'net' }, { name: 'AN', desc: 'jak na danym systemie', tag: 'analityka', tone: 'net' }, { name: 'Twoja reguła', desc: 'pola, progi, wyjątki, test', tag: 'gotowe', tone: 'ok' }],
+      note: 'Skopiowane dosłownie albo milczy, albo krzyczy.' }] },
+    { plik: 'najnowsze', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: '„Najnowsze” za każdym razem inne',
+      alt: 'Plik ATT&CK w CI.',
+      rows: [{ name: 'bez wersji', desc: 'jutro przyjdzie coś innego', tag: 'niespodzianka', tone: 'no' }, { name: 'wersja i SHA-256', desc: 'zawsze ten sam plik', tag: 'spokój', tone: 'ok' }],
+      note: 'Tak samo jak z zależnościami w buildzie.' }] },
+    { plik: 'dziura', pytania: [58, 59, 60, 98], svg: ['warstwy', {
+      title: 'Wszyscy omijają dziurę',
+      alt: 'Co zrobić z luką?',
+      rows: [{ name: 'dane', desc: 'zacznij zbierać', tag: 'decyzja', tone: 'ok' }, { name: 'reguła', desc: 'napisz i sprawdź', tag: 'decyzja', tone: 'ok' }, { name: 'zamknij drogę', desc: 'na przykład blokada wyjścia', tag: 'decyzja', tone: 'ok' }, { name: 'akceptuj', desc: 'z podpisem i datą', tag: 'decyzja', tone: 'net' }],
+      note: 'Brak wpisu znaczy, że nikt o niej nie zdecydował.' }] },
+    { plik: 'lejek', pytania: [85, 86, 95, 96], svg: ['przeplyw', {
+      title: 'Od „mamy log” do „wykryje”',
+      alt: '40 technik w zakresie.',
+      steps: [{ code: 'dane', lines: ['24 z 40', '60%'], tone: 'host' }, { code: 'reguły', lines: ['12 z 40', '30%'], tone: 'host' }, { code: 'testy', lines: ['6 z 40', '15%'], tone: 'net' }, { code: 'zadzwoniło', lines: ['5 z 40', '12,5%'], tone: 'ok' }],
+      note: 'Zacznij od naprawy tej jednej, która oblała.' }] },
+    { plik: 'gigabajt', pytania: [89], svg: ['warstwy', {
+      title: 'Ile dostaję za gigabajt?',
+      alt: 'Techniki na 1 GB dziennie.',
+      rows: [{ name: 'ruch: przepływy', desc: '20 technik / 2 GB', tag: '10', tone: 'ok' }, { name: 'polecenia', desc: '24 techniki / 8 GB', tag: '3', tone: 'host' }, { name: 'ruch: treść', desc: '22 techniki / 60 GB', tag: '0,37', tone: 'no' }],
+      note: 'Największy zysk nie zawsze jest najtańszy.' }] },
+  ],
 };
