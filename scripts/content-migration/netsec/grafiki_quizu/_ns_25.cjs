@@ -280,4 +280,106 @@ module.exports = {
       rows: [{ name: 'AWS', desc: 'CloudTrail', tag: 'kto co zmienił', tone: 'net' }, { name: 'Azure', desc: 'Activity Log, a logowania w Entra', tag: 'kto co zmienił', tone: 'net' }, { name: 'SIEM', desc: 'te i EDR razem', tag: 'cała historia', tone: 'ok' }],
       note: 'Sam dzwonek bez nagrania zostawia analityka z niczym.' }] },
   ],
+  '04': [
+    { plik: 'koparka', pytania: [1, 2, 3, 64, 72, 96], svg: ['przeplyw', {
+      title: 'Odetnij, nie wyłączaj',
+      alt: 'Przejęta maszyna.',
+      steps: [{ code: 'kopalnia?', lines: ['maszyna pyta', 'o jej nazwę'], tone: 'no' }, { code: 'odetnij', lines: ['grupa', 'bez reguł'], tone: 'ok' }, { code: 'snapshot', lines: ['kopia', 'dysku'], tone: 'ok' }, { code: 'działa dalej', lines: ['pamięć', 'na miejscu'], tone: 'ok' }],
+      note: 'Restart wyrzuciłby z pamięci procesy, połączenia i klucze.' }] },
+    { plik: 'wyjscie', pytania: [4, 5, 6, 19, 20, 21, 65], svg: ['warstwy', {
+      title: 'Drzwi od środka',
+      alt: 'Reguły wyjścia grupy.',
+      rows: [{ name: 'nowa grupa w AWS', desc: 'wejście 0, wyjście wszędzie', tag: 'C&C działa', tone: 'no' }, { name: 'blokada jednego IP', desc: 'rozkazy przyjdą z następnego', tag: 'C&C działa', tone: 'no' }, { name: 'kwarantanna', desc: 'wejście 0, wyjście 0', tag: 'cisza', tone: 'ok' }],
+      note: 'Grupy nie znają reguły „zabroń”, trzeba usunąć zezwolenie.' }] },
+    { plik: 'klucz', pytania: [7, 8, 9, 66], svg: ['warstwy', {
+      title: 'Wyłącz, nie kasuj',
+      alt: 'Klucz dostępowy.',
+      rows: [{ name: 'Active', desc: 'złodziej pracuje dalej', tag: 'otwarte', tone: 'no' }, { name: 'Inactive', desc: 'nie działa, historia zostaje', tag: 'zamknięte', tone: 'ok' }, { name: 'usunięty', desc: 'nie działa, nie da się cofnąć', tag: 'trudniej badać', tone: 'host' }],
+      note: 'Skrypt się nie zmienił, zmienił się ten, kto trzyma klucz.' }] },
+    { plik: 'dwiewagi', pytania: [10, 11, 12, 61, 63, 69, 70, 81, 83], svg: ['warstwy', {
+      title: 'Dwa pytania przed automatem',
+      alt: 'Waga i ryzyko akcji.',
+      rows: [{ name: 'koparka, waga 8', desc: 'odcięcie boli, ale atak trwa', tag: 'automat', tone: 'ok' }, { name: 'wyłączone BPA, waga 2', desc: 'naprawa niczego nie psuje', tag: 'automat', tone: 'ok' }, { name: 'skan portu, waga 2', desc: 'odcięcie gorsze niż skan', tag: 'zgłoszenie', tone: 'host' }],
+      note: 'High zaczyna się od 7, a Critical od 9.' }] },
+    { plik: 'pukanie', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Zapukał czy wszedł?',
+      alt: 'Skan portu.',
+      rows: [{ name: 'PortProbe', desc: 'ktoś sprawdził klamkę', tag: 'zamknij port', tone: 'host' }, { name: 'C&CActivity', desc: 'ktoś jest w środku', tag: 'odetnij', tone: 'no' }],
+      note: 'W internecie puka się do każdego.' }] },
+    { plik: 'dowody', pytania: [16, 17, 18, 80], svg: ['warstwy', {
+      title: 'Co zostanie po reakcji?',
+      alt: 'Dowody.',
+      rows: [{ name: 'terminate', desc: 'ani pamięci, ani zwykle dysku', tag: 'nic', tone: 'no' }, { name: 'stop', desc: 'dysk jest, pamięci nie ma', tag: 'połowa', tone: 'host' }, { name: 'izolacja i snapshot', desc: 'pamięć, dysk i historia', tag: 'wszystko', tone: 'ok' }],
+      note: 'Funkcji zabroń terminate jawnym Deny.' }] },
+    { plik: 'szukaj', pytania: [22, 23, 24, 95], svg: ['przeplyw', {
+      title: 'Drugi raz to samo',
+      alt: 'Idempotentność.',
+      steps: [{ code: 'zdarzenie 1', lines: ['brak grupy,', 'utwórz'], tone: 'ok' }, { code: 'zdarzenie 2', lines: ['jest już', 'grupa?'], tone: 'host' }, { code: 'bez pytania', lines: ['błąd albo', 'bałagan'], tone: 'no' }, { code: 'z pytaniem', lines: ['użyj', 'tej samej'], tone: 'ok' }],
+      note: 'Znaleziska często przychodzą parami.' }] },
+    { plik: 'straznik', pytania: [25, 26, 27, 97, 98], svg: ['warstwy', {
+      title: 'Klucze strażnika',
+      alt: 'Rola funkcji.',
+      rows: [{ name: 'AdministratorAccess', desc: 'kto ma strażnika, ma budynek', tag: 'groźne', tone: 'no' }, { name: 'kilka akcji', desc: 'tylko to, co robi', tag: 'bezpieczne', tone: 'ok' }, { name: 'Deny Terminate', desc: 'błąd nie zniszczy dowodów', tag: 'bezpieczne', tone: 'ok' }, { name: 'limit na godzinę', desc: 'nie odetnie całej firmy', tag: 'bezpieczne', tone: 'ok' }],
+      note: 'Wołać ją może tylko ta jedna reguła EventBridge.' }] },
+    { plik: 'cisza', pytania: [28, 29, 30, 71, 82], svg: ['warstwy', {
+      title: 'Spokój czy awaria?',
+      alt: 'Test łańcucha.',
+      rows: [{ name: 'cisza', desc: 'nic się nie dzieje', tag: 'nie wiadomo', tone: 'host' }, { name: 'cisza', desc: 'literówka w regule', tag: 'nie wiadomo', tone: 'no' }, { name: 'próbne znalezisko', desc: 'przeszło całą drogę', tag: 'działa', tone: 'ok' }],
+      note: 'Test samej funkcji nie wykryje błędu w regule.' }] },
+    { plik: 'dziura', pytania: [31, 32, 33, 67, 68, 73, 74, 89, 90], svg: ['warstwy', {
+      title: 'Dziura w podłodze została',
+      alt: '6 przed, 2 po.',
+      rows: [{ name: 'maszyna', desc: 'odcięta', tag: 'zrobione', tone: 'ok' }, { name: 'klucz i bucket', desc: 'wyłączony i zamknięty', tag: 'zrobione', tone: 'ok' }, { name: 'SSH z 0.0.0.0/0', desc: 'grupa sklep-web', tag: 'zostało', tone: 'no' }, { name: 'dysk bez szyfru', desc: 'vol-272e…', tag: 'zostało', tone: 'no' }],
+      note: 'Popraw w Terraform, bo klik w konsoli wróci.' }] },
+    { plik: 'dysk', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Stary dysk na nowy',
+      alt: 'Szyfrowanie EBS.',
+      steps: [{ code: 'dysk', lines: ['bez', 'szyfrowania'], tone: 'no' }, { code: 'snapshot', lines: ['kopia', 'jawna'], tone: 'host' }, { code: 'kopia', lines: ['z włączonym', 'szyfrowaniem'], tone: 'ok' }, { code: 'nowy dysk', lines: ['podmień', 'stary'], tone: 'ok' }],
+      note: 'Na istniejącym dysku nie da się tego włączyć.' }] },
+    { plik: 'regiony', pytania: [37, 38, 39, 91, 92], svg: ['warstwy', {
+      title: 'Kto pilnuje pustego regionu?',
+      alt: 'GuardDuty.',
+      rows: [{ name: 'eu-central-1', desc: 'detektor działa', tag: 'słychać', tone: 'ok' }, { name: 'us-east-1', desc: 'kopią, detektora nie ma', tag: 'cisza', tone: 'no' }, { name: 'cała organizacja', desc: 'wszystkie regiony i nowe konta', tag: 'słychać', tone: 'ok' }],
+      note: 'SCP nie pozwoli nikomu tego wyłączyć.' }] },
+    { plik: 'szum', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Pożar między drobiazgami',
+      alt: 'Security Hub.',
+      rows: [{ name: '1000 × Low', desc: 'konta testowe', tag: 'ścisz', tone: 'host' }, { name: '200 × Low', desc: 'produkcja', tag: 'do właściciela', tone: 'ok' }, { name: '1 × Critical', desc: 'produkcja', tag: 'na sam początek', tone: 'no' }],
+      note: 'Lista bez nazwiska nie ma czytelnika.' }] },
+    { plik: 'krytyczne', pytania: [43, 44, 45, 86], svg: ['warstwy', {
+      title: 'Kto decyduje?',
+      alt: 'Tag na zasobie.',
+      rows: [{ name: 'zwykły serwer', desc: 'ASG wstawi drugi', tag: 'automat', tone: 'ok' }, { name: 'baza produkcyjna', desc: 'stoi cały sklep', tag: 'człowiek', tone: 'host' }],
+      note: 'Przed izolacją odłącz maszynę od ASG, bo ją usunie.' }] },
+    { plik: 'kto', pytania: [46, 47, 48, 99, 100], svg: ['warstwy', {
+      title: 'Kto to zmienił?',
+      alt: 'Dwa źródła.',
+      rows: [{ name: 'konsola', desc: 'jak jest teraz', tag: 'bez historii', tone: 'no' }, { name: 'Config', desc: 'co i kiedy się zmieniło', tag: 'historia', tone: 'ok' }, { name: 'CloudTrail', desc: 'kto to zrobił', tag: 'nazwisko', tone: 'ok' }],
+      note: 'Historii sprzed włączenia nie będzie.' }] },
+    { plik: 'wnetrze', pytania: [49, 50, 51, 79], svg: ['warstwy', {
+      title: 'Co widać w kontenerze?',
+      alt: 'Koparka w podzie.',
+      rows: [{ name: 'skan obrazu', desc: 'to, co było w obrazie', tag: 'nie widzi', tone: 'no' }, { name: 'audyt EKS', desc: 'kto utworzył pod', tag: 'nie widzi', tone: 'no' }, { name: 'Runtime Monitoring', desc: 'każdy nowy proces', tag: 'widzi', tone: 'ok' }],
+      note: 'Koparkę dograno dopiero po starcie.' }] },
+    { plik: 'pliki', pytania: [52, 53, 54, 55, 56, 57, 78], svg: ['warstwy', {
+      title: 'Wirus czy PESEL?',
+      alt: 'Pliki w S3.',
+      rows: [{ name: 'Malware Protection', desc: 'czy plik jest zarażony?', tag: 'wirusy', tone: 'ok' }, { name: 'Macie', desc: 'czy są w nim dane osobowe?', tag: 'PESEL, karty', tone: 'ok' }, { name: 'Config', desc: 'czy drzwi są otwarte?', tag: 'ustawienia', tone: 'ok' }],
+      note: 'S3 sam nie bada niczego.' }] },
+    { plik: 'przed', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Gdzie złapać błąd?',
+      alt: 'Regresja.',
+      rows: [{ name: 'Checkov w CI', desc: 'zanim trafi do chmury', tag: 'najtaniej', tone: 'ok' }, { name: 'Config', desc: 'po kliknięciu w konsoli', tag: 'minuty', tone: 'host' }, { name: 'Security Hub', desc: 'wynik spada z dnia na dzień', tag: 'zobacz kontrole', tone: 'host' }],
+      note: 'Sam procent nie powie, co poprawić.' }] },
+    { plik: 'czas', pytania: [62, 87, 88], svg: ['warstwy', {
+      title: 'Ile kosztuje czekanie?',
+      alt: '20 maszyn po 0,68 USD za godzinę.',
+      rows: [{ name: '4,2 s', desc: 'automat', tag: 'prawie nic', tone: 'ok' }, { name: '1 godzina', desc: '20 × 0,68', tag: '13,6 USD', tone: 'host' }, { name: 'doba', desc: 'razy 24', tag: '326,4 USD', tone: 'no' }, { name: 'tydzień', desc: 'razy 7', tag: '2284,8 USD', tone: 'no' }],
+      note: 'Z kartami graficznymi byłoby kilkanaście razy drożej.' }] },
+    { plik: 'nazwy', pytania: [75, 76, 77, 93, 94], svg: ['warstwy', {
+      title: 'Kto jest kim',
+      alt: 'Usługi i skróty.',
+      rows: [{ name: 'GuardDuty', desc: 'coś złego się dzieje', tag: 'zagrożenia', tone: 'net' }, { name: 'Config', desc: 'ustawienie jest złe', tag: 'CSPM', tone: 'net' }, { name: 'Security Hub', desc: 'zbiera to razem', tag: 'panel', tone: 'net' }, { name: 'Defender for Cloud', desc: 'to wszystko w Azure', tag: 'CSPM i CWPP', tone: 'net' }],
+      note: 'Dwie chmury połącz w jednym SIEM.' }] },
+  ],
 };
