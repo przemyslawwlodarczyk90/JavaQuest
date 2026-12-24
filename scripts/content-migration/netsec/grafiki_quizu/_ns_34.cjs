@@ -1007,4 +1007,121 @@ module.exports = {
       rows: [{ name: 'data i podpis', desc: 'są', tag: 'jest', tone: 'ok' }, { name: 'co zbadano i jak', desc: 'brak sprawozdania', tag: 'brak', tone: 'no' }, { name: 'co zobaczono', desc: 'brak spostrzeżeń', tag: 'brak', tone: 'no' }, { name: 'uzasadnienie', desc: 'skąd ten wniosek?', tag: 'brak', tone: 'no' }],
       note: 'Bez tego zostaje tylko wiara w autora.' }] },
   ],
+  '10': [
+    { plik: 'zegar', pytania: [1, 2, 3, 43, 44, 45, 62, 63], svg: ['warstwy', {
+      title: 'Dwa zegary, jedna różnica',
+      alt: 'Czas komputera i czas z sieci.',
+      rows: [{ name: 'pobrany program', desc: '03:24:12 i 02:24:06', tag: '3605 s', tone: 'net' }, { name: 'start na DC01', desc: '03:56:37 i 02:56:38', tag: '3599 s', tone: 'net' }, { name: 'start na DESKTOP', desc: '03:40:49 i 02:40:49', tag: '3599 s', tone: 'net' }, { name: 'poprawka', desc: 'oba komputery', tag: 'minus 3600 s', tone: 'ok' }],
+      note: 'Drobne różnice biorą się z opóźnienia zapisu.' }] },
+    { plik: 'skroty', pytania: [4, 5, 6, 64, 67], svg: ['warstwy', {
+      title: 'Jeden plik w czterech miejscach',
+      alt: 'coreupdater.exe, 7168 bajtów.',
+      rows: [{ name: 'sieć do DC01', desc: '02:24:06', tag: 'eed41b4500e4', tone: 'ok' }, { name: 'dysk DC01', desc: 'System32', tag: 'eed41b4500e4', tone: 'ok' }, { name: 'sieć do DESKTOP', desc: '02:39:58', tag: 'eed41b4500e4', tone: 'ok' }, { name: 'dysk DESKTOP', desc: 'System32', tag: 'eed41b4500e4', tone: 'ok' }],
+      note: 'Równe skróty łączą ruch z dyskiem.' }] },
+    { plik: 'autostart', pytania: [7, 8, 9, 65], svg: ['warstwy', {
+      title: 'Dwoje bocznych drzwi',
+      alt: 'Na każdej z dwóch maszyn.',
+      rows: [{ name: 'usługa', desc: 'startuje z systemem', tag: 'usunięta', tone: 'ok' }, { name: 'klucz Run', desc: 'startuje przy logowaniu', tag: 'został', tone: 'no' }],
+      note: 'Szukaj wszystkich miejsc, a nie pierwszego.' }] },
+    { plik: 'przeskok', pytania: [10, 11, 12, 66, 71, 83, 84], svg: ['przeplyw', {
+      title: 'Program zniknął, połączenie nie',
+      alt: 'Serwer DC01.',
+      steps: [{ code: '3644', lines: ['coreupdater', '15 sekund'], tone: 'host' }, { code: 'spoolsv', lines: ['obcy kod', 'PID 3724'], tone: 'no' }, { code: 'C2', lines: ['sesja działa', '2 h 42 min'], tone: 'no' }, { code: 'netscan', lines: ['nadal pokazuje', '3644'], tone: 'net' }],
+      note: 'Netscan podaje, kto połączenie utworzył.' }] },
+    { plik: 'logowanie', pytania: [13, 14, 15, 69, 79, 87], svg: ['przeplyw', {
+      title: 'Dzwonek otworzył drzwi',
+      alt: 'DESKTOP, czas po korekcie.',
+      steps: [{ code: '04:08:16', lines: ['pulpit', 'ricksanchez'], tone: 'net' }, { code: '04:08:37', lines: ['PowerShell', 'z klucza Run'], tone: 'host' }, { code: '04:08:43', lines: ['drugi', 'PowerShell'], tone: 'host' }, { code: '04:08:45', lines: ['nowa sesja', 'C2'], tone: 'no' }],
+      note: 'Najpierw odetnij sieć, potem ewentualnie loguj.' }] },
+    { plik: 'koniec', pytania: [16, 17, 18, 68, 95, 96], svg: ['warstwy', {
+      title: 'Kiedy to się skończyło?',
+      alt: '19 września 2020, UTC.',
+      rows: [{ name: '02:57:41', desc: 'koniec ostatniego RDP', tag: 'to nie koniec', tone: 'host' }, { name: '05:38:51', desc: 'ostatni pakiet C2 z DC01', tag: '3 sesje', tone: 'no' }, { name: '05:38:57', desc: 'koniec zapisu ruchu', tag: 'dalej nie wiemy', tone: 'net' }],
+      note: 'Koniec nagrania to nie koniec ataku.' }] },
+    { plik: 'secret', pytania: [19, 20, 21, 55, 56, 57, 74], svg: ['warstwy', {
+      title: 'Co wiemy o Secret.zip?',
+      alt: 'Serwer DC01.',
+      rows: [{ name: 'czas życia', desc: 'od 02:32:39 do 02:34:18', tag: '99 s', tone: 'ok' }, { name: 'pliki w katalogu', desc: 'cztery krótkie teksty', tag: '674 B', tone: 'ok' }, { name: 'ruch do C2', desc: 'w tym samym czasie', tag: '6528 B', tone: 'host' }, { name: 'treść', desc: 'ruch zaszyfrowany, rekord zajęty', tag: 'brak', tone: 'no' }],
+      note: 'Wysłanie możliwe, pewność średnia.' }] },
+    { plik: 'loot', pytania: [22, 23, 24, 85, 86], svg: ['warstwy', {
+      title: 'Jedna sekunda odstaje',
+      alt: 'Ile DESKTOP wysłał do C2?',
+      rows: [{ name: '02:47:06', desc: 'największa sekunda', tag: '132 192 B', tone: 'no' }, { name: 'następna', desc: 'druga największa', tag: '30 416 B', tone: 'host' }, { name: 'loot.zip', desc: 'ścieżka znaleziona w pamięci', tag: 'pasuje', tone: 'net' }],
+      note: 'Szczyt mówi ile i kiedy, ale nie co.' }] },
+    { plik: 'data2010', pytania: [25, 26, 27, 75], svg: ['warstwy', {
+      title: '2010 czy 2020?',
+      alt: 'Usługa coreupdater na DC01.',
+      rows: [{ name: '14.04.2010', desc: 'nagłówek programu', tag: 'data budowy', tone: 'host' }, { name: 'zdarzenie 7045', desc: '02:27:49, 19.09.2020', tag: 'data instalacji', tone: 'ok' }],
+      note: 'Na osi czasu jest 7045.' }] },
+    { plik: 'sledczy', pytania: [28, 29, 30, 78], svg: ['warstwy', {
+      title: 'Nie każdy nowy plik to atak',
+      alt: 'ad_driver.sys w katalogu Temp.',
+      rows: [{ name: 'czas pliku', desc: 'ta sama sekunda co obraz pamięci', tag: 'pasuje', tone: 'net' }, { name: 'FTK Imager', desc: 'właśnie działał', tag: 'pasuje', tone: 'net' }, { name: 'wniosek', desc: 'ślad zbierania dowodów', tag: 'opisz w raporcie', tone: 'ok' }],
+      note: 'Zapisuj, co uruchamiasz na badanej maszynie.' }] },
+    { plik: 'beth', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Data, którą ktoś cofnął',
+      alt: 'Beth_Secret.txt',
+      rows: [{ name: 'data widoczna', desc: '18.09, cofnięta', tag: 'fałszywa', tone: 'no' }, { name: 'data przy nazwie', desc: '19.09, 02:34:56', tag: 'prawdziwa', tone: 'ok' }, { name: 'dziennik USN', desc: '02:38:20 zmiana dat', tag: 'moment cofnięcia', tone: 'net' }],
+      note: 'Eksplorator pokazuje tylko tę cofniętą.' }] },
+    { plik: 'droga', pytania: [34, 35, 36, 61], svg: ['przeplyw', {
+      title: 'Z internetu przez DC01 dalej',
+      alt: 'Dwa przejścia RDP.',
+      steps: [{ code: 'internet', lines: ['zgaduje', 'hasło'], tone: 'no' }, { code: 'DC01', lines: ['02:21:48', 'wejście'], tone: 'no' }, { code: 'mstsc', lines: ['02:35:55', 'z DC01'], tone: 'host' }, { code: 'DESKTOP', lines: ['druga', 'maszyna'], tone: 'no' }],
+      note: 'Napraw obie maszyny naraz.' }] },
+    { plik: 'netscan', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Puste pole to nie odpowiedź',
+      alt: 'Połączenia na DESKTOP.',
+      rows: [{ name: 'netscan', desc: 'właściciela nie odczytano', tag: 'nie wiadomo', tone: 'host' }, { name: 'zapis ruchu', desc: 'te same porty', tag: 'pasuje', tone: 'ok' }, { name: 'pamięć PowerShell', desc: 'obszary 36, 57, 107', tag: 'obcy kod', tone: 'no' }],
+      note: 'Pisz: nie odczytano, a nie: brak.' }] },
+    { plik: 'admin', pytania: [40, 41, 42, 70, 90], svg: ['warstwy', {
+      title: 'Czyje prawa dostanie program?',
+      alt: 'Autostart działa z prawami osoby.',
+      rows: [{ name: 'Domain Admins', desc: 'cała domena', tag: 'najgorzej', tone: 'no' }, { name: 'konto zwykłe', desc: 'jeden komputer', tag: 'mniejsza szkoda', tone: 'ok' }, { name: 'migawka maszyny', desc: 'bez logowania', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Do administracji służy osobne konto i komputer.' }] },
+    { plik: 'krbtgt', pytania: [46, 47, 48, 94], svg: ['warstwy', {
+      title: 'Dlaczego krbtgt dwa razy?',
+      alt: 'Domena pamięta dwa klucze.',
+      rows: [{ name: 'przed zmianą', desc: 'napastnik zna klucz A', tag: 'A działa', tone: 'no' }, { name: 'po pierwszej', desc: 'nowy B, poprzedni A', tag: 'A nadal działa', tone: 'host' }, { name: 'po drugiej', desc: 'nowy C, poprzedni B', tag: 'A odrzucony', tone: 'ok' }],
+      note: 'Między zmianami daj czas na replikację.' }] },
+    { plik: 'ulotne', pytania: [49, 50, 51, 80, 89], svg: ['przeplyw', {
+      title: 'Co znika najszybciej?',
+      alt: 'Kolejność na przejętej maszynie.',
+      steps: [{ code: '1. sieć', lines: ['odetnij', 'kabel'], tone: 'net' }, { code: '2. pamięć', lines: ['obcy kod', 'bez pliku'], tone: 'no' }, { code: '3. dysk', lines: ['logi', 'i rejestr'], tone: 'host' }, { code: '4. restart', lines: ['dopiero', 'teraz'], tone: 'ok' }],
+      note: 'Restart na początku kasuje pamięć.' }] },
+    { plik: 'ioc', pytania: [52, 53, 54, 91, 92], svg: ['warstwy', {
+      title: 'Co napastnik zmieni w minutę?',
+      alt: 'Wskaźniki z tego przypadku.',
+      rows: [{ name: 'adres IP i MD5', desc: 'nowy serwer, nowy plik', tag: 'mało trwałe', tone: 'no' }, { name: 'usługa i klucz Run', desc: 'inna nazwa', tag: 'średnio', tone: 'host' }, { name: 'spoolsv do internetu', desc: 'sposób działania', tag: 'trwalsze', tone: 'ok' }],
+      note: 'Adres z 2020 roku potrzebuje daty ważności.' }] },
+    { plik: 'notatka', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Dwie godziny powstania ZIP-a',
+      alt: 'Skąd pochodzi każda?',
+      rows: [{ name: '02:31', desc: 'notatka autora przypadku', tag: 'przybliżona', tone: 'host' }, { name: '02:32:39', desc: 'dziennik USN', tag: 'do raportu', tone: 'ok' }],
+      note: 'Różnicę wyjaśnij jednym zdaniem.' }] },
+    { plik: 'plany', pytania: [76, 77, 93], svg: ['warstwy', {
+      title: 'Ile dróg zostaje?',
+      alt: 'Trzy plany naprawy.',
+      rows: [{ name: 'plan A', desc: 'tylko DC01 i zapora', tag: '6 dróg', tone: 'no' }, { name: 'plan B', desc: 'obie maszyny i restart', tag: '3 drogi', tone: 'host' }, { name: 'plan C', desc: 'izolacja, odbudowa, nowe hasła', tag: 'cel: 0', tone: 'ok' }],
+      note: 'Po planie B zostają hasło i dwa klucze Run.' }] },
+    { plik: 'dwarozw', pytania: [72, 97, 98], svg: ['warstwy', {
+      title: 'Co zatrzyma wejście?',
+      alt: 'RDP dostępne z internetu.',
+      rows: [{ name: 'VPN z MFA', desc: 'samo hasło nie wystarczy', tag: 'zatrzymuje', tone: 'ok' }, { name: 'skan co tydzień', desc: 'plik po kilku dniach', tag: 'za późno', tone: 'host' }, { name: 'dłuższe logi', desc: 'lepsze śledztwo', tag: 'nie zatrzymują', tone: 'net' }],
+      note: 'Bez wejścia nie ma C2 ani wysyłania.' }] },
+    { plik: 'odejmij', pytania: [81, 82], svg: ['przeplyw', {
+      title: '113 sekund',
+      alt: 'Usługa na DESKTOP.',
+      steps: [{ code: '03:42:42', lines: ['zegar', 'komputera'], tone: 'host' }, { code: '02:42:42', lines: ['minus', 'godzina'], tone: 'ok' }, { code: '02:40:49', lines: ['sesja C2', 'z sieci'], tone: 'net' }, { code: '113 s', lines: ['1 min', '53 s'], tone: 'ok' }],
+      note: 'Czasu z sieci nie poprawiasz.' }] },
+    { plik: 'zero', pytania: [88], svg: ['warstwy', {
+      title: 'Nie znam błędu zegara',
+      alt: 'Co ma zrobić metoda popraw()?',
+      rows: [{ name: 'przyjmuje 0', desc: 'wynik wygląda dobrze', tag: 'ukryty błąd', tone: 'no' }, { name: 'rzuca wyjątek', desc: 'trzeba zmierzyć zegar', tag: 'błąd widać', tone: 'ok' }],
+      note: 'Brak danych to nie zero.' }] },
+    { plik: 'zdania', pytania: [73, 99, 100], svg: ['warstwy', {
+      title: 'Pięć zdań dla właściciela',
+      alt: 'Fakt, wniosek i decyzja.',
+      rows: [{ name: 'zalogowała się', desc: 'zapisane w logu', tag: 'fakt', tone: 'ok' }, { name: 'prawdopodobnie', desc: 'ruch pasuje, treści brak', tag: 'wniosek', tone: 'host' }, { name: 'prosimy o zgodę', desc: 'odcięcie, odbudowa, hasła', tag: 'decyzja', tone: 'net' }],
+      note: 'Otwarcie przepisu to fakt: powstał skrót .lnk.' }] },
+  ],
 };
