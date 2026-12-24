@@ -703,4 +703,101 @@ module.exports = {
       rows: [{ name: 'sekrety tego joba', desc: 'mogła je skopiować', tag: 'wymień', tone: 'no' }, { name: 'GITHUB_TOKEN', desc: 'wygasł po jobie, sprawdź ślady', tag: 'sprawdź', tone: 'host' }, { name: 'sekrety innych repo', desc: 'nie miała do nich dostępu', tag: 'zostaw', tone: 'ok' }],
       note: 'Trudno udowodnić, że czegoś nie skopiowała.' }] },
   ],
+  '08': [
+    { plik: 'stos', pytania: [1, 2, 3, 68, 87, 88], svg: ['warstwy', {
+      title: 'Karteczka „nie ma”',
+      alt: 'COPY .env, potem RUN rm .env.',
+      rows: [{ name: 'warstwa 3: RUN rm', desc: 'karteczka „nie ma .env”', tag: 'na wierzchu', tone: 'host' }, { name: 'warstwa 2: COPY .env', desc: 'plik z kluczem', tag: 'nadal leży', tone: 'no' }, { name: 'warstwa 1: Ubuntu', desc: 'system', tag: 'bez zmian', tone: 'net' }],
+      note: 'Kto ma obraz, zajrzy pod karteczkę.' }] },
+    { plik: 'kiedy', pytania: [4, 5, 6, 69, 78], svg: ['warstwy', {
+      title: 'Kiedy podać hasło?',
+      alt: 'Trzy chwile.',
+      rows: [{ name: 'ENV w Dockerfile', desc: 'docker inspect', tag: 'widzi każdy', tone: 'no' }, { name: 'ARG przy budowaniu', desc: 'docker history', tag: 'widzi każdy', tone: 'no' }, { name: '--mount=type=secret', desc: 'znika po jednej linii', tag: 'nie zostaje', tone: 'ok' }, { name: 'przy starcie', desc: 'daje je klaster', tag: 'nie w obrazie', tone: 'ok' }],
+      note: 'Hasło w obrazie byłoby też takie samo dla testu i produkcji.' }] },
+    { plik: 'szuflada', pytania: [7, 8, 9, 10, 11, 12, 65, 67, 84], svg: ['warstwy', {
+      title: 'Co leży w szufladzie?',
+      alt: 'Pakiety systemowe w labie.',
+      rows: [{ name: 'Ubuntu z JDK', desc: 'bash, apt, curl', tag: '115', tone: 'no' }, { name: 'Alpine', desc: 'sh, apk', tag: '44', tone: 'host' }, { name: 'distroless', desc: 'bez powłoki', tag: '11', tone: 'ok' }],
+      note: 'Aplikacja potrzebuje Javy, a nie narzędzi włamywacza.' }] },
+    { plik: 'naklejka', pytania: [13, 14, 15, 70, 71, 72, 89, 90, 97], svg: ['przeplyw', {
+      title: 'Naklejka i plomba',
+      alt: 'Podmiana tagu 1.0.',
+      steps: [{ code: '1.0', lines: ['obraz A,', 'z podpisem'], tone: 'ok' }, { code: 'ktoś', lines: ['przekleja 1.0', 'na obraz B'], tone: 'no' }, { code: 'verify :1.0', lines: ['brak podpisu,', 'kod 10'], tone: 'no' }, { code: 'verify @sha256', lines: ['obraz A,', 'kod 0'], tone: 'ok' }],
+      note: 'Podpis trzyma się plomby, a nie naklejki.' }] },
+    { plik: 'kto', pytania: [16, 17, 18, 66, 80], svg: ['warstwy', {
+      title: 'Kim jest aplikacja?',
+      alt: 'USER w obrazie.',
+      rows: [{ name: 'brak wpisu', desc: 'root, UID 0', tag: 'za dużo', tone: 'no' }, { name: 'USER app', desc: 'zwykły użytkownik', tag: 'dobrze', tone: 'ok' }, { name: 'distroless :nonroot', desc: 'UID 65532', tag: 'dobrze', tone: 'ok' }],
+      note: 'runAsNonRoot w klastrze zatrzyma tych, którzy zapomnieli.' }] },
+    { plik: 'dysk', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Gdzie można pisać?',
+      alt: '--read-only i --tmpfs /tmp',
+      rows: [{ name: '/app', desc: 'tu leży aplikacja', tag: 'tylko odczyt', tone: 'ok' }, { name: '/usr', desc: 'tu leży system', tag: 'tylko odczyt', tone: 'ok' }, { name: '/tmp', desc: 'pliki robocze, znikają', tag: 'można pisać', tone: 'host' }],
+      note: 'Bez /tmp Spring Boot może nie ruszyć.' }] },
+    { plik: 'metryczka', pytania: [22, 23, 24, 99, 100], svg: ['przeplyw', {
+      title: 'Java bez metryczki',
+      alt: 'jlink i skaner.',
+      steps: [{ code: 'etap 1', lines: ['JDK 25', 'ma metryczkę'], tone: 'ok' }, { code: 'jlink', lines: ['składa', 'małe JRE'], tone: 'net' }, { code: 'COPY /jre', lines: ['metryczka', 'nie jedzie'], tone: 'no' }, { code: 'skaner', lines: ['nie poznaje,', 'milczy'], tone: 'host' }],
+      note: 'Zero znaczy tu „nie poznałem”, a nie „bezpieczna”.' }] },
+    { plik: 'libc', pytania: [25, 26, 27, 95], svg: ['warstwy', {
+      title: 'Inna biblioteka C',
+      alt: 'musl i glibc.',
+      rows: [{ name: 'Alpine', desc: 'musl', tag: 'sprawdź testami', tone: 'host' }, { name: 'Debian slim, Ubuntu', desc: 'glibc', tag: 'zwykle działa', tone: 'ok' }, { name: 'distroless cc', desc: 'glibc', tag: 'zwykle działa', tone: 'ok' }],
+      note: 'Czysta Java zwykle nic nie zauważy, kod w C czasem tak.' }] },
+    { plik: 'polka', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Co dziś leży na półce?',
+      alt: 'Pierwsza linia Dockerfile.',
+      rows: [{ name: 'FROM …:latest', desc: 'za miesiąc coś innego', tag: 'niepewne', tone: 'no' }, { name: 'FROM …@sha256', desc: 'zawsze to samo, także dziury', tag: 'stare', tone: 'host' }, { name: '@sha256 i Renovate', desc: 'bot podsuwa nowszy', tag: 'dobrze', tone: 'ok' }],
+      note: 'Reszta przepisu mogła się przez miesiąc nie zmienić.' }] },
+    { plik: 'portier', pytania: [31, 32, 33, 79, 91, 98], svg: ['przeplyw', {
+      title: 'Portier w klastrze',
+      alt: 'Sprawdzanie podpisu przy wejściu.',
+      steps: [{ code: 'kubectl', lines: ['prosi', 'o nowy pod'], tone: 'net' }, { code: 'Kyverno', lines: ['ma podpis?', 'pyta'], tone: 'host' }, { code: 'tak', lines: ['pod', 'rusza'], tone: 'ok' }, { code: 'nie', lines: ['pod', 'odrzucony'], tone: 'no' }],
+      note: 'CI sprawdzi tylko to, co przez CI przeszło.' }] },
+    { plik: 'pieczatka', pytania: [34, 35, 36, 73, 74], svg: ['warstwy', {
+      title: 'Gdzie trzymać pieczątkę?',
+      alt: 'Klucz do podpisu.',
+      rows: [{ name: 'w repozytorium', desc: 'podpisze każdy, kto je czyta', tag: 'źle', tone: 'no' }, { name: 'KMS lub HSM', desc: 'podpisuje, klucza nie oddaje', tag: 'dobrze', tone: 'ok' }, { name: 'keyless', desc: 'certyfikat na kilka minut', tag: 'dobrze', tone: 'ok' }],
+      note: 'Czego nie ma, tego nie da się zgubić.' }] },
+    { plik: 'papiery', pytania: [37, 38, 39, 52, 53, 54, 75], svg: ['warstwy', {
+      title: 'Papiery przy obrazie',
+      alt: 'Co sprawdza klaster?',
+      rows: [{ name: 'podpis', desc: 'od nas', tag: 'kto?', tone: 'ok' }, { name: 'SBOM', desc: '47 składników', tag: 'z czego?', tone: 'ok' }, { name: 'proweniencja', desc: 'commit i workflow', tag: 'skąd?', tone: 'ok' }],
+      note: 'Papier, o który nikt nie pyta, niczego nie chroni.' }] },
+    { plik: 'lekarz', pytania: [40, 41, 42, 96], svg: ['warstwy', {
+      title: 'Lekarz z własną torbą',
+      alt: 'Jak zajrzeć do distroless?',
+      rows: [{ name: 'bash na stałe', desc: 'dla Ciebie i dla obcych', tag: 'zawsze otwarte', tone: 'no' }, { name: 'kubectl debug', desc: 'kontener z narzędziami obok', tag: 'na chwilę', tone: 'ok' }],
+      note: 'Brakowało sposobu, a nie powłoki.' }] },
+    { plik: 'pobranie', pytania: [43, 44, 45, 61, 62, 81, 85, 86], svg: ['warstwy', {
+      title: 'Ile czeka nowy węzeł?',
+      alt: 'Pobranie przy 200 Mb/s.',
+      rows: [{ name: 'pełny JDK, 169 MB', desc: '169 × 8 / 200', tag: '6,8 s', tone: 'no' }, { name: 'distroless, 68 MB', desc: '68 × 8 / 200', tag: '2,7 s', tone: 'ok' }],
+      note: 'Na laptopie tego nie widać, bo obraz już tam leży.' }] },
+    { plik: 'trzymies', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Obraz ten sam, świat inny',
+      alt: 'Skan tylko w CI.',
+      steps: [{ code: 'wrzesień', lines: ['skan w CI', '0 dziur'], tone: 'ok' }, { code: 'listopad', lines: ['ktoś odkrywa', 'dziurę'], tone: 'no' }, { code: 'grudzień', lines: ['obraz działa,', 'CI milczy'], tone: 'no' }, { code: 'skan rejestru', lines: ['codziennie', 'znajduje'], tone: 'ok' }],
+      note: 'Łata w działającym kontenerze zniknie przy restarcie.' }] },
+    { plik: 'kropki', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Co zabrało COPY . . ?',
+      alt: 'Bez .dockerignore.',
+      rows: [{ name: 'sklep.jar', desc: 'po to było', tag: 'potrzebne', tone: 'ok' }, { name: '.git', desc: 'cała historia kodu', tag: 'zbędne', tone: 'no' }, { name: '.env', desc: 'hasła z laptopa', tag: 'groźne', tone: 'no' }],
+      note: '.gitignore tu nie działa, Docker czyta własną listę.' }] },
+    { plik: 'czyj', pytania: [55, 56, 57, 58, 59, 60, 92], svg: ['warstwy', {
+      title: 'Podpis prawdziwy, ale czyj?',
+      alt: 'Trzy sprawdzenia.',
+      rows: [{ name: 'klucz z obrazu', desc: 'przyniósł go złodziej', tag: 'nic nie warte', tone: 'no' }, { name: 'keyless bez nazwiska', desc: 'przejdzie dowolne konto', tag: 'mało warte', tone: 'no' }, { name: 'klucz z polityki', desc: 'trzymasz go sam', tag: 'warte', tone: 'ok' }, { name: 'kto i wystawca', desc: 'Wasz workflow z GitHuba', tag: 'warte', tone: 'ok' }],
+      note: '„Podpis poprawny” bez nazwiska znaczy mało.' }] },
+    { plik: 'cve', pytania: [63, 64, 82, 83], svg: ['warstwy', {
+      title: 'Mniej nie zawsze znaczy lepiej',
+      alt: 'CVE w labie.',
+      rows: [{ name: 'Ubuntu z JDK', desc: 'wysokie: 4, z poprawką: 89', tag: '239', tone: 'no' }, { name: 'distroless', desc: 'wysokie: 2, z poprawką: 20', tag: '86', tone: 'ok' }, { name: 'Alpine', desc: 'wysokie: 9, z poprawką: 28', tag: '28', tone: 'host' }],
+      note: 'Krytycznej nie miał żaden. Patrz na wagę i poprawki.' }] },
+    { plik: 'jlinkjdeps', pytania: [76, 77, 93, 94], svg: ['przeplyw', {
+      title: 'Lista zakupów i zakupy',
+      alt: 'Własne JRE.',
+      steps: [{ code: 'jdeps', lines: ['pisze', 'listę'], tone: 'net' }, { code: 'Ty', lines: ['dopisujesz', 'ukryte'], tone: 'host' }, { code: 'jlink', lines: ['składa', 'JRE'], tone: 'ok' }, { code: 'testy', lines: ['znajdą, czego', 'brakuje'], tone: 'ok' }],
+      note: 'Obraz zbuduje się bez słowa nawet z luką na liście.' }] },
+  ],
 };
