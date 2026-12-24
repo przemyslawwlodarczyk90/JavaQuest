@@ -1009,4 +1009,111 @@ module.exports = {
       rows: [{ name: 'PGP', desc: 'kto ma klucz', tag: 'kto', tone: 'net' }, { name: 'keyless i Rekor', desc: 'który workflow, wpis publiczny', tag: 'kto i kiedy', tone: 'ok' }, { name: 'proweniencja', desc: 'z jakiego kodu i gdzie', tag: 'skąd', tone: 'ok' }],
       note: 'attest-build-provenance tworzy, gh attestation verify sprawdza.' }] },
   ],
+  '11': [
+    { plik: 'ktosprawdza', pytania: [1, 2, 3, 40, 41, 42, 71, 72, 82, 94], svg: ['warstwy', {
+      title: 'Kto sprawdza produkt?',
+      alt: 'Cztery kategorie.',
+      rows: [{ name: 'domyślna', desc: 'większość aplikacji', tag: 'Ty sam', tone: 'ok' }, { name: 'ważna, klasa I', desc: 'router, VPN, menedżer haseł', tag: 'Ty, gdy są normy', tone: 'host' }, { name: 'ważna, klasa II', desc: 'zapory, IDS', tag: 'ktoś z zewnątrz', tone: 'no' }, { name: 'krytyczna', desc: 'karty inteligentne', tag: 'certyfikat UE', tone: 'no' }],
+      note: 'Klasa I bez pełnych norm też wymaga kogoś z zewnątrz.' }] },
+    { plik: 'zegar', pytania: [4, 5, 6, 63, 64, 65, 83, 84, 89], svg: ['przeplyw', {
+      title: 'Zegar ruszył we wtorek o 9:30',
+      alt: 'Wykorzystywana podatność.',
+      steps: [{ code: 'wt 14.12, 9:30', lines: ['firma się', 'dowiaduje'], tone: 'no' }, { code: 'śr 15.12, 9:30', lines: ['ostrzeżenie,', '24 h'], tone: 'host' }, { code: 'pt 17.12, 9:30', lines: ['zgłoszenie,', '72 h'], tone: 'host' }, { code: '2.01, 16:00', lines: ['raport, 14 dni', 'od poprawki'], tone: 'ok' }],
+      note: 'Oba pierwsze terminy liczą się od tej samej chwili.' }] },
+    { plik: 'latka', pytania: [7, 8, 9, 95, 96], svg: ['warstwy', {
+      title: 'Jak łatka trafia do ludzi?',
+      alt: 'Aktualizacja aplikacji.',
+      rows: [{ name: 'plik na stronie', desc: 'trzeba samemu zajrzeć', tag: 'mało kto', tone: 'no' }, { name: 'mail z linkiem', desc: 'trzeba przeczytać i kliknąć', tag: 'niektórzy', tone: 'host' }, { name: 'sama, z wyłącznikiem', desc: 'kto nie chce, wyłączy', tag: 'prawie wszyscy', tone: 'ok' }],
+      note: 'Sprawdzaj też wersję, bo stara paczka ma prawdziwy podpis.' }] },
+    { plik: 'dokad', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Dokąd ma napisać znalazca?',
+      alt: 'security.txt',
+      rows: [{ name: 'brak adresu', desc: 'napisze publicznie', tag: 'wszyscy wiedzą', tone: 'no' }, { name: 'biuro obsługi', desc: '„proszę zrestartować”', tag: 'przepada', tone: 'no' }, { name: 'security.txt', desc: 'trafia do właściwych osób', tag: 'naprawione', tone: 'ok' }],
+      note: 'Nagrody za błędy są miłe, ale nikt ich nie wymaga.' }] },
+    { plik: 'pudelko', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Otwarte pudełko',
+      alt: 'Hasło fabryczne.',
+      rows: [{ name: 'admin / admin', desc: 'zna je cały świat', tag: 'dziura', tone: 'no' }, { name: 'trudne, ale wspólne', desc: 'po tygodniu jest w sieci', tag: 'dziura', tone: 'no' }, { name: 'inne w każdej sztuce', desc: 'wydrukowane na naklejce', tag: 'dobrze', tone: 'ok' }],
+      note: 'Rady w instrukcji mało kto przeczyta.' }] },
+    { plik: 'osiem', pytania: [16, 17, 18, 43, 44, 45, 73, 87], svg: ['przeplyw', {
+      title: 'Router żyje dłużej niż łatki',
+      alt: 'Wsparcie 2 lata.',
+      steps: [{ code: '2028', lines: ['ktoś', 'go kupuje'], tone: 'ok' }, { code: '2030', lines: ['koniec', 'łatek'], tone: 'no' }, { code: '2031–2036', lines: ['działa dalej,', 'z dziurami'], tone: 'no' }, { code: 'CRA', lines: ['łatki', 'do 2036'], tone: 'ok' }],
+      note: 'Miesiąc i rok końca wsparcia klient ma znać przed zakupem.' }] },
+    { plik: 'osobno', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Łatka to nie przynęta',
+      alt: 'Co dostaje klient wersji 1.4?',
+      rows: [{ name: 'tylko 2.0, płatna', desc: 'łatka jako zachęta do zakupu', tag: 'źle', tone: 'no' }, { name: '2.0 ze zniżką', desc: 'to nadal zapłata', tag: 'źle', tone: 'no' }, { name: '1.4.1, bezpłatna', desc: 'sama łatka, bez nowych funkcji', tag: 'dobrze', tone: 'ok' }],
+      note: 'Tak ma być przez cały okres wsparcia.' }] },
+    { plik: 'reka', pytania: [22, 23, 24, 77, 91, 92], svg: ['warstwy', {
+      title: 'Czy klient dostaje coś do ręki?',
+      alt: 'CRA czy inne przepisy?',
+      rows: [{ name: 'aplikacja na dysku', desc: 'instaluje ją', tag: 'CRA', tone: 'ok' }, { name: 'urządzenie z chmurą', desc: 'bez chmury nie działa', tag: 'CRA', tone: 'ok' }, { name: 'portal w przeglądarce', desc: 'niczego nie instaluje', tag: 'NIS2, RODO', tone: 'net' }],
+      note: 'Znak CE na portalu nic by nie zmienił.' }] },
+    { plik: 'pieniadze', pytania: [25, 26, 27, 78], svg: ['warstwy', {
+      title: 'Czy ktoś na tym zarabia?',
+      alt: 'Biblioteka open source.',
+      rows: [{ name: 'hobby na GitHubie', desc: 'nikt nie płaci', tag: 'poza CRA', tone: 'ok' }, { name: 'ta sama w produkcie', desc: 'odpowiada sprzedający produkt', tag: 'CRA dla niego', tone: 'host' }, { name: 'sprzedawana', desc: 'robi to firma', tag: 'CRA', tone: 'no' }],
+      note: 'Gwiazdki i liczba pobrań niczego tu nie zmieniają.' }] },
+    { plik: 'daty', pytania: [28, 29, 30, 61, 62], svg: ['przeplyw', {
+      title: 'Co już obowiązuje?',
+      alt: 'Daty CRA.',
+      steps: [{ code: '11.06.2026', lines: ['jednostki', 'notyfikowane'], tone: 'ok' }, { code: '11.09.2026', lines: ['zgłaszanie', 'podatności'], tone: 'ok' }, { code: 'dziś', lines: ['stare produkty', 'też zgłaszają'], tone: 'host' }, { code: '11.12.2027', lines: ['wszystkie', 'wymagania'], tone: 'net' }],
+      note: 'Zgłaszanie ruszyło ponad rok przed resztą.' }] },
+    { plik: 'lista', pytania: [31, 32, 33, 79, 90, 100], svg: ['warstwy', {
+      title: 'Trzy listy, trzy pytania',
+      alt: 'Składniki produktu.',
+      rows: [{ name: 'pom.xml', desc: 'o co prosiłeś', tag: 'za mało', tone: 'no' }, { name: 'SBOM', desc: 'co naprawdę jest w środku', tag: 'wymagany', tone: 'ok' }, { name: 'VEX', desc: 'czy dziura może zaszkodzić', tag: 'bardzo pomaga', tone: 'ok' }],
+      note: 'Minimum to zależności bezpośrednie, a Log4Shell siedział głębiej.' }] },
+    { plik: 'opiekun', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Dziura w cudzej bibliotece',
+      alt: 'Kto powinien wiedzieć?',
+      steps: [{ code: 'Ty', lines: ['znajdujesz', 'dziurę'], tone: 'host' }, { code: 'opiekun', lines: ['dostaje opis', 'i poprawkę'], tone: 'ok' }, { code: 'biblioteka', lines: ['nowa', 'wersja'], tone: 'ok' }, { code: 'wszyscy', lines: ['bez dziury,', 'Ty też'], tone: 'ok' }],
+      note: 'Cicha własna kopia zostawiłaby resztę świata z dziurą.' }] },
+    { plik: 'szafa', pytania: [37, 38, 39, 74, 88, 99], svg: ['warstwy', {
+      title: 'Jak długo trzymać?',
+      alt: 'Liczy się dłuższy czas.',
+      rows: [{ name: 'łatka z 4.05.2030', desc: 'wsparcie do 2035', tag: '2040, bo 10 lat', tone: 'ok' }, { name: 'papiery (5 lat)', desc: 'wsparcie 5 lat, a 10 jest dłuższe', tag: '10 lat', tone: 'ok' }, { name: 'papiery (12 lat)', desc: 'wsparcie 12 lat jest dłuższe', tag: '12 lat', tone: 'ok' }],
+      note: 'Kopia zapasowa trzymana 30 dni nie jest archiwum.' }] },
+    { plik: 'dziennik', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Co widać po włamaniu?',
+      alt: 'Dziennik zdarzeń.',
+      rows: [{ name: 'błędy Javy', desc: 'NullPointerException', tag: 'nic nie mówi', tone: 'no' }, { name: 'kto i kiedy', desc: 'admin, 3:12, nowy adres', tag: 'trop', tone: 'ok' }, { name: 'co zmienił', desc: 'wyłączone logowanie', tag: 'trop', tone: 'ok' }],
+      note: 'Haseł do dziennika nie wpisuj.' }] },
+    { plik: 'sprzedaz', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Sprzedany używany',
+      alt: 'Co robi „usuń”?',
+      rows: [{ name: 'chowa konto z ekranu', desc: 'dane zostają na dysku', tag: 'źle', tone: 'no' }, { name: 'niszczy klucz danych', desc: 'zostaje nieczytelny szum', tag: 'dobrze', tone: 'ok' }],
+      note: 'Nowy właściciel nie powinien zobaczyć haseł starego.' }] },
+    { plik: 'drzwi', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Czy to jeszcze ten sam produkt?',
+      alt: 'Aktualizacja routera.',
+      rows: [{ name: 'łatka bezpieczeństwa', desc: 'nie dodaje drogi do środka', tag: 'ten sam', tone: 'ok' }, { name: 'nowy kolor menu', desc: 'nie dodaje drogi do środka', tag: 'ten sam', tone: 'ok' }, { name: 'zdalny dostęp', desc: 'nowe drzwi z internetu', tag: 'oceń od nowa', tone: 'no' }],
+      note: 'Rozmiar aktualizacji nic o tym nie mówi.' }] },
+    { plik: 'przywoz', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Kto przywozi, ten sprawdza',
+      alt: 'Importer przed sprzedażą.',
+      rows: [{ name: 'znak CE', desc: 'każdy umie go wydrukować', tag: 'za mało', tone: 'host' }, { name: 'deklaracja zgodności', desc: 'podpisał producent', tag: 'sprawdź', tone: 'ok' }, { name: 'dokumentacja', desc: 'czy jest i czego dotyczy', tag: 'sprawdź', tone: 'ok' }],
+      note: 'Po pierwszej skardze produkt jest już u ludzi.' }] },
+    { plik: 'sobota', pytania: [58, 59, 60, 80], svg: ['przeplyw', {
+      title: 'Sobota, 22:00',
+      alt: 'Zegar nie ma weekendu.',
+      steps: [{ code: 'sob 22:00', lines: ['przychodzi', 'zgłoszenie'], tone: 'no' }, { code: 'nd 22:00', lines: ['mija', '24 h'], tone: 'no' }, { code: 'pn 8:00', lines: ['ktoś czyta', 'pocztę'], tone: 'no' }, { code: 'dyżur', lines: ['sob 22:15', 'ostrzeżenie'], tone: 'ok' }],
+      note: 'Zgłasza się przez jedną platformę: do CSIRT i ENISA.' }] },
+    { plik: 'miesiac', pytania: [66], svg: ['warstwy', {
+      title: '14 dni czy miesiąc?',
+      alt: 'Raport końcowy.',
+      rows: [{ name: 'podatność', desc: 'liczy się od poprawki', tag: '14 dni', tone: 'host' }, { name: 'poważny incydent', desc: 'liczy się od zgłoszenia', tag: 'miesiąc', tone: 'net' }],
+      note: 'Dwa pierwsze kroki, 24 i 72 godziny, są takie same.' }] },
+    { plik: 'spis', pytania: [67, 68, 69, 70, 81, 93, 97, 98], svg: ['warstwy', {
+      title: 'Ile z 21?',
+      alt: '13 cech produktu i 8 obowiązków producenta.',
+      rows: [{ name: 'SejfHasel', desc: 'brakuje 2', tag: '19, czyli 90%', tone: 'ok' }, { name: 'KasaPOS', desc: 'brakuje 13', tag: '8, czyli 38%', tone: 'host' }, { name: 'BramkaDom', desc: 'brakuje 16', tag: '5, czyli 24%', tone: 'no' }],
+      note: 'Listy klas: 19 pozycji w I, 4 w II, 3 krytyczne.' }] },
+    { plik: 'kara', pytania: [75, 76, 85, 86], svg: ['warstwy', {
+      title: 'Kwota czy procent?',
+      alt: 'Bierze się większą liczbę.',
+      rows: [{ name: 'obrót 400 mln', desc: '2,5% to 10 mln, mniej niż 15', tag: '15 mln', tone: 'net' }, { name: 'obrót 600 mln', desc: '2,5% to 15 mln', tag: '15 mln', tone: 'host' }, { name: 'obrót 2 mld', desc: '2,5% to 50 mln', tag: '50 mln', tone: 'no' }],
+      note: 'To górna granica. 20 mln i 4% to RODO.' }] },
+  ],
 };
