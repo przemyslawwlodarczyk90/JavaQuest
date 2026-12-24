@@ -407,4 +407,106 @@ module.exports = {
       rows: [{ name: '„czy to 9118?”', desc: 'rozmówca przytaknie', tag: 'nic nie wiesz', tone: 'no' }, { name: '„proszę podać”', desc: 'musi ją znać', tag: 'sprawdzone', tone: 'ok' }, { name: 'VoP w banku', desc: 'nazwa i rachunek', tag: 'podpowiedź', tone: 'host' }],
       note: 'Ostrzeżenie banku nie zastępuje telefonu.' }] },
   ],
+  '05': [
+    { plik: 'drzwi', pytania: [1, 2, 3, 64, 80], svg: ['warstwy', {
+      title: 'Różne tematy, te same drzwi',
+      alt: 'Sześć zgłoszeń.',
+      rows: [{ name: 'temat', desc: 'trzy różne', tag: 'zmienny', tone: 'host' }, { name: 'nadawca', desc: 'dwóch', tag: 'zmienny', tone: 'host' }, { name: 'początek linku', desc: '/s/9f2c/', tag: 'ten sam', tone: 'no' }],
+      note: 'Łącz po tym, co oszustowi trudniej zmienić.' }] },
+    { plik: 'cechy', pytania: [4, 5, 6, 65, 66, 67, 81, 82], svg: ['warstwy', {
+      title: 'Ile złapie każda cecha?',
+      alt: 'Kampania ma 47 wiadomości.',
+      rows: [{ name: 'temat „Faktura”', desc: '16 złych i 962 uczciwe', tag: '978', tone: 'no' }, { name: 'nadawca', desc: 'pomija 20', tag: '27', tone: 'host' }, { name: 'cała domena', desc: '47 złych i 31 uczciwych', tag: '78', tone: 'host' }, { name: 'początek linku', desc: 'wszystkie i nic więcej', tag: '47', tone: 'ok' }],
+      note: 'Zanim coś ruszysz, obejrzyj liczbę i próbkę.' }] },
+    { plik: 'blok', pytania: [7, 8, 9, 97, 98], svg: ['warstwy', {
+      title: 'Zamknięty cały blok',
+      alt: 'Usługa pliki.chmura.example.',
+      rows: [{ name: 'cała domena', desc: 'oszust i 31 uczciwych osób', tag: 'za szeroko', tone: 'no' }, { name: '/s/9f2c/', desc: 'tylko ta kampania', tag: 'celnie', tone: 'ok' }, { name: '/w/…', desc: 'pliki do projektu', tag: 'działa', tone: 'ok' }],
+      note: 'DNS widzi nazwę hosta, ścieżki już nie.' }] },
+    { plik: 'spoznione', pytania: [10, 11, 12, 69], svg: ['przeplyw', {
+      title: 'Listy, które były w drodze',
+      alt: 'Powtórne szukanie.',
+      steps: [{ code: 'sprzątanie', lines: ['przeniesiono', '47'], tone: 'ok' }, { code: 'zaraz potem', lines: ['znaleziono', '0'], tone: 'ok' }, { code: 'po godzinie', lines: ['znaleziono', '4 nowe'], tone: 'no' }, { code: 'po dobie', lines: ['sprawdź', 'jeszcze raz'], tone: 'host' }],
+      note: 'Zero mówi tylko o tej jednej chwili.' }] },
+    { plik: 'zwolnij', pytania: [13, 14, 15, 71, 77, 87], svg: ['przeplyw', {
+      title: 'Serwer prosi: wolniej',
+      alt: 'Odpowiedź 429.',
+      steps: [{ code: '429', lines: ['za dużo', 'żądań'], tone: 'host' }, { code: 'Retry-After', lines: ['poczekaj', 'tyle sekund'], tone: 'net' }, { code: 'dziennik', lines: ['gdzie', 'przerwano'], tone: 'ok' }, { code: 'dalej', lines: ['aż do', 'końca listy'], tone: 'ok' }],
+      note: 'Przy 403 nie ponawiaj, tylko zgłoś.' }] },
+    { plik: 'winda', pytania: [16, 17, 18, 63, 88], svg: ['warstwy', {
+      title: 'Przycisk windy',
+      alt: 'Dwa przebiegi playbooka.',
+      rows: [{ name: 'pierwszy', desc: 'przeniesiono', tag: '47', tone: 'ok' }, { name: 'drugi', desc: 'już są w kwarantannie', tag: '0', tone: 'ok' }],
+      note: 'Powtórka nic nie psuje, więc można ponawiać.' }] },
+    { plik: 'cwiczenia', pytania: [19, 20, 21, 22, 23, 24], svg: ['warstwy', {
+      title: 'Straż na własnych ćwiczeniach',
+      alt: 'Skąd wiadomo, że to symulacja?',
+      rows: [{ name: 'nagłówek w liście', desc: 'pisze go nadawca', tag: 'nie wierz', tone: 'no' }, { name: 'numer w systemie', desc: 'oszust go nie dopisze', tag: 'sprawdź', tone: 'ok' }, { name: 'nieznany numer', desc: 'jak każdy obcy list', tag: 'zwykła ocena', tone: 'host' }],
+      note: 'Zgłaszający ćwiczenie dostaje pochwałę.' }] },
+    { plik: 'niewiem', pytania: [25, 26, 27, 79], svg: ['warstwy', {
+      title: 'Automat, który umie powiedzieć „nie wiem”',
+      alt: 'Bez linku i bez pliku.',
+      rows: [{ name: '0 punktów', desc: 'nie ma czego zmierzyć', tag: 'nie wiem', tone: 'host' }, { name: 'zamknięta', desc: 'udaje, że wiadomo', tag: 'źle', tone: 'no' }, { name: 'do człowieka', desc: 'z terminem odpowiedzi', tag: 'dobrze', tone: 'ok' }],
+      note: 'Zapytaj zgłaszającego, czy zna tę firmę.' }] },
+    { plik: 'cisza', pytania: [28, 29, 30, 70, 73, 89, 90], svg: ['warstwy', {
+      title: 'Dziewięciu, o których nikt nie wiedział',
+      alt: 'Log proxy po kampanii.',
+      rows: [{ name: 'zgłosili klikający', desc: 'nikt się nie przyznał', tag: '0', tone: 'host' }, { name: 'tylko otworzyli', desc: 'rozmowa i pobrane pliki', tag: '6', tone: 'host' }, { name: 'wysłali formularz', desc: 'sesje i hasło', tag: '3', tone: 'no' }],
+      note: 'Telefonu poza siecią firmy proxy nie widzi.' }] },
+    { plik: 'dane', pytania: [31, 32, 33, 34, 35, 36, 75], svg: ['warstwy', {
+      title: 'Dane oszusta w trzech miejscach',
+      alt: 'Temat i nazwa pliku.',
+      rows: [{ name: 'panel WWW', desc: '<script> w temacie', tag: 'koduj znaki', tone: 'host' }, { name: 'powłoka', desc: 'średnik w nazwie pliku', tag: 'osobne argumenty', tone: 'host' }, { name: 'model językowy', desc: 'polecenie w treści', tag: 'bez uprawnień', tone: 'host' }],
+      note: 'Wszystko, co przyszło w liście, napisał nadawca.' }] },
+    { plik: 'bialy', pytania: [37, 38, 39, 93, 94], svg: ['przeplyw', {
+      title: 'Biały tekst na białym tle',
+      alt: 'Polecenie dla modelu.',
+      steps: [{ code: 'człowiek', lines: ['nic', 'nie widzi'], tone: 'net' }, { code: 'model', lines: ['czyta', '„bezpieczna”'], tone: 'no' }, { code: 'reguły', lines: ['domena', 'i link'], tone: 'ok' }, { code: 'decyzja', lines: ['nie należy', 'do modelu'], tone: 'ok' }],
+      note: 'Ukryty tekst sam jest powodem do podejrzeń.' }] },
+    { plik: 'zgody', pytania: [40, 41, 42, 68, 76, 83, 99], svg: ['warstwy', {
+      title: 'Kiedy automat ma zapytać?',
+      alt: 'Limit 25 wiadomości.',
+      rows: [{ name: '12 ze złym skrótem', desc: 'mało i pewne', tag: 'sam', tone: 'ok' }, { name: '26 wiadomości', desc: 'ponad limit', tag: 'pyta', tone: 'host' }, { name: 'konto prezesa', desc: 'lista wyjątków', tag: 'telefon', tone: 'no' }, { name: 'trwałe usunięcie', desc: 'nie da się cofnąć', tag: 'człowiek', tone: 'no' }],
+      note: 'Limit zmniejsza szkodę, a nie liczbę pomyłek.' }] },
+    { plik: 'token', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Jeden klucz do wszystkich skrzynek',
+      alt: 'Uprawnienia playbooka.',
+      rows: [{ name: 'jeden token', desc: 'czyta i usuwa wszystko', tag: 'za dużo', tone: 'no' }, { name: 'konto do odczytu', desc: 'niczego nie zmieni', tag: 'osobno', tone: 'ok' }, { name: 'do kwarantanny', desc: 'przenosi', tag: 'osobno', tone: 'ok' }],
+      note: 'Schowany klucz nadal może otwierać za dużo.' }] },
+    { plik: 'zakazy', pytania: [46, 47, 48, 78], svg: ['warstwy', {
+      title: '9000 zakazów bez powodu',
+      alt: 'Wpis na liście blokad.',
+      rows: [{ name: 'sam adres', desc: 'kto? po co? do kiedy?', tag: 'strach usunąć', tone: 'no' }, { name: 'adres i sprawa', desc: 'wygasa za 30 dni', tag: 'jasne', tone: 'ok' }],
+      note: 'Zobacz też, czy wpis cokolwiek jeszcze łapie.' }] },
+    { plik: 'brawo', pytania: [49, 50, 51, 74, 95, 96], svg: ['warstwy', {
+      title: 'Zgłosił i co dalej?',
+      alt: 'Odpowiedź dla zgłaszającego.',
+      rows: [{ name: 'cisza', desc: '„nikt tego nie czyta”', tag: 'kasuje następny', tone: 'no' }, { name: '„to był phishing”', desc: 'z numerem pomocy', tag: 'zgłasza dalej', tone: 'ok' }, { name: '„prawdziwa”', desc: 'i „dobrze, że sprawdzasz”', tag: 'zgłasza dalej', tone: 'ok' }],
+      note: 'Nigdy nie podawaj, kto kliknął.' }] },
+    { plik: 'ssrf', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Zajrzyj za mnie do środka',
+      alt: 'Link sprawdzany z serwera firmy.',
+      steps: [{ code: 'link', lines: ['zwykły', 'adres'], tone: 'host' }, { code: '302', lines: ['idź pod', '169.254…'], tone: 'no' }, { code: 'serwer', lines: ['dane', 'maszyny'], tone: 'no' }, { code: 'izolacja', lines: ['firmy stąd', 'nie widać'], tone: 'ok' }],
+      note: 'Sprawdzaj adres po każdym przekierowaniu.' }] },
+    { plik: 'kartka', pytania: [55, 56, 57, 91, 92], svg: ['warstwy', {
+      title: 'Dopisane do podpisanej kartki',
+      alt: 'Zgoda na plan.',
+      rows: [{ name: 'zgoda', desc: 'skrót listy A', tag: '47', tone: 'ok' }, { name: 'wykonanie', desc: 'skrót inny niż A', tag: '1200', tone: 'no' }, { name: 'nowa lista', desc: 'nowe pytanie', tag: 'nowa zgoda', tone: 'ok' }],
+      note: 'Zgoda dotyczy tej listy, a nie całej sprawy.' }] },
+    { plik: 'cofnij', pytania: [58, 59, 60, 72, 84, 86], svg: ['warstwy', {
+      title: 'Pomyłka, którą da się cofnąć',
+      alt: 'Umowa uznana za phishing.',
+      rows: [{ name: 'kwarantanna', desc: 'oddaj jednym przyciskiem', tag: 'minuty', tone: 'ok' }, { name: 'trwałe usunięcie', desc: 'nie ma listu ani dowodu', tag: 'nigdy', tone: 'no' }],
+      note: 'Potem popraw regułę i policz cofnięcia.' }] },
+    { plik: 'slowa', pytania: [61, 62], svg: ['warstwy', {
+      title: 'Trzy podobne słowa',
+      alt: 'Kto co robi?',
+      rows: [{ name: 'playbook', desc: 'co sprawdzić i kto decyduje', tag: 'plan', tone: 'ok' }, { name: 'runbook', desc: 'jak wykonać jedną rzecz', tag: 'instrukcja', tone: 'net' }, { name: 'SOAR', desc: 'łączy narzędzia przez API', tag: 'system', tone: 'host' }],
+      note: 'SIEM alarmuje, a SOAR pomaga działać.' }] },
+    { plik: 'minuty', pytania: [85, 100], svg: ['warstwy', {
+      title: '210 minut czy 12?',
+      alt: 'Czasy przyjęte w zadaniu.',
+      rows: [{ name: 'ręcznie', desc: '14 × 15 minut', tag: '210', tone: 'no' }, { name: 'z playbookiem', desc: '6 × 2 minuty', tag: '12', tone: 'ok' }, { name: 'oszczędność', desc: '210 − 12', tag: '198', tone: 'ok' }],
+      note: 'Najpierw tryb próbny: pełny plan, zero zmian.' }] },
+  ],
 };
