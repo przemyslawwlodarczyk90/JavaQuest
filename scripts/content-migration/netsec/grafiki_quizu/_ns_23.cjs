@@ -631,4 +631,106 @@ module.exports = {
       steps: [{ code: 'dziś', lines: ['stary', 'klucz'], tone: 'host' }, { code: 'przejście', lines: ['nowe tokeny', 'nowym'], tone: 'net' }, { code: 'przejście', lines: ['stare działają,', 'kid mówi który'], tone: 'net' }, { code: 'koniec', lines: ['stary', 'usunięty'], tone: 'ok' }],
       note: 'Nagła zmiana wyrzuciłaby wszystkich naraz.' }] },
   ],
+  '07': [
+    { plik: 'metadane', pytania: [1, 2, 3, 65, 70], svg: ['przeplyw', {
+      title: 'Serwer idzie po hasła za obcego',
+      alt: 'Metadane chmury.',
+      steps: [{ code: 'obcy', lines: ['adres', 'w formularzu'], tone: 'no' }, { code: 'aplikacja', lines: ['pyta', '169.254.169.254'], tone: 'host' }, { code: 'metadane', lines: ['hasła', 'roli'], tone: 'no' }, { code: 'obcy', lines: ['używa ich', 'u siebie'], tone: 'no' }],
+      note: 'Nikt nie włamał się na serwer. Hasła trzeba wymienić.' }] },
+    { plik: 'schemat', pytania: [4, 5, 6, 46, 47, 48, 75, 84, 97], svg: ['warstwy', {
+      title: 'Co ten klient umie otworzyć?',
+      alt: 'Schematy.',
+      rows: [{ name: 'https:, http:', desc: 'strony', tag: 'zostaw', tone: 'ok' }, { name: 'file:', desc: 'plik z dysku, /etc/passwd', tag: 'usuń', tone: 'no' }, { name: 'jar:, ftp:', desc: 'zna je URL.openStream', tag: 'usuń', tone: 'no' }, { name: 'gopher:', desc: 'dowolny tekst, także do Redisa', tag: 'usuń', tone: 'no' }],
+      note: 'Zapora sieciowa nie zobaczy file:.' }] },
+    { plik: 'zapisy', pytania: [7, 8, 9, 19, 20, 21, 66, 93], svg: ['warstwy', {
+      title: 'Jeden adres, cztery zapisy',
+      alt: '169.254.169.254',
+      rows: [{ name: '169.254.169.254', desc: 'lista zakazów zna', tag: 'blokuje', tone: 'ok' }, { name: '2852039166', desc: 'lista nie zna', tag: 'przepuszcza', tone: 'no' }, { name: '::ffff:a9fe:a9fe', desc: 'lista nie zna', tag: 'przepuszcza', tone: 'no' }, { name: 'po zamianie na adres', desc: 'wszystkie wyglądają tak samo', tag: 'blokuje', tone: 'ok' }],
+      note: 'Sprawdzaj adres, a nie tekst.' }] },
+    { plik: 'nazwa', pytania: [10, 11, 12, 82], svg: ['przeplyw', {
+      title: 'Dokąd naprawdę prowadzi nazwa?',
+      alt: 'DNS.',
+      steps: [{ code: 'nazwa', lines: ['intranet.', 'partner.test'], tone: 'net' }, { code: 'DNS', lines: ['kilka', 'adresów'], tone: 'net' }, { code: '198.51…', lines: ['publiczny', 'dobrze'], tone: 'ok' }, { code: '10.0.7.20', lines: ['środek', 'naszej sieci'], tone: 'no' }],
+      note: 'Sprawdź wszystkie, bo nie wiesz, którego użyje klient.' }] },
+    { plik: 'przekier', pytania: [13, 14, 15, 74, 83, 99], svg: ['przeplyw', {
+      title: 'Drugie drzwi',
+      alt: '302 Location.',
+      steps: [{ code: 'partner', lines: ['sprawdzony', 'dobrze'], tone: 'ok' }, { code: '302', lines: ['„idź', 'tam”'], tone: 'host' }, { code: 'automat', lines: ['idzie', 'do metadanych'], tone: 'no' }, { code: 'ręcznie', lines: ['sprawdź', 'znowu'], tone: 'ok' }],
+      note: 'Najwyżej trzy kroki, każdy sprawdzony.' }] },
+    { plik: 'localhost', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: '„Tylko z tej maszyny”',
+      alt: '127.0.0.1:8081',
+      rows: [{ name: 'obcy z internetu', desc: 'nie jest na tej maszynie', tag: 'odmowa', tone: 'ok' }, { name: 'aplikacja', desc: 'jest na tej maszynie', tag: 'wpuszczona', tone: 'no' }, { name: 'hasło', desc: 'pyta także ją', tag: 'odmowa', tone: 'ok' }],
+      note: 'Obcy pyta ustami aplikacji.' }] },
+    { plik: 'dwie', pytania: [22, 23, 24, 67, 95, 96], svg: ['warstwy', {
+      title: 'Kto pilnuje domu, a kto ulicy?',
+      alt: 'Kod i zapora.',
+      rows: [{ name: 'metadane, panel', desc: 'kod i zapora', tag: 'oboje', tone: 'ok' }, { name: 'localhost', desc: 'tylko kod', tag: 'zapora nie widzi', tone: 'host' }, { name: 'file:', desc: 'tylko kod', tag: 'zapora nie widzi', tone: 'host' }, { name: 'nowa biblioteka', desc: 'tylko zapora', tag: 'kod nie wie', tone: 'host' }],
+      note: 'Dlatego potrzebne są obie warstwy.' }] },
+    { plik: 'rebinding', pytania: [25, 26, 27, 68, 87, 88], svg: ['przeplyw', {
+      title: 'Dwa pytania, dwie odpowiedzi',
+      alt: 'DNS rebinding.',
+      steps: [{ code: 'sprawdzenie', lines: ['DNS: 198.51…', 'dobrze'], tone: 'ok' }, { code: 'chwila', lines: ['TTL 0', 'zapomnij'], tone: 'host' }, { code: 'połączenie', lines: ['DNS:', '127.0.0.1'], tone: 'no' }, { code: 'przypięcie', lines: ['jedno pytanie,', 'ten sam adres'], tone: 'ok' }],
+      note: 'Proxy łączy się samo, więc też pyta raz.' }] },
+    { plik: 'slepy', pytania: [28, 29, 30, 89, 90], svg: ['warstwy', {
+      title: 'Co mówi czas odpowiedzi?',
+      alt: 'Webhook bez treści.',
+      rows: [{ name: 'szybka odmowa', desc: 'port zamknięty', tag: 'jest maszyna', tone: 'host' }, { name: 'szybki sukces', desc: 'port otwarty', tag: 'jest usługa', tone: 'no' }, { name: 'cisza', desc: 'zapora albo nikogo', tag: 'nie wiadomo', tone: 'net' }],
+      note: 'Klientowi pokaż tylko „nie udało się”.' }] },
+    { plik: 'pdf', pytania: [31, 32, 33, 98], svg: ['przeplyw', {
+      title: 'Obrazek, który chodzi po sieci',
+      alt: 'Renderer PDF.',
+      steps: [{ code: 'klient', lines: ['wysyła', 'HTML'], tone: 'net' }, { code: '<img src=…>', lines: ['adres', 'wewnętrzny'], tone: 'no' }, { code: 'renderer', lines: ['pobiera go', 'sam'], tone: 'no' }, { code: 'bez sieci', lines: ['nie ma', 'dokąd pójść'], tone: 'ok' }],
+      note: 'Są jeszcze iframe i CSS, więc wycięcie img nie wystarczy.' }] },
+    { plik: 'kropka', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Zabrakło jednej kropki',
+      alt: 'endsWith("partner.test")',
+      rows: [{ name: 'img.partner.test', desc: 'poddomena partnera', tag: 'przejdzie', tone: 'ok' }, { name: 'evilpartner.test', desc: 'obca domena', tag: 'też przejdzie', tone: 'no' }, { name: 'z kropką z przodu', desc: '.partner.test', tag: 'tylko partner', tone: 'ok' }],
+      note: 'contains byłoby jeszcze gorsze.' }] },
+    { plik: 'malpa', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'http://partner.test@169.254.169.254/',
+      alt: 'Co czyta człowiek, a co komputer.',
+      rows: [{ name: 'partner.test', desc: 'przed @', tag: 'login', tone: 'host' }, { name: '169.254.169.254', desc: 'po @', tag: 'adres', tone: 'no' }],
+      note: 'Kontrola i klient mają używać tego samego URI.' }] },
+    { plik: 'surowa', pytania: [40, 41, 42, 49, 50, 51], svg: ['warstwy', {
+      title: 'Miał być obrazek',
+      alt: 'Co wraca do klienta.',
+      rows: [{ name: 'cała odpowiedź', desc: 'obcy czyta panel', tag: 'wyciek', tone: 'no' }, { name: 'tylko image/*', desc: 'panel to HTML, więc błąd', tag: 'nic', tone: 'ok' }, { name: 'limit 2 MB i 3 s', desc: '5 GB się nie zmieści', tag: 'przerwane', tone: 'ok' }],
+      note: 'Licz bajty przy czytaniu, bo nagłówek może kłamać.' }] },
+    { plik: 'wyjscie', pytania: [43, 44, 45, 85, 86, 79], svg: ['warstwy', {
+      title: 'Dokąd wolno iść?',
+      alt: 'Pod w Kubernetes.',
+      rows: [{ name: 'bez polityki', desc: 'wszędzie', tag: 'na start', tone: 'no' }, { name: 'baza, DNS, proxy', desc: 'to, co potrzebne', tag: 'wolno', tone: 'ok' }, { name: 'cała reszta', desc: 'także metadane', tag: 'nie wolno', tone: 'ok' }],
+      note: 'Do internetu tylko przez proxy.' }] },
+    { plik: 'slad', pytania: [52, 53, 54, 55, 56, 57, 91, 80], svg: ['warstwy', {
+      title: 'Kto otworzył panel?',
+      alt: 'Dwa logi obok siebie.',
+      rows: [{ name: 'panel', desc: 'Java z 10.0.7.10, 12:03:07', tag: 'nie człowiek', tone: 'no' }, { name: 'aplikacja', desc: 'klient 88 podał adres, 12:03:07', tag: 'to on', tone: 'host' }],
+      note: 'Zapisuj, dokąd aplikacja idzie, a nie tylko kto przyszedł.' }] },
+    { plik: 'zbedna', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Czy ta funkcja jest potrzebna?',
+      alt: 'Pobierz z URL.',
+      rows: [{ name: 'pobierz z adresu', desc: 'serwer chodzi po sieci', tag: 'ryzyko', tone: 'no' }, { name: 'wyślij plik', desc: 'serwer czeka na miejscu', tag: 'bez ryzyka', tone: 'ok' }],
+      note: 'Kodu, którego nie ma, nie trzeba pilnować.' }] },
+    { plik: 'wynik', pytania: [61, 62, 63, 64, 81, 100], svg: ['warstwy', {
+      title: 'Ile z ośmiu złych przeszło?',
+      alt: 'Wyniki labu.',
+      rows: [{ name: 'bez kontroli', desc: 'także /etc/passwd', tag: '8', tone: 'no' }, { name: 'lista zakazów', desc: '5 innych zapisów', tag: '5', tone: 'no' }, { name: 'sprawdzenie adresu', desc: 'a dobry obrazek działa', tag: '0', tone: 'ok' }],
+      note: 'Test bez dobrego obrazka zdałby też zepsuty kod.' }] },
+    { plik: 'hop', pytania: [69, 92], svg: ['warstwy', {
+      title: 'Token, który umiera po kroku',
+      alt: 'IMDSv2.',
+      rows: [{ name: 'maszyna', desc: 'jeden krok', tag: 'dostanie', tone: 'ok' }, { name: 'kontener', desc: 'dwa kroki', tag: 'nie dostanie', tone: 'ok' }, { name: 'zwykły GET', desc: 'bez tokenu', tag: 'odmowa', tone: 'ok' }],
+      note: 'MetadataNoToken pokazuje, kto pyta po staremu.' }] },
+    { plik: 'metody', pytania: [71, 72, 73, 94], svg: ['warstwy', {
+      title: 'Co Java rozpozna sama?',
+      alt: 'InetAddress.',
+      rows: [{ name: '10.0.0.0/8', desc: 'isSiteLocalAddress', tag: 'tak', tone: 'ok' }, { name: '169.254.0.0/16', desc: 'isLinkLocalAddress', tag: 'tak', tone: 'ok' }, { name: '127.0.0.0/8', desc: 'isLoopbackAddress', tag: 'tak', tone: 'ok' }, { name: '100.64.0.0/10', desc: 'nie ma metody', tag: 'dopisz sam', tone: 'no' }],
+      note: 'CGNAT powstał później niż te metody.' }] },
+    { plik: 'lista', pytania: [76, 77, 78], svg: ['warstwy', {
+      title: 'Gdzie jest SSRF?',
+      alt: 'Trzy listy.',
+      rows: [{ name: 'Top 10:2021', desc: 'osobna kategoria', tag: 'A10', tone: 'host' }, { name: 'Top 10:2025', desc: 'kontrola dostępu', tag: 'A01', tone: 'ok' }, { name: 'API Top 10', desc: 'osobna kategoria', tag: 'API7', tone: 'net' }],
+      note: 'Numer CWE jest wszędzie ten sam: 918.' }] },
+  ],
 };
