@@ -917,4 +917,96 @@ module.exports = {
       rows: [{ name: '22', desc: 'SSH', tag: 'otwarty', tone: 'no' }, { name: '3389', desc: 'RDP', tag: 'otwarty', tone: 'no' }, { name: '5432 i 3306', desc: 'PostgreSQL i MySQL', tag: 'otwarte', tone: 'no' }, { name: '6379', desc: 'Redis', tag: 'otwarty', tone: 'no' }],
       note: '„Wszystkie protokoły” obejmuje każdy port z listy.' }] },
   ],
+  '10': [
+    { plik: 'kuchnia', pytania: [1, 2, 3, 79, 93, 94], svg: ['przeplyw', {
+      title: 'Zatruta kuchnia',
+      alt: 'SolarWinds.',
+      steps: [{ code: 'kod w git', lines: ['czysty,', 'nikt go nie ruszył'], tone: 'ok' }, { code: 'build', lines: ['plik zamieniony', 'na chwilę'], tone: 'no' }, { code: 'podpis', lines: ['prawdziwy,', 'na złym pliku'], tone: 'host' }, { code: 'drugi build', lines: ['inny SHA-256,', 'wykryte'], tone: 'ok' }],
+      note: 'Przegląd kodu nic by nie dał, bo kod był dobry.' }] },
+    { plik: 'trzy', pytania: [4, 5, 6, 7, 8, 9, 64, 65, 66, 81, 82], svg: ['warstwy', {
+      title: 'Trzy pytania przed wdrożeniem',
+      alt: 'Scenariusze z labu.',
+      rows: [{ name: 'B: zamieniony plik', desc: 'inny digest', tag: 'odpada na 1', tone: 'no' }, { name: 'C: cudza pieczątka', desc: 'obcy klucz', tag: 'odpada na 2', tone: 'no' }, { name: 'D: boczna gałąź', desc: 'wszystko prawdziwe, tylko nie to', tag: 'odpada na 3', tone: 'no' }, { name: 'A: wydanie', desc: 'plik, pieczątka i treść dobre', tag: 'przechodzi', tone: 'ok' }],
+      note: '1: ten sam plik? 2: nasza pieczątka? 3: dobra treść?' }] },
+    { plik: 'tresc', pytania: [10, 11, 12, 67, 97], svg: ['warstwy', {
+      title: 'Co stało w papierach?',
+      alt: 'Scenariusz D.',
+      rows: [{ name: 'podpis', desc: 'klucz CI', tag: 'prawdziwy', tone: 'ok' }, { name: 'builder.id', desc: 'self-hosted-dev', tag: 'nie z listy', tone: 'no' }, { name: 'ref', desc: 'feature/szybka-poprawka', tag: 'nie tag', tone: 'no' }],
+      note: 'Pieczątka mówi kto, a nie czy wolno.' }] },
+    { plik: 'godziny', pytania: [13, 14, 15, 61, 62, 63, 73, 83, 84], svg: ['warstwy', {
+      title: 'Co widać na wpisach?',
+      alt: 'Dwa budowania tego samego kodu.',
+      rows: [{ name: 'bez ustawienia', desc: '8 z 10 wpisów ma inną datę', tag: 'inny SHA-256', tone: 'no' }, { name: 'outputTimestamp', desc: 'wszędzie 2026-12-01 10:00', tag: 'ten sam', tone: 'ok' }],
+      note: 'Dwa wpisy zgodziły się przypadkiem: ZIP liczy co 2 sekundy.' }] },
+    { plik: 'narzedzia', pytania: [16, 17, 18, 40, 41, 42, 86, 100], svg: ['warstwy', {
+      title: 'Co zmienia bajty?',
+      alt: 'Ten sam kod, inny plik.',
+      rows: [{ name: 'JDK', desc: 'każdy kompilator pisze po swojemu', tag: 'przypnij', tone: 'host' }, { name: 'wtyczki', desc: 'nowa pakuje inaczej', tag: 'przypnij', tone: 'host' }, { name: 'zależności', desc: 'zakres wersji wybierze nowszą', tag: 'przypnij', tone: 'host' }, { name: 'build-info', desc: 'godzina budowania', tag: 'ustaw stałą', tone: 'no' }],
+      note: 'Nazwa komputera nie powinna mieć znaczenia.' }] },
+    { plik: 'paczka', pytania: [19, 20, 21, 78, 95, 96], svg: ['warstwy', {
+      title: 'W paczce było więcej',
+      alt: 'xz-utils.',
+      rows: [{ name: 'git', desc: 'kod i zaszyfrowany ładunek', tag: 'śpi', tone: 'host' }, { name: 'tarball', desc: 'to samo i skrypt, który budzi', tag: 'groźny', tone: 'no' }, { name: 'build z git', desc: 'skryptu nie ma', tag: 'śpi dalej', tone: 'ok' }],
+      note: 'Suma obok paczki potwierdzi tylko, że to ta sama paczka.' }] },
+    { plik: 'pokoj', pytania: [22, 23, 24, 71, 88, 89, 90], svg: ['warstwy', {
+      title: 'Gdzie leży pieczątka?',
+      alt: 'Kto może podpisać?',
+      rows: [{ name: 'zmienna w jobie', desc: 'sięgnie po nią każdy krok', tag: 'L2 najwyżej', tone: 'no' }, { name: 'osobny workflow', desc: 'kroki nie mają do niego wejścia', tag: 'L3', tone: 'ok' }],
+      note: 'Zasłonięcie klucza w logu nie zabiera go skryptowi.' }] },
+    { plik: 'podejrzany', pytania: [25, 26, 27, 28, 29, 30, 80, 87], svg: ['przeplyw', {
+      title: 'Pytanie do podejrzanego',
+      alt: 'Skąd wziąć tag?',
+      steps: [{ code: 'z papierów', lines: ['tag = 2.7.1,', 'szukam 2.7.1'], tone: 'no' }, { code: 'wynik', lines: ['zawsze', 'się zgadza'], tone: 'no' }, { code: 'z planu wydania', lines: ['szukam', '2.7.0'], tone: 'ok' }, { code: 'wynik', lines: ['2.7.1: nie to', 'kod 1'], tone: 'ok' }],
+      note: 'Oczekiwania zapisz, zanim otworzysz paczkę.' }] },
+    { plik: 'inny', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Papiery od innego pliku',
+      alt: 'slsa-verifier.',
+      rows: [{ name: '…-linux-amd64', desc: 'digest aaa…', tag: 'te papiery', tone: 'host' }, { name: '…-windows-amd64', desc: 'digest bbb…', tag: 'ten plik', tone: 'no' }],
+      note: 'Podpis jest dobry, a mimo to papiery nie pasują.' }] },
+    { plik: 'domino', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Domino',
+      alt: '3CX, 2023.',
+      steps: [{ code: 'X_Trader', lines: ['zatruty', 'program'], tone: 'no' }, { code: 'laptop', lines: ['pracownik', 'instaluje'], tone: 'no' }, { code: 'build', lines: ['ma drogę', 'z laptopa'], tone: 'no' }, { code: '3CX', lines: ['zatrute', 'wydanie'], tone: 'no' }],
+      note: 'Buduj na maszynie, której nikt nie używa do poczty.' }] },
+    { plik: 'archiwum', pytania: [37, 38, 39, 55, 56, 57, 98], svg: ['warstwy', {
+      title: 'Co wycofać?',
+      alt: 'Przejęcie od 3 do 9 maja.',
+      rows: [{ name: '1.4.0', desc: 'commit a1, 2 maja', tag: 'zostaje', tone: 'ok' }, { name: '1.4.1', desc: 'commit b2, 5 maja', tag: 'wycofaj', tone: 'no' }, { name: '1.4.2', desc: 'commit c3, 12 maja', tag: 'zostaje', tone: 'ok' }],
+      note: 'Bez zapisków trzeba by wycofać wszystkie.' }] },
+    { plik: 'central', pytania: [43, 44, 45, 77], svg: ['warstwy', {
+      title: 'Co leży obok pliku JAR?',
+      alt: 'Maven Central.',
+      rows: [{ name: '.asc', desc: 'podpis PGP', tag: 'wymagany', tone: 'ok' }, { name: '.md5 i .sha1', desc: 'sumy kontrolne', tag: 'wymagane', tone: 'ok' }, { name: '.sigstore.json', desc: 'podpis Sigstore', tag: 'dodatek', tone: 'net' }],
+      note: 'Dodatek nie zastąpi .asc.' }] },
+    { plik: 'gradle', pytania: [46, 47, 48, 74], svg: ['warstwy', {
+      title: 'Kolejność i daty',
+      alt: 'Archiwa w Gradle.',
+      rows: [{ name: 'kolejność wpisów', desc: 'isReproducibleFileOrder = true', tag: 'stała', tone: 'ok' }, { name: 'daty wpisów', desc: 'isPreserveFileTimestamps = false', tag: 'stałe', tone: 'ok' }],
+      note: 'To dwie różne przyczyny, więc potrzebne są obie opcje.' }] },
+    { plik: 'poziomy', pytania: [49, 50, 51, 70], svg: ['warstwy', {
+      title: 'Trzy piętra SLSA Build',
+      alt: 'Co dodaje każde?',
+      rows: [{ name: 'L3', desc: 'osobne pokoje, klucz poza zasięgiem', tag: 'nie podrobisz', tone: 'ok' }, { name: 'L2', desc: 'platforma buduje i podpisuje', tag: 'trudno', tone: 'ok' }, { name: 'L1', desc: 'jest papier, choćby bez podpisu', tag: 'łatwo', tone: 'host' }],
+      note: 'Powtarzalny build stoi obok, żadne piętro go nie wymaga.' }] },
+    { plik: 'wejscie', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Kto pyta o papiery?',
+      alt: 'Wdrożenie obrazu.',
+      steps: [{ code: 'kubectl', lines: ['prosi', 'o nowy pod'], tone: 'net' }, { code: 'Kyverno', lines: ['masz', 'proweniencję?'], tone: 'host' }, { code: 'jest', lines: ['od zaufanego', 'rusza'], tone: 'ok' }, { code: 'brak', lines: ['pod', 'nie rusza'], tone: 'no' }],
+      note: 'CI pyta tylko tych, którzy przez nie przechodzą.' }] },
+    { plik: 'dwiekuchnie', pytania: [58, 59, 60, 85], svg: ['warstwy', {
+      title: 'Dwie kuchnie, jeden wynik',
+      alt: 'Niezależna odbudowa.',
+      rows: [{ name: 'build w CI', desc: '97cc5ca8…', tag: 'ten sam', tone: 'ok' }, { name: 'build gdzie indziej', desc: '97cc5ca8…', tag: 'ten sam', tone: 'ok' }, { name: 'ta sama maszyna', desc: 'powtórzy też swoją chorobę', tag: 'nie liczy się', tone: 'host' }],
+      note: 'Zatruć trzeba by było obie kuchnie naraz.' }] },
+    { plik: 'papiery', pytania: [68, 69, 72], svg: ['warstwy', {
+      title: 'Jak zapakowany jest papier?',
+      alt: 'Od zewnątrz do środka.',
+      rows: [{ name: 'koperta DSSE', desc: 'podpis', tag: 'na wierzchu', tone: 'ok' }, { name: 'Statement', desc: 'którego pliku dotyczy', tag: 'subject', tone: 'net' }, { name: 'Predicate', desc: 'provenance/v1 albo v0.2', tag: 'treść', tone: 'host' }],
+      note: 'Starsze generatory piszą jeszcze v0.2.' }] },
+    { plik: 'ktoco', pytania: [75, 76, 91, 92], svg: ['warstwy', {
+      title: 'Co mówi który papier?',
+      alt: 'Trzy podpisy.',
+      rows: [{ name: 'PGP', desc: 'kto ma klucz', tag: 'kto', tone: 'net' }, { name: 'keyless i Rekor', desc: 'który workflow, wpis publiczny', tag: 'kto i kiedy', tone: 'ok' }, { name: 'proweniencja', desc: 'z jakiego kodu i gdzie', tag: 'skąd', tone: 'ok' }],
+      note: 'attest-build-provenance tworzy, gh attestation verify sprawdza.' }] },
+  ],
 };
