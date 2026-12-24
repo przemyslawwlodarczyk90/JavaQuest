@@ -900,4 +900,116 @@ module.exports = {
       rows: [{ name: 'zakup', desc: '60 x 3000', tag: '180 000 zł', tone: 'host' }, { name: 'jedna awaria', desc: 'skrócona o godzinę', tag: '40 000 zł', tone: 'ok' }, { name: 'zwrot', desc: '180 000 / 40 000', tag: '4,5 awarii', tone: 'net' }],
       note: 'Gdy chodzi o życie, nie licz pieniędzy.' }] },
   ],
+  '09': [
+    { plik: 'tunel', pytania: [1, 2, 3, 68, 69], svg: ['przeplyw', {
+      title: 'Boczna droga',
+      alt: 'Tunnel7 na routerze.',
+      steps: [{ code: 'pakiet', lines: ['jedzie', 'do serwera'], tone: 'ok' }, { code: 'router', lines: ['wkłada go', 'do tunelu'], tone: 'host' }, { code: '203.0.113.60', lines: ['ktoś obcy', 'czyta'], tone: 'no' }, { code: 'serwer', lines: ['dostaje go', 'jak zwykle'], tone: 'ok' }],
+      note: 'Wszystko działa, więc nikt nie dzwoni.' }] },
+    { plik: 'cisza', pytania: [4, 5, 6, 82], svg: ['przeplyw', {
+      title: 'Router przestał mówić',
+      alt: 'Od 02:14.',
+      steps: [{ code: '02:13', lines: ['ostatnie', 'zdarzenie'], tone: 'ok' }, { code: '02:14', lines: ['wiersz logging', 'usunięty'], tone: 'no' }, { code: 'ping', lines: ['nadal', 'odpowiada'], tone: 'host' }, { code: '02:19', lines: ['alarm:', 'cisza'], tone: 'ok' }],
+      note: 'Ustaw alarm także na brak zdarzeń.' }] },
+    { plik: 'acl', pytania: [7, 8, 9], svg: ['warstwy', {
+      title: 'O jedną osobę za dużo',
+      alt: 'Kto wejdzie do panelu?',
+      rows: [{ name: '10.0.9.0/24', desc: 'sieć administracyjna', tag: 'wpuść', tone: 'ok' }, { name: 'adres z Internetu', desc: 'nikt nie zna autora', tag: 'wpuść', tone: 'no' }, { name: 'reszta', desc: 'odmowa', tag: 'stop', tone: 'net' }],
+      note: 'Sprawdź próbą z zewnątrz.' }] },
+    { plik: 'typ7', pytania: [10, 11, 12, 13, 14, 15], svg: ['warstwy', {
+      title: 'Hasło na routerze',
+      alt: 'Jak jest zapisane?',
+      rows: [{ name: 'typ 7', desc: 'tylko przestawione znaki', tag: 'odwrócisz', tone: 'no' }, { name: 'typ 8 lub 9', desc: 'skrót, liczony wolno', tag: 'nie odwrócisz', tone: 'ok' }, { name: 'jedno wspólne konto', desc: 'nie wiadomo, kto zmienił', tag: 'słabo', tone: 'host' }],
+      note: 'Stare hasło wymień wszędzie, gdzie działa.' }] },
+    { plik: 'zbedne', pytania: [16, 17, 18, 19, 20, 21, 64], svg: ['warstwy', {
+      title: 'Drzwi, których nikt nie używa',
+      alt: 'Zarządzacie przez SSH.',
+      rows: [{ name: 'Smart Install, 4786', desc: 'ustawienia bez hasła', tag: 'no vstack', tone: 'no' }, { name: 'panel WWW', desc: 'luka była w samym panelu', tag: 'wyłącz', tone: 'no' }, { name: 'SSH', desc: 'z jednej sieci', tag: 'zostaje', tone: 'ok' }],
+      note: 'Inny numer portu to żadna ochrona.' }] },
+    { plik: 'span', pytania: [22, 23, 24, 67, 86], svg: ['przeplyw', {
+      title: 'Kopia rozmowy',
+      alt: 'SPAN na przełączniku.',
+      steps: [{ code: 'serwer', lines: ['wysyła', 'dane'], tone: 'ok' }, { code: 'przełącznik', lines: ['robi', 'kopię'], tone: 'host' }, { code: 'VLAN 900', lines: ['ktoś', 'słucha'], tone: 'no' }, { code: 'zgłoszenie', lines: ['cel i dzień', 'końca'], tone: 'ok' }],
+      note: 'Kopia płatności jest groźniejsza niż drukarki.' }] },
+    { plik: 'portier', pytania: [25, 26, 27, 73, 85], svg: ['przeplyw', {
+      title: 'Fałszywy portier',
+      alt: 'TACACS+, port 49.',
+      steps: [{ code: 'administrator', lines: ['wpisuje', 'hasło'], tone: 'ok' }, { code: 'router', lines: ['pyta', 'serwer'], tone: 'net' }, { code: 'obcy serwer', lines: ['zbiera', 'hasła'], tone: 'no' }, { code: 'wejście', lines: ['jak', 'administrator'], tone: 'no' }],
+      note: 'Router ma znać tylko dwa swoje serwery.' }] },
+    { plik: 'snmp', pytania: [28, 29, 30, 78], svg: ['warstwy', {
+      title: 'public i prawo zapisu',
+      alt: 'SNMP z sieci biura.',
+      rows: [{ name: 'public, RW', desc: 'każdy może zmienić router', tag: 'otwarte', tone: 'no' }, { name: 'nowe słowo, v2c', desc: 'płynie otwartym tekstem', tag: 'za mało', tone: 'host' }, { name: 'SNMPv3, odczyt', desc: 'jeden serwer nadzoru', tag: 'dobrze', tone: 'ok' }],
+      note: 'Zmiana przez SNMP nie wygląda jak logowanie.' }] },
+    { plik: 'klucz', pytania: [31, 32, 33, 89], svg: ['przeplyw', {
+      title: 'Dziura zamknięta, gość został',
+      alt: 'Załatany router.',
+      steps: [{ code: 'luka', lines: ['ktoś', 'wchodzi'], tone: 'no' }, { code: 'klucz SSH', lines: ['dodaje', 'własny'], tone: 'no' }, { code: 'łatka', lines: ['luki', 'już nie ma'], tone: 'ok' }, { code: 'nadal', lines: ['wchodzi', 'kluczem'], tone: 'no' }],
+      note: 'Postaw od nowa z czystego obrazu i wzorca.' }] },
+    { plik: 'restart', pytania: [34, 35, 36, 79], svg: ['warstwy', {
+      title: 'Zanim wyłączysz',
+      alt: 'Co zniknie po restarcie?',
+      rows: [{ name: 'połączenia i procesy', desc: 'są tylko w pamięci', tag: 'przepadną', tone: 'no' }, { name: 'logi na serwerze', desc: 'leżą gdzie indziej', tag: 'zostaną', tone: 'ok' }, { name: 'sąsiednie urządzenia', desc: 'widziały ruch', tag: 'zostaną', tone: 'ok' }],
+      note: 'Najpierw zapisz, potem restart.' }] },
+    { plik: 'terminy', pytania: [37, 38, 39, 97, 98], svg: ['warstwy', {
+      title: 'Ile masz czasu?',
+      alt: 'Trzy urządzenia.',
+      rows: [{ name: 'router wewnętrzny', desc: 'bez wpisu KEV', tag: 'do 30 dni', tone: 'ok' }, { name: 'VPN z Internetu, KEV', desc: 'luki ktoś już używa', tag: '24-48 godzin', tone: 'no' }, { name: 'bez wsparcia', desc: 'łatki nie będzie', tag: 'odetnij dziś', tone: 'no' }],
+      note: 'Stare urządzenie wymień, nie obserwuj.' }] },
+    { plik: 'dwazrodla', pytania: [40, 41, 42, 55, 56, 57, 76], svg: ['warstwy', {
+      title: 'Czy router mówi prawdę?',
+      alt: 'Pytasz podejrzanego.',
+      rows: [{ name: 'lista ustawień', desc: 'pokazuje ją sam router', tag: 'może kłamać', tone: 'host' }, { name: 'skan z zewnątrz', desc: 'widać port 22122', tag: 'coś tu jest', tone: 'no' }, { name: 'skrót obrazu systemu', desc: 'porównany z producentem', tag: 'drugie źródło', tone: 'ok' }],
+      note: 'Ten sam ekran drugi raz to nie nowy dowód.' }] },
+    { plik: 'git', pytania: [43, 44, 45, 83], svg: ['warstwy', {
+      title: 'Hasło w kopii',
+      alt: 'Repozytorium czyta 80 osób.',
+      rows: [{ name: 'usunięty wiersz', desc: 'historia nadal go pamięta', tag: 'widać', tone: 'no' }, { name: 'nowe hasło', desc: 'stare nic nie otwiera', tag: 'dobrze', tone: 'ok' }, { name: 'w pliku', desc: 'tylko odwołanie do sejfu', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Raport różnic też nie może zdradzać haseł.' }] },
+    { plik: 'odczyt', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Miał tylko czytać',
+      alt: 'Program zmienił 60 routerów.',
+      rows: [{ name: 'nazwa konta: odczyt', desc: 'router jej nie rozumie', tag: 'zapisuje', tone: 'no' }, { name: 'rola tylko odczyt', desc: 'zapis odrzucony', tag: 'odmowa', tone: 'ok' }],
+      note: 'Zmiany puszczaj osobno i po zgodzie.' }] },
+    { plik: 'jadlokalny', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Wszyscy są 127.0.0.1',
+      alt: 'Logowanie przez tunel.',
+      steps: [{ code: 'Ala', lines: ['203.0.113.5', 'naprawdę'], tone: 'ok' }, { code: 'tunel', lines: ['kończy się', 'na serwerze'], tone: 'net' }, { code: 'dziennik', lines: ['widzi', '127.0.0.1'], tone: 'host' }, { code: 'odpowiedź', lines: ['sesje', 'tunelu'], tone: 'ok' }],
+      note: 'Zapisuj człowieka i serwer źródłowy.' }] },
+    { plik: 'partner', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Zaufany sąsiad',
+      alt: 'Stałe łącze z partnerem.',
+      rows: [{ name: 'wszystko wolno', desc: 'jego włamanie jest też Twoje', tag: 'otwarte', tone: 'no' }, { name: 'dwie usługi', desc: 'reszta się odbija', tag: 'mały kłopot', tone: 'ok' }],
+      note: 'Umowa opisuje, a zapora ogranicza.' }] },
+    { plik: 'koperta', pytania: [58, 59, 60, 66, 80, 94], svg: ['warstwy', {
+      title: 'List zaklejony, koperta nie',
+      alt: 'Kto widzi po drodze?',
+      rows: [{ name: 'treść rozmowy', desc: 'zaszyfrowana', tag: 'ukryta', tone: 'ok' }, { name: 'kto, z kim, kiedy', desc: 'potrzebne do dostarczenia', tag: 'widać', tone: 'no' }, { name: 'nazwa hosta', desc: 'często płynie otwarcie', tag: 'widać', tone: 'no' }],
+      note: 'Nie wpisuj numeru pacjenta w nazwę.' }] },
+    { plik: 'szesc', pytania: [70, 71, 72, 84], svg: ['warstwy', {
+      title: 'Sześć routerów, każdy zdrowy?',
+      alt: 'Wzorzec ma 11 reguł.',
+      rows: [{ name: 'ping', desc: 'odpowiada cała szóstka', tag: 'wszystko gra', tone: 'host' }, { name: 'r-brzeg-1', desc: 'zgodny ze wzorcem', tag: '0 różnic', tone: 'ok' }, { name: 'r-magazyn', desc: 'SSH, TACACS+, SNMP', tag: '4 różnice', tone: 'no' }],
+      note: 'Każda różnica ma mieć autora i powód.' }] },
+    { plik: 'kev', pytania: [74, 75, 91, 92], svg: ['warstwy', {
+      title: '20% czego?',
+      alt: 'KEV, wpisy z 2026 roku.',
+      rows: [{ name: 'luki 20 producentów', desc: '77 z 377', tag: '20%', tone: 'ok' }, { name: 'nie znaczy', desc: '20% ataków', tag: 'tego nie wiemy', tone: 'no' }, { name: 'uwaga', desc: 'producent robi też inne rzeczy', tag: 'przybliżenie', tone: 'host' }],
+      note: 'KEV liczy luki, a nie włamania.' }] },
+    { plik: 'osobna', pytania: [77, 81, 87, 88], svg: ['warstwy', {
+      title: 'Osobne drzwi dla administratora',
+      alt: 'Skąd widać port zarządzania?',
+      rows: [{ name: 'z biura', desc: 'laptop z wirusem', tag: 'nie widać', tone: 'ok' }, { name: 'sieć administracyjna', desc: 'serwer pośredni i MFA', tag: 'wchodzisz', tone: 'ok' }, { name: 'sam VLAN', desc: 'ten sam przełącznik', tag: 'zostaje ryzyko', tone: 'host' }],
+      note: 'Sprawdź obie próby: udaną i odrzuconą.' }] },
+    { plik: 'lata', pytania: [61, 62, 63], svg: ['przeplyw', {
+      title: 'Cicho przez lata',
+      alt: 'Salt Typhoon.',
+      steps: [{ code: '2021', lines: ['początek', 'działań'], tone: 'no' }, { code: 'znane luki', lines: ['łatki', 'już były'], tone: 'host' }, { code: 'jesień 2024', lines: ['świat', 'się dowiaduje'], tone: 'host' }, { code: '08.2025', lines: ['wspólne', 'ostrzeżenie'], tone: 'ok' }],
+      note: 'Szpieg nie prosi o okup, więc go nie widać.' }] },
+    { plik: 'dwiewersje', pytania: [99, 100, 90], svg: ['warstwy', {
+      title: 'Dwie wiadomości, te same fakty',
+      alt: 'Podejrzany router.',
+      rows: [{ name: 'dla zespołu', desc: 'adres tunelu i godzina', tag: 'szczegóły', tone: 'net' }, { name: 'dla klientów', desc: 'co wiemy i kiedy następna', tag: 'krótko', tone: 'ok' }, { name: 'adres w Internecie', desc: 'napastnik zmieni drogę', tag: 'jeszcze nie', tone: 'no' }],
+      note: 'Sprawdź też, dokąd router prowadził.' }] },
+  ],
 };
