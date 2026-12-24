@@ -265,4 +265,96 @@ module.exports = {
       steps: [{ code: 'alert', lines: ['web-01,', 'poziom 10'], tone: 'no' }, { code: 'CMDB', lines: ['czyj?', 'zespol-sklep'], tone: 'ok' }, { code: 'SIEM', lines: ['dopisuje', 'właściciela'], tone: 'ok' }, { code: 'zespół', lines: ['dostaje', 'od razu'], tone: 'ok' }],
       note: 'Alert do wszystkich nie ma właściciela.' }] },
   ],
+  '04': [
+    { plik: 'tysiac', pytania: [1, 2, 3, 62], svg: ['warstwy', {
+      title: 'Okrągły tysiąc',
+      alt: 'ES|QL bez LIMIT.',
+      rows: [{ name: 'na ekranie', desc: 'tyle podaje sam z siebie', tag: '1000', tone: 'no' }, { name: 'COUNT(*)', desc: 'tyle jest naprawdę', tag: '3315', tone: 'ok' }, { name: 'LIMIT 10000', desc: 'gdy naprawdę chcesz wiersze', tag: '3315', tone: 'ok' }],
+      note: 'O tym, że coś obciął, nie wspomni.' }] },
+    { plik: 'litery', pytania: [4, 5, 6, 80], svg: ['warstwy', {
+      title: 'Jedna duża litera',
+      alt: 'Pole keyword.',
+      rows: [{ name: 'wynik:porazka', desc: 'tak jest w danych', tag: '56', tone: 'ok' }, { name: 'wynik:Porazka', desc: 'bez błędu i bez wyników', tag: '0', tone: 'no' }, { name: '=~ w KQL', desc: 'nie patrzy na wielkość liter', tag: '56', tone: 'ok' }],
+      note: 'Najpierw zobacz, co naprawdę siedzi w polu.' }] },
+    { plik: 'szukanie', pytania: [7, 8, 9, 10, 11, 12], svg: ['warstwy', {
+      title: 'Szukaj na właściwym piętrze',
+      alt: 'Koszt zapytania.',
+      rows: [{ name: 'contains', desc: 'czyta każdy wiersz od deski do deski', tag: 'wolno', tone: 'no' }, { name: 'has', desc: 'całe słowo z indeksu', tag: 'szybko', tone: 'ok' }, { name: 'SPL bez index=', desc: 'wszystkie indeksy', tag: 'wolno', tone: 'no' }, { name: 'index= i sourcetype=', desc: 'na samym początku', tag: 'szybko', tone: 'ok' }],
+      note: 'Czas skracaj w pierwszej kolejności.' }] },
+    { plik: 'dwakql', pytania: [13, 14, 15, 63, 64, 65], svg: ['warstwy', {
+      title: 'Dwa języki, jedno imię',
+      alt: 'KQL i KQL.',
+      rows: [{ name: 'Kusto', desc: 'Sentinel: filtr, liczenie, łączenie', tag: 'cały język', tone: 'ok' }, { name: 'Kibana', desc: 'pasek wyszukiwania', tag: 'sam filtr', tone: 'host' }, { name: 'SPL', desc: 'Splunk', tag: 'cały język', tone: 'net' }, { name: 'ES|QL', desc: 'Elastic', tag: 'cały język', tone: 'net' }],
+      note: 'Zapytanie z Sentinela wklejone do Kibany nie zadziała.' }] },
+    { plik: 'remis', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Kto jest piąty?',
+      alt: 'Top 5 z remisem.',
+      rows: [{ name: '5. ewa', desc: '7 porażek', tag: 'Elastic', tone: 'host' }, { name: '5. piotr', desc: 'też 7 porażek', tag: 'Splunk', tone: 'host' }, { name: 'n DESC, user ASC', desc: 'przy remisie alfabet', tag: 'wszędzie ewa', tone: 'ok' }],
+      note: 'Oba raporty miały rację, tylko pokazały inną osobę.' }] },
+    { plik: 'szacunek', pytania: [19, 20, 21, 22, 23, 24, 79, 87, 88], svg: ['warstwy', {
+      title: 'Na oko, ale szybko',
+      alt: 'Przybliżenia.',
+      rows: [{ name: 'dcount', desc: 'HyperLogLog, ile jest różnych', tag: 'prawie', tone: 'host' }, { name: 'percentyl', desc: 'TDigest', tag: 'prawie', tone: 'host' }, { name: 'SQL w hurtowni', desc: 'liczy każdą wartość', tag: 'dokładnie', tone: 'ok' }, { name: 'test zapytania', desc: 'pozwól na małą różnicę', tag: 'tolerancja', tone: 'ok' }],
+      note: 'W labie oba p95 wyszły 8606,4, bo danych było mało.' }] },
+    { plik: 'noc', pytania: [25, 26, 27, 69, 83, 84], svg: ['warstwy', {
+      title: '„Noc” o siódmej rano',
+      alt: 'Reguła: godzina mniejsza niż 6, w UTC.',
+      rows: [{ name: 'zima, 7:00', desc: '6:00 UTC', tag: 'cisza', tone: 'ok' }, { name: 'lato, 7:00', desc: '5:00 UTC', tag: 'alarm', tone: 'no' }, { name: 'po przeliczeniu', desc: 'strefa użytkownika', tag: 'dobrze cały rok', tone: 'ok' }],
+      note: 'Stałe „minus jeden” zepsuje się przy zmianie czasu.' }] },
+    { plik: 'kolejnosc', pytania: [28, 29, 30, 66, 67, 68], svg: ['przeplyw', {
+      title: 'Nie pytaj o wynik przed liczeniem',
+      alt: 'Próg n > 10.',
+      steps: [{ code: 'FROM', lines: ['ip, user,', 'wynik'], tone: 'net' }, { code: 'WHERE n > 10', lines: ['n jeszcze', 'nie ma'], tone: 'no' }, { code: 'STATS', lines: ['powstaje', 'n'], tone: 'ok' }, { code: 'WHERE n > 10', lines: ['teraz', 'działa'], tone: 'ok' }],
+      note: 'W SQL tę samą rolę ma HAVING.' }] },
+    { plik: 'lookup', pytania: [31, 32, 33, 55, 56, 57, 70, 95, 96], svg: ['przeplyw', {
+      title: 'Najpierw policz, potem doklej',
+      alt: 'LOOKUP JOIN.',
+      steps: [{ code: 'zdarzenia', lines: ['miliard', 'wierszy'], tone: 'no' }, { code: 'STATS', lines: ['zostaje', '10 wierszy'], tone: 'ok' }, { code: 'LOOKUP', lines: ['dokleja', 'właściciela'], tone: 'ok' }, { code: 'indeks zasoby', lines: ['index.mode:', 'lookup'], tone: 'host' }],
+      note: 'Zwykły indeks LOOKUP JOIN odrzuci od razu.' }] },
+    { plik: 'wstrzyk', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Dane czy zapytanie?',
+      alt: 'ES|QL z panelu aplikacji.',
+      rows: [{ name: '„… == ” + login', desc: 'login może dopisać kolejny warunek', tag: 'wstrzyknięcie', tone: 'no' }, { name: '== ?login', desc: 'zawsze tylko wartość', tag: 'params', tone: 'ok' }],
+      note: 'To samo co SQL injection, tylko w innym języku.' }] },
+    { plik: 'ci', pytania: [37, 38, 39, 61, 73], svg: ['przeplyw', {
+      title: 'Kolumna zmieniła nazwę',
+      alt: 'Zapytanie w CI.',
+      steps: [{ code: 'zapytanie', lines: ['pyta o', 'user'], tone: 'ok' }, { code: 'schemat', lines: ['teraz', 'user_name'], tone: 'no' }, { code: 'parser', lines: ['KS142:', 'nie zna user'], tone: 'ok' }, { code: 'build', lines: ['pada', 'przed SOC'], tone: 'ok' }],
+      note: 'Parser zna składnię i kolumny, a wyników nie sprawdzi.' }] },
+    { plik: 'dns', pytania: [40, 41, 42, 78], svg: ['warstwy', {
+      title: 'Długa nazwa to za mało',
+      alt: 'DNS: tunel czy CDN?',
+      rows: [{ name: 'CDN', desc: 'długa, ale w kółko ta sama', tag: 'zwyczajne', tone: 'ok' }, { name: 'tunel', desc: 'losowa i za każdym razem inna', tag: 'podejrzane', tone: 'no' }],
+      note: 'Połącz długość, losowość i liczbę różnych nazw.' }] },
+    { plik: 'spraying', pytania: [43, 44, 45, 99, 100, 82, 93, 94], svg: ['warstwy', {
+      title: 'Kogo liczysz?',
+      alt: 'Dwa adresy z labu.',
+      rows: [{ name: 'BY user', desc: 'każde konto ma 1 próbę', tag: 'nic nie widać', tone: 'no' }, { name: 'BY ip', desc: '198.51.100.23', tag: '10 kont', tone: 'ok' }, { name: 'BY ip, user', desc: '203.0.113.50 na koncie test', tag: '11 porażek', tone: 'ok' }],
+      note: 'Próg „ponad 10 porażek” przepuszcza spraying.' }] },
+    { plik: 'rzadkie', pytania: [46, 47, 48, 77, 89, 90], svg: ['warstwy', {
+      title: 'Rzadkie i w złym towarzystwie',
+      alt: 'Procesy z jednego hosta.',
+      rows: [{ name: 'narzędzie admina', desc: 'raz na kwartał, uruchomił admin', tag: 'rzadkie', tone: 'ok' }, { name: 'sh', desc: 'uruchomił java na app-01', tag: 'rzadkie i dziwne', tone: 'no' }, { name: '30 dni historii', desc: 'czy to już było?', tag: 'sprawdź', tone: 'host' }],
+      note: 'Rzadkość każe spojrzeć, a nie dzwonić.' }] },
+    { plik: 'pole', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Szukasz wszędzie czy w polu?',
+      alt: 'Lucene.',
+      rows: [{ name: '"203.0.113.50"', desc: 'także w treści i adresach', tag: 'za dużo', tone: 'host' }, { name: 'ip:"203.0.113.50"', desc: 'tylko w polu ip', tag: 'to pytanie', tone: 'ok' }],
+      note: 'W labie wyszło po 55, bo adres był w jednym polu.' }] },
+    { plik: 'sigma', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Jedna reguła, dwa SIEM-y',
+      alt: 'Tłumaczenie reguł.',
+      steps: [{ code: 'Sigma', lines: ['jedno', 'źródło'], tone: 'ok' }, { code: 'Sentinel', lines: ['KQL', 'z automatu'], tone: 'net' }, { code: 'Splunk', lines: ['SPL', 'z automatu'], tone: 'net' }, { code: 'te same dane', lines: ['te same', 'wyniki?'], tone: 'ok' }],
+      note: 'Ręcznie poprawiane kopie po miesiącu są już różne.' }] },
+    { plik: 'plany', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Tanie trzymanie, płatne pytania',
+      alt: 'Tabele w Sentinelu.',
+      rows: [{ name: 'Analytics', desc: 'reguła pyta co 5 minut', tag: 'do wykrywania', tone: 'ok' }, { name: 'Auxiliary, data lake', desc: 'płacisz za każde pytanie', tag: 'do archiwum', tone: 'host' }],
+      note: 'Dane dla reguł w archiwum szybko podniosą rachunek.' }] },
+    { plik: 'atak', pytania: [74, 75, 76, 81, 91], svg: ['przeplyw', {
+      title: 'Co było z tym adresem?',
+      alt: '203.0.113.50 w labie.',
+      steps: [{ code: '55', lines: ['zdarzeń', 'razem'], tone: 'host' }, { code: '18', lines: ['porażek', 'logowania'], tone: 'no' }, { code: '11', lines: ['porażek', 'na koncie test'], tone: 'no' }, { code: '1', lines: ['sukces', 'na koncie test'], tone: 'no' }],
+      note: 'Seria porażek i sukces to pytanie nr 1 w SOC.' }] },
+  ],
 };
