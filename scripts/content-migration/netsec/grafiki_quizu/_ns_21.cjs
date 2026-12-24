@@ -1291,4 +1291,121 @@ module.exports = {
       rows: [{ name: '4 cyfry', desc: '10 : 10 000', tag: '0,1%', tone: 'host' }, { name: '6 cyfr', desc: '10 : 1 000 000', tag: '0,001%', tone: 'ok' }, { name: '1234 albo data', desc: 'jest wśród pierwszych prób', tag: 'łatwo', tone: 'no' }],
       note: 'Rachunek działa tylko dla losowego kodu.' }] },
   ],
+  '12': [
+    { plik: 'trzy', pytania: [1, 2, 3, 66, 67, 68, 81, 82], svg: ['warstwy', {
+      title: 'Jedna flaga, cały serwer',
+      alt: 'Ten sam obraz, trzy uruchomienia.',
+      rows: [{ name: 'utwardzony', desc: '0 uprawnień, 0 dysków hosta', tag: 'najmniej', tone: 'ok' }, { name: 'domyślny', desc: '14 uprawnień, 0 dysków hosta', tag: 'średnio', tone: 'host' }, { name: 'privileged', desc: '41 uprawnień, 29 dysków hosta', tag: 'jak root hosta', tone: 'no' }],
+      note: 'Do wyjścia z ostatniego wystarczy mount.' }] },
+    { plik: 'socket', pytania: [4, 5, 6, 69], svg: ['przeplyw', {
+      title: 'Co znaczy „tylko do odczytu”?',
+      alt: 'docker.sock:ro.',
+      steps: [{ code: 'kontener', lines: ['„uruchom', 'z dyskiem /”'], tone: 'no' }, { code: 'gniazdo', lines: ['ro chroni', 'plik, nie prośby'], tone: 'host' }, { code: 'demon', lines: ['jest rootem,', 'robi to'], tone: 'no' }, { code: 'naprawa', lines: ['proxy tylko', 'z odczytami'], tone: 'ok' }],
+      note: 'Kto mówi do demona, rządzi serwerem.' }] },
+    { plik: 'jadro', pytania: [7, 8, 9, 61], svg: ['warstwy', {
+      title: 'Co jest wspólne?',
+      alt: '40 kontenerów, 40 obrazów.',
+      rows: [{ name: 'obrazy', desc: 'każdy ma swój', tag: '40', tone: 'ok' }, { name: 'jądro', desc: 'jedno, z serwera', tag: '1', tone: 'no' }],
+      note: 'Łata się serwer, a nie obrazy.' }] },
+    { plik: 'granica', pytania: [10, 11, 12, 72, 80, 85], svg: ['warstwy', {
+      title: 'Jak gruby jest mur?',
+      alt: 'Obcy kod.',
+      rows: [{ name: 'klasa w Javie', desc: 'SecurityManager już nie działa', tag: 'brak muru', tone: 'no' }, { name: 'kontener', desc: 'wspólne jądro', tag: 'cienki', tone: 'host' }, { name: 'mikro-VM', desc: 'własne jądro', tag: 'gruby', tone: 'ok' }],
+      note: 'Potem spróbuj sięgnąć do sąsiada.' }] },
+    { plik: 'vcenter', pytania: [13, 14, 15, 95, 96], svg: ['warstwy', {
+      title: 'Skąd rządzi się maszynami?',
+      alt: 'vCenter i konto z biura.',
+      rows: [{ name: 'wspólna domena', desc: 'jedno hasło, wszystkie maszyny', tag: '20 minut', tone: 'no' }, { name: 'osobne konto i MFA', desc: 'hasło z biura nie pasuje', tag: 'stanie', tone: 'ok' }, { name: 'niezmienne kopie', desc: 'nie da się ich skasować', tag: 'odtworzysz', tone: 'ok' }],
+      note: 'Alarm: dużo maszyn gaśnie i znikają migawki.' }] },
+    { plik: 'migawka', pytania: [16, 17, 18, 74, 78], svg: ['warstwy', {
+      title: 'Migawka czy kopia?',
+      alt: 'Pada magazyn.',
+      rows: [{ name: 'migawka', desc: 'leży obok maszyny', tag: 'też przepadła', tone: 'no' }, { name: 'kopia', desc: 'inne miejsce i konto', tag: 'jest', tone: 'ok' }],
+      note: 'W migawce z pamięcią są hasła, więc jej pilnuj.' }] },
+    { plik: 'szablon', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Jeden klucz w 50 serwerach',
+      alt: 'Klonowanie.',
+      steps: [{ code: 'szablon', lines: ['klucz', 'już w środku'], tone: 'no' }, { code: '50 kopii', lines: ['ten sam', 'klucz'], tone: 'no' }, { code: 'naprawa', lines: ['klucz przy', 'starcie'], tone: 'ok' }, { code: 'sprawdź', lines: ['50 różnych', 'odcisków'], tone: 'ok' }],
+      note: 'Kto przejmie jeden serwer, może udawać każdy.' }] },
+    { plik: 'sprawl', pytania: [22, 23, 24, 65, 91, 92], svg: ['przeplyw', {
+      title: 'Jak bezpiecznie posprzątać?',
+      alt: '60 zapomnianych maszyn.',
+      steps: [{ code: 'ogłoś', lines: ['listę', 'i termin'], tone: 'net' }, { code: 'wyłącz', lines: ['nie usuwaj', 'jeszcze'], tone: 'host' }, { code: '30 dni', lines: ['czekaj,', 'kto zadzwoni'], tone: 'host' }, { code: 'usuń', lines: ['32 400 USD', 'rocznie mniej'], tone: 'ok' }],
+      note: '60 × 45 × 12. Nowe tylko z właścicielem i datą.' }] },
+    { plik: 'rola', pytania: [25, 26, 27, 73, 86], svg: ['warstwy', {
+      title: 'Co może funkcja od obrazków?',
+      alt: 'Biblioteka ma lukę.',
+      rows: [{ name: 'rola „*”', desc: 'usunie tabelę', tag: 'wszystko', tone: 'no' }, { name: 'rola wąska', desc: 'czyta wejście, pisze wyjście', tag: '2 rzeczy', tone: 'ok' }],
+      note: 'Krótkie życie funkcji nie pomaga przy szerokiej roli.' }] },
+    { plik: 'statyczne', pytania: [28, 29, 30, 77, 97, 98], svg: ['przeplyw', {
+      title: 'Dlaczego B widzi dane A?',
+      alt: 'static List items.',
+      steps: [{ code: 'wywołanie A', lines: ['lista:', 'A'], tone: 'ok' }, { code: 'uśpienie', lines: ['lista', 'zostaje'], tone: 'host' }, { code: 'wywołanie B', lines: ['lista:', 'A,B'], tone: 'no' }, { code: 'naprawa', lines: ['zmienna', 'lokalna'], tone: 'ok' }],
+      note: 'W polu trzymaj tylko to, co wspólne dla wszystkich.' }] },
+    { plik: 'pamiec', pytania: [31, 32, 33, 75, 76, 87, 88], svg: ['warstwy', {
+      title: 'Kto zmieści się w 512 MiB?',
+      alt: 'Limit kontenera.',
+      rows: [{ name: '-Xmx512m', desc: 'sterta 512 i cała reszta', tag: '137', tone: 'no' }, { name: '75%', desc: 'sterta 384, reszta 128', tag: 'działa', tone: 'ok' }],
+      note: '137 = 128 + 9. Zabił system, więc Java nic nie napisze.' }] },
+    { plik: 'tmp', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Dlaczego upload zwraca 500?',
+      alt: 'System plików tylko do odczytu.',
+      steps: [{ code: 'plik', lines: ['przychodzi', 'do Tomcata'], tone: 'net' }, { code: '/tmp', lines: ['nie wolno', 'pisać'], tone: 'no' }, { code: 'naprawa', lines: ['tmpfs', 'z limitem'], tone: 'ok' }, { code: 'reszta', lines: ['dalej tylko', 'do odczytu'], tone: 'ok' }],
+      note: 'Ścieżkę poda wyjątek, więc nie zgaduj.' }] },
+    { plik: 'sh', pytania: [37, 38, 39, 71], svg: ['przeplyw', {
+      title: 'Skąd wzięło się sh?',
+      alt: 'Rodzicem jest java.',
+      steps: [{ code: 'żądanie', lines: ['polecenie', 'w parametrze'], tone: 'no' }, { code: 'java', lines: ['uruchamia', 'sh'], tone: 'no' }, { code: 'dowód', lines: ['ta sama', 'sekunda'], tone: 'host' }, { code: 'naprawa', lines: ['kod, potem', 'bez powłoki'], tone: 'ok' }],
+      note: 'Brak powłoki utrudni, ale dziurę łata się w kodzie.' }] },
+    { plik: 'latest', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Co znaczy latest?',
+      alt: 'Kod bez zmian.',
+      rows: [{ name: 'wczoraj', desc: 'latest', tag: 'sha256:a1…', tone: 'net' }, { name: 'dziś', desc: 'latest', tag: 'sha256:7f…', tone: 'no' }, { name: 'przypięty', desc: '@sha256:a1…', tag: 'zawsze ten sam', tone: 'ok' }],
+      note: 'Zmiana ma przyjść pull requestem.' }] },
+    { plik: 'kolejka', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Ile funkcji uniesie baza?',
+      alt: '100 tys. wiadomości.',
+      rows: [{ name: 'bez limitu', desc: '3000 funkcji, 3000 połączeń', tag: 'baza pada', tone: 'no' }, { name: 'z limitem', desc: 'reszta czeka w kolejce', tag: 'trwa dłużej', tone: 'ok' }],
+      note: 'Kolejka jest po to, żeby czekać.' }] },
+    { plik: 'cofka', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Co wraca razem z migawką?',
+      alt: 'Migawka sprzed miesiąca.',
+      steps: [{ code: 'wraca', lines: ['dane', 'serwera'], tone: 'ok' }, { code: 'też wraca', lines: ['stare hasło', 'i dziury'], tone: 'no' }, { code: 'najpierw', lines: ['łatki', 'i hasła'], tone: 'host' }, { code: 'potem', lines: ['dopiero', 'sieć'], tone: 'ok' }],
+      note: 'Lista zmian od tamtego dnia to lista rzeczy do zrobienia.' }] },
+    { plik: 'goscie', pytania: [49, 50, 51, 62, 63, 64], svg: ['warstwy', {
+      title: 'Którędy malware wyszedł z maszyny?',
+      alt: 'VirtualBox.',
+      rows: [{ name: 'błąd hiperwizora', desc: 'VM escape, bardzo rzadko', tag: 'mało możliwe', tone: 'host' }, { name: 'folder współdzielony', desc: 'to otwarte drzwi', tag: 'tędy', tone: 'no' }, { name: 'bez folderów i sieci', desc: 'nie ma dokąd', tag: 'zostaje', tone: 'ok' }],
+      note: 'Schowek to też droga.' }] },
+    { plik: 'env', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Kto przeczyta hasło?',
+      alt: 'docker inspect.',
+      rows: [{ name: 'ENV', desc: 'każdy z dostępem do Dockera', tag: 'widoczne', tone: 'no' }, { name: 'plik z magazynu', desc: 'w opisie tylko ścieżka', tag: 'ukryte', tone: 'ok' }],
+      note: 'Po przeniesieniu zmień hasło.' }] },
+    { plik: 'ci', pytania: [55, 56, 57], svg: ['przeplyw', {
+      title: 'Jedna linijka w pull requeście',
+      alt: 'Runner privileged.',
+      steps: [{ code: 'PR', lines: ['zmienia', 'skrypt builda'], tone: 'net' }, { code: 'runner', lines: ['uruchamia', 'od razu'], tone: 'host' }, { code: 'serwer', lines: ['przejęty', 'przed przeglądem'], tone: 'no' }, { code: 'naprawa', lines: ['bez roota,', 'jednorazowy'], tone: 'ok' }],
+      note: 'Przegląd kodu przychodzi za późno.' }] },
+    { plik: 'pids', pytania: [58, 59, 60, 70], svg: ['warstwy', {
+      title: 'Który limit zatrzyma pętlę procesów?',
+      alt: 'cgroups.',
+      rows: [{ name: '--memory', desc: 'proces może być malutki', tag: 'nie ten', tone: 'host' }, { name: '--pids-limit 128', desc: '129. się nie uruchomi', tag: 'ten', tone: 'ok' }, { name: 'bez limitu', desc: 'pada cały serwer', tag: 'nic', tone: 'no' }],
+      note: 'Po ustawieniu puść pętlę jeszcze raz.' }] },
+    { plik: 'bit', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Co znaczy 0x400?',
+      alt: 'CapEff.',
+      rows: [{ name: '0x400', desc: '1024 = 2^10', tag: 'bit 10', tone: 'net' }, { name: 'bit 10', desc: 'NET_BIND_SERVICE', tag: 'porty < 1024', tone: 'host' }, { name: 'Spring na 8080', desc: '8080 jest wyżej', tag: 'niepotrzebne', tone: 'ok' }],
+      note: 'Zabierz wszystkie i sprawdź, że działa.' }] },
+    { plik: 'klaster', pytania: [79, 89, 90], svg: ['warstwy', {
+      title: 'Kto odrzuci zły pod?',
+      alt: 'Kubernetes.',
+      rows: [{ name: 'Pod Security', desc: 'etykieta restricted', tag: 'najprościej', tone: 'ok' }, { name: 'Kyverno 1.20', desc: 'ValidatingPolicy z CEL', tag: 'własne reguły', tone: 'net' }, { name: 'stare ClusterPolicy', desc: '1.20 ich nie wykonuje', tag: 'nie działa', tone: 'no' }],
+      note: 'Pamiętaj o initContainers, bo ruszają pierwsze.' }] },
+    { plik: 'obraz', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Dziury, których można nie mieć',
+      alt: '12 w systemie, 1 w bibliotece.',
+      rows: [{ name: 'biblioteka Javy', desc: 'aplikacja jej używa', tag: 'najpierw', tone: 'no' }, { name: 'openssl', desc: 'JDK ma własny TLS', tag: 'potem', tone: 'host' }, { name: 'distroless', desc: 'curl i powłoki nie ma', tag: 'znika większość', tone: 'ok' }],
+      note: 'Wyłączony skaner zostawi dziury i zabierze listę.' }] },
+  ],
 };
