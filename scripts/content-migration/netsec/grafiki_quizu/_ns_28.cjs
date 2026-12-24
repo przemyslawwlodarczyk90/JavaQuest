@@ -407,4 +407,106 @@ module.exports = {
       rows: [{ name: 'brak SNI, rzadki JA4', desc: 'jedno wynika z drugiego', tag: 'jeden świadek', tone: 'host' }, { name: 'rytm 2 s', desc: 'niczego nie powtarza', tag: 'osobny świadek', tone: 'ok' }, { name: 'znana chmura', desc: 'wynajmie ją każdy', tag: 'prawie nic', tone: 'no' }],
       note: 'Nie dodawaj pełnych punktów za to samo.' }] },
   ],
+  '05': [
+    { plik: 'koperty', pytania: [1, 2, 3, 61, 79], svg: ['warstwy', {
+      title: 'Treść w numerze mieszkania',
+      alt: 'Szybki tunel t-kanal.example.',
+      rows: [{ name: 'dom', desc: 'zawsze ta sama domena', tag: '1', tone: 'net' }, { name: 'mieszkania', desc: 'każde inne i bardzo długie', tag: '1400', tone: 'no' }],
+      note: 'Zamknij cały dom, a nie jedno mieszkanie.' }] },
+    { plik: 'kartka', pytania: [4, 5, 6, 55, 56, 57, 78, 89], svg: ['warstwy', {
+      title: 'Jedna kartka co dwanaście minut',
+      alt: 'Dwa tunele i dwa okna.',
+      rows: [{ name: 'szybki', desc: 'setka nazw po 45 sekundach', tag: 'okno 5 minut', tone: 'ok' }, { name: 'wolny', desc: '120 nazw na dobę', tag: 'okno 24 godziny', tone: 'ok' }, { name: 'próg na minutę', desc: 'wolnego nie zauważy', tag: 'cisza', tone: 'no' }],
+      note: 'Potrzebne są oba okna naraz.' }] },
+    { plik: 'antywirus', pytania: [7, 8, 9, 28, 29, 30], svg: ['warstwy', {
+      title: 'Wszyscy pytają o to samo',
+      alt: 'Legalne długie nazwy.',
+      rows: [{ name: 'reputacja plików', desc: '40 hostów, jedna odpowiedź', tag: 'legalne', tone: 'ok' }, { name: 'tunel', desc: '1 host, 1400 odpowiedzi', tag: 'atak', tone: 'no' }],
+      note: 'Zgodę daj tej domenie i temu programowi.' }] },
+    { plik: 'pomylki', pytania: [10, 11, 12, 19, 20, 21, 66, 87], svg: ['warstwy', {
+      title: 'Ile różnych numerów?',
+      alt: 'Dużo NXDOMAIN.',
+      rows: [{ name: 'poczta', desc: 'jedna czarna lista', tag: '1 domena', tone: 'ok' }, { name: 'serwer CI', desc: '300 razy ta sama nazwa', tag: '1 domena', tone: 'host' }, { name: 'DGA', desc: 'ciągle nowe numery', tag: 'setki domen', tone: 'no' }],
+      note: 'Licz różne domeny, a nie pukania.' }] },
+    { plik: 'numery', pytania: [13, 14, 15, 62, 81], svg: ['przeplyw', {
+      title: 'Dzwoni, aż ktoś odbierze',
+      alt: 'DGA na lap-19.',
+      steps: [{ code: 'nazwy', lines: ['wymyśla', 'po kolei'], tone: 'host' }, { code: 'NXDOMAIN', lines: ['nie ma', 'takiej'], tone: 'net' }, { code: 'jedna', lines: ['ktoś', 'odbiera'], tone: 'no' }, { code: 'Ty', lines: ['zablokuj ją', 'i zbadaj host'], tone: 'ok' }],
+      note: 'Najważniejsza jest ta jedna udana odpowiedź.' }] },
+    { plik: 'slowa', pytania: [16, 17, 18, 67, 68], svg: ['warstwy', {
+      title: 'Ładne słowa, ten sam nawyk',
+      alt: 'Średnia entropia nazw DGA.',
+      rows: [{ name: 'losowe litery', desc: 'widać, że dziwne', tag: '3,39', tone: 'host' }, { name: 'polskie słowa', desc: 'wyglądają zwyczajnie', tag: '3,29', tone: 'host' }, { name: 'zachowanie', desc: 'setki obcych domen', tag: 'widać oba', tone: 'ok' }],
+      note: 'Entropia ich nie rozróżni. Zachowanie tak.' }] },
+    { plik: 'telemetria', pytania: [22, 23, 24, 65, 82], svg: ['warstwy', {
+      title: 'Wyglądają jak bliźnięta',
+      alt: 'Jeden host, ponad 100 losowych nazw.',
+      rows: [{ name: 'metryki-app', desc: 'w odpowiedziach wracały dane', tag: '94 różne', tone: 'no' }, { name: 'telemetria-ide', desc: 'zawsze to samo', tag: '1 odpowiedź', tone: 'host' }],
+      note: 'Stała odpowiedź nie jest alibi. Zapytaj właściciela.' }] },
+    { plik: 'biuro', pytania: [25, 26, 27, 71, 93, 94], svg: ['warstwy', {
+      title: 'Co pół godziny biuro w innym mieście',
+      alt: 'Fast flux i CDN.',
+      rows: [{ name: 'promocja-bank', desc: '211 adresów, trzy sieci', tag: 'blokuj nazwę', tone: 'no' }, { name: 'wideo CDN', desc: '7 adresów, jedna sieć', tag: 'zwyczajne', tone: 'ok' }],
+      note: 'Adresy jutro będą inne, a nazwa zostanie.' }] },
+    { plik: 'sonda', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Trzy bezsensowne słowa',
+      alt: 'Start przeglądarki.',
+      rows: [{ name: 'przeglądarka', desc: 'trzy słowa bez kropki', tag: 'test resolvera', tone: 'ok' }, { name: 'DGA', desc: 'setki pełnych domen', tag: 'atak', tone: 'no' }],
+      note: 'Brak odpowiedzi to dla niej dobra wiadomość.' }] },
+    { plik: 'cisza', pytania: [34, 35, 36, 76, 91, 92], svg: ['warstwy', {
+      title: 'Jeździ, a nie pyta o drogę',
+      alt: 'Cisza w DNS.',
+      rows: [{ name: 'ruch 443', desc: 'jest go dużo', tag: 'laptop pracuje', tone: 'host' }, { name: 'pytania DNS', desc: 'ani jednego od rana', tag: 'inny resolver', tone: 'no' }],
+      note: 'DoH idzie portem 443, jak zwykłe strony.' }] },
+    { plik: 'sekretarka', pytania: [37, 38, 39, 98], svg: ['warstwy', {
+      title: 'Sekretarka dzwoni za wszystkich',
+      alt: 'Kto naprawdę pytał?',
+      rows: [{ name: 'log zapory', desc: 'widać tylko kontroler domeny', tag: 'za późno', tone: 'no' }, { name: 'log kontrolera', desc: 'widać laptop', tag: 'tu szukaj', tone: 'ok' }],
+      note: 'W Kubernetes tak samo: pytaj CoreDNS o adres poda.' }] },
+    { plik: 'okienko', pytania: [40, 41, 42, 74], svg: ['warstwy', {
+      title: 'Zamknięte okienko pocztowe',
+      alt: 'Blokada wszystkich TXT.',
+      rows: [{ name: 'SPF, DKIM, DMARC', desc: 'poczta też tu chodzi', tag: 'zepsute', tone: 'no' }, { name: 'tunel', desc: 'przejdzie na rekordy A', tag: 'działa dalej', tone: 'no' }, { name: 'limit na domenę', desc: 'patrzy na zachowanie', tag: 'trafia', tone: 'ok' }],
+      note: 'Typ rekordu to zły powód do blokady.' }] },
+    { plik: 'nazwisko', pytania: [43, 44, 45, 73], svg: ['warstwy', {
+      title: '„Ulica Długa” to nie nazwisko',
+      alt: 'sklep.co.uk.',
+      rows: [{ name: 'dwie etykiety', desc: 'co.uk, setki firm naraz', tag: 'jeden worek', tone: 'no' }, { name: 'Public Suffix List', desc: 'sklep.co.uk', tag: 'osobny wiersz', tone: 'ok' }],
+      note: 'Lista mówi, gdzie kończy się końcówka.' }] },
+    { plik: 'blok', pytania: [46, 47, 48, 72], svg: ['warstwy', {
+      title: 'Blok z trzema tysiącami mieszkań',
+      alt: 'Pasywny DNS.',
+      rows: [{ name: 'ten sam adres', desc: 'wspólny budynek', tag: 'to za mało', tone: 'host' }, { name: 'ten sam czas i ślady', desc: 'ten lokator', tag: 'blokuj', tone: 'ok' }],
+      note: 'Zamykając blok, odetniesz niewinnych.' }] },
+    { plik: 'legitymacja', pytania: [49, 50, 51, 75], svg: ['warstwy', {
+      title: 'Zapukał i pokazał legitymację',
+      alt: 'Pytanie o domenę napastnika.',
+      rows: [{ name: 'ze swojego laptopa', desc: 'pytanie trafia do niego', tag: 'wie o Tobie', tone: 'no' }, { name: 'archiwum', desc: 'pasywny DNS już to wie', tag: 'po cichu', tone: 'ok' }],
+      note: 'Serwer nazw tej domeny należy do napastnika.' }] },
+    { plik: 'kurier', pytania: [52, 53, 54, 97], svg: ['warstwy', {
+      title: 'Klient wpisał, dokąd jedzie kurier',
+      alt: 'Parametr w nazwie hosta.',
+      rows: [{ name: 'nazwa od klienta', desc: 'adres układa klient', tag: 'SSRF i wyciek', tone: 'no' }, { name: 'numer z listy', desc: 'adres wstawiasz Ty', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Serwer niech pyta tylko o domeny z listy.' }] },
+    { plik: 'sklep', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Nowy sklep na rogu',
+      alt: 'Domena z wczoraj.',
+      rows: [{ name: 'jest właściciel', desc: 'jest zgłoszenie i RDAP', tag: 'do spisu', tone: 'ok' }, { name: 'nikt nic nie wie', desc: 'podobna do banku', tag: 'sprawdź', tone: 'no' }],
+      note: 'Każda domena była kiedyś nowa.' }] },
+    { plik: 'entropia', pytania: [70, 85, 86], svg: ['warstwy', {
+      title: 'Krótkie słowo nie dosięgnie',
+      alt: 'Największa możliwa entropia.',
+      rows: [{ name: '4 różne znaki', desc: 'log2(4)', tag: '2', tone: 'net' }, { name: '10 znaków', desc: 'log2(10), poniżej progu 3,5', tag: '3,32', tone: 'host' }, { name: '32 znaki', desc: 'log2(32)', tag: '5', tone: 'net' }],
+      note: 'Jeden próg dla różnych długości myli.' }] },
+    { plik: 'bajty', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Ile mieści się na kopercie?',
+      alt: '100 znaków base32.',
+      rows: [{ name: 'jedna nazwa', desc: '100 × 5 bitów / 8', tag: '62,5 B', tone: 'net' }, { name: 'szybki tunel', desc: '1400 nazw', tag: '87,5 kB', tone: 'no' }, { name: 'wolny tunel', desc: '120 krótszych nazw', tag: '2,1 kB na dobę', tone: 'no' }],
+      note: 'Na film za mało, na hasło aż nadto.' }] },
+    { plik: 'reguly', pytania: [63, 64, 99, 100], svg: ['warstwy', {
+      title: 'Jedna głośna, druga pewna',
+      alt: '1000 domen, 4 złośliwe.',
+      rows: [{ name: 'A: 25 alertów', desc: 'precyzja 16%, czułość 100%', tag: 'do przeglądu', tone: 'host' }, { name: 'B: 3 alerty', desc: 'precyzja 100%, czułość 75%', tag: 'niech dzwoni', tone: 'ok' }],
+      note: 'Nie trzeba wybierać. Używaj obu.' }] },
+  ],
 };
