@@ -355,4 +355,126 @@ module.exports = {
       rows: [{ name: 'zgodne', desc: 'w tym faktury i umowy z wyjątkiem', tag: '16', tone: 'ok' }, { name: 'łamią standard', desc: 'np. brak MFA', tag: '7', tone: 'no' }, { name: 'bez klasy', desc: 'katalog-wspolny', tag: '1', tone: 'host' }],
       note: 'Program nie zna klasy, dopóki jej nie wybierzesz.' }] },
   ],
+  '04': [
+    { plik: 'stop', pytania: [1, 2, 3, 64, 83], svg: ['warstwy', {
+      title: '88 punktów i STOP',
+      alt: 'Poczta masowa B.',
+      rows: [{ name: 'siedem odpowiedzi', desc: 'same dowody', tag: '2 punkty każda', tone: 'ok' }, { name: 'MFA administratorów', desc: 'nie ma', tag: '0 punktów', tone: 'no' }, { name: 'decyzja', desc: 'MFA jest konieczne', tag: 'STOP', tone: 'no' }],
+      note: 'Brak odpowiedzi liczy się jak zero.' }] },
+    { plik: 'dowod', pytania: [4, 5, 6, 67], svg: ['warstwy', {
+      title: 'Tak czy dowód?',
+      alt: 'Ocena jednej odpowiedzi.',
+      rows: [{ name: 'nie', desc: 'brak zabezpieczenia', tag: '0', tone: 'no' }, { name: 'tak', desc: 'sama obietnica', tag: '1', tone: 'host' }, { name: 'tak i raport', desc: 'można zobaczyć', tag: '2', tone: 'ok' }],
+      note: 'O dowód pytaj tam, gdzie boli najbardziej.' }] },
+    { plik: 'klasa', pytania: [7, 8, 9, 65], svg: ['warstwy', {
+      title: 'Ile pytań zadać?',
+      alt: 'Zależy od danych i usług.',
+      rows: [{ name: 'Wideo C', desc: 'tylko publiczne filmy', tag: 'prosta umowa', tone: 'ok' }, { name: 'Poczta B', desc: 'adresy klientów', tag: 'osiem pytań', tone: 'host' }, { name: 'Płatności A', desc: 'dane tajne', tag: 'pytania i dowody', tone: 'no' }],
+      note: '120 pytań o publiczny film to strata czasu.' }] },
+    { plik: 'koncentracja', pytania: [10, 11, 12, 66], svg: ['warstwy', {
+      title: 'Jeden hosting, pięć usług',
+      alt: 'Hosting D.',
+      rows: [{ name: 'dziś', desc: 'jedna awaria', tag: '5 usług stoi', tone: 'no' }, { name: 'plan wyjścia', desc: 'próba eksportu, nowe miejsce', tag: 'jest dokąd iść', tone: 'ok' }],
+      note: 'Policz, ile usług zależy od jednej firmy.' }] },
+    { plik: 'postgres', pytania: [13, 14, 15, 68, 85, 86], svg: ['warstwy', {
+      title: 'Najnowsza data, niższa wersja',
+      alt: 'Sterownik postgresql.',
+      rows: [{ name: '42.5.7', desc: 'wydana 14.12.2026', tag: 'jest ostrzeżenie', tone: 'no' }, { name: '42.7.11', desc: 'od niej jest poprawka', tag: 'minimum', tone: 'host' }, { name: '42.7.15', desc: 'najwyższa w danych', tag: 'wybierz', tone: 'ok' }],
+      note: 'Inna linia wymaga testów.' }] },
+    { plik: 'jsch', pytania: [16, 17, 18, 69, 87], svg: ['warstwy', {
+      title: 'Zero ostrzeżeń, osiem lat ciszy',
+      alt: 'Biblioteka jsch.',
+      rows: [{ name: 'jsch 0.1.55', desc: 'ostatnie wydanie w 2018', tag: 'nikt nie poprawi', tone: 'no' }, { name: 'mwiede 2.28.9', desc: 'wydanie w grudniu 2026', tag: 'ktoś dba', tone: 'ok' }],
+      note: 'Brak zgłoszeń to nie brak luk.' }] },
+    { plik: 'scorecard', pytania: [19, 20, 21, 70, 71], svg: ['warstwy', {
+      title: 'Co znaczy zero?',
+      alt: 'Spring Boot w Scorecard.',
+      rows: [{ name: 'utrzymanie', desc: 'widać dużo pracy', tag: '10', tone: 'ok' }, { name: 'przeglądy kodu', desc: 'narzędzie ich nie widzi', tag: '0', tone: 'host' }, { name: 'Twoja wersja', desc: 'czy ma lukę?', tag: 'nie sprawdza', tone: 'no' }],
+      note: 'Połącz kilka źródeł.' }] },
+    { plik: 'soc', pytania: [22, 23, 24, 63, 75], svg: ['warstwy', {
+      title: 'Co jest za okładką SOC 2?',
+      alt: 'Trzy pytania na początek.',
+      rows: [{ name: 'zakres', desc: 'czy to moja usługa?', tag: 'inny produkt', tone: 'no' }, { name: 'typ I', desc: 'jeden dzień', tag: 'zdjęcie', tone: 'host' }, { name: 'typ II', desc: 'wiele miesięcy', tag: 'film', tone: 'ok' }],
+      note: 'Sprawdź też, kiedy skończył się okres.' }] },
+    { plik: 'incydent', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: '60 dni bez zbędnej zwłoki',
+      alt: 'Kiedy się dowiesz?',
+      steps: [{ code: 'dzień 0', lines: ['dostawca', 'wie'], tone: 'net' }, { code: 'dzień 60', lines: ['Ty też', 'już wiesz'], tone: 'no' }, { code: 'z umową', lines: ['wiesz', 'w 24 godziny'], tone: 'ok' }, { code: 'potem', lines: ['Twoje', '72 godziny'], tone: 'host' }],
+      note: 'W umowie wpisz godziny i listę informacji.' }] },
+    { plik: 'token', pytania: [28, 29, 30, 74], svg: ['przeplyw', {
+      title: 'Umowa skończyła się w maju',
+      alt: 'A token nie.',
+      steps: [{ code: 'maj', lines: ['koniec', 'płatności'], tone: 'net' }, { code: 'grudzień', lines: ['stary token', 'nadal czyta'], tone: 'no' }, { code: 'sprzątanie', lines: ['konta, tokeny,', 'webhooki'], tone: 'host' }, { code: 'próba', lines: ['stary token', 'daje 401'], tone: 'ok' }],
+      note: 'Poproś też o potwierdzenie usunięcia danych.' }] },
+    { plik: 'czwarta', pytania: [31, 32, 33, 72, 90], svg: ['przeplyw', {
+      title: 'Kto naprawdę ma dane?',
+      alt: 'Cztery strony.',
+      steps: [{ code: 'klient', lines: ['ufa', 'Tobie'], tone: 'ok' }, { code: 'Ty', lines: ['masz umowę', 'z dostawcą'], tone: 'net' }, { code: 'dostawca', lines: ['ma umowę', 'z innym'], tone: 'host' }, { code: 'czwarta', lines: ['masz tylko', 'jej nazwę'], tone: 'no' }],
+      note: 'Zmiana ma być zapowiedziana.' }] },
+    { plik: 'admin', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Czyta kursy, może wszystko',
+      alt: 'Token integracji.',
+      rows: [{ name: 'czego używa', desc: 'lista kursów', tag: 'odczyt', tone: 'ok' }, { name: 'co może', desc: 'klienci, ceny, konta', tag: 'wszystko', tone: 'no' }, { name: 'po poprawce', desc: 'lista kursów', tag: 'tylko odczyt', tone: 'ok' }],
+      note: 'Po wycieku liczy się to, co token może.' }] },
+    { plik: 'eksport', pytania: [37, 38, 39, 73, 89], svg: ['warstwy', {
+      title: '400 plików PDF',
+      alt: 'Chcesz odejść od dostawcy.',
+      rows: [{ name: 'PDF', desc: 'człowiek przeczyta', tag: 'system nie', tone: 'no' }, { name: 'CSV bez opisu', desc: 'co znaczy status 3?', tag: 'zagadka', tone: 'host' }, { name: 'JSON z opisem', desc: 'nowy system wczyta', tag: 'można odejść', tone: 'ok' }],
+      note: 'Spróbuj importu, zanim go potrzebujesz.' }] },
+    { plik: 'log4j', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'log4j i log4j-core',
+      alt: 'Dwa różne projekty.',
+      rows: [{ name: 'log4j 1.2.17', desc: 'ostatnie wydanie w 2012', tag: 'usuń', tone: 'no' }, { name: 'log4j-core 2.14.1', desc: '8 ostrzeżeń', tag: 'aktualizuj', tone: 'host' }, { name: 'log4j-core 2.26.1', desc: 'najwyższa w danych', tag: 'wspierana', tone: 'ok' }],
+      note: 'Na wersję 1.2.18 nie ma co czekać.' }] },
+    { plik: 'data', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Ocena sprzed dwóch lat',
+      alt: 'Scorecard dla log4j-core.',
+      steps: [{ code: '2024', lines: ['ocena', '8,3'], tone: 'net' }, { code: 'dwa lata', lines: ['projekt', 'się zmienia'], tone: 'host' }, { code: '2026', lines: ['ta sama', 'liczba 8,3'], tone: 'no' }, { code: 'zapis', lines: ['ocena', 'z 2024 roku'], tone: 'ok' }],
+      note: 'Przy liczbie zawsze pisz datę.' }] },
+    { plik: 'iso', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'ISO 27001, ale czego?',
+      alt: 'Zakres certyfikatu.',
+      rows: [{ name: 'biuro', desc: 'jest w zakresie', tag: 'sprawdzone', tone: 'ok' }, { name: 'platforma w chmurze', desc: 'nie ma jej w zakresie', tag: 'nie wiadomo', tone: 'no' }, { name: 'Twoje dane', desc: 'leżą na platformie', tag: 'poproś o dowód', tone: 'host' }],
+      note: 'Logo nie mówi, co sprawdzono.' }] },
+    { plik: 'przejecie', pytania: [49, 50, 51, 78], svg: ['przeplyw', {
+      title: 'Ta sama nazwa, inna firma',
+      alt: 'Ankieta sprzed trzech lat.',
+      steps: [{ code: 'ankieta', lines: ['stary', 'właściciel'], tone: 'net' }, { code: 'przejęcie', lines: ['nowy', 'właściciel'], tone: 'no' }, { code: 'zmiany', lines: ['ludzie, serwery,', 'podwykonawcy'], tone: 'host' }, { code: 'przegląd', lines: ['od razu,', 'nie za rok'], tone: 'ok' }],
+      note: 'Duża zmiana uruchamia ocenę.' }] },
+    { plik: 'webhook', pytania: [52, 53, 54, 80], svg: ['warstwy', {
+      title: 'Zamówienie opłacone, mówi obcy',
+      alt: 'Co sprawdza odbiorca?',
+      rows: [{ name: 'bez podpisu', desc: 'każdy może napisać', tag: 'przyjęte', tone: 'no' }, { name: 'zły podpis', desc: 'nie zna klucza', tag: '401 i alert', tone: 'ok' }, { name: 'stary czas', desc: 'odtworzona wiadomość', tag: 'odrzucone', tone: 'ok' }, { name: 'dobry podpis i czas', desc: 'to dostawca', tag: 'przyjęte', tone: 'net' }],
+      note: 'Trudny adres to nie podpis.' }] },
+    { plik: 'shadow', pytania: [55, 56, 57], svg: ['przeplyw', {
+      title: 'Narzędzie na karcie',
+      alt: 'Shadow IT.',
+      steps: [{ code: 'karta', lines: ['ktoś kupuje', 'w minutę'], tone: 'net' }, { code: 'dane', lines: ['klienci', 'już tam są'], tone: 'no' }, { code: 'ślad', lines: ['faktura', 'i ruch w sieci'], tone: 'host' }, { code: 'kolejność', lines: ['ocena,', 'potem dane'], tone: 'ok' }],
+      note: 'Daj ludziom szybką i legalną drogę.' }] },
+    { plik: 'maly', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Trzy osoby i brak SOC 2',
+      alt: 'Jak sprawdzić małą firmę?',
+      rows: [{ name: 'raport SOC 2', desc: 'drogi dla małej firmy', tag: 'brak', tone: 'host' }, { name: 'pokaz ustawień', desc: 'MFA, kopie, dostęp', tag: 'dowód', tone: 'ok' }, { name: 'mniej danych', desc: 'tylko to, co konieczne', tag: 'mniejsza szkoda', tone: 'ok' }],
+      note: 'Brak raportu to początek pytań.' }] },
+    { plik: 'wersje', pytania: [84], svg: ['warstwy', {
+      title: '2.9 czy 2.10?',
+      alt: 'Dwa sposoby porównania.',
+      rows: [{ name: 'jako napis', desc: 'znak 9 jest większy niż 1', tag: 'wygrywa 2.9', tone: 'no' }, { name: 'jako liczby', desc: '10 jest większe niż 9', tag: 'wygrywa 2.10', tone: 'ok' }],
+      note: 'Porównuj każdą część osobno.' }] },
+    { plik: 'interfejs', pytania: [77], svg: ['warstwy', {
+      title: 'Jedna klasa czy czterdzieści?',
+      alt: 'Zmiana dostawcy.',
+      rows: [{ name: 'bez interfejsu', desc: 'każda klasa zna dostawcę', tag: '40 zmian', tone: 'no' }, { name: 'z interfejsem', desc: 'zna go tylko jedna klasa', tag: '1 zmiana', tone: 'ok' }],
+      note: 'Reszta kodu nie widzi różnicy.' }] },
+    { plik: 'drugi', pytania: [97, 98], svg: ['warstwy', {
+      title: 'Drugi hosting czy próba?',
+      alt: '4 awarie po 2 godziny.',
+      rows: [{ name: 'strata dziś', desc: '8 h razy 1400 zł', tag: '11 200', tone: 'host' }, { name: 'zysk z drugiego', desc: '80% straty', tag: '8960', tone: 'ok' }, { name: 'koszt drugiego', desc: 'rocznie', tag: '30 000', tone: 'no' }, { name: 'kopia i próba', desc: 'koszt przykładowy', tag: '5000', tone: 'ok' }],
+      note: 'Tańsza ochrona chroni przed zniknięciem firmy.' }] },
+    { plik: 'nic', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Nic nie wskazuje',
+      alt: 'Co mogło to znaczyć?',
+      rows: [{ name: 'sprawdzono logi', desc: 'z całego okresu, czysto', tag: 'dobra wiadomość', tone: 'ok' }, { name: 'logów nie ma', desc: 'nie ma w co patrzeć', tag: 'nie wiadomo', tone: 'no' }, { name: 'klucze integracji', desc: 'mogły wyciec', tag: 'wymień', tone: 'host' }],
+      note: 'Zapytaj, jakie logi i od kiedy.' }] },
+  ],
 };
