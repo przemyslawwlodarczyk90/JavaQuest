@@ -1124,4 +1124,126 @@ module.exports = {
       rows: [{ name: 'technika', desc: 'liczby bez źródła', tag: 'fakty', tone: 'net' }, { name: 'prawo i dane osobowe', desc: 'zbędne nazwiska, obowiązki', tag: 'ryzyko', tone: 'host' }, { name: 'komunikacja', desc: 'skróty, których klient nie zna', tag: 'język', tone: 'ok' }],
       note: 'Liczba bez źródła zatrzymuje wysyłkę.' }] },
   ],
+  '11': [
+    { plik: 'ser', pytania: [80, 100], svg: ['przeplyw', {
+      title: 'Światło przez cztery dziury',
+      alt: 'Każda kontrola była, ale z dziurą.',
+      steps: [{ code: 'obraz', lines: ['hasło', 'w środku'], tone: 'no' }, { code: 'rejestr', lines: ['publiczny', 'dostęp'], tone: 'no' }, { code: 'sieć', lines: ['baza', 'w internecie'], tone: 'no' }, { code: 'konto', lines: ['prawa', 'administratora'], tone: 'no' }],
+      note: 'Zatkanie jednej dziury zatrzymałoby ten atak, ale nie każdy.' }] },
+    { plik: 'slad', pytania: [1, 2, 3, 62], svg: ['warstwy', {
+      title: 'Hasło usunięte, droga otwarta',
+      alt: 'Skąd może wyciec następne?',
+      rows: [{ name: 'obraz kontenera', desc: 'hasło usunięte', tag: 'zamknięte', tone: 'ok' }, { name: 'log CI', desc: 'to samo hasło nadal pasuje', tag: 'otwarte', tone: 'no' }, { name: 'laptop z VPN', desc: 'baza przyjmie połączenie', tag: 'otwarte', tone: 'no' }],
+      note: 'Poprawka ma działać także po następnym wycieku.' }] },
+    { plik: 'wyjatek', pytania: [4, 5, 6, 77], svg: ['przeplyw', {
+      title: 'Na chwilę, czyli od maja',
+      alt: 'Reguła otwarta na czas migracji.',
+      steps: [{ code: 'maj', lines: ['otwarta na', 'migrację'], tone: 'host' }, { code: 'po migracji', lines: ['nikt nie', 'zamknął'], tone: 'no' }, { code: 'grudzień', lines: ['oszust', 'wchodzi'], tone: 'no' }, { code: 'z datą końca', lines: ['znika', 'sama'], tone: 'ok' }],
+      note: 'Przy regule zapisz osobę, powód i datę.' }] },
+    { plik: 'dlaczego', pytania: [7, 8, 9, 68, 69, 87, 93], svg: ['warstwy', {
+      title: 'Nie zatrzymuj się na człowieku',
+      alt: 'Dlaczego oszust odczytał bazę?',
+      rows: [{ name: 'miał hasło', desc: 'szablon bez skanu sekretów', tag: 'popraw szablon', tone: 'ok' }, { name: 'baza w internecie', desc: 'reguła bez daty końca', tag: 'dodaj datę', tone: 'ok' }, { name: 'alarm po 26 min', desc: 'brak logów bazy w SIEM', tag: 'dodaj krok', tone: 'ok' }, { name: 'Bartek się pomylił', desc: 'i co dalej?', tag: 'koniec pytań', tone: 'no' }],
+      note: 'Każda gałąź ma skończyć się zmianą systemu.' }] },
+    { plik: 'sila', pytania: [10, 55, 66, 67, 76], svg: ['warstwy', {
+      title: 'Co działa bez pamiętania?',
+      alt: 'Od najsłabszego do najsilniejszego.',
+      rows: [{ name: 'przypomnienie', desc: 'każdy musi pamiętać', tag: 'słabe', tone: 'no' }, { name: 'ostrzeżenie', desc: 'ktoś musi je zauważyć', tag: 'średnie', tone: 'host' }, { name: 'blokada', desc: 'budowa z hasłem staje', tag: 'mocne', tone: 'ok' }, { name: 'usunięcie możliwości', desc: 'baza bez publicznego adresu', tag: 'najmocniejsze', tone: 'ok' }],
+      note: 'Wybieraj jak najbliżej dołu.' }] },
+    { plik: 'drogi', pytania: [11, 12, 63, 64, 81], svg: ['warstwy', {
+      title: 'Ile dróg przerywa zmiana?',
+      alt: 'Trzy warianty ataku z labu.',
+      rows: [{ name: 'D1 skan obrazu, 2 dni', desc: 'tylko hasło w obrazie', tag: '1 z 3', tone: 'host' }, { name: 'D4 sieć bazy, 2 dni', desc: 'obraz, log CI, laptop', tag: '3 z 3', tone: 'ok' }, { name: 'D3 krótkie dane, 5 dni', desc: 'obraz, log CI, laptop', tag: '3 z 3', tone: 'ok' }, { name: 'D7 szkolenie, 2 dni', desc: 'żadna', tag: '0 z 3', tone: 'no' }],
+      note: 'Po zmianie przejdź wszystkie warianty jeszcze raz.' }] },
+    { plik: 'alarm', pytania: [13, 14, 15, 74, 89], svg: ['przeplyw', {
+      title: 'Wdrożony, ale milczy',
+      alt: 'Droga alarmu D6.',
+      steps: [{ code: 'zdarzenie', lines: ['jest', 'w logu'], tone: 'ok' }, { code: 'reguła', lines: ['pasuje do', 'zdarzenia'], tone: 'ok' }, { code: 'wiadomość', lines: ['nie', 'dochodzi'], tone: 'no' }, { code: 'SOC', lines: ['nic', 'nie wie'], tone: 'no' }],
+      note: 'Zadanie zamyka dopiero udany test.' }] },
+    { plik: 'dni60', pytania: [16, 17, 18, 65, 72, 90], svg: ['warstwy', {
+      title: 'Co zrobiono po 60 dniach?',
+      alt: 'Osiem działań z przeglądu.',
+      rows: [{ name: 'D1, D2, D4, D5', desc: 'test potwierdza', tag: '4 z dowodem', tone: 'ok' }, { name: 'D3', desc: 'trzy usługi naraz', tag: 'po terminie', tone: 'host' }, { name: 'D6', desc: 'test nieudany', tag: 'nie działa', tone: 'no' }, { name: 'D7', desc: 'bez osoby i terminu', tag: 'życzenie', tone: 'no' }, { name: 'D8', desc: 'nie wiadomo, co zmieniło', tag: 'skreśl', tone: 'host' }],
+      note: 'Skreślenie też wymaga powodu i osoby.' }] },
+    { plik: 'etapy', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Duże zadanie w kawałkach',
+      alt: 'Etapy D3.',
+      steps: [{ code: 'dziś', lines: ['wybierz', 'jedną usługę'], tone: 'net' }, { code: '14 dni', lines: ['zamówienia bez', 'stałego hasła'], tone: 'ok' }, { code: '45 dni', lines: ['pozostałe', 'usługi'], tone: 'ok' }, { code: 'koniec', lines: ['stare hasło', 'odwołane'], tone: 'ok' }],
+      note: 'Każdy etap ma własny dowód.' }] },
+    { plik: 'kto', pytania: [22, 23, 24, 61, 79], svg: ['warstwy', {
+      title: 'Pytanie zmienia odpowiedź',
+      alt: 'Co usłyszysz na spotkaniu?',
+      rows: [{ name: 'kto to zrobił?', desc: 'ludzie bronią siebie', tag: 'cisza', tone: 'no' }, { name: 'co wtedy widziałeś?', desc: 'ludzie opisują fakty', tag: 'wiedza', tone: 'ok' }],
+      note: 'Prowadzi osoba, która nie kierowała incydentem.' }] },
+    { plik: 'wstecz', pytania: [25, 26, 27, 70, 88], svg: ['warstwy', {
+      title: 'Jeden z dwustu',
+      alt: 'Alert o 8:50.',
+      rows: [{ name: 'wtedy', desc: '200 alertów, niski priorytet', tag: 'nie widać', tone: 'host' }, { name: 'dziś', desc: 'znasz zakończenie', tag: 'oczywiste', tone: 'no' }, { name: 'na następny raz', desc: 'alert mówi: konto administratora', tag: 'widać', tone: 'ok' }],
+      note: 'Oceniaj decyzję według wiedzy z tamtej chwili.' }] },
+    { plik: 'kiedy', pytania: [28, 29, 30, 71], svg: ['warstwy', {
+      title: 'Kiedy się spotkać?',
+      alt: 'Przegląd po incydencie.',
+      rows: [{ name: 'w trakcie ataku', desc: 'trzeba go najpierw zatrzymać', tag: 'za wcześnie', tone: 'no' }, { name: 'po kilku dniach', desc: 'ludzie pamiętają i odpoczęli', tag: 'dobrze', tone: 'ok' }, { name: 'po 4 miesiącach', desc: 'zostały logi, zniknęły powody', tag: 'za późno', tone: 'no' }],
+      note: 'Termin ustal już przy zamykaniu incydentu.' }] },
+    { plik: 'kolejnosc', pytania: [31, 32, 33, 34, 35, 36, 95], svg: ['warstwy', {
+      title: 'Co zrobić najpierw?',
+      alt: 'Ten sam skutek, inny czas.',
+      rows: [{ name: 'D4', desc: 'trzy drogi zamknięte po 2 dniach', tag: 'pierwsze', tone: 'ok' }, { name: 'D3', desc: 'trzy drogi zamknięte po 5 dniach', tag: 'drugie', tone: 'net' }, { name: '24 najważniejsze', desc: 'czyli żadne nie jest ważne', tag: 'wybierz', tone: 'no' }],
+      note: 'Razem 7 dni pracy.' }] },
+    { plik: 'terraform', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Kto cofnął poprawkę?',
+      alt: 'Ręczna zmiana i Terraform.',
+      steps: [{ code: 'ręcznie', lines: ['baza', 'zamknięta'], tone: 'ok' }, { code: 'kod', lines: ['nadal mówi:', 'otwarta'], tone: 'host' }, { code: 'wdrożenie', lines: ['przywraca', 'stan z kodu'], tone: 'no' }, { code: 'w kodzie', lines: ['baza zostaje', 'zamknięta'], tone: 'ok' }],
+      note: 'Test w CI nie przepuści ponownego otwarcia.' }] },
+    { plik: 'szablon', pytania: [40, 41, 42, 78], svg: ['przeplyw', {
+      title: 'Jeden szablon, wiele usług',
+      alt: 'Ten sam Dockerfile.',
+      steps: [{ code: 'szablon', lines: ['kopiuje', 'cały katalog'], tone: 'no' }, { code: 'usługa A', lines: ['poprawiona', 'ręcznie'], tone: 'ok' }, { code: 'usługa B', lines: ['nadal z', 'dziurą'], tone: 'no' }, { code: 'nowa', lines: ['z nowego', 'szablonu'], tone: 'ok' }],
+      note: 'Popraw szablon oraz usługi, które już istnieją.' }] },
+    { plik: 'udalo', pytania: [43, 44, 45, 73, 99], svg: ['warstwy', {
+      title: 'Zapisz też to, co pomogło',
+      alt: 'Blokada po 17 minutach.',
+      rows: [{ name: 'prawo do blokady', desc: 'dyżurny nie szukał zgody', tag: 'utrzymaj', tone: 'ok' }, { name: 'centralne logi', desc: 'oszust ich nie skasował', tag: 'utrzymaj', tone: 'ok' }, { name: 'zapis w playbooku', desc: 'zrobi to też nowa osoba', tag: 'dodaj', tone: 'net' }],
+      note: 'Niezapisany dobry krok łatwo stracić.' }] },
+    { plik: 'porownanie', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: '26 minut i 5 minut',
+      alt: 'Czy zespół się poprawił?',
+      rows: [{ name: 'konto bazy', desc: 'nowy kraj logowania', tag: '26 min', tone: 'net' }, { name: 'phishing', desc: 'zgłosił go pracownik', tag: '5 min', tone: 'host' }, { name: 'wniosek', desc: 'to dwa różne rodzaje spraw', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Porównuj phishing z phishingiem.' }] },
+    { plik: 'celowo', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Pomyłka czy celowe działanie?',
+      alt: 'Dwie osobne drogi.',
+      rows: [{ name: 'pomyłka', desc: 'popraw system', tag: 'przegląd', tone: 'ok' }, { name: 'działanie dla siebie', desc: 'dowody, prawnik, kadry', tag: 'osobna sprawa', tone: 'no' }, { name: 'w obu wypadkach', desc: 'dlaczego system na to pozwolił?', tag: 'przegląd', tone: 'net' }],
+      note: 'Nie łącz tych rozmów w jednym spotkaniu.' }] },
+    { plik: 'konto', pytania: [52, 53, 54, 83, 84], svg: ['warstwy', {
+      title: 'Oszust wszedł przez aplikację',
+      alt: 'Baza jest już tylko w sieci aplikacji.',
+      rows: [{ name: 'reguła sieci', desc: 'aplikacja jest dozwolona', tag: 'przepuszcza', tone: 'no' }, { name: 'konto administratora', desc: 'wszystkie tabele', tag: 'duża szkoda', tone: 'no' }, { name: 'małe uprawnienia', desc: 'tylko potrzebne tabele', tag: 'mała szkoda', tone: 'ok' }],
+      note: 'Sieć nie zna różnicy między aplikacją a oszustem w niej.' }] },
+    { plik: 'kod', pytania: [56, 57, 94], svg: ['warstwy', {
+      title: 'Ostrzeżenie i zielona budowa',
+      alt: 'Na co patrzy CI?',
+      rows: [{ name: 'tekst: znaleziono hasło', desc: 'CI go nie czyta', tag: 'zielone', tone: 'no' }, { name: 'kod zakończenia 0', desc: 'znaczy: wszystko dobrze', tag: 'zielone', tone: 'no' }, { name: 'kod zakończenia 1', desc: 'budowa staje', tag: 'czerwone', tone: 'ok' }],
+      note: 'Sprawdź to obrazem z podstawionym hasłem.' }] },
+    { plik: 'publikacja', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Kiedy pokazać szczegóły?',
+      alt: 'Ta sama luka w pięciu usługach.',
+      steps: [{ code: 'teraz', lines: ['tylko zespół', 'naprawczy'], tone: 'host' }, { code: 'naprawa', lines: ['wszystkie', 'pięć'], tone: 'ok' }, { code: 'sprawdzenie', lines: ['luka już', 'nie działa'], tone: 'ok' }, { code: 'raport', lines: ['dla całej', 'firmy'], tone: 'net' }],
+      note: 'Wcześniej raport byłby instrukcją ataku.' }] },
+    { plik: 'odmowa', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Błąd, ale właściwy',
+      alt: 'Konto aplikacji czyta tabelę audyt.',
+      rows: [{ name: '42501', desc: 'brak uprawnień', tag: 'test zaliczony', tone: 'ok' }, { name: '42P01', desc: 'nie ma takiej tabeli', tag: 'zły test', tone: 'no' }, { name: 'brak błędu', desc: 'konto widzi za dużo', tag: 'dziura', tone: 'no' }],
+      note: 'Prawa w teście bierz z migracji produkcyjnej.' }] },
+    { plik: 'noc', pytania: [82, 85, 86], svg: ['warstwy', {
+      title: 'Zmień życzenie w pomiar',
+      alt: 'Poprawić komunikację, czyli co?',
+      rows: [{ name: 'lepsza atmosfera', desc: 'jak to zmierzyć?', tag: 'życzenie', tone: 'no' }, { name: 'potwierdzenie do 15 min', desc: 'test w dzień', tag: 'zmierzone', tone: 'ok' }, { name: 'potwierdzenie do 15 min', desc: 'test w nocy, inny dyżur', tag: 'zmierzone', tone: 'ok' }],
+      note: 'Alarm też wypróbuj, bo łapie nieznane drogi.' }] },
+    { plik: 'procent', pytania: [96, 97, 98], svg: ['warstwy', {
+      title: 'Liczba, której nikt nie zmierzył',
+      alt: 'Jak uzasadnić 7 dni pracy?',
+      rows: [{ name: 'ryzyko mniejsze o 87%', desc: 'brak danych', tag: 'nie pisz', tone: 'no' }, { name: 'trzy drogi zamknięte', desc: 'wynik modelu', tag: 'napisz', tone: 'ok' }, { name: 'incydent: 34 dni', desc: 'zapisany czas pracy', tag: 'napisz', tone: 'ok' }],
+      note: 'Sporny fakt sprawdź, zamiast nad nim głosować.' }] },
+  ],
 };
