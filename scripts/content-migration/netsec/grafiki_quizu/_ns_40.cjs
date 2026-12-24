@@ -686,4 +686,116 @@ module.exports = {
       steps: [{ code: 'konto', lines: ['zakończ', 'sesje'], tone: 'no' }, { code: 'dowód', lines: ['zachowaj', 'wiadomość'], tone: 'net' }, { code: '7 skrzynek', lines: ['zabierz', 'wiadomość'], tone: 'ok' }, { code: 'szukaj', lines: ['podobnych', 'tematów'], tone: 'host' }],
       note: 'Pozostałe tylko czekają na kliknięcie.' }] },
   ],
+  '07': [
+    { plik: 'miary', pytania: [41, 57, 61, 45], svg: ['warstwy', {
+      title: 'Ile trafił, a ile przegapił?',
+      alt: 'Trzy rachunki.',
+      rows: [{ name: 'precision', desc: '80 prawdziwych ze 100 alarmów', tag: '80%', tone: 'ok' }, { name: 'recall', desc: '35 znalezionych z 50 ataków', tag: '70%', tone: 'host' }, { name: 'zawsze: bezpieczne', desc: '0 znalezionych z 10 ataków', tag: '0%', tone: 'no' }, { name: 'ten sam model', desc: '9990 trafień z 10 000', tag: '99,9%', tone: 'net' }],
+      note: 'Przy rzadkich atakach pytaj o recall.' }] },
+    { plik: 'injection', pytania: [6, 17, 86], svg: ['warstwy', {
+      title: 'Skąd przyszło polecenie?',
+      alt: 'Prompt injection.',
+      rows: [{ name: 'bezpośredni', desc: 'użytkownik pisze: zignoruj', tag: 'czat', tone: 'host' }, { name: 'pośredni', desc: 'ukryte na czytanej stronie', tag: 'strona', tone: 'no' }, { name: 'w obrazie', desc: 'jasne litery na zdjęciu', tag: 'obraz', tone: 'no' }],
+      note: 'Dla modelu wszystko jest tekstem.' }] },
+    { plik: 'zamek', pytania: [12, 77, 95, 90], svg: ['przeplyw', {
+      title: 'Model oszukany. I co?',
+      alt: 'Prośba o cudze zamówienie.',
+      steps: [{ code: 'oszust', lines: ['zapomnij', 'o zasadach'], tone: 'no' }, { code: 'model', lines: ['zgadza', 'się'], tone: 'no' }, { code: 'kod Javy', lines: ['czyje', 'to?'], tone: 'ok' }, { code: 'odmowa', lines: ['to nie', 'Twoje'], tone: 'ok' }],
+      note: 'Prompt prosi, a kod pilnuje.' }] },
+    { plik: 'filtr', pytania: [96, 97, 9], svg: ['przeplyw', {
+      title: 'Najpierw odrzuć cudze',
+      alt: 'RAG dla dwóch firm.',
+      steps: [{ code: 'pytanie', lines: ['firma', 'ALFA'], tone: 'net' }, { code: 'filtr', lines: ['bez', 'dokumentów BETA'], tone: 'ok' }, { code: 'szukanie', lines: ['najlepsze', 'strony'], tone: 'net' }, { code: 'model', lines: ['czyta tylko', 'swoje'], tone: 'ok' }],
+      note: 'Filtr po odpowiedzi jest za późno.' }] },
+    { plik: 'zgoda', pytania: [13, 34, 55, 11], svg: ['warstwy', {
+      title: 'Człowiek czy pieczątka?',
+      alt: '400 próśb na godzinę.',
+      rows: [{ name: '3600 s / 400', desc: 'jedna co 9 sekund', tag: 'samo klikanie', tone: 'no' }, { name: 'tylko przycisk OK', desc: 'nie widać, komu i co', tag: 'pusta kartka', tone: 'no' }, { name: 'plik, cel, powód', desc: 'można powiedzieć nie', tag: 'decyzja', tone: 'ok' }],
+      note: 'Dowód nadzoru to zapisana odmowa.' }] },
+    { plik: 'hamulce', pytania: [14, 37, 70], svg: ['warstwy', {
+      title: 'Pętla nie ma dość',
+      alt: 'Hamulce agenta.',
+      rows: [{ name: 'limity', desc: 'kroki, czas, tokeny, pieniądze', tag: 'sam stanie', tone: 'ok' }, { name: 'wyłącznik', desc: 'poza modelem, bez wdrożenia', tag: 'teraz', tone: 'no' }, { name: 'awaria dostawcy', desc: 'formularz albo człowiek', tag: 'plan B', tone: 'net' }],
+      note: 'Prośba do agenta to nie hamulec.' }] },
+    { plik: 'wyjscie', pytania: [18, 43, 76], svg: ['warstwy', {
+      title: 'Odpowiedź modelu to obcy tekst',
+      alt: 'Gdzie trafia?',
+      rows: [{ name: 'na stronę', desc: 'bez kodowania: skrypt', tag: 'XSS', tone: 'no' }, { name: 'do bazy', desc: 'gotowe zapytanie z parametrem', tag: 'menu', tone: 'ok' }, { name: 'jako JSON', desc: 'schemat, zakres, lista słów', tag: 'sprawdź', tone: 'net' }],
+      note: 'Nigdy nie wykonuj całej odpowiedzi.' }] },
+    { plik: 'daty', pytania: [36, 99, 39], svg: ['warstwy', {
+      title: 'Kiedy co zaczyna działać?',
+      alt: 'AI Act po zmianie z 2026 r.',
+      rows: [{ name: '2.08.2026', desc: 'przejrzystość, art. 50', tag: 'już działa', tone: 'ok' }, { name: '2.12.2027', desc: 'załącznik III, np. HR', tag: 'przygotuj się', tone: 'host' }, { name: '2.08.2028', desc: 'załącznik I', tag: 'później', tone: 'net' }],
+      note: 'Filtr spamu to nie wybór kandydatów.' }] },
+    { plik: 'ataki', pytania: [79, 87, 92, 93], svg: ['warstwy', {
+      title: 'Kradnie, psuje czy pyta?',
+      alt: 'Ataki na model.',
+      rows: [{ name: 'data poisoning', desc: 'kłamstwo w podręczniku', tag: 'psuje', tone: 'no' }, { name: 'model extraction', desc: 'tysiące pytań, własna kopia', tag: 'kradnie model', tone: 'host' }, { name: 'membership inf.', desc: 'czy ta osoba tam była?', tag: 'pyta', tone: 'host' }, { name: 'zapamiętane maile', desc: 'cytuje cudzy numer', tag: 'oddaje dane', tone: 'no' }],
+      note: 'Każdy atak potrzebuje innej ochrony.' }] },
+    { plik: 'uczenie', pytania: [2, 67, 20, 24], svg: ['warstwy', {
+      title: 'Jak się uczy, jak pracuje?',
+      alt: 'Cztery słowa.',
+      rows: [{ name: 'nadzorowane', desc: 'mail ma naklejkę', tag: 'znam odpowiedź', tone: 'ok' }, { name: 'nienadzorowane', desc: 'bez naklejek, same grupy', tag: 'szukam', tone: 'net' }, { name: 'inference', desc: 'praca po nauce', tag: 'używam', tone: 'host' }, { name: 'agent', desc: 'wybiera narzędzia', tag: 'robię', tone: 'no' }],
+      note: 'Czat mówi, agent działa.' }] },
+    { plik: 'glos', pytania: [21, 58, 59, 72], svg: ['warstwy', {
+      title: 'Znasz ten głos?',
+      alt: 'Pilny przelew.',
+      rows: [{ name: 'głos lub twarz', desc: 'da się podrobić', tag: 'to nie dowód', tone: 'no' }, { name: 'ładny język', desc: 'AI nie robi literówek', tag: 'to nie dowód', tone: 'no' }, { name: 'znany numer', desc: 'oddzwaniasz sam', tag: 'dowód', tone: 'ok' }, { name: 'passkey', desc: 'zna adres strony', tag: 'milczy na złej', tone: 'ok' }],
+      note: 'Pytaj, czego chcą, a nie jak mówią.' }] },
+    { plik: 'usun', pytania: [100, 73, 53, 56], svg: ['warstwy', {
+      title: 'Dokument zniknął, a czat pamięta',
+      alt: 'Gdzie zostały kopie?',
+      rows: [{ name: 'plik', desc: 'usunięty', tag: 'znika', tone: 'ok' }, { name: 'wektor', desc: 'liczby z jego treści', tag: 'zostaje', tone: 'no' }, { name: 'cache', desc: 'gotowa odpowiedź', tag: 'zostaje', tone: 'no' }, { name: 'pamięć rozmowy', desc: 'wczorajszy cytat', tag: 'zostaje', tone: 'no' }],
+      note: 'Na końcu zadaj pytanie próbne.' }] },
+    { plik: 'pliki', pytania: [40, 74, 83, 38], svg: ['warstwy', {
+      title: 'Zanim wczytasz',
+      alt: 'Obce rzeczy w Twoim systemie.',
+      rows: [{ name: 'model', desc: 'format z samymi liczbami', tag: 'safetensors', tone: 'ok' }, { name: 'nazwa konta', desc: 'jedna litera różnicy', tag: 'podróbka?', tone: 'no' }, { name: 'pakiet z rady AI', desc: 'może go nie być', tag: 'sprawdź', tone: 'host' }, { name: 'PDF do bazy', desc: 'złe zdanie działa codziennie', tag: 'przeczytaj', tone: 'host' }],
+      note: 'Gwiazdki można kupić, podpisu nie.' }] },
+    { plik: 'role', pytania: [15, 85, 64, 94, 52], svg: ['warstwy', {
+      title: 'Kto za co odpowiada?',
+      alt: 'AI w dziale HR.',
+      rows: [{ name: 'dostawca', desc: 'zrobił system', tag: 'AI Act', tone: 'net' }, { name: 'podmiot stosujący', desc: 'kupił i używa', tag: 'AI Act', tone: 'ok' }, { name: 'ISO 42001', desc: 'porządek w firmie', tag: 'to nie ustawa', tone: 'host' }, { name: 'model card', desc: 'ulotka modelu', tag: 'czytaj', tone: 'net' }],
+      note: 'Nowy cel to nowa ocena.' }] },
+    { plik: 'soc', pytania: [4, 5, 42, 48], svg: ['warstwy', {
+      title: 'Czy AI naprawdę pomaga?',
+      alt: 'Te same alarmy, dwa razy.',
+      rows: [{ name: 'czas', desc: 'spadł o 30%', tag: 'dobrze', tone: 'ok' }, { name: 'recall', desc: 'pozostał 97%', tag: 'dobrze', tone: 'ok' }, { name: 'złe blokady', desc: 'ile i jak je cofnąć?', tag: 'policz', tone: 'host' }],
+      note: 'Sam krótszy czas to może być pośpiech.' }] },
+    { plik: 'zrodlo', pytania: [27, 44, 51, 75], svg: ['warstwy', {
+      title: 'Skąd to wiesz?',
+      alt: 'Zdania z modelu.',
+      rows: [{ name: 'zdanie z numerem', desc: 'zdarzenie istnieje', tag: 'zostaw', tone: 'ok' }, { name: 'pole, którego nie ma', desc: 'powód wymyślony', tag: 'odrzuć', tone: 'no' }, { name: 'piękny paragraf', desc: 'ustawa go nie zna', tag: 'halucynacja', tone: 'no' }],
+      note: 'Błąd dodaj do zestawu prób.' }] },
+    { plik: 'filtr95', pytania: [28, 84, 31], svg: ['warstwy', {
+      title: 'Pięć na sto przechodzi',
+      alt: 'Dlaczego filtr to za mało?',
+      rows: [{ name: 'filtr', desc: 'zatrzymał 95 ze 100', tag: 'dobrze', tone: 'ok' }, { name: 'oszust', desc: 'próbuje jeszcze raz', tag: 'za darmo', tone: 'no' }, { name: 'małe prawa', desc: 'działają mimo wszystko', tag: 'ostatni mur', tone: 'ok' }],
+      note: 'Lokalny model ma te same słabości.' }] },
+    { plik: 'zmiana', pytania: [35, 82, 54, 88], svg: ['warstwy', {
+      title: 'Wczoraj działało',
+      alt: 'Dwie różne przyczyny.',
+      rows: [{ name: 'data drift', desc: 'zmienił się świat', tag: 'nowe dane', tone: 'host' }, { name: 'nowa wersja', desc: 'dostawca zmienił model', tag: 'przypnij wersję', tone: 'net' }, { name: 'nowy prompt', desc: 'ta sama lista prób', tag: 'porównaj', tone: 'ok' }],
+      note: 'Ocena sprzed roku opisuje inny system.' }] },
+    { plik: 'blokada', pytania: [62, 66, 49], svg: ['warstwy', {
+      title: 'Zanim automat coś skasuje',
+      alt: 'Cztery pytania.',
+      rows: [{ name: 'czy trzeba?', desc: 'może wystarczy szkic', tag: 'potrzeba', tone: 'net' }, { name: 'jak dużo?', desc: 'pięć maszyn, a nie pięćset', tag: 'limit', tone: 'host' }, { name: 'kto się zgodził?', desc: 'człowiek widzi źródło', tag: 'zgoda', tone: 'ok' }, { name: 'da się cofnąć?', desc: 'próba powrotu', tag: 'powrót', tone: 'ok' }],
+      note: 'Kopie i kontroler: lista nie ruszaj.' }] },
+    { plik: 'dziennik', pytania: [7, 26, 47], svg: ['warstwy', {
+      title: 'Co zapisać, a czego nie?',
+      alt: 'Dziennik agenta.',
+      rows: [{ name: 'kto i czym', desc: 'użytkownik, narzędzie, cel', tag: 'zapisz', tone: 'ok' }, { name: 'wersja i czas', desc: 'da się powtórzyć', tag: 'zapisz', tone: 'ok' }, { name: 'hasła i PESEL', desc: 'czyta to wiele osób', tag: 'nie zapisuj', tone: 'no' }],
+      note: 'Bez wersji nie znajdziesz przyczyny.' }] },
+    { plik: 'sekret', pytania: [23, 65, 68], svg: ['warstwy', {
+      title: 'Klucz poza rozmową',
+      alt: 'Gdzie go trzymać?',
+      rows: [{ name: 'w prompcie', desc: 'da się wyciągnąć rozmową', tag: 'wymień go', tone: 'no' }, { name: 'w przeglądarce', desc: 'klient go przeczyta', tag: 'nie', tone: 'no' }, { name: 'magazyn sekretów', desc: 'widzi tylko serwer', tag: 'tak', tone: 'ok' }, { name: 'sieć agenta', desc: 'tylko znane adresy', tag: 'lista', tone: 'ok' }],
+      note: 'Base64 to nie szyfr.' }] },
+    { plik: 'polityka', pytania: [30, 60, 98, 69], svg: ['warstwy', {
+      title: 'Zdanie, które da się wykonać',
+      alt: 'Polityka AI.',
+      rows: [{ name: 'używaj mądrze', desc: 'każdy rozumie inaczej', tag: 'za mało', tone: 'no' }, { name: 'narzędzie A', desc: 'publiczne dane', tag: 'wolno', tone: 'ok' }, { name: 'narzędzie B', desc: 'umowy', tag: 'wolno', tone: 'ok' }, { name: 'prywatny czat', desc: 'shadow AI', tag: 'nie wolno', tone: 'no' }],
+      note: 'Zacznij od spisu, czego już używacie.' }] },
+  ],
 };
