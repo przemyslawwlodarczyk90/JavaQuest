@@ -111,4 +111,121 @@ module.exports = {
       rows: [{ name: 'ba7816bf', desc: 'SHA-256 tekstu abc', tag: 'dobry wynik', tone: 'ok' }, { name: 'e3b0c442', desc: 'SHA-256 pustego pliku', tag: 'nic nie czytasz', tone: 'no' }, { name: 'd41d8cd9', desc: 'MD5 pustego pliku', tag: 'zły algorytm', tone: 'no' }],
       note: 'e3b0c442 często zdradza pustą kopię.' }] },
   ],
+  '02': [
+    { plik: 'kopia', pytania: [1, 2, 3, 61, 63, 64, 85], svg: ['warstwy', {
+      title: 'Kopia plików i obraz dysku',
+      alt: 'Skasowana lista klientów z labu.',
+      rows: [{ name: 'kopia plików', desc: 'raport.txt, foto.jpg', tag: '2 pliki', tone: 'host' }, { name: 'obraz dysku', desc: 'także _ista.csv, skasowana', tag: '3 pliki', tone: 'ok' }, { name: 'odzyskano', desc: 'nagłówek i 40 klientów', tag: '41 wierszy', tone: 'ok' }],
+      note: 'Zwykła kopia bierze tylko to, co jest na liście.' }] },
+    { plik: 'spis', pytania: [4, 5, 6, 75], svg: ['warstwy', {
+      title: 'Co zostaje po skasowaniu?',
+      alt: 'Dwa systemy plików.',
+      rows: [{ name: 'FAT16', desc: 'nazwa bez pierwszej litery i dane', tag: 'odzyskasz plik', tone: 'ok' }, { name: 'ext4', desc: 'dane bez nazwy i położenia', tag: 'odzyskasz tekst', tone: 'host' }, { name: 'SSD z TRIM', desc: 'dysk czyści wolne bloki', tag: 'może nic', tone: 'no' }],
+      note: 'Na ext4 podaj w raporcie sektor, a nie nazwę.' }] },
+    { plik: 'przerwa', pytania: [7, 8, 9, 65, 71, 81, 82, 99], svg: ['warstwy', {
+      title: 'Miejsca, których nikt nie pokazuje',
+      alt: 'Dysk labu, 98 304 sektory.',
+      rows: [{ name: '0 do 2047', desc: 'przed pierwszą partycją', tag: 'sprawdź', tone: 'host' }, { name: '2048 do 34815', desc: 'FAT16', tag: 'partycja', tone: 'ok' }, { name: '34816 do 40959', desc: '6144 sektory, ukryty napis', tag: '3 MiB', tone: 'no' }, { name: '40960 do 90111', desc: 'Linux', tag: 'partycja', tone: 'ok' }, { name: '90112 do 98303', desc: 'za ostatnią partycją', tag: 'sprawdź', tone: 'host' }],
+      note: 'Żaden program plików nie pokaże tych przerw.' }] },
+    { plik: 'mount', pytania: [10, 11, 12, 67, 68, 76, 89, 90], svg: ['warstwy', {
+      title: 'Tylko podłączyłem dysk',
+      alt: 'Skrót przed i po, wykonano samo ls.',
+      rows: [{ name: 'zwykłe montowanie', desc: 'czas, licznik, dziennik', tag: '120 bajtów', tone: 'no' }, { name: 'samo ro', desc: 'ext4 może odtworzyć dziennik', tag: 'ryzyko', tone: 'host' }, { name: 'ro,noload', desc: 'nic nie zapisano', tag: 'bez zmian', tone: 'ok' }],
+      note: 'Fizyczny dysk podłącz przez blokadę zapisu.' }] },
+    { plik: 'e01', pytania: [13, 14, 15, 62, 69], svg: ['przeplyw', {
+      title: 'Trzy zepsute bajty',
+      alt: 'Weryfikacja E01.',
+      steps: [{ code: 'E01', lines: ['suma dla', 'każdego bloku'], tone: 'ok' }, { code: 'kopiowanie', lines: ['3 bajty', 'inne'], tone: 'no' }, { code: 'ewfverify', lines: ['wynik', 'FAILURE'], tone: 'no' }, { code: 'druga kopia', lines: ['wynik', 'SUCCESS'], tone: 'ok' }],
+      note: 'Badaj tylko obraz, który przeszedł kontrolę.' }] },
+    { plik: 'na', pytania: [16, 17, 18, 70, 100], svg: ['warstwy', {
+      title: 'Skrót, którego nie ma',
+      alt: 'ewfinfo na obrazie z labu.',
+      rows: [{ name: 'polecenie', desc: 'poproszono o SHA-256', tag: 'sugeruje tak', tone: 'host' }, { name: 'pole w E01', desc: 'SHA-256', tag: 'N/A', tone: 'no' }, { name: 'dziennik sprawy', desc: 'pełny SHA-256', tag: 'zapisz', tone: 'ok' }],
+      note: 'Sprawdź wynik, zamiast ufać opcji.' }] },
+    { plik: 'trim', pytania: [19, 20, 21, 73, 95, 96], svg: ['przeplyw', {
+      title: 'Dysk sprząta sam',
+      alt: 'Skasowany plik na SSD.',
+      steps: [{ code: 'kasowanie', lines: ['plik znika', 'z listy'], tone: 'host' }, { code: 'TRIM', lines: ['te bloki', 'są wolne'], tone: 'host' }, { code: 'SSD', lines: ['czyści je', 'po cichu'], tone: 'no' }, { code: 'raport', lines: ['nie znaleziono,', 'a nie: nie było'], tone: 'ok' }],
+      note: 'Zapytaj, czy ślad miał szansę przetrwać.' }] },
+    { plik: 'bitlocker', pytania: [22, 23, 24, 93, 94], svg: ['warstwy', {
+      title: 'Laptop włączony, klucza brak',
+      alt: 'Dysk z BitLockerem.',
+      rows: [{ name: 'teraz', desc: 'klucz jest w pamięci', tag: 'dane czytelne', tone: 'ok' }, { name: 'po wyłączeniu', desc: 'klucz znika z pamięci', tag: 'losowe bajty', tone: 'no' }, { name: 'AD, Entra, sejf', desc: 'firma może mieć klucz', tag: 'sprawdź', tone: 'net' }],
+      note: 'Najpierw znajdź klucz, potem wyłączaj.' }] },
+    { plik: 'minuta', pytania: [25, 26, 27, 97, 98], svg: ['warstwy', {
+      title: 'Za szybko, żeby było dobrze',
+      alt: 'Ile trwa obraz?',
+      rows: [{ name: '3 GB z 500 GB', desc: 'po minucie', tag: 'urwany', tone: 'no' }, { name: '2 TB przy 180 MB/s', desc: 'około 3 godzin', tag: 'sam obraz', tone: 'host' }, { name: 'z weryfikacją', desc: 'około 6 godzin', tag: 'razem', tone: 'host' }, { name: 'triage', desc: 'logi, pamięć, główne ślady', tag: 'minuty', tone: 'ok' }],
+      note: 'Porównaj liczbę sektorów obrazu i dysku.' }] },
+    { plik: 'miniatury', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Kto dodał te pliki?',
+      alt: 'Miniatury na badanym dysku.',
+      rows: [{ name: 'przed przejęciem', desc: 'działał użytkownik', tag: 'dowód', tone: 'ok' }, { name: 'po przejęciu', desc: 'działał Eksplorator analityka', tag: 'ślad badania', tone: 'no' }],
+      note: 'Nie kasuj ich, tylko opisz.' }] },
+    { plik: 'polowa', pytania: [31, 32, 33, 72], svg: ['przeplyw', {
+      title: 'Połowa pliku jest obca',
+      alt: 'Klastry skasowanego zdjęcia.',
+      steps: [{ code: 'klaster 1', lines: ['dane', 'zdjęcia'], tone: 'ok' }, { code: 'klaster 2', lines: ['dane', 'zdjęcia'], tone: 'ok' }, { code: 'klaster 3', lines: ['nowy', 'plik'], tone: 'no' }, { code: 'klaster 4', lines: ['nowy', 'plik'], tone: 'no' }],
+      note: 'Raport podaje, gdzie kończy się prawdziwa treść.' }] },
+    { plik: 'tensam', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Obraz zapisany na dowodzie',
+      alt: 'Wolne miejsce to nie puste miejsce.',
+      rows: [{ name: 'przed', desc: 'skasowane pliki nadal leżą', tag: 'do odzyskania', tone: 'ok' }, { name: 'zapis 40 GB', desc: 'przykrył część z nich', tag: 'stracone', tone: 'no' }, { name: 'usunięcie obrazu', desc: 'nie przywróci danych', tag: 'bez skutku', tone: 'no' }],
+      note: 'Obraz zapisuj zawsze na innym dysku.' }] },
+    { plik: 'dwaskroty', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Dwa skróty, oba dobre',
+      alt: 'Co właściwie policzono?',
+      rows: [{ name: 'plik e2.E01', desc: 'kompresja i opis sprawy', tag: 'skrót A', tone: 'net' }, { name: 'dane w środku', desc: 'bajty dysku', tag: 'skrót B', tone: 'ok' }, { name: 'e2.raw', desc: 'te same bajty dysku', tag: 'skrót B', tone: 'ok' }],
+      note: 'W dzienniku napisz, czego dotyczy skrót.' }] },
+    { plik: 'ddrescue', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'Zepsuty dysk czytaj inaczej',
+      alt: 'Kolejność pracy ddrescue.',
+      steps: [{ code: 'SMART', lines: ['stan', 'dysku'], tone: 'net' }, { code: 'pierwszy raz', lines: ['tylko dobre', 'miejsca'], tone: 'ok' }, { code: 'potem', lines: ['trudne', 'miejsca'], tone: 'host' }, { code: 'mapa', lines: ['czego nie', 'odczytano'], tone: 'net' }],
+      note: 'Powtarzanie dd może dobić dysk.' }] },
+    { plik: 'carving', pytania: [43, 44, 45, 74, 91, 92], svg: ['warstwy', {
+      title: 'Zdjęcie bez nazwy i daty',
+      alt: 'Co daje początek FF D8 FF?',
+      rows: [{ name: 'początek JPEG', desc: 'trzy znane bajty', tag: 'jest', tone: 'ok' }, { name: 'koniec pliku', desc: 'mógł zostać nadpisany', tag: 'nie wiadomo', tone: 'host' }, { name: 'nazwa i data', desc: 'były w systemie plików', tag: 'brak', tone: 'no' }],
+      note: 'Wzorzec może leżeć na granicy dwóch buforów.' }] },
+    { plik: 'baza', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Zdjęcie bazy w biegu',
+      alt: 'Migawka podczas zapisu.',
+      rows: [{ name: 'na dysku', desc: 'część transakcji', tag: 'w migawce', tone: 'host' }, { name: 'w pamięci', desc: 'reszta transakcji', tag: 'poza migawką', tone: 'no' }, { name: 'dziennik bazy', desc: 'dokończy lub cofnie zapis', tag: 'potrzebny', tone: 'ok' }],
+      note: 'Napisz, czy baza wtedy pracowała.' }] },
+    { plik: 'warstwy', pytania: [49, 50, 51, 79], svg: ['warstwy', {
+      title: 'Usunięty plik w starej warstwie',
+      alt: 'Obraz kontenera.',
+      rows: [{ name: 'warstwa 3', desc: 'rm sekret.txt', tag: 'zasłania', tone: 'host' }, { name: 'warstwa 2', desc: 'COPY sekret.txt', tag: 'nadal jest', tone: 'no' }, { name: 'działający kontener', desc: 'pliku nie widać', tag: 'myli', tone: 'host' }],
+      note: 'Odwołaj sekret i zbuduj obraz od nowa.' }] },
+    { plik: 'cp', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Ten sam plik, inna data',
+      alt: 'Co robi zwykłe cp?',
+      rows: [{ name: 'obraz dysku', desc: 'czas zapisał system plików', tag: 'prawdziwy', tone: 'ok' }, { name: 'cp', desc: 'nowy plik, obecny czas', tag: 'dzisiaj', tone: 'no' }, { name: 'touch', desc: 'data wpisana ręcznie', tag: 'zgadywanie', tone: 'no' }],
+      note: 'Oś czasu buduj z obrazu.' }] },
+    { plik: 'litera', pytania: [55, 56, 57, 86], svg: ['warstwy', {
+      title: 'Pierwsza litera to domysł',
+      alt: 'Skasowany wpis FAT.',
+      rows: [{ name: 'w dowodzie', desc: '_ista.csv', tag: 'fakt', tone: 'ok' }, { name: 'lista.csv', desc: 'pasuje, ale pista.csv też', tag: 'wniosek', tone: 'host' }, { name: 'plik LNK', desc: 'może mieć pełną nazwę', tag: 'szukaj', tone: 'net' }],
+      note: 'Wpis nie mówi też, kto skasował plik.' }] },
+    { plik: 'popracy', pytania: [58, 59, 60, 80], svg: ['przeplyw', {
+      title: 'Skrót na początku i na końcu',
+      alt: 'Kontrola kopii.',
+      steps: [{ code: 'przed', lines: ['SHA-256', 'zapisany'], tone: 'ok' }, { code: 'analiza', lines: ['programy', 'czytają'], tone: 'net' }, { code: 'po', lines: ['SHA-256', 'drugi raz'], tone: 'ok' }, { code: 'różne', lines: ['wynik do', 'powtórzenia'], tone: 'no' }],
+      note: 'Rozmiar może być ten sam mimo zmian.' }] },
+    { plik: 'zera', pytania: [83, 84], svg: ['warstwy', {
+      title: '187 razy mniej, ale nie zawsze',
+      alt: 'Rozmiar E01.',
+      rows: [{ name: 'dysk labu', desc: 'prawie same zera', tag: '187 razy mniej', tone: 'ok' }, { name: 'wideo, ZIP, szyfr', desc: 'nie da się już ścisnąć', tag: 'prawie tyle samo', tone: 'no' }, { name: 'nośnik docelowy', desc: 'załóż pełny rozmiar', tag: 'zapas', tone: 'net' }],
+      note: 'Nie planuj miejsca według pustego dysku.' }] },
+    { plik: 'ifof', pytania: [87, 88], svg: ['warstwy', {
+      title: 'Jedna litera od katastrofy',
+      alt: 'dd if=... of=...',
+      rows: [{ name: 'if', desc: 'skąd czytasz', tag: 'dowód', tone: 'ok' }, { name: 'of', desc: 'dokąd piszesz', tag: 'nowy plik', tone: 'net' }, { name: 'zamienione', desc: 'pusty dysk nadpisuje dowód', tag: 'koniec', tone: 'no' }],
+      note: 'Dysk poznaj po numerze seryjnym, a nie po sdb.' }] },
+    { plik: 'mbr', pytania: [66, 77, 78], svg: ['warstwy', {
+      title: 'Co mówi pierwszy sektor?',
+      alt: '512 bajtów MBR.',
+      rows: [{ name: 'bajty 510 i 511', desc: '55 AA', tag: 'to jest MBR', tone: 'ok' }, { name: 'typ 0x06', desc: 'FAT16', tag: 'partycja', tone: 'net' }, { name: 'typ 0x83', desc: 'Linux', tag: 'partycja', tone: 'net' }, { name: 'typ 0xEE', desc: 'podział jest w tablicy GPT', tag: 'szukaj dalej', tone: 'host' }],
+      note: 'icat czyta potem plik po numerze wpisu.' }] },
+  ],
 };
