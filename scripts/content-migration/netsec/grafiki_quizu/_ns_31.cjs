@@ -305,4 +305,106 @@ module.exports = {
       rows: [{ name: 'https://atak…', desc: 'program zrobi z niego link', tag: 'ktoś kliknie', tone: 'no' }, { name: 'hxxps://atak[.]…', desc: 'czyta go tylko człowiek', tag: 'bezpieczny', tone: 'ok' }, { name: 'końcówka po #', desc: 'adres Anny w base64', tag: 'usuń', tone: 'host' }],
       note: 'Rozbrój wszystkie, także w załącznikach.' }] },
   ],
+  '04': [
+    { plik: 'szuflada', pytania: [1, 2, 3, 64, 80], svg: ['przeplyw', {
+      title: 'Szuflada, do której nikt nie zagląda',
+      alt: 'Reguła „.”.',
+      steps: [{ code: 'list', lines: ['słowo', 'faktura'], tone: 'net' }, { code: 'reguła .', lines: ['przenosi', 'po cichu'], tone: 'no' }, { code: 'RSS Feeds', lines: ['nikt tam', 'nie zagląda'], tone: 'host' }, { code: 'dyrektor', lines: ['niczego', 'nie widzi'], tone: 'no' }],
+      note: 'Najpierw zapisz regułę, potem usuń.' }] },
+    { plik: 'kopia', pytania: [4, 5, 6], svg: ['przeplyw', {
+      title: 'Kopia każdego listu',
+      alt: 'Reguła „..”.',
+      steps: [{ code: 'Stalbud', lines: ['pisze do', 'dyrektora'], tone: 'net' }, { code: 'reguła ..', lines: ['wysyła', 'kopię'], tone: 'no' }, { code: 'oszust', lines: ['czyta', 'na bieżąco'], tone: 'no' }, { code: 'blokada', lines: ['na zewnątrz', 'nie wyjdzie'], tone: 'ok' }],
+      note: 'Nowe hasło nie wyłącza reguły.' }] },
+    { plik: 'nazewnatrz', pytania: [7, 8, 9, 10, 11, 12, 82], svg: ['warstwy', {
+      title: 'Trzy reguły na zewnątrz',
+      alt: 'Przekazywanie poza firmę.',
+      rows: [{ name: 'biuro rachunkowe', desc: 'jest umowa', tag: 'wyjątek z datą', tone: 'ok' }, { name: 'do domu', desc: 'pracownik, cała poczta', tag: 'łamie zasady', tone: 'host' }, { name: '..', desc: 'obcy adres IP', tag: 'włamanie', tone: 'no' }],
+      note: 'Punkty mówią, od czego zacząć, a nie co jest dobre.' }] },
+    { plik: 'klucze', pytania: [13, 14, 15, 16, 17, 18, 67, 76], svg: ['warstwy', {
+      title: 'Trzy zamki do wymiany',
+      alt: 'Oszust w skrzynce dyrektora.',
+      rows: [{ name: 'hasło', desc: 'zamyka wejście', tag: 'za mało', tone: 'host' }, { name: 'sesje', desc: 'oszust już jest w środku', tag: 'unieważnij', tone: 'no' }, { name: 'metody MFA', desc: 'dorobiony klucz', tag: 'usuń obce', tone: 'no' }],
+      note: 'Sprawdź, czy po zmianie coś się jeszcze dzieje.' }] },
+    { plik: 'zakres', pytania: [19, 20, 21, 22, 23, 24, 69, 70, 85, 86], svg: ['warstwy', {
+      title: 'Ile listów przeczytał?',
+      alt: 'Trzy sposoby liczenia.',
+      rows: [{ name: 'jeden adres IP', desc: '39 pominiętych', tag: '251', tone: 'host' }, { name: 'cała sesja', desc: '204 czytał dyrektor', tag: '494', tone: 'host' }, { name: 'sesja i obce adresy', desc: 'tyle naprawdę', tag: '290', tone: 'ok' }],
+      note: 'W raporcie podaj liczbę razem z metodą.' }] },
+    { plik: 'iban', pytania: [25, 26, 27, 71, 87, 88, 91, 92], svg: ['warstwy', {
+      title: 'Poprawny, ale czyj?',
+      alt: 'Przelew dla Stalbudu.',
+      rows: [{ name: 'suma kontrolna', desc: 'cyfry się zgadzają', tag: 'tak', tone: 'ok' }, { name: 'kartoteka', desc: 'inny rachunek niż dotąd', tag: 'NIE', tone: 'no' }, { name: 'telefon z umowy', desc: 'dostawca nic nie wie', tag: 'stop', tone: 'ok' }],
+      note: 'Oszust też ma prawdziwy rachunek.' }] },
+    { plik: 'uczciwa', pytania: [28, 29, 30, 74], svg: ['przeplyw', {
+      title: 'Uczciwa zmiana też poczeka',
+      alt: 'Transport Lis, 9 600 zł.',
+      steps: [{ code: 'wniosek', lines: ['nowy', 'rachunek'], tone: 'net' }, { code: 'telefon', lines: ['znana', 'osoba'], tone: 'ok' }, { code: '48 godzin', lines: ['czas na', 'protest'], tone: 'host' }, { code: 'rachunek', lines: ['jest', 'aktywny'], tone: 'ok' }],
+      note: 'Oszustwo zwykle wyjdzie w czasie karencji.' }] },
+    { plik: 'pytanie', pytania: [31, 32, 33, 72, 99], svg: ['przeplyw', {
+      title: 'Zapytała oszusta, czy jest oszustem',
+      alt: 'Potwierdzenie e-mailem.',
+      steps: [{ code: 'księgowa', lines: ['czy to', 'prawda?'], tone: 'net' }, { code: 'skrzynka', lines: ['odpowiada', 'oszust: tak'], tone: 'no' }, { code: 'telefon', lines: ['numer', 'z umowy'], tone: 'ok' }, { code: 'dyrektor', lines: ['niczego', 'nie zmieniał'], tone: 'ok' }],
+      note: 'Potwierdzaj innym kanałem niż prośba.' }] },
+    { plik: 'wideo', pytania: [34, 35, 36, 77, 100], svg: ['warstwy', {
+      title: 'Twarz i głos to nie dowód',
+      alt: 'Prośba prezesa na wideo.',
+      rows: [{ name: '„pilne i tajne”', desc: 'masz nikogo nie pytać', tag: 'presja', tone: 'no' }, { name: 'oddzwoń', desc: 'znany numer', tag: 'sprawdzone', tone: 'ok' }, { name: 'druga osoba', desc: 'także dla prezesa', tag: 'zawsze', tone: 'ok' }],
+      note: 'Kto ma wyjątek, za tego poda się oszust.' }] },
+    { plik: 'pensja', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Cudza pensja na nowe konto',
+      alt: 'Wniosek do kadr.',
+      steps: [{ code: 'e-mail', lines: ['prywatny', 'adres'], tone: 'no' }, { code: 'portal', lines: ['po', 'zalogowaniu'], tone: 'ok' }, { code: 'stary kontakt', lines: ['zmieniono', 'konto'], tone: 'ok' }, { code: 'pracownik', lines: ['to nie', 'ja!'], tone: 'ok' }],
+      note: 'Do starego kontaktu oszust zwykle nie ma dostępu.' }] },
+    { plik: 'godziny', pytania: [40, 41, 42, 73, 89, 90], svg: ['warstwy', {
+      title: 'Pieniądze nie czekają na raport',
+      alt: 'Przelew wyszedł godzinę temu.',
+      rows: [{ name: '1. bank', desc: 'kiedy i jakim przelewem', tag: 'teraz', tone: 'no' }, { name: '2. zapis reguł', desc: 'dowód', tag: 'chwila', tone: 'host' }, { name: '3. sesje i hasło', desc: 'razem z MFA', tag: 'zaraz potem', tone: 'ok' }, { name: 'na końcu raport', desc: 'niczego nie zatrzyma', tag: 'później', tone: 'net' }],
+      note: 'We dwoje: bank i sesje jednocześnie.' }] },
+    { plik: 'podroz', pytania: [43, 44, 45, 97, 98], svg: ['warstwy', {
+      title: 'Podróż czy włamanie?',
+      alt: 'Logowanie z nowego miejsca.',
+      rows: [{ name: 'znany telefon', desc: 'passkey, potwierdza', tag: 'podróż', tone: 'ok' }, { name: 'obcy adres', desc: 'kilka minut później reguła', tag: 'włamanie', tone: 'no' }],
+      note: 'Osobno zwyczajne, razem podejrzane.' }] },
+    { plik: 'kasowane', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Kasowane razem z ważnymi',
+      alt: 'Reguła „x” na alerty.',
+      rows: [{ name: 'wszystko w skrzynce', desc: 'za dużo, więc kasuje', tag: 'ginie też ważne', tone: 'no' }, { name: 'osobna kolejka', desc: 'ktoś ją prowadzi', tag: 'ważne widać', tone: 'ok' }],
+      note: 'Nagana nie zmniejszy liczby listów.' }] },
+    { plik: 'sekunda', pytania: [49, 50, 51, 78, 95, 96], svg: ['warstwy', {
+      title: 'Sekunda na przelew',
+      alt: 'Druga osoba zatwierdza.',
+      rows: [{ name: '60 na minutę', desc: 'samo klikanie', tag: 'pozór', tone: 'no' }, { name: 'stary i nowy obok', desc: 'różnica sama się rzuca', tag: 'sprawdza', tone: 'ok' }, { name: 'baza', desc: 'ta sama osoba nie przejdzie', tag: 'odmowa', tone: 'ok' }],
+      note: 'Dziennik można tylko dopisywać i czytać.' }] },
+    { plik: 'dostawca', pytania: [52, 53, 54, 94], svg: ['warstwy', {
+      title: 'Włamanie po drugiej stronie',
+      alt: 'Fałszywy rachunek od dostawcy.',
+      rows: [{ name: 'Wasze logi', desc: 'nic w nich nie ma', tag: 'czysto', tone: 'host' }, { name: 'jego skrzynka', desc: 'siedzi w niej oszust', tag: 'tam szukać', tone: 'no' }, { name: 'inna osoba', desc: 'telefon, który znasz', tag: 'powiadom', tone: 'ok' }],
+      note: 'Blokada adresu nie wyrzuci oszusta.' }] },
+    { plik: 'luka', pytania: [55, 56, 57, 68], svg: ['warstwy', {
+      title: 'Pustka w logu',
+      alt: 'MailItemsAccessed.',
+      rows: [{ name: 'mało odczytów', desc: 'każdy zapisany', tag: 'komplet', tone: 'ok' }, { name: 'bardzo dużo', desc: 'zapis ograniczony', tag: 'luka', tone: 'no' }, { name: 'raport', desc: 'przyjmij więcej, a nie mniej', tag: 'ostrożnie', tone: 'ok' }],
+      note: 'Brak wpisu w luce niczego nie dowodzi.' }] },
+    { plik: 'godzin72', pytania: [58, 59, 60, 79], svg: ['przeplyw', {
+      title: 'Cudze dowody w skrzynce',
+      alt: 'Możliwe naruszenie danych.',
+      steps: [{ code: 'stwierdzenie', lines: ['od teraz', 'liczy się czas'], tone: 'no' }, { code: 'zakres', lines: ['co', 'przeczytano'], tone: 'net' }, { code: 'decyzja', lines: ['do 72', 'godzin'], tone: 'host' }, { code: 'uzupełnienie', lines: ['można', 'później'], tone: 'ok' }],
+      note: 'Liczy się chwila stwierdzenia, a nie włamania.' }] },
+    { plik: 'punkty', pytania: [65, 66, 81, 83, 84], svg: ['warstwy', {
+      title: 'Ile punktów to dużo?',
+      alt: '38 nowych reguł, 2 złośliwe.',
+      rows: [{ name: 'próg 1', desc: '8 reguł', tag: '25%', tone: 'host' }, { name: 'próg 2', desc: '4 reguły, codzienny przegląd', tag: '50%', tone: 'ok' }, { name: 'próg 3', desc: '2 reguły, alarm od razu', tag: '100%', tone: 'ok' }],
+      note: 'Ostrożny oszust może mieć tylko dwa punkty.' }] },
+    { plik: 'tydzien', pytania: [61, 62, 63], svg: ['przeplyw', {
+      title: 'Tydzień przy cudzym biurku',
+      alt: 'Od wejścia do oszustwa.',
+      steps: [{ code: '2 grudnia', lines: ['obce', 'logowanie'], tone: 'no' }, { code: '7 dni', lines: ['czyta', 'i czeka'], tone: 'host' }, { code: '9 grudnia', lines: ['„zmienił', 'rachunek”'], tone: 'no' }, { code: 'DMARC', lines: ['prawdziwa', 'skrzynka: pass'], tone: 'host' }],
+      note: 'Bez wirusa, bez linku i bez załącznika.' }] },
+    { plik: 'przytaknie', pytania: [75, 93], svg: ['warstwy', {
+      title: 'Niech poda go sam',
+      alt: 'Rozmowa o nowym rachunku.',
+      rows: [{ name: '„czy to 9118?”', desc: 'rozmówca przytaknie', tag: 'nic nie wiesz', tone: 'no' }, { name: '„proszę podać”', desc: 'musi ją znać', tag: 'sprawdzone', tone: 'ok' }, { name: 'VoP w banku', desc: 'nazwa i rachunek', tag: 'podpowiedź', tone: 'host' }],
+      note: 'Ostrzeżenie banku nie zastępuje telefonu.' }] },
+  ],
 };
