@@ -407,4 +407,106 @@ module.exports = {
       steps: [{ code: '02:55', lines: ['start', 'pliku .scr'], tone: 'no' }, { code: '03:04', lines: ['nowa', 'usługa'], tone: 'no' }, { code: '03:05', lines: ['odczyt', 'LSASS'], tone: 'no' }, { code: '03:11', lines: ['drugi', 'komputer'], tone: 'no' }],
       note: 'Najtaniej było zatrzymać pierwszy krok.' }] },
   ],
+  '05': [
+    { plik: 'dwa-adresy', pytania: [1, 2, 3, 64, 65, 77, 83, 84], svg: ['warstwy', {
+      title: 'Jeden serwer, dwa adresy',
+      alt: 'Sesja roli i-0dbc.',
+      rows: [{ name: '3.225.16.109', desc: 'agent SSM, codzienna praca', tag: 'sam serwer', tone: 'ok' }, { name: '192.168.10.20', desc: 'kim jestem? co tu jest?', tag: 'ktoś inny', tone: 'no' }],
+      note: 'Najpierw wyklucz własny NAT i punkty VPC.' }] },
+    { plik: 'klamka', pytania: [4, 5, 6, 62, 66, 67], svg: ['warstwy', {
+      title: 'Szarpnięta klamka też się liczy',
+      alt: '11 prób zmian w logach.',
+      rows: [{ name: 'udane', desc: 'ale dwie to sprzątanie', tag: '6', tone: 'no' }, { name: 'nieudane', desc: 'zła nazwa albo odmowa', tag: '5', tone: 'host' }, { name: 'filtr „tylko udane”', desc: 'chowa zamiar', tag: 'nie używaj', tone: 'no' }],
+      note: 'Sprawdź, co ta tożsamość zrobiła przed i po.' }] },
+    { plik: 'kamera', pytania: [7, 8, 9, 72, 85, 86, 94], svg: ['warstwy', {
+      title: 'Kamera zwrócona do ściany',
+      alt: 'Ciche osłabianie logów.',
+      rows: [{ name: 'PutEventSelectors', desc: 'zapisuje mniej', tag: 'stan: działa', tone: 'no' }, { name: 'PutBucketLifecycle', desc: 'pliki kasują się szybciej', tag: 'stan: działa', tone: 'no' }, { name: 'osobne konto logów', desc: 'dev nie ma tam wstępu', tag: 'ochrona', tone: 'ok' }],
+      note: 'Każda taka zmiana ma kogoś powiadomić.' }] },
+    { plik: 'dorobione', pytania: [10, 11, 12, 80, 81, 82], svg: ['przeplyw', {
+      title: 'Dorobione klucze',
+      alt: 'Dwie minuty konta dev.',
+      steps: [{ code: 'dev', lines: ['przejęte', 'konto'], tone: 'no' }, { code: 'nowy', lines: ['użytkownik', 'i admin'], tone: 'no' }, { code: 'nowy klucz', lines: ['działa', 'bez dev'], tone: 'no' }, { code: 'naprawa', lines: ['usuń też', 'pochodne'], tone: 'ok' }],
+      note: 'Blokada samego konta dev już nie wystarczy.' }] },
+    { plik: 'rn', pytania: [13, 14, 15, 68, 70, 88], svg: ['warstwy', {
+      title: 'r i n udają m',
+      alt: 'Zgoda dla aplikacji.',
+      rows: [{ name: 'rnicrosoft', desc: 'nazwę wpisał twórca', tag: 'nic nie znaczy', tone: 'no' }, { name: 'identyfikator', desc: 'jeden dla aplikacji', tag: 'sprawdź', tone: 'ok' }, { name: 'wydawca i prawa', desc: 'kto i o co prosi', tag: 'sprawdź', tone: 'ok' }],
+      note: 'Wrażliwe zgody niech zatwierdza administrator.' }] },
+    { plik: 'graph', pytania: [16, 17, 18, 87], svg: ['warstwy', {
+      title: 'Znane narzędzie, szeroka zgoda',
+      alt: 'Graph explorer i Splunk.',
+      rows: [{ name: 'Graph explorer', desc: 'prawdziwy, czyta pocztę', tag: 'zapytaj po co', tone: 'host' }, { name: 'Splunk', desc: '0 z 7 sprawdzanych praw', tag: 'sprawdź inne', tone: 'host' }],
+      note: 'Dobra marka nie odpowiada na pytanie „po co?”.' }] },
+    { plik: 'token', pytania: [19, 20, 21, 69, 71], svg: ['przeplyw', {
+      title: 'Nowe hasło, stary dostęp',
+      alt: 'Zgoda OAuth z offline_access.',
+      steps: [{ code: 'zgoda', lines: ['token dla', 'aplikacji'], tone: 'no' }, { code: 'nowe hasło', lines: ['aplikacja', 'go nie zna'], tone: 'host' }, { code: 'odnowienie', lines: ['token', 'jak nowy'], tone: 'no' }, { code: 'cofnij', lines: ['zgodę', 'i sesje'], tone: 'ok' }],
+      note: 'Czytanie poczty kończy dopiero cofnięcie zgody.' }] },
+    { plik: 'szum', pytania: [22, 23, 24, 73, 95], svg: ['warstwy', {
+      title: 'Z 2820 do ośmiu',
+      alt: 'Zmiany skrzynek.',
+      rows: [{ name: 'wszystkie zmiany', desc: 'prawie same z Exchange', tag: '2820', tone: 'host' }, { name: 'konta ludzi', desc: 'da się przeczytać', tag: '14', tone: 'net' }, { name: 'z przekierowaniem', desc: 'razem z kopiami zapisów', tag: '8', tone: 'no' }],
+      note: 'Przekierowanie sprawdź też dla kont systemowych.' }] },
+    { plik: 'faktury', pytania: [25, 26, 27, 96], svg: ['przeplyw', {
+      title: 'Faktury idą bokiem',
+      alt: 'Reguła skrzynki.',
+      steps: [{ code: 'logowanie', lines: ['nowe', 'miejsce'], tone: 'no' }, { code: '5 minut', lines: ['nowa', 'reguła'], tone: 'no' }, { code: 'faktury', lines: ['kopia do', 'obcego'], tone: 'no' }, { code: 'blokada', lines: ['na zewnątrz', 'dla wszystkich'], tone: 'ok' }],
+      note: 'Wysłanych już nie cofniesz, więc ustal które.' }] },
+    { plik: 'zgadywanie', pytania: [28, 29, 30, 31, 32, 33, 89, 90], svg: ['warstwy', {
+      title: 'Kto tak zgaduje?',
+      alt: 'Nieudane logowania.',
+      rows: [{ name: '42 próby, 1 konto', desc: '71 sekund, ani razu', tag: 'brute force', tone: 'host' }, { name: '115 prób, 7 kont', desc: 'a także 60 udanych', tag: 'podziel na okna', tone: 'no' }],
+      note: 'Ważna jest kolejność: błędy, a zaraz potem sukces.' }] },
+    { plik: 'odmowy', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: '29 razy „nie”',
+      alt: 'GetPasswordData z jednej roli.',
+      rows: [{ name: 'GetPasswordData', desc: 'hasło serwera Windows', tag: '29 odmów', tone: 'host' }, { name: 'reszta tej godziny', desc: 'inna droga mogła się udać', tag: 'sprawdź', tone: 'no' }],
+      note: 'Odmowa to najtańszy alarm.' }] },
+    { plik: 'szuflady', pytania: [37, 38, 39, 97, 98], svg: ['warstwy', {
+      title: 'Wszystkie szuflady naraz',
+      alt: 'Odczyt sekretów.',
+      rows: [{ name: 'zwykły dzień', desc: 'tyle potrzebuje usługa', tag: '2 sekrety', tone: 'ok' }, { name: 'dziś', desc: 'ktoś zagląda wszędzie', tag: '20 sekretów', tone: 'no' }, { name: 'rola na dwa sekrety', desc: '18 prób kończy się odmową', tag: 'sygnał', tone: 'ok' }],
+      note: 'Wymień każdy odczytany, a nie tylko rolę.' }] },
+    { plik: 'kopia', pytania: [40, 41, 42, 79, 99], svg: ['przeplyw', {
+      title: 'Baza wyszła bez pobierania',
+      alt: 'Udostępniony snapshot.',
+      steps: [{ code: 'baza', lines: ['snapshot,', 'czyli kopia'], tone: 'net' }, { code: 'prawo', lines: ['dla obcego', 'konta'], tone: 'no' }, { code: 'tam', lines: ['robią', 'swoją kopię'], tone: 'no' }, { code: 'cofnięcie', lines: ['nie kasuje', 'tej kopii'], tone: 'host' }],
+      note: 'Dlatego w raporcie zostaje „nie wiemy”.' }] },
+    { plik: 'drzwi', pytania: [43, 44, 45, 93], svg: ['warstwy', {
+      title: 'Drzwi, których nie ma w planie',
+      alt: 'Port 22 dla całego Internetu.',
+      rows: [{ name: 'kod Terraform', desc: 'nie ma takiej reguły', tag: 'plan', tone: 'ok' }, { name: 'chmura', desc: 'reguła jest', tag: 'dodana ręcznie', tone: 'no' }],
+      note: 'Niech automat codziennie porównuje jedno z drugim.' }] },
+    { plik: 'regiony', pytania: [46, 47, 48, 76], svg: ['warstwy', {
+      title: 'Szukanie w złym pokoju',
+      alt: 'Jeden region w zapytaniu.',
+      rows: [{ name: 'eu-central-1', desc: 'Twoje serwery', tag: 'sprawdzone', tone: 'ok' }, { name: 'us-east-1', desc: 'nowe konta i klucze IAM', tag: 'pominięte', tone: 'no' }, { name: 'pozostałe', desc: 'napastnik lubi puste', tag: 'pominięte', tone: 'no' }],
+      note: 'Jedna trasa dla wszystkich regionów.' }] },
+    { plik: 's3', pytania: [49, 50, 51, 63, 100], svg: ['warstwy', {
+      title: 'Czy ktoś otwierał pliki?',
+      alt: 'CloudTrail i S3.',
+      rows: [{ name: 'zmiany w buckecie', desc: 'zapisane od razu', tag: 'wiadomo', tone: 'ok' }, { name: 'czytanie plików', desc: 'trzeba włączyć osobno', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Pisz „nie wiemy”, a nie „nic nie pobrano”.' }] },
+    { plik: 'hotel', pytania: [52, 53, 54, 74], svg: ['warstwy', {
+      title: 'Logowanie z hotelu',
+      alt: 'Nowy numer sieci operatora.',
+      rows: [{ name: 'nowa sieć', desc: 'podróż albo kradzież', tag: 'jeszcze nic', tone: 'host' }, { name: 'swój laptop', desc: 'passkey, a potem zwykła praca', tag: 'wyjaśnione', tone: 'ok' }],
+      note: 'Zapisz dowód, ale nie dodawaj stałego wyjątku.' }] },
+    { plik: 'legitymacja', pytania: [55, 56, 57, 91, 92], svg: ['warstwy', {
+      title: 'Jedna legitymacja dla trzech',
+      alt: 'Kto był kim na koncie dev?',
+      rows: [{ name: 'wspólne konto', desc: 'człowiek, CI i Terraform', tag: 'nie wiadomo kto', tone: 'no' }, { name: 'osobne role', desc: 'sesja zamowienia-prod', tag: 'od razu widać', tone: 'ok' }],
+      note: 'Nazwę sesji wymusza warunek w polityce zaufania.' }] },
+    { plik: 'powtorka', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Dwa zapisy, jedno zdarzenie',
+      alt: 'Eksport Microsoft 365.',
+      rows: [{ name: 'ten sam Id', desc: 'powtórzony zapis', tag: 'licz raz', tone: 'ok' }, { name: 'ten sam czas', desc: 'mogą być dwa zdarzenia', tag: 'sprawdź Id', tone: 'host' }],
+      note: 'Bez tego jeden atak udaje dwa.' }] },
+    { plik: 'rola', pytania: [61, 75, 78], svg: ['warstwy', {
+      title: 'Skąd aplikacja ma klucz?',
+      alt: 'Java i AWS.',
+      rows: [{ name: 'klucz AKIA w kodzie', desc: 'działa, aż ktoś go wyłączy', tag: 'wycieka', tone: 'no' }, { name: 'rola zadania', desc: 'dane same wygasają', tag: 'bezpieczniej', tone: 'ok' }],
+      note: 'CloudTrail zapisze wywołania, ale ich nie zatrzyma.' }] },
+  ],
 };
