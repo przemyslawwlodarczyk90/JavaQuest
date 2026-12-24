@@ -101,4 +101,208 @@ module.exports = {
       rows: [{ name: 'poniżej 0 lub ponad 1', desc: 'oba fałszywe dla NaN', tag: 'przepuści', tone: 'no' }, { name: 'nie (od 0 do 1)', desc: 'negacja fałszu to prawda', tag: 'odrzuci', tone: 'ok' }],
       note: 'Pusta lista serwerów daje właśnie 0.0/0.0.' }] },
   ],
+  '02': [
+    { plik: 'imiona', pytania: [1, 2, 3, 64, 65, 66, 85], svg: ['warstwy', {
+      title: 'Anna, Jan i ten sam program',
+      alt: 'Autostart na 50 laptopach.',
+      rows: [{ name: 'surowe ścieżki', desc: 'imię, wersja, losowy numer', tag: '150 rzadkich', tone: 'no' }, { name: 'po normalizacji', desc: 'zostaje tylko to, co stałe', tag: '7 rzadkich', tone: 'ok' }],
+      note: 'Oryginał trzymaj obok, przyda się przy szukaniu starych wersji.' }] },
+    { plik: 'svchost', pytania: [4, 5, 6, 67, 69, 70, 84], svg: ['warstwy', {
+      title: 'Ta sama nazwa, obcy adres',
+      alt: 'Dwa pliki svchost.exe.',
+      rows: [{ name: 'System32', desc: 'rodzic services.exe', tag: '50 hostów', tone: 'ok' }, { name: 'ProgramData', desc: 'rodzic powershell.exe', tag: '1 host', tone: 'no' }],
+      note: 'Najpierw odetnij host i zachowaj plik, potem usuwaj.' }] },
+    { plik: 'siedem', pytania: [7, 8, 9, 56, 57, 77, 81, 82], svg: ['warstwy', {
+      title: 'Z siedmiu do jednego',
+      alt: 'Rzadkie autostarty.',
+      rows: [{ name: 'na jednym hoście', desc: 'od tego zaczynasz', tag: '7', tone: 'net' }, { name: 'bez podpisu', desc: 'helper i skrypt kopii', tag: '2', tone: 'host' }, { name: 'w profilu', desc: 'OneDrive Sync Helper', tag: '1', tone: 'no' }],
+      note: 'Dwa pytania skróciły listę do jednego wpisu.' }] },
+    { plik: 'czytnik', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Rzadki, bo potrzebny',
+      alt: 'Czytnik ekranu NVDA.',
+      rows: [{ name: 'do wyjątku', desc: 'ścieżka i wydawca', tag: 'zapisz', tone: 'ok' }, { name: 'do raportu', desc: 'czyj to laptop', tag: 'pomiń', tone: 'no' }],
+      note: 'Rzadkie znaczy „obejrzyj”, a nie „złe”.' }] },
+    { plik: 'grupy', pytania: [13, 14, 15, 40, 41, 42, 72, 98], svg: ['warstwy', {
+      title: 'Z kim się porównujesz?',
+      alt: 'Docker na 12 laptopach.',
+      rows: [{ name: 'wśród wszystkich', desc: '12 z 50', tag: 'dziwny', tone: 'host' }, { name: 'wśród programistów', desc: '12 z 12', tag: 'norma', tone: 'ok' }, { name: '4 różne serwery', desc: 'brak podobnych', tag: 'patrz wstecz', tone: 'net' }],
+      note: 'Zmienia się mianownik, a z nim wniosek.' }] },
+    { plik: 'wszedzie', pytania: [16, 17, 18, 73, 74, 89, 90], svg: ['warstwy', {
+      title: 'Gdy zły program jest wszędzie',
+      alt: 'Porównanie z zeszłym miesiącem.',
+      rows: [{ name: '0 → 80', desc: 'nowe na całej flocie', tag: 'czyja zmiana?', tone: 'no' }, { name: '60 → 0', desc: 'coś zniknęło', tag: 'agent ochrony?', tone: 'no' }, { name: '80 → 80', desc: 'bez zmian', tag: 'później', tone: 'ok' }],
+      note: 'Lista rzadkich nie pokaże pierwszych dwóch.' }] },
+    { plik: 'halas', pytania: [19, 20, 21, 63, 83, 91, 92], svg: ['warstwy', {
+      title: 'Hałas z jednego pokoju',
+      alt: 'Fałszywy svchost.',
+      rows: [{ name: 'COUNT(*)', desc: '288 uruchomień, co 5 minut', tag: '4. od końca', tone: 'no' }, { name: 'liczba hostów', desc: 'COUNT(DISTINCT host)', tag: '1. na liście', tone: 'ok' }],
+      note: 'W Javie toSet(), a nie counting().' }] },
+    { plik: 'hash', pytania: [22, 23, 24, 71], svg: ['warstwy', {
+      title: 'Jeden program, dwanaście skrótów',
+      alt: 'gradle-worker.exe.',
+      rows: [{ name: 'klucz: hash', desc: 'każdy budował sam', tag: '12 razy po 1', tone: 'no' }, { name: 'klucz: katalog', desc: 'i rodzic, u wszystkich takie same', tag: '1 raz po 12', tone: 'ok' }],
+      note: 'Hash jest dobry do szukania, a zły do liczenia.' }] },
+    { plik: 'przegladarka', pytania: [25, 26, 27, 75, 76, 93, 94], svg: ['warstwy', {
+      title: 'Przeglądarka, która się nie starzeje',
+      alt: 'User-Agent w logu proxy.',
+      rows: [{ name: 'Chrome/143 i 144', desc: 'po 50 hostów', tag: 'flota', tone: 'ok' }, { name: 'Chrome/98', desc: '1 host, 288 żądań', tag: 'kto to wysłał?', tone: 'no' }],
+      note: 'Napis wpisuje sam klient, więc szukaj procesu.' }] },
+    { plik: 'przedstaw', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Kto dzwoni?',
+      alt: 'User-Agent aplikacji Java.',
+      rows: [{ name: 'domyślny', desc: 'Java-http-client, nie wiadomo czyj', tag: 'zgaduj', tone: 'host' }, { name: 'sklep-zamowienia/2.4', desc: 'nazwa i wersja', tag: 'od razu wiesz', tone: 'ok' }],
+      note: 'Ustaw własny nagłówek w każdej usłudze.' }] },
+    { plik: 'furtka', pytania: [31, 32, 33, 78, 97], svg: ['warstwy', {
+      title: 'Wyjątek jak otwarta furtka',
+      alt: 'svchost.exe na liście znanych.',
+      rows: [{ name: 'sama nazwa', desc: 'każdy plik tak nazwany', tag: 'przepuszcza', tone: 'no' }, { name: 'trzy warunki', desc: 'System32, rodzic i podpis', tag: 'trzyma', tone: 'ok' }],
+      note: 'Sprawdź też, co furtka przepuściła do tej pory.' }] },
+    { plik: 'zdjecie', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Włamywacz na zdjęciu rodzinnym',
+      alt: 'Norma z dnia włamania.',
+      rows: [{ name: 'ta sama flota', desc: 'włamywacz znów w kadrze', tag: 'zła norma', tone: 'no' }, { name: 'kopia sprzed ataku', desc: 'albo czysta instalacja', tag: 'dobra norma', tone: 'ok' }],
+      note: 'Nowe zdjęcie tych samych osób nic nie zmieni.' }] },
+    { plik: 'rosnie', pytania: [37, 38, 39, 87, 88], svg: ['przeplyw', {
+      title: 'Coś się rozchodzi',
+      alt: 'Hosty w kolejnych dniach.',
+      steps: [{ code: 'dzień 1', lines: ['1', 'host'], tone: 'ok' }, { code: 'dzień 2', lines: ['2', 'hosty'], tone: 'host' }, { code: 'dzień 3', lines: ['4', 'hosty'], tone: 'no' }, { code: 'próg 1', lines: ['widzi tylko', 'dzień 1'], tone: 'net' }],
+      note: 'Pokaż wzrost, a nie tylko stan na dziś.' }] },
+    { plik: 'sprzatanie', pytania: [43, 44, 45, 68, 86], svg: ['warstwy', {
+      title: 'Za mocno posprzątane',
+      alt: 'Co zostaje w kluczu?',
+      rows: [{ name: 'tylko svchost.exe', desc: '3000 + 288 razem', tag: 'dowód zginął', tone: 'no' }, { name: 'katalog i nazwa', desc: '3000 osobno, 288 osobno', tag: 'widać', tone: 'ok' }],
+      note: 'Usuwaj to, co przypadkowe, a nie to, co ważne.' }] },
+    { plik: 'mianownik', pytania: [46, 47, 48, 99, 100], svg: ['warstwy', {
+      title: 'Kto nie odpowiedział?',
+      alt: 'Wartość na jednym hoście.',
+      rows: [{ name: '1 z 50', desc: 'sześć milczących udaje czyste', tag: 'nieprawda', tone: 'no' }, { name: '1 z 44', desc: 'i lista sześciu brakujących', tag: 'uczciwie', tone: 'ok' }],
+      note: 'Najpierw sprawdź tych, którzy zamilkli niedawno.' }] },
+    { plik: 'podpis', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Podpis to nie świadectwo',
+      alt: 'Podpisany złośliwy plik.',
+      rows: [{ name: 'mówi', desc: 'kto podpisał', tag: 'wydawca', tone: 'ok' }, { name: 'nie mówi', desc: 'czy kluczy nie skradziono', tag: 'ryzyko', tone: 'no' }],
+      note: 'Odejmij punkt, ale nie zamykaj sprawy.' }] },
+    { plik: 'koncowka', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Usługa z losową końcówką',
+      alt: 'CDPUserSvc_4a1c2.',
+      rows: [{ name: 'CDPUserSvc_4a1c2', desc: 'u każdego inna', tag: 'wiele jedynek', tone: 'host' }, { name: 'CDPUserSvc_{ID}', desc: 'znany początek i wzór', tag: 'jeden stos', tone: 'ok' }],
+      note: 'Sama końcówka to za mało na wyjątek.' }] },
+    { plik: 'skrot', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Dwa zapisy jednego katalogu',
+      alt: 'Skrócona nazwa z dawnych lat.',
+      rows: [{ name: 'PROGRA~1', desc: 'stary, skrócony zapis', tag: 'stos 1', tone: 'host' }, { name: 'Program Files', desc: 'pełny zapis', tag: 'stos 2', tone: 'host' }, { name: 'rozwinięta ścieżka', desc: 'oba razem', tag: 'jeden stos', tone: 'ok' }],
+      note: 'Same małe litery tego nie naprawią.' }] },
+    { plik: 'ogon', pytania: [61, 62, 79, 80], svg: ['warstwy', {
+      title: 'Najniższy stos',
+      alt: 'Jak czytać listę?',
+      rows: [{ name: '50 hostów', desc: 'zwykle firmowe', tag: 'góra', tone: 'ok' }, { name: '12 hostów', desc: 'jedna grupa', tag: 'środek', tone: 'net' }, { name: '1 host', desc: 'zacznij tutaj', tag: 'koniec', tone: 'host' }],
+      note: 'Autoruns zbierze autostart, dcount() policzy hosty.' }] },
+    { plik: 'klasa', pytania: [95, 96], svg: ['warstwy', {
+      title: 'Stary klient czy próba ataku?',
+      alt: 'InvalidClassException u 1 z 500.',
+      rows: [{ name: 'stara wersja klienta', desc: 'inny numer klasy', tag: 'zaktualizuj', tone: 'host' }, { name: 'obiekty Javy z sieci', desc: 'każdy może je przysłać', tag: 'usuń to wejście', tone: 'no' }],
+      note: 'Ukryty wyjątek zabiera jedyny sygnał.' }] },
+  ],
+  '04': [
+    { plik: 'szescioraczki', pytania: [1, 2, 3, 64, 70, 79, 82], svg: ['warstwy', {
+      title: 'Które z szóstki ma błoto na butach?',
+      alt: 'Procesy i porty replik.',
+      rows: [{ name: '5 replik', desc: 'java, baza na porcie 5432', tag: 'takie same', tone: 'ok' }, { name: 'sklep-4', desc: 'jeszcze kworkerd i port 3333', tag: 'inna', tone: 'no' }],
+      note: 'Normą jest pięć pozostałych.' }] },
+    { plik: 'pdf', pytania: [4, 5, 6, 62, 81], svg: ['warstwy', {
+      title: 'Trzy powłoki, jedna obca',
+      alt: 'java uruchamia sh.',
+      rows: [{ name: 'pdf.sh', desc: 'w obrazie, tworzy PDF', tag: 'dokładny wyjątek', tone: 'ok' }, { name: 'incydent.sh', desc: 'nikt go nie zna', tag: 'sprawdź', tone: 'no' }, { name: 'każde sh z Javy', desc: 'wyłącza cały hunt', tag: 'nie pozwalaj', tone: 'no' }],
+      note: 'Porównaj też treść pdf.sh z repozytorium.' }] },
+    { plik: 'okno', pytania: [7, 8, 9, 65, 66, 83, 84], svg: ['warstwy', {
+      title: 'Patrzy z niewłaściwego okna',
+      alt: 'on_disk=0 dało 9 trafień.',
+      rows: [{ name: 'osquery u siebie', desc: 'nie ma tu Javy ani nc', tag: '8 fałszywych', tone: 'no' }, { name: '/proc/PID/exe', desc: 'jądro wie: (deleted)', tag: '1 prawdziwe', tone: 'ok' }],
+      note: 'Aktualizacja bez restartu też daje (deleted).' }] },
+    { plik: 'wychodzi', pytania: [10, 11, 12, 98], svg: ['warstwy', {
+      title: 'Dokąd wolno dzwonić?',
+      alt: 'Ruch wychodzący sklepu.',
+      rows: [{ name: 'zakaz portu 3333', desc: 'kopalnia przejdzie na 443', tag: 'za mało', tone: 'no' }, { name: 'lista celów', desc: 'baza i nic więcej', tag: 'zatrzyma', tone: 'ok' }],
+      note: 'Najpierw ustal, który proces dzwonił.' }] },
+    { plik: 'watek', pytania: [13, 14, 15, 73], svg: ['warstwy', {
+      title: 'Prawdziwy i udawany wątek',
+      alt: 'kworkerd na sklep-4.',
+      rows: [{ name: 'wątek jądra', desc: 'bez pliku, dziecko kthreadd', tag: 'prawdziwy', tone: 'ok' }, { name: 'kworkerd', desc: 'ma plik w /tmp', tag: 'udawany', tone: 'no' }],
+      note: 'Nazwę może sobie nadać każdy program.' }] },
+    { plik: 'cron', pytania: [16, 17, 18, 19, 20, 21, 71], svg: ['warstwy', {
+      title: 'Kartka, której nikt nie czyta',
+      alt: 'apt-sync w cron.d.',
+      rows: [{ name: 'w kontenerze', desc: 'demon cron nie działa', tag: 'nic nie robi', tone: 'host' }, { name: 'katalog z hosta', desc: 'cron na węźle ją przeczyta', tag: 'groźne', tone: 'no' }],
+      note: 'Nieudany wpis i tak zdradza włamanie.' }] },
+    { plik: 'klucz', pytania: [22, 23, 24, 86, 99, 100], svg: ['warstwy', {
+      title: 'Trzy sposoby na powrót',
+      alt: 'Co przeżyje restart serwera?',
+      rows: [{ name: 'authorized_keys', desc: 'wejście bez hasła', tag: 'SSH', tone: 'no' }, { name: 'cron.d', desc: 'uruchomi program', tag: 'o godzinie', tone: 'no' }, { name: 'timer systemd', desc: 'to samo w innym miejscu', tag: 'łatwo pominąć', tone: 'no' }],
+      note: 'Szukaj tego samego klucza na wszystkich hostach.' }] },
+    { plik: 'migawka', pytania: [25, 26, 27, 61, 74], svg: ['warstwy', {
+      title: 'Zdjęcie i nagranie',
+      alt: 'Proces żył dwie sekundy.',
+      rows: [{ name: 'osquery: zdjęcie', desc: 'widać tylko tę chwilę', tag: 'brak curl', tone: 'no' }, { name: 'Falco: nagranie', desc: 'zapisuje każdy start', tag: 'jest curl', tone: 'ok' }],
+      note: 'Brak na zdjęciu to nie dowód.' }] },
+    { plik: 'dowody', pytania: [28, 29, 30, 67, 75, 89, 90], svg: ['przeplyw', {
+      title: 'Kolejność ma znaczenie',
+      alt: 'Przejęta replika.',
+      steps: [{ code: 'kopia', lines: ['/proc/PID/exe', 'i pliki'], tone: 'ok' }, { code: 'sieć', lines: ['odetnij', 'i zamroź'], tone: 'ok' }, { code: 'luka', lines: ['popraw', 'obraz'], tone: 'ok' }, { code: 'sekrety', lines: ['do nowej', 'repliki'], tone: 'ok' }],
+      note: 'Gdy dane płyną na zewnątrz, najpierw odetnij sieć.' }] },
+    { plik: 'petla', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Godzina spokoju',
+      alt: 'Nowa replika, stary obraz.',
+      steps: [{ code: 'włamanie', lines: ['przez', 'lukę'], tone: 'no' }, { code: 'docker rm', lines: ['sprząta', 'ślady'], tone: 'host' }, { code: 'docker run', lines: ['ten sam', 'obraz'], tone: 'host' }, { code: 'włamanie', lines: ['przez tę', 'samą lukę'], tone: 'no' }],
+      note: 'Pętlę przerywa dopiero poprawiony obraz.' }] },
+    { plik: 'kieszen', pytania: [34, 35, 36, 76], svg: ['warstwy', {
+      title: 'Klucze w kieszeni złodzieja',
+      alt: 'Co wymienić?',
+      rows: [{ name: 'nowy kontener', desc: 'hasło do bazy stare', tag: 'wróci', tone: 'no' }, { name: 'nowe sekrety', desc: 'baza, API i token konta', tag: 'nie wejdzie', tone: 'ok' }],
+      note: 'Wymień wszystko, co aplikacja mogła przeczytać.' }] },
+    { plik: 'gniazdo', pytania: [37, 38, 39, 80], svg: ['przeplyw', {
+      title: 'Z kontenera na cały węzeł',
+      alt: 'Podłączony docker.sock.',
+      steps: [{ code: 'aplikacja', lines: ['ma', 'gniazdo'], tone: 'host' }, { code: 'Docker', lines: ['przyjmuje', 'polecenia'], tone: 'host' }, { code: 'kontener', lines: ['z dyskiem', 'hosta'], tone: 'no' }, { code: 'węzeł', lines: ['postaw', 'od nowa'], tone: 'ok' }],
+      note: '„Tylko do odczytu” nie zatrzymuje poleceń.' }] },
+    { plik: 'procesor', pytania: [40, 41, 42, 91, 92], svg: ['warstwy', {
+      title: 'Kto zjada procesor?',
+      alt: 'CPU z 10% na 100%.',
+      rows: [{ name: 'java', desc: 'raport albo sprzątanie pamięci', tag: 'błąd?', tone: 'host' }, { name: 'obcy program', desc: 'z /tmp, z obcym połączeniem', tag: 'kopalnia', tone: 'no' }],
+      note: 'Limit CPU zmniejsza rachunek, ale nie usuwa intruza.' }] },
+    { plik: 'nc', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Dobry młotek w złych rękach',
+      alt: 'nc pod inną nazwą.',
+      rows: [{ name: 'hash', desc: 'plik z pakietu, znany', tag: 'czysty', tone: 'ok' }, { name: 'użycie', desc: 'z /tmp do obcego adresu', tag: 'atak', tone: 'no' }],
+      note: 'Reguła ma opisywać użycie, a nie narzędzie.' }] },
+    { plik: 'dzwoni', pytania: [46, 47, 48, 63], svg: ['warstwy', {
+      title: 'Serwer dzwoni sam',
+      alt: 'Powłoka zwrotna na porcie 443.',
+      rows: [{ name: 'zapora na wejściu', desc: 'nikt nie puka z zewnątrz', tag: 'nie widzi', tone: 'no' }, { name: 'lista celów', desc: 'nieznany numer', tag: 'zatrzyma', tone: 'ok' }],
+      note: 'Port 443 nie dowodzi, że to HTTPS.' }] },
+    { plik: 'nuda', pytania: [49, 50, 51, 68, 69, 85], svg: ['warstwy', {
+      title: 'Kontener powinien być nudny',
+      alt: 'docker diff na sklep-4.',
+      rows: [{ name: 'hsperfdata_root', desc: 'robi to każda JVM', tag: 'norma', tone: 'ok' }, { name: 'cron.d/apt-sync', desc: 'tylko na jednej replice', tag: 'A: dodany', tone: 'no' }, { name: '/tmp/kworkerd', desc: 'skasowany, ale działa', tag: 'nie widać', tone: 'host' }],
+      note: 'Dlatego pytaj też o procesy.' }] },
+    { plik: 'wezel', pytania: [52, 53, 54, 93, 94], svg: ['warstwy', {
+      title: 'Kto się nie zgłosił?',
+      alt: 'Hunt na sześciu węzłach.',
+      rows: [{ name: '5 węzłów', desc: 'sprawdzone', tag: 'wiadomo', tone: 'ok' }, { name: 'szósty', desc: 'agent nie działa', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Pełną listę weź z orkiestratora, a nie z logów.' }] },
+    { plik: 'ps', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Zapytaj kogoś z zewnątrz',
+      alt: 'ps nie widzi kopalni.',
+      rows: [{ name: 'ps w kontenerze', desc: 'może być podmienione', tag: 'nie ufaj', tone: 'no' }, { name: 'lista z hosta', desc: 'napastnik jej nie sięga', tag: 'ufaj', tone: 'ok' }],
+      note: 'Dowody zbieraj narzędziem spoza kontenera.' }] },
+    { plik: 'log4shell', pytania: [58, 59, 60, 72, 95, 96], svg: ['przeplyw', {
+      title: 'Jedenaście sekund',
+      alt: 'Nagranie Log4Shell.',
+      steps: [{ code: 'żądanie', lines: ['HTTP', 'z pułapką'], tone: 'no' }, { code: 'LDAP / RMI', lines: ['serwer', 'dzwoni'], tone: 'no' }, { code: '18:10:21', lines: ['java', '→ bash'], tone: 'no' }, { code: '18:10:33', lines: ['whoami:', 'tomcat'], tone: 'no' }],
+      note: 'Wejścia szukaj tuż przed powłoką.' }] },
+    { plik: 'obrona', pytania: [77, 78, 87, 88, 97], svg: ['warstwy', {
+      title: 'Co zatrzymałoby ten atak?',
+      alt: 'Ustawienia kontenera.',
+      rows: [{ name: 'noexec na /tmp', desc: 'plik się nie uruchomi', tag: 'kopalnia', tone: 'ok' }, { name: '--read-only', desc: 'brak zapisu w /etc', tag: 'cron', tone: 'ok' }, { name: 'bez powłoki', desc: 'nie ma java → sh', tag: 'incydent.sh', tone: 'ok' }],
+      note: 'W kodzie podaj program i argumenty, bez sh -c.' }] },
+  ],
 };
