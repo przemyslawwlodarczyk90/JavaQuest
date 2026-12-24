@@ -350,4 +350,116 @@ module.exports = {
       rows: [{ name: 'EICAR', desc: 'znany napis w pliku', tag: 'antywirus', tone: 'ok' }, { name: 'java uruchamia sh', desc: 'nietypowe działanie', tag: 'EDR', tone: 'net' }],
       note: 'To dwa różne testy.' }] },
   ],
+  '04': [
+    { plik: 'rundy', pytania: [13, 14, 15, 61, 62, 63, 64, 74, 87], svg: ['warstwy', {
+      title: 'Pięć rund, 300 plików',
+      alt: 'Ile plików się zmieniło?',
+      rows: [{ name: '1 przed ćwiczeniem', desc: 'kopie też usunięte, wróciło 0', tag: '300', tone: 'no' }, { name: '2 osobna kopia', desc: 'wszystkie wróciły', tag: '300', tone: 'host' }, { name: '3 reguła tempa', desc: 'wszystkie wróciły', tag: '21', tone: 'ok' }, { name: '4 pułapki', desc: 'wszystkie wróciły', tag: '1', tone: 'ok' }, { name: '5 powolny napastnik', desc: 'wszystkie wróciły', tag: '169', tone: 'no' }],
+      note: 'Po rundzie 4 było za wcześnie na sukces.' }] },
+    { plik: 'kopia', pytania: [1, 2, 3, 55, 56, 57, 89, 90], svg: ['warstwy', {
+      title: 'Gdzie leży kopia?',
+      alt: 'Napastnik ma konto serwera.',
+      rows: [{ name: 'ten sam katalog', desc: 'to samo konto ją usunie', tag: 'ginie', tone: 'no' }, { name: 'osobne konto', desc: 'hasło leży w skrypcie', tag: 'ginie', tone: 'no' }, { name: 'serwer tylko dopisuje', desc: 'nie ma prawa usuwać', tag: 'zostaje', tone: 'ok' }, { name: 'magazyn sam pobiera', desc: 'serwer nie zna hasła', tag: 'zostaje', tone: 'ok' }],
+      note: 'Sprawdź to próbą usunięcia.' }] },
+    { plik: 'tempo', pytania: [4, 5, 6, 83], svg: ['warstwy', {
+      title: 'Skąd te 20 plików?',
+      alt: 'Reguła: 20 zmian w sekundę.',
+      rows: [{ name: 'zmiany 1-19', desc: 'jeszcze za mało', tag: 'cisza', tone: 'host' }, { name: 'zmiana 20', desc: 'próg', tag: 'alarm', tone: 'no' }, { name: 'koniec procesu', desc: '92 ms od pierwszej zmiany', tag: '21 plików', tone: 'ok' }],
+      note: 'Licz od pierwszej zmiany, nie od alarmu.' }] },
+    { plik: 'zdjecia', pytania: [7, 8, 9, 69], svg: ['warstwy', {
+      title: 'Atak czy zdjęcia z wakacji?',
+      alt: '120 nazw w jednej chwili.',
+      rows: [{ name: 'zdjęcia', desc: 'końcówka ta sama', tag: 'zwykła praca', tone: 'ok' }, { name: 'symulator', desc: 'nowa, nieznana końcówka', tag: 'atak', tone: 'no' }, { name: 'atak bez zmiany', desc: 'końcówka zostaje stara', tag: 'reguła milczy', tone: 'host' }],
+      note: 'Znajdź różnicę i zapisz jej granicę.' }] },
+    { plik: 'wolny', pytania: [10, 11, 12, 65, 76, 81, 82], svg: ['warstwy', {
+      title: '16 zmian na sekundę',
+      alt: 'Odstęp 60 ms między plikami.',
+      rows: [{ name: 'okno 1 s, próg 20', desc: 'jest tylko 16', tag: 'cisza', tone: 'no' }, { name: 'okno 1 h, próg 100', desc: 'setny plik po 6 sekundach', tag: 'alarm', tone: 'ok' }, { name: 'okno 1 s, próg 10', desc: 'napastnik zwolni do 9', tag: 'na chwilę', tone: 'host' }],
+      note: 'Zawsze istnieje tempo poniżej progu.' }] },
+    { plik: 'znacznik', pytania: [16, 17, 18, 66, 72, 85], svg: ['przeplyw', {
+      title: 'Program, który najpierw pyta',
+      alt: 'Zabezpieczenie symulatora.',
+      steps: [{ code: 'ścieżka', lines: ['z pomyłką', 'w zmiennej'], tone: 'host' }, { code: 'znacznik', lines: ['jest plik', 'labu?'], tone: 'net' }, { code: 'jest', lines: ['zmień', 'nazwy'], tone: 'ok' }, { code: 'nie ma', lines: ['koniec,', 'nic nie zmieniaj'], tone: 'no' }],
+      note: 'Na produkcji nie ma pliku znacznika.' }] },
+    { plik: 'status', pytania: [19, 20, 21, 71, 86], svg: ['warstwy', {
+      title: 'Czy kopia jest dobra?',
+      alt: 'Trzy sposoby sprawdzania.',
+      rows: [{ name: 'zielony status', desc: 'zadanie się skończyło', tag: 'za mało', tone: 'no' }, { name: 'jeden plik się otwiera', desc: 'reszta nieznana', tag: 'za mało', tone: 'host' }, { name: '300 z 300 skrótów', desc: 'zawartość taka sama', tag: 'dowód', tone: 'ok' }],
+      note: 'Sprawdź przed ćwiczeniem i po nim.' }] },
+    { plik: 'lancuch', pytania: [22, 23, 24, 67, 68, 73, 97], svg: ['przeplyw', {
+      title: 'Zatrzymałeś ostatni krok',
+      alt: 'Łańcuch ransomware.',
+      steps: [{ code: 'T1110.003', lines: ['jedno hasło,', 'wiele kont'], tone: 'net' }, { code: 'T1078', lines: ['działa', 'na koncie'], tone: 'no' }, { code: 'T1490', lines: ['usuwa', 'kopie'], tone: 'no' }, { code: 'T1486', lines: ['zmienia', 'pliki'], tone: 'no' }],
+      note: 'Konto nadal działa, dopóki go nie wyłączysz.' }] },
+    { plik: 'kradziez', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Pliki są, a dane wyciekły',
+      alt: 'Najpierw kradzież.',
+      steps: [{ code: 'odczyt', lines: ['dużo', 'plików'], tone: 'host' }, { code: 'wysyłka', lines: ['obcy', 'adres'], tone: 'no' }, { code: 'zmiana', lines: ['dopiero', 'teraz alarm'], tone: 'net' }, { code: 'kopia', lines: ['przywraca pliki,', 'nie tajemnicę'], tone: 'no' }],
+      note: 'Szukaj dużych odczytów i wysyłek.' }] },
+    { plik: 'pulapka', pytania: [28, 29, 30, 31, 32, 33, 70], svg: ['warstwy', {
+      title: 'Dobra pułapka',
+      alt: 'Plik, którego nikt nie zmienia.',
+      rows: [{ name: 'NIE_DOTYKAC', desc: 'ostrzega napastnika', tag: 'pominięta', tone: 'no' }, { name: 'umowa_2019', desc: 'wygląda zwyczajnie', tag: 'działa', tone: 'ok' }, { name: 'ktoś ją otworzył', desc: 'ciekawość', tag: 'nie alarmuj', tone: 'net' }, { name: 'ktoś ją zmienił', desc: 'nie ma po co', tag: 'alarm', tone: 'no' }],
+      note: 'Lista pułapek leży w innym miejscu.' }] },
+    { plik: 'wyjatek', pytania: [34, 35, 36, 37, 38, 39, 77, 84], svg: ['warstwy', {
+      title: 'Dla kogo ten wyjątek?',
+      alt: 'Maven zmienia tysiące plików.',
+      rows: [{ name: 'każdy proces java', desc: 'także napastnika', tag: 'za szeroki', tone: 'no' }, { name: 'pełna ścieżka i katalog', desc: 'tylko ta kompilacja', tag: 'dobry', tone: 'ok' }, { name: 'zmiana pułapki', desc: 'bez żadnych wyjątków', tag: 'zawsze alarm', tone: 'no' }],
+      note: 'Kompilacja nie ma powodu ruszać pułapki.' }] },
+    { plik: 'reakcja', pytania: [40, 41, 42, 93, 94], svg: ['warstwy', {
+      title: '8 sekund, bo czekał',
+      alt: 'Dwie próby i dwa wyniki.',
+      rows: [{ name: 'zapowiedziana', desc: 'jak działa narzędzie', tag: 'zapisz osobno', tone: 'ok' }, { name: 'niezapowiedziana', desc: 'jak reagują zajęci ludzie', tag: 'zapisz osobno', tone: 'net' }, { name: 'prawdziwy incydent', desc: 'przerwij próbę', tag: 'STOP', tone: 'no' }],
+      note: 'Nie licz z nich średniej.' }] },
+    { plik: 'mapa', pytania: [43, 44, 45, 75], svg: ['warstwy', {
+      title: 'Trzy kolory na mapie',
+      alt: 'Co wolno wpisać?',
+      rows: [{ name: 'była próba i alarm', desc: 'jest czas i zdarzenie', tag: 'zielone', tone: 'ok' }, { name: 'była próba, cisza', desc: 'wiadomo, co poprawić', tag: 'czerwone', tone: 'no' }, { name: 'nie było próby', desc: 'na pewno działa?', tag: 'puste', tone: 'net' }],
+      note: 'Puste pole znaczy: nie wiemy.' }] },
+    { plik: 'baza', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Umowa bez pliku',
+      alt: 'Dwie kopie z różnych godzin.',
+      steps: [{ code: '01:00', lines: ['kopia', 'plików'], tone: 'net' }, { code: '01:30', lines: ['ktoś dodaje', 'umowę'], tone: 'host' }, { code: '02:00', lines: ['kopia', 'bazy'], tone: 'net' }, { code: 'powrót', lines: ['umowa jest,', 'pliku nie ma'], tone: 'no' }],
+      note: 'Sprawdź, czy każdy rekord ma plik.' }] },
+    { plik: 'zgoda', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Jeszcze jedna próba',
+      alt: 'Zgoda do 16:00.',
+      steps: [{ code: '13:00', lines: ['początek', 'zgody'], tone: 'ok' }, { code: '16:00', lines: ['koniec', 'zgody'], tone: 'host' }, { code: '16:20', lines: ['runda 5', 'bez zgody'], tone: 'no' }, { code: 'dobrze', lines: ['przedłuż', 'na piśmie'], tone: 'ok' }],
+      note: 'Chęci uczestników nie przedłużają zgody.' }] },
+    { plik: 'czujnik', pytania: [52, 53, 54, 79], svg: ['warstwy', {
+      title: '5 minut i półtorej sekundy',
+      alt: 'Kto zdąży zobaczyć?',
+      rows: [{ name: 'atak', desc: '300 plików', tag: '1,5 s', tone: 'no' }, { name: 'pytanie co 5 minut', desc: 'zobaczy tylko skutek', tag: '300 s', tone: 'no' }, { name: 'zdarzenia od razu', desc: 'można zatrzymać proces', tag: 'w trakcie', tone: 'ok' }],
+      note: 'Sprawdź też, czy natłok nie gubi zdarzeń.' }] },
+    { plik: 'edr', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'EDR zawiódł czy posłuchał?',
+      alt: 'Sprawdź ustawienie.',
+      rows: [{ name: 'tylko wykrywanie', desc: 'zapisuje i nie zatrzymuje', tag: 'tak ustawiono', tone: 'host' }, { name: 'wykrywa i zatrzymuje', desc: 'atak mimo to przeszedł', tag: 'zawiódł', tone: 'no' }],
+      note: 'Przy wyniku zapisz tryb i wersję.' }] },
+    { plik: 'ewa', pytania: [78, 80, 88], svg: ['warstwy', {
+      title: 'Czego potrzebuje Ewa?',
+      alt: 'Cel, wynik i decyzja.',
+      rows: [{ name: 'zatrzymać w minutę', desc: 'powolny atak za późno', tag: 'nie zawsze', tone: 'host' }, { name: 'wrócić tego dnia', desc: 'wszystkie pliki, skróty zgodne', tag: 'tak', tone: 'ok' }, { name: 'decyzja', desc: '3 dni pracy, próba 20 stycznia', tag: 'potrzebna', tone: 'net' }],
+      note: 'Luka bez daty zostanie w raporcie.' }] },
+    { plik: 'drzewo', pytania: [91, 92], svg: ['przeplyw', {
+      title: 'Zabity proces wraca',
+      alt: 'Nowy numer po sekundzie.',
+      steps: [{ code: 'rodzic', lines: ['uruchamia', 'wciąż od nowa'], tone: 'no' }, { code: 'proces 1', lines: ['już', 'zabity'], tone: 'host' }, { code: 'proces 2', lines: ['znowu', 'zmienia pliki'], tone: 'no' }, { code: 'drzewo', lines: ['zatrzymaj', 'razem z rodzicem'], tone: 'ok' }],
+      note: 'Nie należy do ćwiczenia? Ogłoś STOP.' }] },
+    { plik: 'koszt', pytania: [95, 96], svg: ['warstwy', {
+      title: '1000 godzin przepisywania',
+      alt: '40 000 dokumentów bez kopii.',
+      rows: [{ name: 'ręcznie, 5%', desc: '2000 po pół godziny', tag: '1000 h', tone: 'host' }, { name: 'koszt pracy', desc: '1000 h po 80 zł', tag: '80 000 zł', tone: 'no' }, { name: 'przepadło', desc: 'nie wróci nigdy', tag: '38 000', tone: 'no' }, { name: 'osobna kopia', desc: 'co roku', tag: '12 000 zł', tone: 'ok' }],
+      note: 'Przestoju nawet tu nie policzono.' }] },
+    { plik: 'dwa', pytania: [98], svg: ['warstwy', {
+      title: 'Jeden sygnał czy dwa?',
+      alt: 'To samo konto, 24 godziny.',
+      rows: [{ name: '1 z 3 sygnałów', desc: 'może przypadek', tag: 'zwykły', tone: 'net' }, { name: '2 z 3 sygnałów', desc: 'przypadek mało możliwy', tag: 'pilny', tone: 'no' }],
+      note: 'Nie blokuje, tylko przesuwa sprawę do góry.' }] },
+    { plik: 'przyczyna', pytania: [99, 100], svg: ['przeplyw', {
+      title: '140 plików zamiast 20',
+      alt: 'Gdzie uciekł czas?',
+      steps: [{ code: 'zmiana', lines: ['pierwszy', 'plik'], tone: 'net' }, { code: 'zdarzenie', lines: ['czy przyszło', 'od razu?'], tone: 'host' }, { code: 'alarm', lines: ['czy próg', 'ten sam?'], tone: 'host' }, { code: 'koniec', lines: ['czy ktoś', 'czekał?'], tone: 'no' }],
+      note: 'W teście wpisz limit: najwyżej 40 plików.' }] },
+  ],
 };
