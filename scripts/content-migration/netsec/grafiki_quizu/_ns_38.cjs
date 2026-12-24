@@ -960,4 +960,121 @@ module.exports = {
       rows: [{ name: 'fakt', desc: '56 z 60 miało przegląd', tag: 'zawiodła', tone: 'no' }, { name: 'włamanie?', desc: 'tego dane nie mówią', tag: 'sprawdź 4 zmiany', tone: 'host' }, { name: 'naprawa', desc: 'próba obejścia się nie udaje', tag: 'nowe dane', tone: 'ok' }],
       note: 'Otwarte drzwi to jeszcze nie złodziej.' }] },
   ],
+  '09': [
+    { plik: 'suma', pytania: [1, 2, 3, 64, 65, 66], svg: ['warstwy', {
+      title: 'Różnica 1, a spraw 5',
+      alt: 'Git 240, platforma 241.',
+      rows: [{ name: 'r1, r2, r3', desc: 'wdrożenia bez zmiany', tag: '+3', tone: 'no' }, { name: 'c11, c90', desc: 'zmiany bez wdrożenia', tag: '-2', tone: 'host' }, { name: 'podsumowanie', desc: 'plus trzy minus dwa', tag: '+1', tone: 'net' }],
+      note: 'Łącz po numerach, nie po sumach.' }] },
+    { plik: 'r1', pytania: [4, 5, 6, 82, 85, 86], svg: ['przeplyw', {
+      title: 'Skąd wziął się obraz r1?',
+      alt: 'Nie ma go w Gicie.',
+      steps: [{ code: 'zachowaj', lines: ['logi i skrót', 'obrazu'], tone: 'net' }, { code: 'zapytaj', lines: ['kto i kiedy', 'wdrożył?'], tone: 'host' }, { code: 'znany', lines: ['przegląd', 'po fakcie'], tone: 'ok' }, { code: 'nieznany', lines: ['jak przy', 'włamaniu'], tone: 'no' }],
+      note: 'Nie dopisuj commita, żeby się zgadzało.' }] },
+    { plik: 'ktowybiera', pytania: [7, 8, 9, 70], svg: ['warstwy', {
+      title: 'Kto wybrał te pięć zmian?',
+      alt: 'Lista ma 240.',
+      rows: [{ name: 'Bartek', desc: 'pokazał najlepsze', tag: 'wzorowe', tone: 'no' }, { name: 'audytor', desc: 'wybrał z pełnej listy', tag: 'różne', tone: 'ok' }],
+      note: 'Metodę wyboru zapisz w raporcie.' }] },
+    { plik: 'awaryjne', pytania: [10, 11, 12, 67, 68, 81], svg: ['warstwy', {
+      title: '25 zmian na dwa sposoby',
+      alt: '10 awaryjnych wśród 240.',
+      rows: [{ name: 'czysty los', desc: 'pomija złe awaryjne', tag: 'w 64,2% prób', tone: 'no' }, { name: 'według ryzyka', desc: 'bierze wszystkie 10', tag: 'nie pominie', tone: 'ok' }],
+      note: 'Mała i groźna grupa wchodzi cała.' }] },
+    { plik: 'srednia', pytania: [13, 14, 15, 69, 89, 90], svg: ['warstwy', {
+      title: 'Czy 20% zmian jest złych?',
+      alt: 'Próbka 25, w niej 5 złych.',
+      rows: [{ name: '5 z 25', desc: 'celowo trudne zmiany', tag: '20%', tone: 'no' }, { name: 'szacunek z wagami', desc: '7 z 240', tag: '2,9%', tone: 'host' }, { name: 'prawda w labie', desc: '9 z 240', tag: '3,75%', tone: 'ok' }],
+      note: 'Podaj wynik każdej grupy osobno.' }] },
+    { plik: 'niezaleznosc', pytania: [16, 17, 18, 74, 92], svg: ['warstwy', {
+      title: 'Kto może ocenić?',
+      alt: 'Wdrożenia z zeszłego miesiąca.',
+      rows: [{ name: 'Celina', desc: 'sama je robiła', tag: 'odpowiada', tone: 'host' }, { name: 'Marek', desc: 'nie brał udziału', tag: 'ocenia', tone: 'ok' }, { name: 'autor poprawki', desc: 'chce, żeby działała', tag: 'nie zamyka', tone: 'no' }],
+      note: 'Dziś inna praca, ale liczy się badany okres.' }] },
+    { plik: 'ustnie', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Ewa pamięta, że się zgodziła',
+      alt: 'Osiem miesięcy temu.',
+      rows: [{ name: 'rozmowa', desc: 'pamięć Ewy', tag: 'słaby ślad', tone: 'host' }, { name: 'mail z tamtego dnia', desc: 'drugi, niezależny ślad', tag: 'dowód', tone: 'ok' }, { name: 'raport bez maila', desc: 'zgoda ustna, zapisu brak', tag: 'prawda', tone: 'net' }],
+      note: 'Nie pisz więcej, niż wiesz.' }] },
+    { plik: 'data', pytania: [22, 23, 24, 79], svg: ['warstwy', {
+      title: 'Marzec wpisany w grudniu',
+      alt: 'Bartek chciał pomóc.',
+      rows: [{ name: 'dziś, data marcowa', desc: 'historia systemu to pokaże', tag: 'fałsz', tone: 'no' }, { name: 'dziś, data dzisiejsza', desc: 'przeglądu wtedy nie było', tag: 'uczciwy brak', tone: 'ok' }],
+      note: 'Jedna zła data psuje wiarę w pozostałe.' }] },
+    { plik: 'ustalenie', pytania: [25, 26, 27, 61, 63, 71, 87, 88], svg: ['przeplyw', {
+      title: 'Zamiast: proces jest zły',
+      alt: 'Zmiany bazy.',
+      steps: [{ code: 'stan', lines: ['3 z 30', 'bez przeglądu'], tone: 'no' }, { code: 'zasada', lines: ['sprawdza', 'inna osoba'], tone: 'net' }, { code: 'przyczyna', lines: ['narzędzie', 'na to pozwala'], tone: 'host' }, { code: 'wynik', lines: ['bez PR', 'nie ruszy'], tone: 'ok' }],
+      note: 'Dopisz też skutek: co mogło się stać?' }] },
+    { plik: 'uwazac', pytania: [28, 29, 30, 91], svg: ['warstwy', {
+      title: 'Bardziej uważać?',
+      alt: 'Awaryjne bez przeglądu.',
+      rows: [{ name: 'przypomnieć wszystkim', desc: 'nikt nie jest właścicielem', tag: 'wróci', tone: 'no' }, { name: 'zadanie powstaje samo', desc: 'Celina, 10 dni', tag: 'naprawa', tone: 'ok' }, { name: 'blokada awaryjnych', desc: 'zatrzyma ratowanie', tag: 'szkodzi', tone: 'no' }],
+      note: 'Zatrzymuj następne zwykłe wydanie, nie gaszenie.' }] },
+    { plik: 'zamkniecie', pytania: [31, 32, 33, 72, 73, 83, 84], svg: ['przeplyw', {
+      title: 'Kiedy zamknąć ustalenie?',
+      alt: 'Liczą się nowe zmiany.',
+      steps: [{ code: 'przed', lines: ['stare', 'przypadki'], tone: 'host' }, { code: 'naprawa', lines: ['procedura', 'i narzędzie'], tone: 'net' }, { code: 'po', lines: ['nowe, różne', 'przypadki'], tone: 'ok' }, { code: 'zamknij', lines: ['gdy', 'działają'], tone: 'ok' }],
+      note: 'Ten sam przypadek dwa razy liczy się raz.' }] },
+    { plik: 'klaster', pytania: [34, 35, 36, 97, 98], svg: ['warstwy', {
+      title: 'Zero braków, ale gdzie?',
+      alt: 'Automat i trzy klastry.',
+      rows: [{ name: 'klaster A', desc: 'sprawdzony', tag: '0 braków', tone: 'ok' }, { name: 'klaster B', desc: 'nie odpowiada', tag: 'błąd kontroli', tone: 'no' }, { name: 'klaster C, nowy', desc: 'automat go nie zna', tag: 'brak w raporcie', tone: 'no' }],
+      note: 'Raz w tygodniu wdróż celowy błąd na próbę.' }] },
+    { plik: 'czterdziesci', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Najpierw ratuj, potem przegląd',
+      alt: 'Tryb awaryjny.',
+      steps: [{ code: 'noc', lines: ['awaria', 'i poprawka'], tone: 'host' }, { code: 'rano', lines: ['powstaje', 'zadanie'], tone: 'net' }, { code: '48 h', lines: ['zgoda', 'i przegląd'], tone: 'ok' }, { code: 'później', lines: ['to już', 'złamana zasada'], tone: 'no' }],
+      note: 'Sprawdź zasadę, zanim napiszesz naruszenie.' }] },
+    { plik: 'konto', pytania: [40, 41, 42, 78], svg: ['warstwy', {
+      title: 'Jakie konto dla audytora?',
+      alt: 'Potrzebna jest lista zmian.',
+      rows: [{ name: 'administrator', desc: 'może zmienić wszystko', tag: 'za dużo', tone: 'no' }, { name: 'konto Bartka', desc: 'mieszają się ślady obu osób', tag: 'źle', tone: 'no' }, { name: 'odczyt z datą końca', desc: 'wystarczy do pytania', tag: 'dobrze', tone: 'ok' }],
+      note: 'Po audycie konto ma samo wygasnąć.' }] },
+    { plik: 'regulator', pytania: [43, 44, 45, 95, 96], svg: ['warstwy', {
+      title: 'Regulator pyta, log jest brzydki',
+      alt: 'Co zrobić z logiem?',
+      rows: [{ name: 'usunąć', desc: 'brak zapisu wygląda gorzej', tag: 'zarzut', tone: 'no' }, { name: 'nic nie robić', desc: 'automat może go skasować', tag: 'ryzyko', tone: 'host' }, { name: 'kopia i stop kasowania', desc: 'Filip ustala zakres', tag: 'dobrze', tone: 'ok' }],
+      note: 'Wolno wyjaśnić, nie wolno ukryć.' }] },
+    { plik: 'pentest', pytania: [46, 47, 48, 77], svg: ['warstwy', {
+      title: 'Audyt czy pentest?',
+      alt: 'Dwa różne pytania.',
+      rows: [{ name: 'audyt', desc: 'czy robimy to, co obiecaliśmy?', tag: 'zasady', tone: 'net' }, { name: 'pentest', desc: 'czy da się wejść?', tag: 'atak', tone: 'no' }],
+      note: 'Jedno nie odpowiada na drugie.' }] },
+    { plik: 'sto', pytania: [49, 50, 51, 62, 80], svg: ['warstwy', {
+      title: 'Kto mówi, że jest dobrze?',
+      alt: 'Trzy rodzaje oceny.',
+      rows: [{ name: 'samoocena', desc: 'zespół o sobie', tag: 'deklaracja', tone: 'host' }, { name: 'trzy losowe pytania', desc: 'pokaż mi to teraz', tag: 'sprawdzone', tone: 'ok' }, { name: 'atestacja', desc: 'niezależna osoba', tag: 'opinia', tone: 'net' }],
+      note: 'Świeży dowód przy ważnych odpowiedziach.' }] },
+    { plik: 'opoznienie', pytania: [52, 53, 54, 100], svg: ['przeplyw', {
+      title: 'Termin minął, dziura została',
+      alt: 'Co zrobić w tym dniu?',
+      steps: [{ code: 'powód', lines: ['dlaczego', 'nie wyszło?'], tone: 'net' }, { code: 'ryzyko', lines: ['co grozi', 'teraz?'], tone: 'no' }, { code: 'ochrona', lines: ['na czas', 'czekania'], tone: 'host' }, { code: 'nowa data', lines: ['zatwierdza', 'uprawniony'], tone: 'ok' }],
+      note: 'Sama nowa data to nie plan.' }] },
+    { plik: 'szkic', pytania: [55, 56, 57], svg: ['przeplyw', {
+      title: 'Najpierw szkic',
+      alt: 'Jeden błędny fakt psuje raport.',
+      steps: [{ code: 'szkic', lines: ['fakty', 'do zespołu'], tone: 'net' }, { code: 'odpowiedź', lines: ['ta liczba', 'jest inna'], tone: 'host' }, { code: 'poprawka', lines: ['fakt', 'poprawiony'], tone: 'ok' }, { code: 'wniosek', lines: ['należy', 'do audytora'], tone: 'ok' }],
+      note: 'Różnicę zdań opisz, nie ukrywaj.' }] },
+    { plik: 'brakpary', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Brak pary to pytanie',
+      alt: 'Dwa kierunki, dwa znaczenia.',
+      rows: [{ name: 'zmiana bez wdrożenia', desc: 'może czeka albo odrzucona', tag: 'zapytaj', tone: 'host' }, { name: 'wdrożenie bez zmiany', desc: 'działa coś nieznanego', tag: 'pilne', tone: 'no' }],
+      note: 'Powód dla c11 i c90 ma być zapisany.' }] },
+    { plik: 'czas', pytania: [75, 76], svg: ['warstwy', {
+      title: 'Kiedy widać brak?',
+      alt: '9 braków w roku.',
+      rows: [{ name: 'co rok, średnio', desc: 'brak czeka', tag: '155 dni', tone: 'host' }, { name: 'co rok, najdłużej', desc: 'brak czeka', tag: '347 dni', tone: 'no' }, { name: 'codziennie', desc: 'brak czeka', tag: 'do 1 dnia', tone: 'ok' }],
+      note: 'Automat liczy, człowiek ocenia sens.' }] },
+    { plik: 'pytania', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Które pytanie jest dobre?',
+      alt: 'Rozmowa z Bartkiem.',
+      rows: [{ name: 'zawsze jest przegląd?', desc: 'podpowiada tak', tag: 'nic nie wiesz', tone: 'no' }, { name: 'pokaż ostatnią nocną', desc: 'widać prawdziwą drogę', tag: 'fakty', tone: 'ok' }],
+      note: 'Zapisz osobno fakt i swoją interpretację.' }] },
+    { plik: 'procent', pytania: [99], svg: ['warstwy', {
+      title: '86% zamkniętych',
+      alt: '14 ustaleń.',
+      rows: [{ name: '12 zamkniętych', desc: 'drobne porządki', tag: '86%', tone: 'ok' }, { name: '2 otwarte', desc: 'dane klientów', tag: 'najgroźniejsze', tone: 'no' }],
+      note: 'Pokaż najstarsze i najgroźniejsze.' }] },
+  ],
 };
