@@ -157,7 +157,7 @@ module.exports = {
       alt: 'Pobieranie paczki.',
       rows: [{ name: 'http', desc: 'każdy po drodze może podmienić', tag: 'otwarte', tone: 'no' }, { name: 'https', desc: 'nikt po drodze nie podmieni', tag: 'droga', tone: 'ok' }, { name: 'suma', desc: 'czy doszło to samo', tag: 'zawartość', tone: 'ok' }],
       note: 'HTTPS pilnuje drogi, a suma zawartości.' }] },
-    { plik: 'grupyPR', pytania: [37, 38, 39, 92, 99], svg: ['warstwy', {
+    { plik: 'grupy-pr', pytania: [37, 38, 39, 92, 99], svg: ['warstwy', {
       title: 'Ile PR-ów w poniedziałek?',
       alt: 'Renovate.',
       rows: [{ name: 'bez grup', desc: 'każda biblioteka osobno', tag: '30', tone: 'no' }, { name: 'z grupami', desc: 'Spring razem, Jackson razem', tag: '4', tone: 'ok' }, { name: 'drobne poprawki', desc: 'testy zielone, scala się samo', tag: '0 pracy', tone: 'ok' }, { name: 'duża wersja', desc: 'ogląda człowiek', tag: '1', tone: 'host' }],
