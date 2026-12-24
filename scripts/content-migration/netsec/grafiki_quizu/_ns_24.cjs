@@ -305,4 +305,96 @@ module.exports = {
       rows: [{ name: 'CVE-2022-42889', desc: 'commons-text, Text4Shell', tag: 'tu', tone: 'no' }, { name: 'CVE-2022-33980', desc: 'commons-configuration2', tag: 'tu', tone: 'no' }, { name: 'CVE-2021-44228', desc: 'log4j-core, Log4Shell', tag: 'nie tu', tone: 'net' }],
       note: 'Wszystkie trzy traktowały zwykły napis jak polecenie.' }] },
   ],
+  '04': [
+    { plik: 'szuflada', pytania: [1, 2, 3, 66, 67, 81, 82], svg: ['warstwy', {
+      title: 'Leży w szufladzie, nikt nie sięga',
+      alt: 'commons-text 1.9 w aplikacji.',
+      rows: [{ name: 'WordUtils', desc: 'aplikacja jej używa', tag: 'sięga', tone: 'ok' }, { name: 'StringSubstitutor', desc: 'nikt do niej nie dochodzi', tag: 'nie sięga', tone: 'net' }, { name: 'skaner', desc: 'widzi całą szufladę', tag: 'alarm', tone: 'host' }],
+      note: 'jdeps pokazuje, po co kod naprawdę sięga.' }] },
+    { plik: 'przelacznik', pytania: [4, 5, 6, 34, 35, 36, 68, 84], svg: ['warstwy', {
+      title: 'Kto włączył przełącznik?',
+      alt: 'UNWRAP_SINGLE_VALUE_ARRAYS',
+      rows: [{ name: 'domyślnie', desc: 'wyłączony', tag: 'nie dotyczy', tone: 'ok' }, { name: 'w kodzie', desc: 'enable(…), widać w javap', tag: 'dotyczy', tone: 'no' }, { name: 'w properties', desc: 'unwrap-single-value-arrays=true', tag: 'dotyczy', tone: 'no' }],
+      note: 'Sprawdź oba miejsca, bo Spring czyta plik ustawień.' }] },
+    { plik: 'yaml', pytania: [7, 8, 9, 69, 70, 85, 86], svg: ['przeplyw', {
+      title: 'Dokument wybrał klasę',
+      alt: 'SnakeYAML.',
+      steps: [{ code: '!!java.io.File', lines: ['napis', 'w pliku'], tone: 'no' }, { code: '1.33', lines: ['tworzy', 'obiekt File'], tone: 'no' }, { code: '2.7', lines: ['odmawia:', 'not allowed'], tone: 'ok' }, { code: 'zwykły YAML', lines: ['nadal', 'działa'], tone: 'ok' }],
+      note: 'Dziś File, jutro klasa, która coś uruchamia.' }] },
+    { plik: 'dowod', pytania: [10, 11, 12, 58, 59, 60, 99], svg: ['warstwy', {
+      title: 'Co musi stać obok „nie dotyczy”?',
+      alt: 'Wpis w VEX.',
+      rows: [{ name: 'samo „nie dotyczy”', desc: 'uwierz mi', tag: 'słowo', tone: 'no' }, { name: 'powód', desc: 'code_not_reachable', tag: 'z listy', tone: 'ok' }, { name: 'dowód', desc: 'wynik jdeps', tag: 'do powtórzenia', tone: 'ok' }, { name: 'kto i kiedy', desc: 'Ola, 24 grudnia', tag: 'nazwisko', tone: 'ok' }],
+      note: 'Za rok ktoś o to zapyta.' }] },
+    { plik: 'zpudelka', pytania: [13, 14, 15, 79, 83], svg: ['warstwy', {
+      title: 'Działa od razu czy po włączeniu?',
+      alt: 'Dwie dziury w Jacksonie.',
+      rows: [{ name: 'CVE-2022-42003', desc: 'potrzebny przełącznik', tag: 'nie dotyczy', tone: 'ok' }, { name: 'CVE-2020-36518', desc: 'wystarczy bardzo głęboki JSON', tag: 'sprawdzamy', tone: 'no' }],
+      note: 'Czytaj, kiedy dziura działa, a nie tylko jaką ma ocenę.' }] },
+    { plik: 'wczoraj', pytania: [16, 17, 18, 97, 98], svg: ['przeplyw', {
+      title: 'Prawda z wczoraj',
+      alt: 'VEX i nowy kod.',
+      steps: [{ code: 'marzec', lines: ['tylko', 'WordUtils'], tone: 'ok' }, { code: 'VEX', lines: ['nie', 'dotyczy'], tone: 'ok' }, { code: 'maj', lines: ['ktoś dodaje', 'Substitutor'], tone: 'no' }, { code: 'reguła', lines: ['krzyczy', 'w PR'], tone: 'ok' }],
+      note: 'Bez reguły oświadczenie kłamałoby po cichu.' }] },
+    { plik: 'nikt', pytania: [19, 20, 21, 77, 89, 90], svg: ['warstwy', {
+      title: '3000 spraw bez nazwiska',
+      alt: 'Dependency-Track.',
+      rows: [{ name: 'bez właściciela', desc: 'czeka na kogoś innego', tag: 'rośnie', tone: 'no' }, { name: 'właściciel i termin', desc: 'groźne bez odpowiedzi: alarm', tag: 'maleje', tone: 'ok' }, { name: 'jedna aktualizacja', desc: 'zamyka wiele wierszy naraz', tag: 'maleje', tone: 'ok' }],
+      note: 'Projektem jest aplikacja w jednej wersji.' }] },
+    { plik: 'serial', pytania: [22, 23, 24, 74], svg: ['warstwy', {
+      title: 'Klucz do innego domu',
+      alt: 'BOM-Link.',
+      rows: [{ name: 'SBOM wydania 1.0', desc: 'urn:cdx:6192…/1', tag: 'dom', tone: 'net' }, { name: 'VEX', desc: 'urn:cdx:6192…/1#commons-text', tag: 'pasuje', tone: 'ok' }, { name: 'VEX z innego buildu', desc: 'urn:cdx:a81f…/1#commons-text', tag: 'nie pasuje', tone: 'no' }],
+      note: 'Nazwa biblioteki jest ta sama, a numer listy nie.' }] },
+    { plik: 'jezyki', pytania: [25, 26, 27, 71, 72, 73, 78, 87, 88], svg: ['warstwy', {
+      title: 'Ta sama odpowiedź, trzy formaty',
+      alt: 'VEX.',
+      rows: [{ name: 'CycloneDX', desc: 'in_triage, exploitable', tag: 'razem z SBOM', tone: 'net' }, { name: 'OpenVEX', desc: 'under_investigation, affected', tag: 'mały, do repo', tone: 'net' }, { name: 'CSAF 2.0', desc: 'cały komunikat producenta', tag: 'duży klient', tone: 'net' }],
+      note: 'Analizę robisz raz, a potem tylko tłumaczysz.' }] },
+    { plik: 'vexflag', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'Plik leży, Grype nie wie',
+      alt: '--vex',
+      steps: [{ code: 'grype sbom', lines: ['21', 'pozycji'], tone: 'host' }, { code: 'openvex', lines: ['4 razy', '„nie dotyczy”'], tone: 'ok' }, { code: '--vex', lines: ['podaj', 'ten plik'], tone: 'ok' }, { code: 'wynik', lines: ['17', 'do pracy'], tone: 'ok' }],
+      note: 'Sam go nie znajdzie, nawet w tym samym katalogu.' }] },
+    { plik: 'napis', pytania: [31, 32, 33, 75, 76, 91, 92], svg: ['warstwy', {
+      title: 'Czego jdeps nie zobaczy?',
+      alt: 'Dwa sposoby użycia klasy.',
+      rows: [{ name: 'new WordUtils()', desc: 'odwołanie w kodzie', tag: 'widać', tone: 'ok' }, { name: 'Class.forName(napis)', desc: 'nazwa przychodzi z tekstu', tag: 'nie widać', tone: 'no' }, { name: 'test z atakiem', desc: 'sprawdza działaniem', tag: 'widać', tone: 'ok' }],
+      note: '„Nic nie widać” to jeszcze nie dowód.' }] },
+    { plik: 'adres', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Adres czy domysł?',
+      alt: 'Komponent w SBOM.',
+      rows: [{ name: 'commons-text.jar', desc: 'sama nazwa pliku', tag: 'zgaduje', tone: 'no' }, { name: 'purl i suma', desc: 'pkg:maven/…/commons-text@1.9', tag: 'pewne', tone: 'ok' }],
+      note: 'Build wie, co pobrał, więc niech on robi listę.' }] },
+    { plik: 'drzwi', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Strażnik przy innych drzwiach',
+      alt: '„Mamy WAF”.',
+      rows: [{ name: 'żądanie HTTP', desc: 'przechodzi przez WAF', tag: 'widzi', tone: 'ok' }, { name: 'YAML w pliku', desc: 'WAF go nie rozumie', tag: 'nie widzi', tone: 'no' }, { name: 'plik z FTP', desc: 'WAF tam nie stoi', tag: 'nie widzi', tone: 'no' }],
+      note: 'Ochronę wpisz dopiero wtedy, gdy pokażesz, że działa.' }] },
+    { plik: 'godziny', pytania: [43, 44, 45, 61, 62, 80, 95, 96], svg: ['warstwy', {
+      title: 'Tydzień czy godzina?',
+      alt: '21 podatności.',
+      rows: [{ name: '21 wyjaśnień', desc: 'po 20–30 minut', tag: '7–10 godzin', tone: 'no' }, { name: '3 nowe wersje', desc: 'build i testy', tag: '0 podatności', tone: 'ok' }, { name: 'produkt u klienta', desc: 'nie da się podnieść od razu', tag: 'tu pisz VEX', tone: 'net' }],
+      note: 'Oświadczenie kupuje czas, a nie naprawia.' }] },
+    { plik: 'komunikat', pytania: [46, 47, 48, 93, 94], svg: ['warstwy', {
+      title: 'Co napisać klientowi?',
+      alt: 'SnakeYAML w wersji 1.0.0.',
+      rows: [{ name: 'co grozi', desc: 'plik może uruchomić kod', tag: 'napisz', tone: 'ok' }, { name: 'obejście', desc: 'wyłącz import YAML', tag: 'napisz', tone: 'ok' }, { name: 'kiedy poprawka', desc: 'wersja 1.0.1', tag: 'napisz', tone: 'ok' }, { name: 'gotowy plik ataku', desc: 'czytają nie tylko klienci', tag: 'pomiń', tone: 'no' }],
+      note: 'Przeczytaj go oczami złodzieja.' }] },
+    { plik: 'trzy', pytania: [49, 50, 51, 52, 53, 54], svg: ['warstwy', {
+      title: 'Nie ma, nie sięga, sięga',
+      alt: 'Ta sama biblioteka w trzech produktach.',
+      rows: [{ name: 'produkt A', desc: 'klasę wycięto z paczki', tag: 'nie ma kodu', tone: 'ok' }, { name: 'produkt B', desc: 'klasa jest, nikt nie woła', tag: 'nie sięga', tone: 'ok' }, { name: 'produkt C', desc: 'woła ją z danymi klienta', tag: 'dotyczy', tone: 'no' }],
+      note: 'Dlatego oświadczenie dotyczy produktu, a nie biblioteki.' }] },
+    { plik: 'dwielisty', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Gdzie kończy się pom?',
+      alt: 'Obraz aplikacji.',
+      rows: [{ name: 'biblioteki Javy', desc: 'zna je pom.xml', tag: 'SBOM z buildu', tone: 'ok' }, { name: 'Java', desc: 'pom.xml jej nie zna', tag: 'SBOM obrazu', tone: 'host' }, { name: 'openssl, glibc', desc: 'pom.xml ich nie zna', tag: 'SBOM obrazu', tone: 'host' }],
+      note: 'Pusty wynik może znaczyć „nie pytano”.' }] },
+    { plik: 'suma', pytania: [63, 64, 65, 100], svg: ['warstwy', {
+      title: 'Z 21 zostaje 17',
+      alt: 'Wynik analizy.',
+      rows: [{ name: 'nie dotyczy', desc: 'każde z dowodem', tag: '4', tone: 'ok' }, { name: 'dotyczy', desc: 'potwierdzone uruchomieniem', tag: '1', tone: 'no' }, { name: 'sprawdzamy', desc: 'jeszcze bez odpowiedzi', tag: '16', tone: 'host' }],
+      note: '4 + 1 + 16 = 21, a do pracy zostaje 1 + 16 = 17.' }] },
+  ],
 };
