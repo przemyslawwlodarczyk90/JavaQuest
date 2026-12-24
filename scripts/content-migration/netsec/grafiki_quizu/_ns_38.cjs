@@ -1194,4 +1194,131 @@ module.exports = {
       rows: [{ name: 'wyłącz skaner', desc: '0 luk', tag: 'data skanu', tone: 'no' }, { name: 'zostaw trudne luki', desc: 'ładna średnia', tag: 'wiek otwartych', tone: 'no' }, { name: 'zamykaj bez czytania', desc: 'szybki czas', tag: 'próbny alarm', tone: 'no' }],
       note: 'Po prawej: liczba, która to pokaże.' }] },
   ],
+  '11': [
+    { plik: 'kolejnosc', pytania: [1, 2, 3, 62, 63], svg: ['warstwy', {
+      title: 'Ta sama praca, trzy kolejności',
+      alt: '20 zadań, 455 osobodni.',
+      rows: [{ name: 'najpierw narzędzia', desc: 'MFA gotowe 14 kwietnia', tag: '15 spóźnień', tone: 'no' }, { name: 'największe ryzyko', desc: 'MFA gotowe 14 lutego', tag: '1 spóźnienie', tone: 'host' }, { name: 'terminy i zależności', desc: 'MFA gotowe 3 lutego', tag: '0 spóźnień', tone: 'ok' }],
+      note: 'Wszystkie kończą się 17 listopada.' }] },
+    { plik: 'zaleznosc', pytania: [4, 5, 6, 66], svg: ['przeplyw', {
+      title: 'Dlaczego Z12 czeka?',
+      alt: 'Test awarii operatora.',
+      steps: [{ code: 'Z11', lines: ['umowa', 'z bankiem'], tone: 'net' }, { code: 'Z09', lines: ['kopia', 'się otwiera'], tone: 'ok' }, { code: 'Z12', lines: ['test', 'awarii'], tone: 'ok' }, { code: 'bez Z09', lines: ['nie ma', 'z czego wrócić'], tone: 'no' }],
+      note: 'Próba używa danych z kopii.' }] },
+    { plik: 'zdolnosc', pytania: [7, 8, 9, 70], svg: ['warstwy', {
+      title: 'Ile zmieści się w tygodniu?',
+      alt: 'Zespół ma 10 osobodni.',
+      rows: [{ name: 'plan na 19', desc: 'wieczory i błędy', tag: '9 za dużo', tone: 'no' }, { name: 'plan na 10', desc: 'psuje go każda awaria', tag: 'bez zapasu', tone: 'host' }, { name: 'plan na 8 lub 9', desc: 'awaria się zmieści', tag: 'z zapasem', tone: 'ok' }],
+      note: 'Planuj 80-90% znanego czasu.' }] },
+    { plik: 'krytyczne', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: '20 naklejek: pilne',
+      alt: 'Jak wybrać trzy?',
+      rows: [{ name: 'termin', desc: 'na kiedy?', tag: 'data', tone: 'net' }, { name: 'skutek', desc: 'co się stanie bez tego?', tag: 'szkoda', tone: 'no' }, { name: 'zależność', desc: 'kto na to czeka?', tag: 'kolejność', tone: 'host' }],
+      note: 'Najwyżej trzy wyniki w tygodniu.' }] },
+    { plik: 'iso', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'ISO w 90 dni?',
+      alt: 'Kontrole działają od tygodnia.',
+      rows: [{ name: 'obietnica sprzedaży', desc: 'data bez zespołu', tag: 'nierealna', tone: 'no' }, { name: 'realny plan', desc: 'zakres, audyt, historia', tag: 'nowa data', tone: 'ok' }, { name: 'na dziś', desc: 'dowody, które już są', tag: 'dla klienta', tone: 'net' }],
+      note: 'Audytor chce zobaczyć działanie.' }] },
+    { plik: 'dora', pytania: [16, 17, 18, 73], svg: ['warstwy', {
+      title: 'Kto odpowiada za DORA?',
+      alt: 'Studio pracuje dla banku.',
+      rows: [{ name: 'bank', desc: 'odpowiada przed nadzorem', tag: 'DORA', tone: 'no' }, { name: 'studio', desc: 'robi to, co jest w umowie', tag: 'część wymagań', tone: 'ok' }],
+      note: 'Napisz, które wymagania wspierasz.' }] },
+    { plik: 'mfa', pytania: [19, 20, 21, 74], svg: ['warstwy', {
+      title: '100% MFA i otwarte drzwi',
+      alt: 'Czego brakuje na liście?',
+      rows: [{ name: 'konta z listy', desc: 'mają MFA', tag: '100%', tone: 'ok' }, { name: 'konto awaryjne', desc: 'nie ma go na liście', tag: 'samo hasło', tone: 'no' }, { name: 'po poprawce', desc: 'osobna ochrona i alarm', tag: 'pełna lista', tone: 'ok' }],
+      note: 'Listę bierz z systemu, nie z raportu.' }] },
+    { plik: 'champion', pytania: [22, 23, 24, 69], svg: ['warstwy', {
+      title: 'Rola bez godzin',
+      alt: 'Pełny sprint i jeszcze to.',
+      rows: [{ name: 'po godzinach', desc: 'trzy wieczory', tag: 'wypalenie', tone: 'no' }, { name: 'w sprincie', desc: 'uzgodniony czas', tag: 'działa', tone: 'ok' }],
+      note: 'Champion pomaga, nie robi za wszystkich.' }] },
+    { plik: 'zmiana', pytania: [25, 26, 27, 80], svg: ['przeplyw', {
+      title: 'Bank zmienił termin',
+      alt: 'Co z planem?',
+      steps: [{ code: 'fakt', lines: ['nowy', 'termin'], tone: 'net' }, { code: 'skutek', lines: ['co się', 'przesunie?'], tone: 'host' }, { code: 'decyzja', lines: ['kto', 'i dlaczego'], tone: 'ok' }, { code: 'plan', lines: ['nowe', 'daty'], tone: 'ok' }],
+      note: 'Zapisany powód przyda się za pół roku.' }] },
+    { plik: 'wyciek', pytania: [28, 29, 30, 91, 92], svg: ['warstwy', {
+      title: 'Wyciek zjadł 35 osobodni',
+      alt: 'Zapas i zadania opcjonalne.',
+      rows: [{ name: 'zapas przed', desc: '500 minus 455', tag: '45', tone: 'ok' }, { name: 'zapas po', desc: '45 minus 35', tag: '10', tone: 'no' }, { name: 'bez Z19 i Z20', desc: '10 plus 100', tag: '110', tone: 'ok' }],
+      note: '35 osobodni to 3,5 tygodnia zespołu.' }] },
+    { plik: 'skaner', pytania: [31, 32, 33, 77], svg: ['przeplyw', {
+      title: 'Kupiono skaner. I co?',
+      alt: 'Od zakupu do wyniku.',
+      steps: [{ code: 'zakup', lines: ['jest', 'faktura'], tone: 'host' }, { code: 'skan', lines: ['widać', 'luki'], tone: 'net' }, { code: 'poprawka', lines: ['działa', 'na produkcji'], tone: 'ok' }, { code: 'wynik', lines: ['95%', 'na czas'], tone: 'ok' }],
+      note: 'Termometr nie leczy gorączki.' }] },
+    { plik: 'dostawca', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Kogo ocenić najpierw?',
+      alt: 'Punkty to nie wszystko.',
+      rows: [{ name: 'słaby wynik', desc: 'nie ma dostępu do danych', tag: 'może czekać', tone: 'host' }, { name: 'średni wynik', desc: 'trzyma dane klientów', tag: 'pierwszy', tone: 'no' }, { name: 'dobry wynik', desc: 'bez niego stoją płatności', tag: 'pierwszy', tone: 'no' }],
+      note: 'Zapytaj o dane, dostęp i zależność.' }] },
+    { plik: 'podpis', pytania: [37, 38, 39, 68], svg: ['warstwy', {
+      title: 'Kto może zaryzykować 2 mln zł?',
+      alt: 'Zgoda na ryzyko.',
+      rows: [{ name: 'Bartek', desc: 'zna kod, opisuje ryzyko', tag: 'przygotowuje', tone: 'net' }, { name: 'osoba z limitem', desc: 'odpowiada za skutki', tag: 'podpisuje', tone: 'ok' }],
+      note: 'Wiedza nie daje prawa do pieniędzy firmy.' }] },
+    { plik: 'szkolenie', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Test zdany, telefon nieznany',
+      alt: 'Co sprawdza szkolenie?',
+      rows: [{ name: 'test', desc: 'dobre odpowiedzi', tag: 'pamięć', tone: 'host' }, { name: 'próbna wiadomość', desc: '9 z 10 zgłasza w 15 minut', tag: 'umiejętność', tone: 'ok' }],
+      note: 'Sprawdzaj czynność, nie obecność.' }] },
+    { plik: 'listy', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: '41, 56 czy 63 dostawców?',
+      alt: 'Skąd wziąć jedną listę?',
+      rows: [{ name: 'faktury', desc: 'komu płacimy', tag: 'bez darmowych', tone: 'host' }, { name: 'SSO', desc: 'gdzie się logujemy', tag: 'bez reszty kont', tone: 'host' }, { name: 'ruch sieciowy', desc: 'dokąd idą dane', tag: 'bez nazw umów', tone: 'host' }, { name: 'rejestr', desc: 'każda różnica ma powód', tag: 'jedna lista', tone: 'ok' }],
+      note: 'Każde źródło czegoś nie widzi.' }] },
+    { plik: 'szablon', pytania: [46, 47, 48, 79, 94], svg: ['warstwy', {
+      title: 'Która droga jest krótsza?',
+      alt: 'Nowa usługa.',
+      rows: [{ name: '14 ręcznych kroków', desc: 'ludzie idą obok', tag: 'obejście', tone: 'no' }, { name: 'gotowy szablon', desc: 'ochrona jest w środku', tag: '30 minut', tone: 'ok' }],
+      note: 'Odejście od szablonu pokazuje, co uwiera.' }] },
+    { plik: 'cykl', pytania: [49, 50, 51, 75], svg: ['przeplyw', {
+      title: 'A czeka na B, B czeka na A',
+      alt: 'Jak rozwiązać węzeł?',
+      steps: [{ code: 'A', lines: ['czeka', 'na B'], tone: 'no' }, { code: 'B', lines: ['czeka', 'na A'], tone: 'no' }, { code: 'mały krok', lines: ['szkic', 'od A'], tone: 'net' }, { code: 'B, potem A', lines: ['oba', 'ruszają'], tone: 'ok' }],
+      note: 'Program plan() zgłasza tu błąd.' }] },
+    { plik: 'z08', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Mało punktów, bliski termin',
+      alt: 'Z08: krótkie polityki.',
+      rows: [{ name: 'same punkty', desc: 'inne zadania są ważniejsze', tag: 'po terminie', tone: 'no' }, { name: 'daty i zależności', desc: 'kończy się 21 marca', tag: 'na czas', tone: 'ok' }],
+      note: 'Termin to 31 marca.' }] },
+    { plik: 'gotowy', pytania: [55, 56, 57, 61, 76], svg: ['warstwy', {
+      title: 'Program nie ma końca',
+      alt: 'Stały rytm pracy.',
+      rows: [{ name: 'tydzień', desc: 'blokady i groźne luki', tag: '30 minut', tone: 'net' }, { name: 'miesiąc', desc: 'ryzyka i wyniki prób', tag: '60 minut', tone: 'net' }, { name: 'kwartał', desc: 'pieniądze i zmiana planu', tag: '90 minut', tone: 'ok' }],
+      note: 'Nowe usługi powstają co miesiąc.' }] },
+    { plik: 'raci', pytania: [58, 59, 60, 89, 90], svg: ['warstwy', {
+      title: 'Kto jest kim?',
+      alt: 'RACI dla poprawki.',
+      rows: [{ name: 'R: zespół usługi', desc: 'wykonuje', tag: 'praca', tone: 'net' }, { name: 'A: właściciel usługi', desc: 'odpowiada za wynik', tag: 'jedna osoba', tone: 'ok' }, { name: 'C: Darek', desc: 'doradza', tag: 'pytasz', tone: 'host' }, { name: 'I: klient', desc: 'dowiaduje się', tag: 'informacja', tone: 'host' }],
+      note: 'Audytor stoi z boku i nie pisze procedur.' }] },
+    { plik: 'liczby', pytania: [64, 65], svg: ['warstwy', {
+      title: 'Czy rok wystarczy?',
+      alt: '50 tygodni po 10 osobodni.',
+      rows: [{ name: 'czas zespołu', desc: '50 x 10', tag: '500', tone: 'net' }, { name: 'cała praca', desc: '20 zadań', tag: '455', tone: 'host' }, { name: 'zapas', desc: '500 minus 455', tag: '45', tone: 'ok' }],
+      note: 'Bez dwóch narzędzi zapas to 145.' }] },
+    { plik: 'proba', pytania: [71, 87, 95, 96], svg: ['przeplyw', {
+      title: 'Kiedy kopie są skończone?',
+      alt: 'Z09.',
+      steps: [{ code: 'odizoluj', lines: ['bez maili', 'do klientów'], tone: 'net' }, { code: 'odtwórz', lines: ['według', 'instrukcji'], tone: 'host' }, { code: 'kto?', lines: ['nie autor', 'instrukcji'], tone: 'net' }, { code: 'dowód', lines: ['czas', 'i liczba danych'], tone: 'ok' }],
+      note: 'Zielony backup to jeszcze nie powrót.' }] },
+    { plik: 'obietnica', pytania: [85, 86], svg: ['warstwy', {
+      title: '72 godziny na każdą lukę?',
+      alt: 'Zanim podpiszesz.',
+      rows: [{ name: 'chce umowa', desc: 'każda luka', tag: '72 godziny', tone: 'no' }, { name: 'jest dziś', desc: 'p95 krytycznych', tag: '19 dni', tone: 'host' }, { name: 'można obiecać', desc: 'po próbie z zegarkiem', tag: '7 dni krytyczne', tone: 'ok' }],
+      note: 'Najpierw próba, potem podpis.' }] },
+    { plik: 'wybor', pytania: [97, 98], svg: ['warstwy', {
+      title: 'Ryzyko 9 czy termin za tydzień?',
+      alt: 'Ci sami ludzie.',
+      rows: [{ name: 'trwa atak', desc: 'nic go nie zatrzymuje', tag: 'najpierw 9', tone: 'no' }, { name: 'jest zapas i ochrona', desc: 'krótkie zadanie umowne', tag: 'najpierw 4', tone: 'ok' }],
+      note: 'Zapisz fakty, warianty i decyzję.' }] },
+    { plik: 'koniecroku', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Uczciwy koniec roku',
+      alt: 'Co powiedzieć zarządowi?',
+      rows: [{ name: 'odtworzenie', desc: 'cel 4 h', tag: '3 h 20 min', tone: 'ok' }, { name: 'logi', desc: 'cel 98%', tag: '94%', tone: 'no' }, { name: 'jeden region', desc: '220 tys. albo podpis', tag: 'decyzja', tone: 'host' }],
+      note: 'Brak celu pokaż razem z terminem.' }] },
+  ],
 };
