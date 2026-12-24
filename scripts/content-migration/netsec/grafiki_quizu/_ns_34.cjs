@@ -793,4 +793,111 @@ module.exports = {
       rows: [{ name: 'cron, usługa, who', desc: 'znalezione', tag: 'usuniesz', tone: 'ok' }, { name: 'szósta zmiana', desc: 'może ukryta', tag: 'nie wiadomo', tone: 'no' }, { name: 'nowy serwer', desc: 'czysty obraz, nowe hasła', tag: 'pewny', tone: 'ok' }],
       note: 'Dane przywróć sprzed pierwszego logowania.' }] },
   ],
+  '08': [
+    { plik: 'trzyslady', pytania: [1, 2, 3, 64, 67, 83], svg: ['warstwy', {
+      title: 'Skasowano jeden ślad z trzech',
+      alt: 'Po wyczyszczeniu danych w Chrome.',
+      rows: [{ name: 'visits', desc: 'lista odwiedzonych stron', tag: '0', tone: 'no' }, { name: 'downloads', desc: 'pobranie i godzina', tag: '1', tone: 'ok' }, { name: 'łańcuch adresów', desc: 'dwa adresy', tag: '2', tone: 'ok' }, { name: 'Zone.Identifier', desc: 'przy samym pliku', tag: 'zostaje', tone: 'ok' }],
+      note: 'Pobrania kasuje się w Chrome osobnym polem.' }] },
+    { plik: 'lancuch', pytania: [4, 5, 6, 68], svg: ['przeplyw', {
+      title: 'Adres, którego nie ma w wizytach',
+      alt: 'Droga do czcionki.zip.',
+      steps: [{ code: 'szukaj', lines: ['wizyta 1', 'widoczna'], tone: 'ok' }, { code: 'forum', lines: ['wizyta 2', 'widoczna'], tone: 'ok' }, { code: 'skroty', lines: ['tylko w łańcuchu', 'pobrania'], tone: 'no' }, { code: 'pliki', lines: ['czcionki.zip', '700 bajtów'], tone: 'net' }],
+      note: 'Pełną drogę ma downloads_url_chains.' }] },
+    { plik: 'rok1601', pytania: [7, 8, 9, 62, 63, 81, 82], svg: ['warstwy', {
+      title: 'Od kiedy liczyć czas?',
+      alt: '13442108375106248 w History.',
+      rows: [{ name: 'od 1970', desc: 'tak liczy Firefox', tag: 'rok 2395', tone: 'no' }, { name: 'od 1601', desc: 'tak liczy Chrome', tag: '2026-12-18', tone: 'ok' }, { name: 'UTC', desc: '22:59:35', tag: 'w bazie', tone: 'ok' }, { name: 'Polska zimą', desc: 'jedna godzina więcej', tag: '23:59:35', tone: 'net' }],
+      note: 'Sprawdź wzór na wizycie, której czas znasz.' }] },
+    { plik: 'exfat', pytania: [10, 11, 12, 65, 66], svg: ['przeplyw', {
+      title: 'Metka zgubiona po drodze',
+      alt: 'Plik skopiowany na exFAT.',
+      steps: [{ code: 'NTFS', lines: ['plik', 'i ZoneId=3'], tone: 'ok' }, { code: 'exFAT', lines: ['sam', 'plik'], tone: 'host' }, { code: 'NTFS', lines: ['nadal', 'bez metki'], tone: 'no' }, { code: 'History', lines: ['pobranie', 'jest'], tone: 'ok' }],
+      note: 'Brak metki nie znaczy, że plik jest bezpieczny.' }] },
+    { plik: 'duplikaty', pytania: [13, 14, 15, 69, 87], svg: ['warstwy', {
+      title: 'Te same wpisy kilka razy',
+      alt: 'Eksport UAL.',
+      rows: [{ name: 'wiersze', desc: 'wszystko w pliku', tag: '9608', tone: 'host' }, { name: 'różne Id', desc: 'prawdziwe zdarzenia', tag: '5373', tone: 'ok' }],
+      note: 'Licz różne Id, a nie wiersze.' }] },
+    { plik: 'success', pytania: [16, 17, 18, 70, 95], svg: ['warstwy', {
+      title: 'Success, które nie jest sukcesem',
+      alt: '216 nieudanych logowań.',
+      rows: [{ name: 'ResultStatus Success', desc: 'zapis się udał, logowanie nie', tag: '145', tone: 'no' }, { name: 'inny wynik', desc: 'to policzył zły filtr', tag: '71', tone: 'host' }, { name: 'UserLoginFailed', desc: 'pole Operation', tag: '216', tone: 'ok' }],
+      note: 'W swojej aplikacji pisz UDANE albo NIEUDANE.' }] },
+    { plik: 'rn', pytania: [19, 20, 21, 74, 88], svg: ['warstwy', {
+      title: 'Litera m czy r i n?',
+      alt: 'Dwie różne nazwy konta.',
+      rows: [{ name: 'ITCompany', desc: 'prawdziwa nazwa', tag: 'm', tone: 'ok' }, { name: 'ITCornpany', desc: 'konto oszusta', tag: 'r i n', tone: 'no' }, { name: 'itcompany', desc: 'tylko mniejsze litery', tag: 'ta sama', tone: 'ok' }],
+      note: 'Porównuj w programie, a nie na oko.' }] },
+    { plik: 'reguly', pytania: [22, 23, 24, 25, 26, 27, 71, 72, 85, 86], svg: ['warstwy', {
+      title: 'Hasło nowe, reguły stare',
+      alt: 'Obie reguły nazywają się kropka.',
+      rows: [{ name: 'nowe hasło', desc: 'jedno konto', tag: 'nie wystarczy', tone: 'host' }, { name: 'reguła skrzynki', desc: 'kasuje maile od ITCornpany', tag: 'jedna osoba', tone: 'no' }, { name: 'reguła transportu', desc: 'kopie na obcy Gmail', tag: 'cała firma', tone: 'no' }],
+      note: 'Najpierw eksport reguł, potem usunięcie.' }] },
+    { plik: 'posrednik', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'Czyj to adres?',
+      alt: 'Polecenie z panelu Exchange.',
+      steps: [{ code: 'osoba', lines: ['loguje się', 'swój adres'], tone: 'ok' }, { code: 'panel', lines: ['klika', 'polecenie'], tone: 'net' }, { code: 'serwer', lines: ['wykonuje je', 'Microsoft'], tone: 'host' }, { code: 'wpis', lines: ['ma adres', 'serwera'], tone: 'host' }],
+      note: 'Prawdziwy adres ma logowanie tej samej sesji.' }] },
+    { plik: 'retencja', pytania: [31, 32, 33, 75, 76, 77, 89, 90], svg: ['warstwy', {
+      title: 'Jak długo to pamiętają?',
+      alt: 'Stan z grudnia 2026.',
+      rows: [{ name: 'GitHub, zdarzenia Git', desc: 'klony i wypchnięcia', tag: '7 dni', tone: 'no' }, { name: 'Entra P1 i P2', desc: 'logowania', tag: '30 dni', tone: 'host' }, { name: 'M365 Standard', desc: 'dziennik działań', tag: '180 dni', tone: 'net' }, { name: 'atak sprzed 212 dni', desc: '212 minus 180', tag: 'brak 32 dni', tone: 'no' }],
+      note: 'Własny SIEM ma czas ustalony przez firmę.' }] },
+    { plik: 'licencja', pytania: [34, 35, 36, 78], svg: ['przeplyw', {
+      title: 'Licencja nie cofa czasu',
+      alt: 'Zakup po incydencie.',
+      steps: [{ code: 'atak', lines: ['2 miesiące', 'temu'], tone: 'no' }, { code: 'kasowanie', lines: ['minęła', 'retencja'], tone: 'no' }, { code: 'zakup E5', lines: ['od dziś', 'dłużej'], tone: 'ok' }, { code: 'stare logi', lines: ['już ich', 'nie ma'], tone: 'host' }],
+      note: 'W raporcie podaj, od kiedy są dane.' }] },
+    { plik: 'klon', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Kto sklonował repozytorium?',
+      alt: 'Klon sprzed 10 dni.',
+      rows: [{ name: 'dziennik GitHub', desc: 'zdarzenia Git z 7 dni', tag: 'już nie ma', tone: 'no' }, { name: 'historia commitów', desc: 'nie zapisuje klonów', tag: 'nie wie', tone: 'host' }, { name: 'własny SIEM', desc: 'jeśli wysyłano dziennik', tag: 'jest', tone: 'ok' }],
+      note: 'Wysyłkę włącz przed incydentem.' }] },
+    { plik: 'baza', pytania: [40, 41, 42, 43, 44, 45, 61], svg: ['warstwy', {
+      title: 'Nie otwieraj oryginału',
+      alt: 'Plik History, baza SQLite.',
+      rows: [{ name: 'zwykłe kopiowanie', desc: 'Chrome trzyma plik', tag: 'odmowa', tone: 'no' }, { name: 'VSS lub triage', desc: 'razem z -journal lub -wal', tag: 'kopia', tone: 'ok' }, { name: 'edytor na oryginale', desc: 'sam coś dopisze', tag: 'inny skrót', tone: 'no' }, { name: 'kopia do odczytu', desc: 'oryginał bez zmian', tag: 'ten sam skrót', tone: 'ok' }],
+      note: 'Skrót oryginału porównaj przed i po.' }] },
+    { plik: 'rozszerzenie', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Dodatek, który widzi wszystko',
+      alt: 'Zainstalowany dzień przed kradzieżą.',
+      rows: [{ name: 'manifest.json', desc: 'prawo: wszystkie strony', tag: 'duże', tone: 'no' }, { name: 'identyfikator', desc: 'który to dodatek w sklepie?', tag: 'sprawdź', tone: 'net' }, { name: 'data', desc: 'dzień przed kradzieżą sesji', tag: 'blisko', tone: 'host' }],
+      note: 'Nazwa i ikona mogą udawać znany dodatek.' }] },
+    { plik: 'edge', pytania: [49, 50, 51, 79], svg: ['przeplyw', {
+      title: 'Historia analityka w dowodach',
+      alt: 'Nowy profil Edge.',
+      steps: [{ code: 'nowy profil', lines: ['miał być', 'pusty'], tone: 'ok' }, { code: 'Edge', lines: ['import', 'z Windows'], tone: 'host' }, { code: 'baza', lines: ['prywatne', 'strony'], tone: 'no' }, { code: 'lab', lines: ['obcy adres:', 'stop'], tone: 'ok' }],
+      note: 'Lab używa nowego profilu Chrome.' }] },
+    { plik: 'zakres', pytania: [52, 53, 54, 97, 98], svg: ['warstwy', {
+      title: 'Jeden plik, nie całe życie',
+      alt: 'Trzy profile na laptopie.',
+      rows: [{ name: 'Chrome firmowy', desc: '22:50 do 23:10, jedna domena', tag: 'zacznij tutaj', tone: 'ok' }, { name: 'Firefox', desc: 'gdy wskaże go User-Agent', tag: 'może potem', tone: 'net' }, { name: 'Chrome prywatny', desc: 'potrzebna osobna podstawa', tag: 'nie ruszaj', tone: 'no' }],
+      note: 'W raporcie zostają tylko potrzebne wiersze.' }] },
+    { plik: 'dwakraje', pytania: [55, 56, 57, 99, 100], svg: ['warstwy', {
+      title: 'Dwa kraje w 12 minut',
+      alt: 'Jedno konto, dwa adresy.',
+      rows: [{ name: 'VPN lub telefon', desc: 'właściciel to potwierdzi', tag: 'niewinne', tone: 'ok' }, { name: 'nowy adres', desc: 'reguły i role zaraz po wejściu', tag: 'przejęcie', tone: 'no' }, { name: 'pytanie mailem', desc: 'czyta je też złodziej', tag: 'zadzwoń', tone: 'host' }],
+      note: 'Liczba logowań tego nie rozstrzyga.' }] },
+    { plik: 'pobrany', pytania: [58, 59, 60, 80, 84, 91, 92], svg: ['warstwy', {
+      title: 'Pobrany, otwarty, uruchomiony',
+      alt: 'Trzy czynności, trzy ślady.',
+      rows: [{ name: 'pobrany', desc: 'downloads, Zone.Identifier', tag: 'wiadomo', tone: 'ok' }, { name: 'otwarty', desc: 'opened=0 dotyczy przeglądarki', tag: 'sprawdź LNK', tone: 'host' }, { name: 'uruchomiony', desc: 'Prefetch, EDR', tag: 'sprawdź', tone: 'host' }, { name: 'kto siedział?', desc: 'baza tego nie wie', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Każdą czynność opisz osobnym zdaniem.' }] },
+    { plik: 'role', pytania: [73], svg: ['warstwy', {
+      title: 'Drugie konto administratora',
+      alt: 'Co dostało ITCornpany?',
+      rows: [{ name: '12:11:35', desc: 'także Global Administrator', tag: '8 ról', tone: 'no' }, { name: '12:13:13', desc: 'dostęp do cudzej poczty', tag: '3 skrzynki', tone: 'no' }, { name: '12:15:25', desc: 'poczta jako HenriettaM', tag: 'wysyłanie', tone: 'no' }],
+      note: 'Reset hasła A.Thulile tego nie usuwa.' }] },
+    { plik: 'operacje', pytania: [93, 94], svg: ['warstwy', {
+      title: '5 wierszy, 25 operacji',
+      alt: 'MailItemsAccessed z obcego adresu.',
+      rows: [{ name: 'OperationCount', desc: '11 + 10 + 1 + 2 + 1', tag: '25', tone: 'ok' }, { name: 'IsThrottled False', desc: 'nic nie pominięto', tag: 'tak było', tone: 'ok' }, { name: 'IsThrottled True', desc: 'część wpisów pominięto', tag: 'mogło być więcej', tone: 'no' }],
+      note: 'Ta sama wiadomość mogła wystąpić kilka razy.' }] },
+    { plik: 'audyt', pytania: [96], svg: ['warstwy', {
+      title: 'Co zapisać o nadaniu roli?',
+      alt: 'Wpis audytu w JavaQuest.',
+      rows: [{ name: 'kto, komu, co', desc: 'wykonawca, cel, rola', tag: 'zapisz', tone: 'ok' }, { name: 'przed i po', desc: 'puste, potem ADMIN', tag: 'zapisz', tone: 'ok' }, { name: 'skrót sesji', desc: 'łączy wpisy', tag: 'zapisz', tone: 'ok' }, { name: 'token sesji', desc: 'pozwala działać jako ta osoba', tag: 'nigdy', tone: 'no' }],
+      note: 'Kopię wyślij do SIEM.' }] },
+  ],
 };
