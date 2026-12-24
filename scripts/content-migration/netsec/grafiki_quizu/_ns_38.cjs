@@ -1077,4 +1077,121 @@ module.exports = {
       rows: [{ name: '12 zamkniętych', desc: 'drobne porządki', tag: '86%', tone: 'ok' }, { name: '2 otwarte', desc: 'dane klientów', tag: 'najgroźniejsze', tone: 'no' }],
       note: 'Pokaż najstarsze i najgroźniejsze.' }] },
   ],
+  '10': [
+    { plik: 'trzymiliony', pytania: [1, 2, 3, 61], svg: ['przeplyw', {
+      title: '3 miliony i co dalej?',
+      alt: 'Od liczby do decyzji.',
+      steps: [{ code: 'liczba', lines: ['3 000 000', 'zablokowanych'], tone: 'host' }, { code: 'pytanie', lines: ['co mam', 'zrobić?'], tone: 'no' }, { code: 'lepiej', lines: ['3 luki', 'po terminie'], tone: 'net' }, { code: 'decyzja', lines: ['zgoda na', 'przerwę dziś'], tone: 'ok' }],
+      note: 'Liczba bez działania to ozdoba.' }] },
+    { plik: 'ogon', pytania: [4, 5, 6, 64, 65, 66], svg: ['warstwy', {
+      title: 'Najgorsza luka nie weszła do średniej',
+      alt: '50 naprawionych, 3 otwarte.',
+      rows: [{ name: 'średnia naprawionych', desc: 'cel to 7 dni', tag: '5,2 dnia', tone: 'ok' }, { name: 'na czas, bez otwartych', desc: '46 z 50', tag: '92%', tone: 'ok' }, { name: 'na czas, z otwartymi', desc: '46 z 53', tag: '87%', tone: 'host' }, { name: 'najstarsza otwarta', desc: 'nadal czeka', tag: '130 dni', tone: 'no' }],
+      note: 'Pokaż otwarte obok procentu.' }] },
+    { plik: 'pokrycie', pytania: [7, 8, 9, 68, 69, 82, 86], svg: ['warstwy', {
+      title: 'Mniej ataków czy mniej oczu?',
+      alt: 'Alerty spadły z 400 do 300.',
+      rows: [{ name: 'Q1', desc: 'widać 100 ze 100 serwerów', tag: '4,0 na serwer', tone: 'ok' }, { name: 'Q4', desc: 'widać 66 ze 110 serwerów', tag: '4,5 na serwer', tone: 'no' }, { name: '44 serwery', desc: 'nie wysyłają logów', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Obok alertów pokaż pokrycie.' }] },
+    { plik: 'minuta', pytania: [10, 11, 12, 79], svg: ['warstwy', {
+      title: 'Za co nagradzasz?',
+      alt: 'Zamykanie alertów.',
+      rows: [{ name: 'cel: szybko', desc: 'klik bez czytania', tag: '30 sekund', tone: 'no' }, { name: 'cel: dobrze', desc: 'znajdź próbne zdarzenia', tag: '9 z 10', tone: 'ok' }],
+      note: 'Ludzie robią to, co mierzysz.' }] },
+    { plik: 'dwie', pytania: [13, 14, 15, 70], svg: ['warstwy', {
+      title: '50% to ile osób?',
+      alt: 'Kliknięcia w phishing.',
+      rows: [{ name: '1 z 2', desc: 'jedna osoba', tag: '50%', tone: 'host' }, { name: '1000 z 2000', desc: 'tysiąc osób', tag: '50%', tone: 'no' }],
+      note: 'Zawsze pisz, ile z ilu.' }] },
+    { plik: 'lipiec', pytania: [16, 17, 18], svg: ['przeplyw', {
+      title: 'Wykres poprawił się sam',
+      alt: 'Laptopy wypadły z rachunku.',
+      steps: [{ code: 'czerwiec', lines: ['serwery', 'i laptopy'], tone: 'net' }, { code: 'lipiec', lines: ['tylko', 'serwery'], tone: 'no' }, { code: 'wykres', lines: ['wygląda', 'lepiej'], tone: 'host' }, { code: 'uczciwie', lines: ['kreska i opis', 'zmiany'], tone: 'ok' }],
+      note: 'Policz stare dane od nowa.' }] },
+    { plik: 'scalenie', pytania: [19, 20, 21, 78, 93], svg: ['przeplyw', {
+      title: 'Kiedy luka się kończy?',
+      alt: 'Poprawka i 11 dni czekania.',
+      steps: [{ code: 'scalenie', lines: ['kod', 'w Gicie'], tone: 'host' }, { code: '11 dni', lines: ['dziura', 'na produkcji'], tone: 'no' }, { code: 'wdrożenie', lines: ['nowa wersja', 'wszędzie'], tone: 'net' }, { code: 'próba', lines: ['luka', 'nie działa'], tone: 'ok' }],
+      note: 'Liczysz do ostatniego kroku.' }] },
+    { plik: 'cisza', pytania: [22, 23, 24, 87], svg: ['warstwy', {
+      title: 'Zero czy brak danych?',
+      alt: 'Panel jest zielony.',
+      rows: [{ name: 'próbka sprzed minuty', desc: '0 zdarzeń', tag: 'spokój', tone: 'ok' }, { name: 'próbka sprzed 3 dni', desc: 'rysuje 0', tag: 'nie wiadomo', tone: 'no' }, { name: 'dobry panel', desc: 'pisze: brak danych', tag: 'alarm', tone: 'ok' }],
+      note: 'Prawdziwy alarm też by nie doszedł.' }] },
+    { plik: 'firewall', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Czy firewall się opłaca?',
+      alt: 'Tysiące złotych rocznie.',
+      rows: [{ name: 'koszt', desc: 'płacisz na pewno', tag: '180', tone: 'no' }, { name: 'mniejsza strata', desc: '244 minus 219', tag: '25', tone: 'ok' }, { name: 'wynik', desc: '25 minus 180', tag: '-155', tone: 'no' }],
+      note: 'Inny powód zakupu zapisz w decyzji.' }] },
+    { plik: 'p95', pytania: [28, 29, 30, 74, 75, 89], svg: ['warstwy', {
+      title: 'Zwykły rok i zły rok',
+      alt: 'Granica firmy: p95 do 300 tys.',
+      rows: [{ name: 'same kopie', desc: 'zysk +86', tag: 'p95 418', tone: 'host' }, { name: 'samo MFA', desc: 'zysk +52', tag: 'p95 609', tone: 'no' }, { name: 'MFA i kopie', desc: 'zysk +47', tag: 'p95 219', tone: 'ok' }],
+      note: 'Najpierw granica, potem zysk.' }] },
+    { plik: 'model', pytania: [31, 32, 33, 67, 76, 90], svg: ['warstwy', {
+      title: '37 tysięcy to nie obietnica',
+      alt: 'MFA i próby kopii.',
+      rows: [{ name: 'średnia', desc: 'z 20 000 zmyślonych lat', tag: '37 tys.', tone: 'net' }, { name: '95 lat na 100', desc: 'strata nie większa niż', tag: '219 tys.', tone: 'host' }, { name: 'pozostałe 5', desc: 'może być gorzej', tag: 'ponad 219 tys.', tone: 'no' }],
+      note: 'Więcej prób nie poprawi złych założeń.' }] },
+    { plik: 'strony', pytania: [34, 35, 36, 73, 99], svg: ['warstwy', {
+      title: 'Gdzie jest decyzja?',
+      alt: 'Dwa raporty.',
+      rows: [{ name: '42 strony', desc: 'decyzja na stronie 39', tag: 'nikt nie doszedł', tone: 'no' }, { name: '2 strony', desc: 'decyzja na stronie 1', tag: 'minuta', tone: 'ok' }],
+      note: 'Na spotkaniu wybór dostaje najwięcej czasu.' }] },
+    { plik: 'czerwone', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Czerwone od pół roku',
+      alt: 'Kolor bez zadania.',
+      steps: [{ code: 'próg', lines: ['metryka', 'czerwona'], tone: 'no' }, { code: 'osoba', lines: ['kto to', 'dostaje?'], tone: 'net' }, { code: '7 dni', lines: ['plan albo', 'zgoda'], tone: 'host' }, { code: 'zapis', lines: ['imię', 'i data'], tone: 'ok' }],
+      note: 'Zmiana progu zmieni tylko kolor.' }] },
+    { plik: 'ranking', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Lista wstydu',
+      alt: 'Ktoś kliknął w zły link.',
+      rows: [{ name: 'ranking kliknięć', desc: 'boi się przyznać', tag: 'cisza', tone: 'no' }, { name: 'bez kary', desc: 'pisze: kliknąłem', tag: 'masz minuty', tone: 'ok' }],
+      note: 'Mniej zgłoszeń to nie mniej kliknięć.' }] },
+    { plik: 'csf', pytania: [43, 44, 45, 71, 72], svg: ['warstwy', {
+      title: 'Poziom 3 to nie medal',
+      alt: 'NIST CSF 2.0.',
+      rows: [{ name: 'poziomy 1-4', desc: 'jak zarządzasz ryzykiem', tag: 'własna ocena', tone: 'net' }, { name: '6 funkcji', desc: 'od rządzenia do odtwarzania', tag: 'mapa pracy', tone: 'ok' }, { name: 'certyfikat NIST CSF', desc: 'NIST go nie wydaje', tag: 'nie ma', tone: 'no' }],
+      note: 'Podaj zakres i cel, nie samą cyfrę.' }] },
+    { plik: 'rto', pytania: [46, 47, 48, 96], svg: ['warstwy', {
+      title: '9 godzin zamiast 4',
+      alt: 'Próba odtworzenia.',
+      rows: [{ name: 'cel biznesu', desc: 'z BIA', tag: '4 h', tone: 'net' }, { name: 'pierwsza próba', desc: 'tak jest naprawdę', tag: '9 h', tone: 'no' }, { name: 'po poprawce', desc: 'następna próba', tag: 'do 4 h', tone: 'ok' }],
+      note: 'Zmiana celu na 9 h niczego nie naprawi.' }] },
+    { plik: 'cvss', pytania: [49, 50, 51, 85], svg: ['przeplyw', {
+      title: 'Z języka CVSS na język zarządu',
+      alt: '9.8 i co?',
+      steps: [{ code: '9.8', lines: ['nic', 'nie mówi'], tone: 'host' }, { code: 'kto?', lines: ['każdy', 'z Internetu'], tone: 'no' }, { code: 'co?', lines: ['przejmie', 'serwer kursów'], tone: 'no' }, { code: 'decyzja', lines: ['30 minut', 'przerwy dziś?'], tone: 'ok' }],
+      note: 'Skończ pytaniem, na które da się odpowiedzieć.' }] },
+    { plik: 'wahanie', pytania: [52, 53, 54, 97, 98], svg: ['warstwy', {
+      title: 'Z 94% na 89%',
+      alt: 'Kryzys czy jedna luka?',
+      rows: [{ name: 'poprzednio', desc: '17 z 18', tag: '94%', tone: 'ok' }, { name: 'teraz', desc: '16 z 18', tag: '89%', tone: 'host' }, { name: 'różnica', desc: 'jedna luka', tag: 'zobacz ją', tone: 'net' }],
+      note: 'Obejrzyj kilka okresów i ten jeden przypadek.' }] },
+    { plik: 'czterdziesci', pytania: [55, 56, 57, 80], svg: ['warstwy', {
+      title: '40 metryk, 6 oglądanych',
+      alt: 'Co zostawić?',
+      rows: [{ name: 'zmieniła decyzję', desc: 'np. wydano na MFA', tag: 'zostaje', tone: 'ok' }, { name: 'łatwo ją zebrać', desc: 'ale nikt nie patrzy', tag: 'usuń', tone: 'no' }],
+      note: 'Zbędna liczba zasłania potrzebną.' }] },
+    { plik: 'odmowa', pytania: [58, 59, 60, 81, 100], svg: ['warstwy', {
+      title: 'Odmowa też ma cenę',
+      alt: 'Średnia strata rocznie.',
+      rows: [{ name: 'MFA i kopie', desc: 'koszt 160 tys.', tag: 'strata 37 tys.', tone: 'ok' }, { name: 'bez zmian', desc: 'koszt 0', tag: 'strata 244 tys.', tone: 'no' }, { name: 'po odmowie', desc: 'kto przyjął i kiedy wracamy', tag: 'zapis', tone: 'host' }],
+      note: 'Pokaż ryzyko obok ceny.' }] },
+    { plik: 'kpikri', pytania: [62, 63], svg: ['warstwy', {
+      title: 'KPI i KRI',
+      alt: 'Te same luki, dwa pytania.',
+      rows: [{ name: 'KPI', desc: 'czy dochodzimy do celu?', tag: '95% w 7 dni', tone: 'ok' }, { name: 'KRI', desc: 'czy robi się groźniej?', tag: '3 po terminie', tone: 'no' }],
+      note: 'Do KRI dopisz, co wtedy robisz.' }] },
+    { plik: 'wtoku', pytania: [77, 83, 84, 94], svg: ['warstwy', {
+      title: 'Gdzie wpisać świeżą lukę?',
+      alt: 'Cel: 7 dni.',
+      rows: [{ name: 'naprawiona w 7 dni', desc: 'liczy się do procentu', tag: 'na czas', tone: 'ok' }, { name: 'otwarta 9 dni', desc: 'liczy się do procentu', tag: 'po terminie', tone: 'no' }, { name: 'otwarta 2 dni', desc: 'jeszcze może zdążyć', tag: 'w toku, osobno', tone: 'net' }, { name: 'pusta lista', desc: 'nie ma z czego liczyć', tag: 'brak procentu', tone: 'host' }],
+      note: 'Zero i brak to dwie różne odpowiedzi.' }] },
+    { plik: 'oszukac', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Jak poprawić liczbę bez pracy?',
+      alt: 'I co to wykryje.',
+      rows: [{ name: 'wyłącz skaner', desc: '0 luk', tag: 'data skanu', tone: 'no' }, { name: 'zostaw trudne luki', desc: 'ładna średnia', tag: 'wiek otwartych', tone: 'no' }, { name: 'zamykaj bez czytania', desc: 'szybki czas', tag: 'próbny alarm', tone: 'no' }],
+      note: 'Po prawej: liczba, która to pokaże.' }] },
+  ],
 };
