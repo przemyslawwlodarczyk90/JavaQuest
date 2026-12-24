@@ -1,6 +1,7 @@
 // Przywraca polskie znaki w opisach lekcji (nie w kodzie).
 //   node scripts/upgrade/znaki.cjs _01            podglad: ile zmian i najczestsze slowa
 //   node scripts/upgrade/znaki.cjs _01/05 --zapisz
+//   node scripts/upgrade/znaki.cjs _01 --komentarze [--zapisz]   zamiast opisow: komentarze // w kodzie teorii i rozwiazaniach
 //   node scripts/upgrade/znaki.cjs _01 --reszta   slowa spoza slownika, do poprawienia recznie
 // Slownik powstaje z lekcji sieciowych i OCP, pisanych od razu po polsku. Podmieniane jest tylko slowo,
 // ktorego forma bez ogonkow tam (prawie) nie wystepuje i ma dokladnie jeden odpowiednik.
@@ -55,6 +56,17 @@ function pola(l, g, razy = 1) {
     q.question = f(q.question, n, kod); if (q.explanation) q.explanation = f(q.explanation, n, kod);
     for (const k of Object.keys(q.options)) q.options[k] = f(q.options[k], n, kod);
   }
+}
+// Komentarze //: slowa uzyte w samym kodzie sa nietykalne, a komentarz wygladajacy na kod zostaje bez zmian.
+const KOMENTARZ = /(^|[\s;{}),])(\/\/+)([^\n]*)/g, JAK_KOD = /[;{}]\s*$|^\s*(?:@\w+|import |package |static |public |private |class |record |interface |enum )|\w\(\)\s*$/;
+function komentarze(l, g) {
+  const zrob = (kod) => {
+    if (!kod) return kod;
+    const n = new Set(tokeny(kod.replace(KOMENTARZ, (c, a, b, t) => (JAK_KOD.test(t) ? t : ' '))));
+    return kod.replace(KOMENTARZ, (c, a, b, t) => (JAK_KOD.test(t) ? c : a + b + g(g(t, n, n), n, n)));
+  };
+  for (const t of l.theory) t.code = zrob(t.code);
+  for (const e of l.exercises) e.solution = zrob(e.solution);
 }
 const pliki = test => fs.readdirSync(ROOT).filter(test).flatMap(ch =>
   fs.readdirSync(path.join(ROOT, ch)).filter(f => f.endsWith('.json')).map(f => [ch, f]));
@@ -134,7 +146,7 @@ let zmian = 0, lekcji = 0; const ile = new Map(), obce = new Map(), blisko = new
 for (const [ch, f] of pliki(c => !/^_(ns|ocp)_/.test(c) && c.startsWith(fCh))) {
   if (fLe && !f.startsWith(fLe)) continue;
   const p = path.join(ROOT, ch, f), raw = fs.readFileSync(p, 'utf8'), l = JSON.parse(raw); let n = 0;
-  pola(l, (s, nietykalne, kod) => poProzie(s, (w, poz, frag) => {
+  (args.includes('--komentarze') ? komentarze : pola)(l, (s, nietykalne, kod) => poProzie(s, (w, poz, frag) => {
     if (OGONKI.test(w) || nietykalne.has(w)) return w;
     if (kod.has(w)) {
       const przed = frag.slice(Math.max(0, poz - 30), poz);
