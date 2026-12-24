@@ -1139,4 +1139,129 @@ module.exports = {
       rows: [{ name: 'cały kurs od nowa', desc: 'za dużo', tag: 'miesiące', tone: 'no' }, { name: 'jedna luka', desc: 'trzy własne błędy na głos', tag: '14 dni', tone: 'ok' }, { name: 'literówka', desc: 'ktoś drugi przeczyta', tag: 'minuta', tone: 'ok' }],
       note: 'Pękł guzik, a nie cały płaszcz.' }] },
   ],
+  '11': [
+    { plik: 'spraying', pytania: [1, 2, 64, 84, 92], svg: ['warstwy', {
+      title: 'Jedno hasło, wiele kont',
+      alt: 'Trzydzieści kont z jednego adresu.',
+      rows: [{ name: 'brute force', desc: 'jedno konto, setki haseł', tag: 'blokada konta', tone: 'net' }, { name: 'spraying', desc: '30 kont, jedno hasło', tag: 'omija blokadę', tone: 'no' }, { name: 'literówka', desc: 'jedno konto, dwie próby', tag: 'człowiek', tone: 'ok' }],
+      note: 'Licz różne konta z jednego adresu.' }] },
+    { plik: 'dziesiata', pytania: [3, 65], svg: ['skala', {
+      title: '36 sekund od pierwszej próby',
+      alt: 'Lab: jedna próba co 4 sekundy.',
+      parts: [{ label: '10 prób', sub: '401', tone: 'host' }, { label: '20 prób', sub: '429, bez sprawdzania hasła', tone: 'ok' }],
+      marks: [{ part: 0, at: 0, label: '0 s', tone: 'net' }, { part: 1, at: 0, label: '36 s: alarm', tone: 'no' }],
+      note: 'Konto ze starym hasłem jest osiemnaste, więc nikt go już nie sprawdza.' }] },
+    { plik: 'kopia_tokenu', pytania: [4, 5, 6, 72], svg: ['przeplyw', {
+      title: 'Kopia klucza bez właściciela',
+      alt: 'Ta sama sesja z dwóch urządzeń.',
+      steps: [{ code: 'Ala', lines: ['token', 'klucz-2'], tone: 'ok' }, { code: 'złodziej', lines: ['ten sam token', 'inny klucz'], tone: 'no' }, { code: 'serwer', lines: ['porównuje', 'klucze'], tone: 'net' }, { code: 'wynik', lines: ['Ala 200', 'złodziej 401'], tone: 'ok' }],
+      note: 'Bez porównania kopia nie różni się od oryginału.' }] },
+    { plik: 'dwa_pytania', pytania: [7, 8, 9, 71], svg: ['warstwy', {
+      title: 'Kim jesteś? A czyje to?',
+      alt: 'Ala z firmy ALFA prosi o dane BETA.',
+      rows: [{ name: 'kto pyta?', desc: 'sesja mówi: Ala, firma ALFA', tag: 'znam', tone: 'ok' }, { name: 'czyje dane?', desc: 'rekord mówi: BETA', tag: 'nie Twoje', tone: 'no' }, { name: 'adres', desc: 'firma=BETA wpisał użytkownik', tag: 'nie dowód', tone: 'host' }, { name: 'odpowiedź', desc: 'nie zdradza, że BETA istnieje', tag: '404', tone: 'ok' }],
+      note: 'Logowanie odpowiada tylko na pierwsze pytanie.' }] },
+    { plik: 'admin', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: '401, 403 czy 200?',
+      alt: 'Trzy osoby pukają do panelu /admin.',
+      rows: [{ name: 'nieznajomy', desc: 'nie wiem, kim jesteś', tag: '401', tone: 'host' }, { name: 'Ala, USER', desc: 'wiem, ale nie masz prawa', tag: '403', tone: 'no' }, { name: 'ADMIN z FIDO2', desc: 'wchodzi i pracuje', tag: '200', tone: 'ok' }],
+      note: 'Ukryty przycisk w menu nikogo nie zatrzyma.' }] },
+    { plik: 'debug', pytania: [13, 14, 15, 75], svg: ['przeplyw', {
+      title: 'Sekret, który już wyszedł',
+      alt: 'Strona /debug na produkcji.',
+      steps: [{ code: '/debug', lines: ['pokazuje', 'hasło bazy'], tone: 'no' }, { code: 'usuń stronę', lines: ['nikt nowy', 'nie przeczyta'], tone: 'net' }, { code: 'zmień hasło', lines: ['stare już', 'nie działa'], tone: 'ok' }, { code: 'sprawdź', lines: ['stare hasło:', 'odmowa'], tone: 'ok' }],
+      note: 'Samo usunięcie strony nie zabiera hasła temu, kto je zna.' }] },
+    { plik: 'sciezka', pytania: [16, 17, 18], svg: ['przeplyw', {
+      title: 'Dwie kropki w górę',
+      alt: 'Prośba o plik ../sekret.txt.',
+      steps: [{ code: 'pliki/', lines: ['dozwolony', 'katalog'], tone: 'ok' }, { code: '../', lines: ['jeden', 'wyżej'], tone: 'host' }, { code: 'sekret.txt', lines: ['stara wersja', 'oddaje'], tone: 'no' }, { code: 'lista nazw', lines: ['nowa wersja', 'mówi 400'], tone: 'ok' }],
+      note: 'Dobre nazwy da się policzyć, złych nie.' }] },
+    { plik: 'wpis_logu', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Jedno żądanie, ile wpisów?',
+      alt: 'Uwaga użytkownika zawiera znak nowej linii.',
+      rows: [{ name: 'tekst, wiersz 1', desc: 'uwaga x', tag: 'prawdziwy', tone: 'net' }, { name: 'tekst, wiersz 2', desc: '/admin wpis', tag: 'zmyślony', tone: 'no' }, { name: 'JSON', desc: 'nowa linia zapisana jako znaki w napisie', tag: 'jeden wpis', tone: 'ok' }],
+      note: 'W JSON tekst nie może udawać nowego zdarzenia.' }] },
+    { plik: 'limit', pytania: [22, 23, 24, 73, 95, 96], svg: ['warstwy', {
+      title: 'Gdzie postawić próg?',
+      alt: 'Eksporty jednego konta.',
+      rows: [{ name: 'limit 3', desc: 'klient odpada przy czwartym pliku', tag: 'za nisko', tone: 'no' }, { name: 'limit 20', desc: '18 własnych plików przeszło w labie', tag: 'tu', tone: 'ok' }, { name: 'bez limitu', desc: '60 w minutę też przejdzie', tag: 'za wysoko', tone: 'no' }],
+      note: 'Najpierw zmierz zwykłą pracę, potem ustaw próg.' }] },
+    { plik: 'nowy_telefon', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Nowy telefon czy złodziej?',
+      alt: 'Serwer widzi tylko inny klucz.',
+      rows: [{ name: 'właściciel', desc: 'reset telefonu, nowy klucz', tag: '401', tone: 'net' }, { name: 'złodziej', desc: 'skopiowany token, obcy klucz', tag: '401', tone: 'no' }, { name: 'odzyskanie', desc: 'potwierdź się i zaloguj od nowa', tag: 'nowa sesja', tone: 'ok' }],
+      note: 'Odzyskanie konta nie może być łatwiejsze niż logowanie.' }] },
+    { plik: 'ostatni_metr', pytania: [28, 29, 30, 74], svg: ['przeplyw', {
+      title: 'Gdzie zginął alarm?',
+      alt: 'Droga od zdarzenia do człowieka.',
+      steps: [{ code: 'zdarzenie', lines: ['jest', 'w logu'], tone: 'ok' }, { code: 'reguła', lines: ['zrobiła', 'alarm'], tone: 'ok' }, { code: 'czat', lines: ['zły', 'adres'], tone: 'no' }, { code: 'człowiek', lines: ['nic', 'nie wie'], tone: 'host' }],
+      note: 'Testuj całą drogę, aż ktoś odpisze: mam.' }] },
+    { plik: 'cisza', pytania: [31, 32, 33, 58, 59], svg: ['warstwy', {
+      title: 'Cicho, bo spokojnie?',
+      alt: 'Trzy powody braku alarmu.',
+      rows: [{ name: 'nikt nie atakuje', desc: 'logi płyną, reguła sprawdzona', tag: 'spokój', tone: 'ok' }, { name: 'agent nie wstał', desc: 'ostatni wpis sprzed godzin', tag: 'ślepota', tone: 'no' }, { name: 'reguła śpi', desc: 'nikt nigdy jej nie wywołał', tag: 'nie wiadomo', tone: 'host' }],
+      note: 'Wywołaj próbny alarm, a dowiesz się, która to cisza.' }] },
+    { plik: 'stos', pytania: [34, 35, 36, 91], svg: ['warstwy', {
+      title: '4000 zgłoszeń na jednym biurku',
+      alt: 'Od czego zacząć?',
+      rows: [{ name: 'cudze dane, 200', desc: 'dane już wyszły', tag: 'teraz', tone: 'no' }, { name: '60 prób z adresu', desc: 'jedna sprawa, a nie 60', tag: 'dziś', tone: 'host' }, { name: 'jedna literówka', desc: '401, potem udane logowanie', tag: 'statystyka', tone: 'ok' }],
+      note: 'O kolejności decyduje szkoda, a nie liczba.' }] },
+    { plik: 'jedna_sesja', pytania: [37, 38, 39, 68, 69, 85], svg: ['warstwy', {
+      title: 'Skalpel czy młotek?',
+      alt: 'Po odcięciu przejętej sesji.',
+      rows: [{ name: 'usuń sesje os2', desc: 'napastnik odpada', tag: '401', tone: 'ok' }, { name: 'admin', desc: 'pracuje dalej', tag: '200', tone: 'ok' }, { name: 'usuń wszystkie', desc: 'admin też wylatuje', tag: 'awaria', tone: 'no' }],
+      note: 'Policz pasujące sesje, zanim naciśniesz usuń.' }] },
+    { plik: 'dwa_serwisy', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'Cofnięty, ale nadal ważny',
+      alt: 'Jeden token i dwa serwisy.',
+      steps: [{ code: 'cofnięcie', lines: ['sesja', 'zakończona'], tone: 'net' }, { code: 'serwis 1', lines: ['pyta o sesję', '401'], tone: 'ok' }, { code: 'serwis 2', lines: ['sprawdza', 'tylko podpis'], tone: 'no' }, { code: 'naprawa', lines: ['wspólna', 'lista'], tone: 'ok' }],
+      note: 'Podpis nie wie, że token cofnięto.' }] },
+    { plik: 'dwa_wyniki', pytania: [43, 44, 45, 60, 61, 62, 63, 79, 98, 99], svg: ['warstwy', {
+      title: 'Dwa testy, a nie jeden',
+      alt: 'Ile ataków weszło i ile pracy działa?',
+      rows: [{ name: 'stara wersja', desc: 'ataki 8 z 8, praca 5 z 5', tag: 'dziurawa', tone: 'no' }, { name: 'wyłączony serwer', desc: 'ataki 0 z 8, praca 0 z 5', tag: 'bezużyteczny', tone: 'host' }, { name: 'nowa wersja', desc: 'ataki 0 z 8, praca 5 z 5', tag: 'dobra', tone: 'ok' }],
+      note: 'Sam test ataków pochwaliłby wyłączony serwer.' }] },
+    { plik: 'token_w_logu', pytania: [46, 47, 48, 82, 94], svg: ['warstwy', {
+      title: 'Co wpisać do dziennika?',
+      alt: 'Trzy sposoby zapisania sesji.',
+      rows: [{ name: 'pełny token', desc: 'czytelnik logu wejdzie jako klient', tag: 'groźne', tone: 'no' }, { name: 'nic', desc: 'nie połączysz zdarzeń', tag: 'ślepe', tone: 'host' }, { name: 'skrót', desc: 'łączy zdarzenia, nie loguje', tag: 'dobre', tone: 'ok' }],
+      note: 'Logi żyją dłużej niż sesja.' }] },
+    { plik: 'sto_procent', pytania: [49, 50, 51, 76, 93], svg: ['warstwy', {
+      title: '100% czego?',
+      alt: 'Zdanie w raporcie.',
+      rows: [{ name: '100% bezpieczni', desc: 'brak mianownika', tag: 'obietnica', tone: 'no' }, { name: 'odparto 8 z 8 prób', desc: 'te drogi, ten dzień', tag: 'fakt', tone: 'ok' }, { name: 'nie sprawdzono', desc: 'chmura, inne drogi', tag: 'ryzyko', tone: 'host' }],
+      note: 'Dziewiąta droga nie zna Twojego raportu.' }] },
+    { plik: 'root', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Ile dostaje włamywacz?',
+      alt: 'Dziura w aplikacji daje prawa procesu.',
+      rows: [{ name: 'root', desc: 'podmieni pliki, zainstaluje programy', tag: 'dużo', tone: 'no' }, { name: 'zwykłe konto', desc: 'kod tylko do odczytu', tag: 'mało', tone: 'ok' }, { name: 'polecenie id', desc: 'kto naprawdę działa?', tag: 'sprawdź', tone: 'net' }],
+      note: 'Dockerfile to deklaracja, a id to dowód.' }] },
+    { plik: 'dowod', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Zdjęcie czy oryginał?',
+      alt: 'Co zostanie po incydencie?',
+      rows: [{ name: 'zrzut ekranu', desc: 'nie wyszukasz id sesji', tag: 'dodatek', tone: 'host' }, { name: 'surowy plik', desc: 'szukasz i widzisz wiersz wyżej', tag: 'dowód', tone: 'ok' }, { name: 'SHA-256', desc: 'nikt go potem nie zmienił', tag: 'pieczęć', tone: 'net' }],
+      note: 'Dowód jest dobry, gdy ktoś inny dojdzie do tego samego.' }] },
+    { plik: 'alarmy', pytania: [66, 67, 70, 83], svg: ['warstwy', {
+      title: 'Te same 104 zdarzenia',
+      alt: 'Dlaczego nowa wersja dała więcej alarmów?',
+      rows: [{ name: 'inny klucz', desc: 'stara: 200, nowa: 401', tag: 'alarm w nowej', tone: 'ok' }, { name: 'cudza firma', desc: 'stara: 200, nowa: 404', tag: 'alarm w nowej', tone: 'ok' }, { name: 'wiele kont', desc: 'odmowy w obu wersjach', tag: 'alarm w obu', tone: 'net' }, { name: 'dużo eksportów', desc: 'ponad 20 prób w obu', tag: 'alarm w obu', tone: 'net' }],
+      note: 'Reguła szuka odmowy, a stara wersja nie odmawiała.' }] },
+    { plik: 'runbook', pytania: [77], svg: ['skala', {
+      title: 'Podejrzana sesja: 30 minut',
+      alt: 'Kolejne kroki runbooka.',
+      parts: [{ label: '0–2', sub: 'potwierdź', tone: 'net' }, { label: '2–5', sub: 'odetnij', tone: 'no' }, { label: '5–10', sub: 'szukaj', tone: 'host' }, { label: '10–20', sub: 'powiadom', tone: 'net' }, { label: '20–30', sub: 'zdecyduj', tone: 'ok' }],
+      marks: [{ part: 1, at: 0, label: 'dopiero po sprawdzeniu', tone: 'no' }],
+      note: 'Odcinasz szybko, ale nie na ślepo.' }] },
+    { plik: 'rotacja', pytania: [87, 88], svg: ['przeplyw', {
+      title: 'Czy klucz naprawdę wymieniono?',
+      alt: 'Rotacja sekretu.',
+      steps: [{ code: 'nowy klucz', lines: ['dodany', 'do magazynu'], tone: 'net' }, { code: 'usługa', lines: ['zapis', 'działa'], tone: 'ok' }, { code: 'stary klucz', lines: ['wyłączony', 'w bazie'], tone: 'host' }, { code: 'próba', lines: ['stary klucz:', 'odmowa'], tone: 'ok' }],
+      note: 'Dodanie nowego bez wyłączenia starego niczego nie naprawia.' }] },
+    { plik: 'grupy', pytania: [89, 90], svg: ['skala', {
+      title: 'Kto pierwszy dostaje poprawkę?',
+      alt: '500 użytkowników w czterech grupach.',
+      parts: [{ label: 'A', sub: '10 osób', tone: 'net' }, { label: 'B', sub: '50 osób', tone: 'net' }, { label: 'C', sub: '190 osób', tone: 'host' }, { label: 'D', sub: '250 osób', tone: 'ok' }],
+      marks: [{ part: 1, at: 0, label: '90 min przerwy', tone: 'no' }],
+      note: '30 min wykrycia i 15 min decyzji to 45, a 90 zostawia zapas.' }] },
+  ],
 };
