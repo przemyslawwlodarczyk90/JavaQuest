@@ -1057,4 +1057,121 @@ module.exports = {
       steps: [{ code: 'ludzie', lines: ['kierownik', 'decyduje'], tone: 'ok' }, { code: 'ręcznie', lines: ['wskaźniki', 'na miejscu'], tone: 'host' }, { code: 'odetnij', lines: ['biuro', 'od hali'], tone: 'net' }, { code: 'nie rób', lines: ['restartu', 'HMI'], tone: 'no' }],
       note: 'Bez ćwiczenia nikt nie będzie wiedział, jak.' }] },
   ],
+  '10': [
+    { plik: 'przebranie', pytania: [1, 2, 3, 65, 66], svg: ['warstwy', {
+      title: 'Laptop w stroju kamery',
+      alt: 'Skopiował MAC i odcisk DHCP.',
+      rows: [{ name: 'rozpoznanie', desc: 'wygląda jak kamera', tag: 'wpuszczony', tone: 'no' }, { name: 'polityka kamer', desc: '„kamera” chce do bazy', tag: 'zatrzymany', tone: 'ok' }, { name: 'certyfikat 802.1X', desc: 'stroju nie wystarczy założyć', tag: 'nie wejdzie', tone: 'ok' }],
+      note: 'Patrz, dokąd idzie, a nie w co jest ubrany.' }] },
+    { plik: 'chmura', pytania: [4, 5, 6, 92], svg: ['przeplyw', {
+      title: 'Dokąd wysyła obraz kamera?',
+      alt: 'Podgląd P2P.',
+      steps: [{ code: 'kamera', lines: ['łączy się', 'sama'], tone: 'host' }, { code: 'chmura', lines: ['producenta,', 'poza firmą'], tone: 'no' }, { code: 'wyłącz', lines: ['funkcję', 'i wyjście'], tone: 'ok' }, { code: 'sprawdź', lines: ['czy dalej', 'nagrywa'], tone: 'ok' }],
+      note: 'To nie włamanie, tylko domyślne ustawienie.' }] },
+    { plik: 'paczki', pytania: [7, 8, 9, 61, 62, 63, 81], svg: ['warstwy', {
+      title: 'Ile złych paczek przejdzie?',
+      alt: 'Pięć prób z labu.',
+      rows: [{ name: 'bez kontroli', desc: 'wszystko', tag: '5 z 5', tone: 'no' }, { name: 'suma', desc: 'podmieni ją ten, kto podmienił plik', tag: '4 z 5', tone: 'no' }, { name: 'podpis', desc: 'stara i cudza są prawdziwe', tag: '2 z 5', tone: 'host' }, { name: 'podpis, model, wersja', desc: 'nic', tag: '0 z 5', tone: 'ok' }],
+      note: 'Każda kontrola odpowiada na inne pytanie.' }] },
+    { plik: 'cofniecie', pytania: [10, 11, 12, 64], svg: ['przeplyw', {
+      title: 'Prawdziwa, ale stara paczka',
+      alt: 'Podpis się zgadza.',
+      steps: [{ code: 'masz', lines: ['wersję', '4'], tone: 'ok' }, { code: 'przychodzi', lines: ['3, z dobrym', 'podpisem'], tone: 'no' }, { code: 'licznik', lines: ['3 < 4,', 'nie'], tone: 'ok' }, { code: 'wycofanie', lines: ['stary kod', 'jako 5'], tone: 'net' }],
+      note: 'Wrócić do starego kodu można tylko z nowym numerem.' }] },
+    { plik: 'model', pytania: [13, 14, 15, 82], svg: ['warstwy', {
+      title: 'O co podpis nie pyta?',
+      alt: 'Paczka CAM-9 w CAM-7.',
+      rows: [{ name: 'kto wydał?', desc: 'producent', tag: 'podpis wie', tone: 'ok' }, { name: 'czy ktoś zmienił?', desc: 'nie', tag: 'podpis wie', tone: 'ok' }, { name: 'dla mnie?', desc: 'to inny model', tag: 'pole model', tone: 'no' }, { name: 'na teraz?', desc: 'stara wersja', tag: 'licznik', tone: 'no' }],
+      note: 'Dwa ostatnie sprawdzasz osobno.' }] },
+    { plik: 'esp', pytania: [16, 17, 18], svg: ['przeplyw', {
+      title: 'Co to za urządzenie?',
+      alt: 'Nazwa „esp”, port 6667.',
+      steps: [{ code: 'nieznane', lines: ['kwarantanna', 'od razu'], tone: 'host' }, { code: 'gniazdko', lines: ['który', 'port?'], tone: 'net' }, { code: 'pokój', lines: ['czyje', 'to?'], tone: 'net' }, { code: 'decyzja', lines: ['zabierz', 'albo zapisz'], tone: 'ok' }],
+      note: 'Kwarantanna to początek, a nie koniec.' }] },
+    { plik: 'haslo', pytania: [19, 20, 21, 72], svg: ['warstwy', {
+      title: 'Ile zdradzi jedna otwarta sztuka?',
+      alt: '8000 czujników.',
+      rows: [{ name: 'wspólne hasło', desc: 'pasuje do każdego', tag: '8000', tone: 'no' }, { name: 'własny certyfikat', desc: 'odwołasz tylko ten', tag: '1', tone: 'ok' }],
+      note: 'Klucz trzymaj w układzie, który go nie wypuści.' }] },
+    { plik: 'temat', pytania: [22, 23, 24, 87, 88], svg: ['warstwy', {
+      title: 'Czy 17 może pisać jako 42?',
+      alt: 'Tematy MQTT.',
+      rows: [{ name: 'devices/#', desc: 'pisz, gdzie chcesz', tag: 'może', tone: 'no' }, { name: 'devices/%u/up', desc: '%u to nazwa z certyfikatu', tag: 'nie może', tone: 'ok' }],
+      note: 'Sprawdzaj u odbiorcy, bo broker odmawia po cichu.' }] },
+    { plik: 'zegar', pytania: [25, 26, 27, 77], svg: ['przeplyw', {
+      title: 'Dlaczego zamek nie ufa nikomu?',
+      alt: 'Zablokowano internet.',
+      steps: [{ code: 'NTP', lines: ['nie', 'przechodzi'], tone: 'no' }, { code: 'zegar', lines: ['rok', '1970'], tone: 'no' }, { code: 'certyfikat', lines: ['„ważny', 'od 2026”'], tone: 'host' }, { code: 'naprawa', lines: ['własny', 'serwer czasu'], tone: 'ok' }],
+      note: 'Certyfikaty były dobre, tylko zegar nie.' }] },
+    { plik: 'fale', pytania: [28, 29, 30, 74, 80, 83, 84], svg: ['warstwy', {
+      title: 'Ile sztuk zepsuje błąd 2%?',
+      alt: '10 000 urządzeń.',
+      rows: [{ name: 'wszystkie naraz', desc: '10 000 × 2%', tag: '200', tone: 'no' }, { name: 'fala 1%', desc: '100 × 2%', tag: 'około 2', tone: 'ok' }, { name: 'fala 1%, zero błędów', desc: '0,98^100', tag: '13% szans', tone: 'host' }],
+      note: 'Dlatego po 1% idzie 10%, a nie od razu reszta.' }] },
+    { plik: 'upnp', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Kto otworzył ten port?',
+      alt: 'UPnP na routerze.',
+      steps: [{ code: 'kamera', lines: ['„otwórz', 'mi port”'], tone: 'host' }, { code: 'router', lines: ['otwiera', 'bez pytania'], tone: 'no' }, { code: 'internet', lines: ['widzi', 'kamerę'], tone: 'no' }, { code: 'naprawa', lines: ['wyłącz', 'UPnP'], tone: 'ok' }],
+      note: 'W regułach zapory tego portu nie widać.' }] },
+    { plik: 'obraz', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Gdzie powstaje klucz?',
+      alt: 'Klucz prywatny TLS.',
+      rows: [{ name: 'w pliku firmware', desc: 'taki sam w każdej sztuce', tag: 'każdy go wyjmie', tone: 'no' }, { name: 'w układzie', desc: 'inny w każdej sztuce', tag: 'nie wychodzi', tone: 'ok' }],
+      note: 'Porównaj klucze dwóch sztuk.' }] },
+    { plik: 'koniec', pytania: [37, 38, 39, 93, 94], svg: ['warstwy', {
+      title: 'Od czego zacząć porządki?',
+      alt: '400 urządzeń.',
+      rows: [{ name: 'zbędny internet', desc: '22 sztuki, godzina pracy', tag: '1', tone: 'no' }, { name: 'bez wsparcia', desc: '60 sztuk, odizoluj i wymień', tag: '2', tone: 'host' }, { name: 'bez właściciela', desc: '140 sztuk, zapytaj działy', tag: '3', tone: 'net' }],
+      note: 'Izolacja bez daty wymiany zostaje na lata.' }] },
+    { plik: 'drukarka', pytania: [40, 41, 42, 85], svg: ['warstwy', {
+      title: 'Kto pierwszy zaczyna rozmowę?',
+      alt: 'Drukarka.',
+      rows: [{ name: 'serwer do drukarki', desc: 'drukuj', tag: 'tak ma być', tone: 'ok' }, { name: 'drukarka do sieci', desc: 'skan o 3:00', tag: 'przejęta', tone: 'no' }],
+      note: 'Drukarka, która sama dzwoni, to od razu alarm.' }] },
+    { plik: 'dlugosc', pytania: [43, 44, 45, 89, 90], svg: ['warstwy', {
+      title: 'Obietnica i prawda',
+      alt: 'Opcja DHCP w pakiecie.',
+      rows: [{ name: 'w polu długości', desc: '200', tag: 'obietnica', tone: 'host' }, { name: 'naprawdę zostało', desc: '10 bajtów', tag: 'za mało', tone: 'no' }, { name: 'program', desc: 'sprawdza przed czytaniem', tag: 'odrzuca', tone: 'ok' }],
+      note: 'Kod 0 nie ma długości, a 255 kończy listę.' }] },
+    { plik: 'flota', pytania: [46, 47, 48, 100], svg: ['przeplyw', {
+      title: 'Ile sztuk ma tę lukę?',
+      alt: 'Odpowiedź w minuty.',
+      steps: [{ code: 'luka', lines: ['w bibliotece', 'X'], tone: 'no' }, { code: 'SBOM', lines: ['które wersje', 'mają X'], tone: 'net' }, { code: 'telemetria', lines: ['ile sztuk', 'na wersję'], tone: 'net' }, { code: 'odpowiedź', lines: ['znasz', 'liczbę'], tone: 'ok' }],
+      note: 'Spis zapisuj przy każdym wydaniu.' }] },
+    { plik: 'uart', pytania: [49, 50, 51, 71], svg: ['warstwy', {
+      title: 'Co widać po zdjęciu obudowy?',
+      alt: 'Złącze UART.',
+      rows: [{ name: 'otwarte', desc: 'powłoka root bez hasła', tag: 'administrator', tone: 'no' }, { name: 'zamknięte', desc: 'nic nie odpowiada', tag: 'spokój', tone: 'ok' }, { name: 'secure boot', desc: 'obcy system nie wstanie', tag: 'druga osłona', tone: 'ok' }],
+      note: 'Skan sieci tego złącza nie znajdzie.' }] },
+    { plik: 'izolacja', pytania: [52, 53, 54, 86], svg: ['warstwy', {
+      title: 'Dlaczego termostat otworzył drzwi?',
+      alt: 'Jeden VLAN dla wszystkiego.',
+      rows: [{ name: 'razem', desc: 'dziura w jednym wystarczy', tag: 'drzwi otwarte', tone: 'no' }, { name: 'osobno', desc: 'termostat nie widzi zamka', tag: 'zamknięte', tone: 'ok' }],
+      note: 'Zapora na brzegu nie widzi rozmów w środku.' }] },
+    { plik: 'mac', pytania: [55, 56, 57, 78], svg: ['warstwy', {
+      title: 'Co mówi pierwszy bajt adresu?',
+      alt: '06 to 00000110.',
+      rows: [{ name: 'ostatni bit', desc: '0: adres jednej karty', tag: 'nie grupowy', tone: 'net' }, { name: 'przedostatni bit', desc: '1: ktoś go wymyślił', tag: 'losowy', tone: 'host' }],
+      note: 'Swoje telefony poznawaj po certyfikacie, a nie po MAC.' }] },
+    { plik: 'kradziez', pytania: [58, 59, 60, 95, 96], svg: ['przeplyw', {
+      title: 'Skradziono klucz producenta',
+      alt: 'Co dalej?',
+      steps: [{ code: 'klucz A', lines: ['ma go', 'złodziej'], tone: 'no' }, { code: 'klucz B', lines: ['znany', 'od fabryki'], tone: 'ok' }, { code: 'aktualizacja', lines: ['„nie ufaj', 'A”'], tone: 'net' }, { code: 'klucz C', lines: ['w HSM,', 'dwie osoby'], tone: 'ok' }],
+      note: 'Bez B urządzenie nie wiedziałoby, komu wierzyć.' }] },
+    { plik: 'opcje', pytania: [67, 68], svg: ['warstwy', {
+      title: 'Skąd wiadomo, co to za urządzenie?',
+      alt: 'Opcje DHCP.',
+      rows: [{ name: '12', desc: 'nazwa', tag: 'cam-hala', tone: 'net' }, { name: '53', desc: 'jaki to komunikat', tag: 'DISCOVER', tone: 'net' }, { name: '55', desc: 'o co prosi i w jakiej kolejności', tag: 'odcisk', tone: 'ok' }, { name: '60', desc: 'producent', tag: 'CamCo IPC', tone: 'ok' }],
+      note: 'To wskazówka, a nie dowód.' }] },
+    { plik: 'cra', pytania: [75, 99], svg: ['warstwy', {
+      title: 'Od kiedy i jak szybko?',
+      alt: 'Cyber Resilience Act.',
+      rows: [{ name: '11 września 2026', desc: 'zgłaszanie wykorzystywanych luk', tag: 'obowiązuje', tone: 'no' }, { name: '11 grudnia 2027', desc: 'reszta obowiązków', tag: 'później', tone: 'host' }, { name: 'po wykryciu', desc: 'pierwsza wiadomość', tag: '24 godziny', tone: 'no' }],
+      note: 'Pełniejsze zgłoszenie: do 72 godzin.' }] },
+    { plik: 'ddos', pytania: [97, 98], svg: ['przeplyw', {
+      title: '50 kamer w cudzym ataku',
+      alt: '400 Mb/s.',
+      steps: [{ code: 'jedna', lines: ['400 : 50', '= 8 Mb/s'], tone: 'host' }, { code: 'zamknij', lines: ['wyjście', 'kamer'], tone: 'ok' }, { code: 'restart', lines: ['usuwa wirusa,', 'nie hasło'], tone: 'no' }, { code: 'hasło', lines: ['i firmware', 'nowe'], tone: 'ok' }],
+      note: 'Bez nowego hasła robot wróci po chwili.' }] },
+  ],
 };
