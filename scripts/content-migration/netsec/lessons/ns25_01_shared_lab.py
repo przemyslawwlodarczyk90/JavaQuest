@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-MODELE = ["IaaS (EC2)", "Kubernetes zarządzany (EKS)", "PaaS (Elastic Beanstalk/App Service)", "FaaS (Lambda)", "SaaS (Microsoft 365)"]
+MODELE = ["IaaS (EC2)", "Kubernetes zarządzany (EKS)", "PaaS (Elastic Beanstalk/App Service)", "FaaS (Lambda)", "SaaS"]
 # D = dostawca, K = klient, W = wspólna (konfiguracja po stronie klienta na platformie dostawcy)
 MACIERZ = {
     "fizyczne centra danych i sprzęt":          "DDDDD",
