@@ -101,4 +101,106 @@ module.exports = {
       rows: [{ name: 'skrót pliku', desc: 'wystarczy jeden bajt', tag: 'chwila', tone: 'no' }, { name: 'adres IP', desc: 'jutro ma go ktoś inny', tag: 'nadaj termin', tone: 'host' }, { name: 'zachowanie', desc: 'PDF, który jest ZIP-em', tag: 'najtrwalsze', tone: 'ok' }],
       note: 'Na zachowaniu warto zbudować regułę.' }] },
   ],
+  '02': [
+    { plik: 'goscie', pytania: [1, 2, 3, 4, 5, 6, 69, 70, 82], svg: ['warstwy', {
+      title: 'Kto siedzi najdłużej?',
+      alt: 'Połączenia dłuższe niż 4 godziny.',
+      rows: [{ name: '158,4 h', desc: 'dwie bazy kopiują dane', tag: 'legalne', tone: 'ok' }, { name: '9,0 h', desc: 'komunikator, 24 laptopy', tag: 'legalne', tone: 'ok' }, { name: '31,0 h', desc: 'jeden laptop, nikt inny go nie zna', tag: 'sprawdź', tone: 'no' }],
+      note: 'Pytaj też, ile osób zna tego gościa.' }] },
+    { plik: 'pukanie', pytania: [7, 8, 9, 62, 63, 81, 83], svg: ['warstwy', {
+      title: 'Puka do 45 mieszkań',
+      alt: 'Port 445 i stany połączeń.',
+      rows: [{ name: 'S0', desc: 'nikt nie otworzył', tag: '40 razy', tone: 'host' }, { name: 'REJ', desc: 'ktoś krzyknął „odejdź”', tag: '5 razy', tone: 'no' }],
+      note: 'Tak wygląda skan. Policz pukania według źródła.' }] },
+    { plik: 'telefon', pytania: [10, 11, 12, 72, 88], svg: ['warstwy', {
+      title: 'Codziennie o tej samej porze',
+      alt: 'Nazwy, które wracają.',
+      rows: [{ name: 'kx7-sync.example', desc: 'lap-12, 5 dni, nikt nie zna', tag: 'sprawdź', tone: 'no' }, { name: 'kopie.example', desc: 'serwer kopii, 7 dni', tag: 'legalne', tone: 'ok' }],
+      note: 'Obie spełniają warunek. Różni je właściciel.' }] },
+    { plik: 'guziki', pytania: [13, 14, 15, 71], svg: ['warstwy', {
+      title: 'Raz w sklepie z guzikami',
+      alt: '18 nazw widzianych u jednego hosta.',
+      rows: [{ name: 'raz i nigdy więcej', desc: 'każdy ma takie wizyty', tag: '14 nazw', tone: 'ok' }, { name: 'wracają', desc: 'dopiero te są ciekawe', tag: '2 nazwy', tone: 'no' }, { name: 'jedna wizyta, ale...', desc: '31 h i 420 MB, inne ślady', tag: '2 nazwy', tone: 'host' }],
+      note: 'Rzadkość bez powtórki niewiele znaczy.' }] },
+    { plik: 'smieciarka', pytania: [16, 17, 18, 19, 20, 21, 73, 89], svg: ['warstwy', {
+      title: 'Śmieciarka i szafa o wpół do trzeciej',
+      alt: 'Duże wysyłki.',
+      rows: [{ name: 'srv-kopie', desc: '2 GB, co noc o 01:00, ta sama trasa', tag: 'legalne', tone: 'ok' }, { name: 'lap-19', desc: '420 MB, raz, o 02:39, obcy adres', tag: 'sprawdź', tone: 'no' }],
+      note: 'Wagę znasz. O zawartość zapytaj laptop.' }] },
+    { plik: 'milczenie', pytania: [22, 23, 24, 74, 85, 86], svg: ['przeplyw', {
+      title: 'Uznał, że gość wyszedł',
+      alt: 'Sesja na porcie 9000.',
+      steps: [{ code: 'rozmowa', lines: ['jeden', 'heartbeat'], tone: 'ok' }, { code: 'cisza', lines: ['10 minut,', 'limit to 5'], tone: 'no' }, { code: 'nowy wpis', lines: ['i tak', '13 razy'], tone: 'host' }, { code: 'sklejanie', lines: ['te same adresy', 'i porty'], tone: 'net' }],
+      note: '12 przerw po 10 minut to około 2 godzin.' }] },
+    { plik: 'znajomy', pytania: [25, 26, 27, 75], svg: ['warstwy', {
+      title: 'Portier zna tego gościa',
+      alt: 'Ta sama cisza, inny limit.',
+      rows: [{ name: 'nieznany protokół', desc: 'czeka 5 minut', tag: '13 wpisów', tone: 'host' }, { name: 'SSH', desc: 'czeka godzinę', tag: '1 wpis', tone: 'ok' }],
+      note: 'Zeek rozpoznał SSH i wie, że lubi milczeć.' }] },
+    { plik: 'wyjscie', pytania: [28, 29, 30, 65, 66, 93, 94], svg: ['warstwy', {
+      title: 'Wpis dopiero przy wyjściu',
+      alt: 'Połączenie nadal trwa.',
+      rows: [{ name: 'conn.log', desc: 'pisze, gdy gość wychodzi', tag: 'jeszcze pusto', tone: 'no' }, { name: 'obchód co 30 minut', desc: 'kto jest w budynku teraz', tag: 'widać', tone: 'ok' }],
+      note: 'Długi tunel bez obchodu zobaczysz dopiero po fakcie.' }] },
+    { plik: 'sasiad', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Wziął go za sąsiada',
+      alt: 'Site::local_nets.',
+      rows: [{ name: 'adres na liście swoich', desc: 'swoich nie zgłasza', tag: 'cisza', tone: 'no' }, { name: 'lista poprawiona', desc: 'tylko 10.0.0.0/8', tag: 'jedno zgłoszenie', tone: 'ok' }],
+      note: 'Lista swoich ma być Twoja, a nie domyślna.' }] },
+    { plik: 'drzemka', pytania: [34, 35, 36, 78], svg: ['warstwy', {
+      title: 'Portier przysypia',
+      alt: 'capture_loss.log.',
+      rows: [{ name: 'brak wpisu', desc: 'mógł wejść podczas drzemki', tag: 'nie wiadomo', tone: 'no' }, { name: 'CPU i licznik karty', desc: 'ile i kiedy gubi', tag: 'zmierz', tone: 'host' }],
+      note: 'W raporcie napisz, z których godzin brakuje danych.' }] },
+    { plik: 'apteka', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Drzwi z napisem „apteka”',
+      alt: 'Port 443 bez service.',
+      rows: [{ name: 'numer portu', desc: 'to tylko napis', tag: 'nie dowód', tone: 'host' }, { name: 'pierwsze bajty', desc: 'co naprawdę mówią', tag: 'odpowiedź', tone: 'ok' }],
+      note: 'Puste pole znaczy „nie rozpoznałem”.' }] },
+    { plik: 'nozyczki', pytania: [40, 41, 42, 79], svg: ['warstwy', {
+      title: 'Listy przycięte nożyczkami',
+      alt: 'Tysiące wpisów w weird.log.',
+      rows: [{ name: 'na kablu', desc: 'cały pakiet', tag: 'był w porządku', tone: 'ok' }, { name: 'w pliku', desc: 'ustawienie -s ucięło koniec', tag: 'stąd wpisy', tone: 'host' }],
+      note: 'To ślad po nożyczkach, a nie po ataku.' }] },
+    { plik: 'grzecznie', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Złodziej też zamyka drzwi',
+      alt: 'Stan SF.',
+      rows: [{ name: 'SF', desc: 'wyszedł grzecznie', tag: 'nic nie mówi', tone: 'host' }, { name: 'czas, cel, ilu klientów', desc: 'kto to był', tag: 'to pytaj', tone: 'ok' }],
+      note: 'Tunel też kończy się stanem SF.' }] },
+    { plik: 'pizza', pytania: [46, 47, 48, 67], svg: ['warstwy', {
+      title: 'Zadzwonił i zamówił pizzę',
+      alt: 'orig 0 bajtów, resp 3 GB.',
+      rows: [{ name: 'orig', desc: 'laptop, ten, kto zadzwonił', tag: '0 B', tone: 'net' }, { name: 'resp', desc: 'serwer, przysłał pizzę', tag: '3 GB', tone: 'ok' }],
+      note: 'To pobranie. Dzwoniący nie musi być nadawcą.' }] },
+    { plik: 'szatnia', pytania: [49, 50, 51, 61, 95, 96], svg: ['warstwy', {
+      title: 'Numerek z innej szatni',
+      alt: 'Zeek i Suricata.',
+      rows: [{ name: 'uid', desc: 'zna go tylko ten Zeek', tag: 'nie pasuje', tone: 'no' }, { name: 'Community ID', desc: 'liczony z adresów i portów', tag: 'taki sam w obu', tone: 'ok' }],
+      note: 'Zapytanie DNS to osobna rozmowa, więc ma inne uid.' }] },
+    { plik: 'zeszyt', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'W którym zeszycie szukać?',
+      alt: 'Długie połączenie.',
+      steps: [{ code: 'początek', lines: ['ts wskazuje', 'ten dzień'], tone: 'net' }, { code: 'trwa', lines: ['przez noc', 'brak wpisu'], tone: 'host' }, { code: 'koniec', lines: ['dopiero teraz', 'powstaje wpis'], tone: 'ok' }, { code: 'szukaj', lines: ['w zeszycie', 'z tego dnia'], tone: 'ok' }],
+      note: 'Przeszukuj też kilka następnych dni.' }] },
+    { plik: 'biuro', pytania: [55, 56, 57, 80], svg: ['warstwy', {
+      title: 'Alarm na każdego, kto siedzi długo',
+      alt: 'Próg czasu.',
+      rows: [{ name: 'sam czas', desc: 'dzwoni na ludzi w biurze', tag: '120 alertów', tone: 'no' }, { name: 'czas i jeden klient', desc: 'zostaje obcy gość', tag: '1 alert', tone: 'ok' }],
+      note: 'Wyższy próg godzin przepuściłby też tunel.' }] },
+    { plik: 'kartki', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Zeszyt, z którego nikt nie wyrywa',
+      alt: 'Tabela w skrypcie.',
+      rows: [{ name: 'bez terminu', desc: 'rośnie bez końca', tag: 'pamięć pełna', tone: 'no' }, { name: 'create_expire', desc: 'stare kartki znikają same', tag: 'stały rozmiar', tone: 'ok' }],
+      note: 'Restart co noc skasuje też to, co potrzebne.' }] },
+    { plik: 'dysk', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Lekki zeszyt i ciężkie nagrania',
+      alt: 'Dysk 20 TB.',
+      rows: [{ name: 'logi na rok', desc: '2,5 GB × 365', tag: '0,9 TB', tone: 'ok' }, { name: 'pełny pcap', desc: '19 000 GB / 900', tag: '21 dni', tone: 'host' }],
+      note: 'Zeszyt trzymaj rok, a nagrania parę tygodni.' }] },
+    { plik: 'milioner', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Milioner wchodzi do baru',
+      alt: 'Wysyłki laptopów w MB.',
+      rows: [{ name: 'średnia', desc: 'jeden 420 ciągnie wszystko', tag: '87,5', tone: 'no' }, { name: 'mediana', desc: '(21 + 22) / 2', tag: '21,5', tone: 'ok' }],
+      note: 'Mediana ledwo drgnie, więc widać, kto odstaje.' }] },
+  ],
 };
