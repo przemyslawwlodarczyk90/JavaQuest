@@ -36,17 +36,17 @@ for (const [nr, z] of Object.entries(opis.zadania || {})) {
   if (!lesson.exercises[nr - 1]) throw Error('Brak zadania ' + nr);
   Object.assign(lesson.exercises[nr - 1], z);
 }
-// zamiany: [[stare, nowe], ...] w tekstach teorii i zadan (bez kodu teorii)
+// zamiany: [[stare, nowe], ...] w tekstach teorii i zadan (bez kodu teorii); zamianyKod: to samo tylko w kodzie teorii
 const brak = [];
-for (const [stare, nowe] of opis.zamiany || []) {
+for (const [stare, nowe, wKodzie] of [...(opis.zamiany || []), ...(opis.zamianyKod || []).map((z) => [...z, true])]) {
   let trafien = 0;
   const zamien = (o, k) => {
     if (!o[k]) return;
     if (o[k].includes(nowe)) trafien++;
     if (!nowe.includes(stare) && o[k].includes(stare)) { o[k] = o[k].replaceAll(stare, nowe); trafien++; }
   };
-  lesson.theory.forEach((t) => zamien(t, 'body'));
-  lesson.exercises.forEach((e) => ['prompt', 'hint', 'solution'].forEach((k) => zamien(e, k)));
+  lesson.theory.forEach((t) => zamien(t, wKodzie ? 'code' : 'body'));
+  if (!wKodzie) lesson.exercises.forEach((e) => ['prompt', 'hint', 'solution'].forEach((k) => zamien(e, k)));
   if (!trafien) brak.push(stare);
 }
 if (brak.length) throw Error('Nie znaleziono: ' + brak.join(' | '));
