@@ -305,4 +305,106 @@ module.exports = {
       rows: [{ name: 'siedem ważnych', desc: 'mają zadzwonić jak dawniej', tag: 'zostaje 7', tone: 'ok' }, { name: 'szum', desc: 'ma zniknąć', tag: 'mniej', tone: 'net' }],
       note: 'Sam mniejszy licznik niczego nie dowodzi.' }] },
   ],
+  '04': [
+    { plik: 'plecak', pytania: [1, 2, 3, 61, 62], svg: ['warstwy', {
+      title: 'Te same rzeczy, inna kolejność',
+      alt: '8 połączeń Chromium.',
+      rows: [{ name: 'JA3', desc: 'patrzy na kolejność', tag: '8 różnych', tone: 'no' }, { name: 'JA4', desc: 'najpierw układa alfabetycznie', tag: '1 odcisk', tone: 'ok' }],
+      note: 'Przeglądarka losuje kolejność rozszerzeń.' }] },
+    { plik: 'bilet', pytania: [4, 5, 6, 66], svg: ['warstwy', {
+      title: 'Za drugim razem ma bilet',
+      alt: 'Java HttpClient.',
+      rows: [{ name: 'pierwsza wizyta', desc: '13 rozszerzeń', tag: 'odcisk nr 1', tone: 'net' }, { name: 'powrót', desc: '14, bo doszło pre_shared_key', tag: 'odcisk nr 2', tone: 'net' }],
+      note: 'Ta sama aplikacja. Zapisz w spisie oba odciski.' }] },
+    { plik: 'przebranie', pytania: [7, 8, 9, 70, 71, 81], svg: ['warstwy', {
+      title: 'Listonosz bez torby i czapki',
+      alt: 'Mówi, że jest Chrome.',
+      rows: [{ name: 'prawdziwy Chrome', desc: 'SNI, ALPN h2, GREASE', tag: '15 szyfrów', tone: 'ok' }, { name: 'podejrzany', desc: 'nie ma żadnej z tych rzeczy', tag: '4 szyfry', tone: 'no' }],
+      note: 'User-Agent zmieni każdy, a powitanie mało kto.' }] },
+    { plik: 'kurtki', pytania: [10, 11, 12, 75, 80], svg: ['warstwy', {
+      title: 'Zakaz niebieskich kurtek',
+      alt: 'Blokada odcisku curl.',
+      rows: [{ name: 'aktualizacje, CI', desc: 'noszą tę samą kurtkę', tag: 'zablokowane', tone: 'no' }, { name: 'kurtka, miejsce i rola', desc: 'trzy cechy razem', tag: 'trafia celniej', tone: 'ok' }],
+      note: 'Odcisk opisuje bibliotekę, a nie zamiary.' }] },
+    { plik: 'buty', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Złodziej zmienił buty',
+      alt: 'Zły program użył curl.',
+      rows: [{ name: 'odcisk', desc: 'nowe buty, nowy ślad', tag: 'przepadł', tone: 'no' }, { name: 'cel i rytm', desc: 'chodzi tam gdzie zawsze', tag: 'zostały', tone: 'ok' }],
+      note: 'Dopisanie nowych butów starczy do następnej pary.' }] },
+    { plik: 'dowod', pytania: [16, 17, 18, 82], svg: ['warstwy', {
+      title: 'Dowód wypisany własną ręką',
+      alt: 'Dwa certyfikaty w TLS 1.2.',
+      rows: [{ name: 'stary.example', desc: 'wystawiło Lab CA, 3 miesiące', tag: 'zwykły', tone: 'ok' }, { name: 'podejrzany serwer', desc: 'CN=localhost, sam sobie, 10 lat', tag: 'dziwny', tone: 'no' }],
+      note: 'Dziwny to jeszcze nie winny. Sprawdź wcześniej.' }] },
+    { plik: 'drukarka', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Drukarka wypisała sobie dowód',
+      alt: 'Samopodpisany certyfikat.',
+      rows: [{ name: '200 drukarek', desc: 'prosto z fabryki', tag: 'wyjątek', tone: 'ok' }, { name: 'adres z Internetu', desc: 'ten sam certyfikat', tag: 'sprawdź', tone: 'no' }],
+      note: 'Zgoda dotyczy sieci drukarek, a nie certyfikatu.' }] },
+    { plik: 'drzwi', pytania: [22, 23, 24, 67], svg: ['warstwy', {
+      title: 'Dowód pokazany za drzwiami',
+      alt: 'Kiedy widać certyfikat?',
+      rows: [{ name: 'TLS 1.2', desc: 'pokazuje go na korytarzu', tag: 'widać', tone: 'ok' }, { name: 'TLS 1.3', desc: 'najpierw zamyka drzwi', tag: 'nie widać', tone: 'host' }],
+      note: 'Wersję odczytasz z ServerHello.' }] },
+    { plik: 'ech', pytania: [25, 26, 27, 28, 29, 30, 68, 69, 97, 98], svg: ['warstwy', {
+      title: 'Koperta w kopercie',
+      alt: 'ECH.',
+      rows: [{ name: 'tylko 0xfe0d', desc: 'pusty plecak na niby', tag: 'nazwę widać', tone: 'ok' }, { name: 'prawdziwe ECH', desc: 'na wierzchu adres poczty', tag: 'nazwa ukryta', tone: 'no' }, { name: 'laptop', desc: 'wie, co otworzył', tag: 'zapytaj jego', tone: 'net' }],
+      note: 'Klucz do ECH klient bierze z DNS.' }] },
+    { plik: 'ubranie', pytania: [31, 32, 33, 99, 100], svg: ['przeplyw', {
+      title: 'Aplikacja dostała nowe ubranie',
+      alt: 'Aktualizacja JDK.',
+      steps: [{ code: 'kod', lines: ['bez', 'zmian'], tone: 'ok' }, { code: 'nowe JDK', lines: ['powitanie', 'jest inne'], tone: 'host' }, { code: 'partner', lines: ['nie poznaje', 'i odrzuca'], tone: 'no' }, { code: 'porównaj', lines: ['stare i nowe', 'ClientHello'], tone: 'net' }],
+      note: 'Obejście tylko dla jednego klienta i z datą końca.' }] },
+    { plik: 'bracia', pytania: [34, 35, 36, 72], svg: ['warstwy', {
+      title: 'Te same buty, inne czapki',
+      alt: 'Dwa klienty HTTP z JDK.',
+      rows: [{ name: 'HttpClient', desc: '31 szyfrów, ALPN h2', tag: 't13d3113h2', tone: 'net' }, { name: 'HttpURLConnection', desc: '31 szyfrów, bez ALPN', tag: 't13d311200', tone: 'net' }],
+      note: 'Środkowa część odcisku jest taka sama.' }] },
+    { plik: 'listy', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Skleił dwie listy zakupów',
+      alt: 'Własny kod JA4.',
+      rows: [{ name: 'zwykła lista', desc: 'signature_algorithms, pierwsza lista', tag: 'bierz', tone: 'ok' }, { name: 'ta z dopiskiem _cert', desc: 'druga, wysyła ją Java', tag: 'pomiń', tone: 'no' }],
+      note: 'SHA-256 liczy dobrze, tylko dostał za dużo.' }] },
+    { plik: 'plaszcz', pytania: [40, 41, 42, 79], svg: ['warstwy', {
+      title: 'Płaszcz pożyczony od proxy',
+      alt: 'Gdzie stoi kamera?',
+      rows: [{ name: 'przed proxy', desc: 'każdy w swoim ubraniu', tag: 'laptopy', tone: 'ok' }, { name: 'za proxy', desc: 'wszyscy w jednym płaszczu', tag: 'odcisk proxy', tone: 'no' }],
+      note: 'Za proxy laptopów nie rozróżnisz.' }] },
+    { plik: 'kapielowy', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Strój kąpielowy w serwerowni',
+      alt: 'Chromium na serwerze Java.',
+      rows: [{ name: 'laptop', desc: 'przeglądarka', tag: 'zwyczajne', tone: 'ok' }, { name: 'serwer Java', desc: 'przeglądarki tu nie ma', tag: 'sprawdź', tone: 'no' }],
+      note: 'Testy albo włamanie. Rozstrzygnie lista procesów.' }] },
+    { plik: 'kartka', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Nie pytał o drogę',
+      alt: 'TLS bez DNS i bez SNI.',
+      rows: [{ name: 'zwykły program', desc: 'pyta DNS i podaje nazwę', tag: 'zwyczajne', tone: 'ok' }, { name: 'ten', desc: 'miał adres na kartce', tag: 'dziwne', tone: 'no' }],
+      note: 'Na serwerze sprawdź to szybko.' }] },
+    { plik: 'klodka', pytania: [49, 50, 51, 76, 91, 92], svg: ['warstwy', {
+      title: 'Oszust z prawdziwym dowodem',
+      alt: 'Ważny certyfikat phishingu.',
+      rows: [{ name: 'kłódka', desc: 'to na pewno ta domena', tag: 'tylko tyle', tone: 'host' }, { name: 'wiek domeny i CT', desc: 'od kiedy istnieje', tag: 'to oceniaj', tone: 'ok' }],
+      note: 'Certyfikat dostaje każdy, kto ma domenę.' }] },
+    { plik: 'wieszak', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Kurtka zdjęta z wieszaka',
+      alt: 'Dopuszczony odcisk JVM.',
+      rows: [{ name: 'zgoda na kurtkę', desc: 'złodziej też ją włożył', tag: 'wpuszczony', tone: 'no' }, { name: 'zgoda na adresy', desc: 'dokąd wolno chodzić', tag: 'zatrzymany', tone: 'ok' }],
+      note: 'Na przejętym serwerze odcisk jest ten sam.' }] },
+    { plik: 'rozbior', pytania: [63, 64, 65, 83, 84], svg: ['warstwy', {
+      title: 'Czytanie bez narzędzi',
+      alt: 'Pierwsza część: t13d3113h2.',
+      rows: [{ name: 't i 13', desc: 'TCP, najwyżej TLS 1.3', tag: 'protokół', tone: 'net' }, { name: 'd', desc: 'jest nazwa; i znaczy brak', tag: 'SNI', tone: 'net' }, { name: '31 i 13', desc: 'szyfry i rozszerzenia', tag: 'liczby', tone: 'net' }, { name: 'h2', desc: '00 znaczy brak', tag: 'ALPN', tone: 'net' }],
+      note: 'Bez GREASE: tych wartości się nie liczy.' }] },
+    { plik: 'nazwa', pytania: [78, 85, 87, 88], svg: ['warstwy', {
+      title: 'Co zmienia brak nazwy?',
+      alt: 'curl do nazwy i do adresu IP.',
+      rows: [{ name: 'z nazwą', desc: 't13d3012h2', tag: '12 rozszerzeń', tone: 'ok' }, { name: 'bez nazwy', desc: 't13i3011h2', tag: '11 rozszerzeń', tone: 'host' }, { name: 'oba skróty', desc: 'szyfry i rozszerzenia', tag: 'bez zmian', tone: 'net' }],
+      note: 'To ta sama biblioteka, tylko inny rodzaj celu.' }] },
+    { plik: 'swiadek', pytania: [95, 96], svg: ['warstwy', {
+      title: 'Świadek, który mówi dwa razy',
+      alt: 'Ile to naprawdę dowodów?',
+      rows: [{ name: 'brak SNI, rzadki JA4', desc: 'jedno wynika z drugiego', tag: 'jeden świadek', tone: 'host' }, { name: 'rytm 2 s', desc: 'niczego nie powtarza', tag: 'osobny świadek', tone: 'ok' }, { name: 'znana chmura', desc: 'wynajmie ją każdy', tag: 'prawie nic', tone: 'no' }],
+      note: 'Nie dodawaj pełnych punktów za to samo.' }] },
+  ],
 };
