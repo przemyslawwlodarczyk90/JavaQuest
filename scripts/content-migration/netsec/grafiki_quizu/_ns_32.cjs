@@ -203,4 +203,106 @@ module.exports = {
       rows: [{ name: 'A A A A', desc: 'zawsze to samo', tag: '0', tone: 'net' }, { name: 'A A B B', desc: 'jedno z dwóch', tag: '1', tone: 'net' }, { name: 'A B C D', desc: 'jedno z czterech', tag: '2', tone: 'net' }, { name: '256 różnych', desc: 'każda wartość raz', tag: '8', tone: 'host' }],
       note: 'Krótki szyfr nie pokaże wysokiego wyniku.' }] },
   ],
+  '03': [
+    { plik: 'przebiegi', pytania: [1, 2, 3, 61, 62, 81, 82], svg: ['warstwy', {
+      title: 'Trzy razy nic, a za czwartym wszystko',
+      alt: 'Cztery uruchomienia jednej próbki.',
+      rows: [{ name: 'zwykły kontener', desc: 'znalazła /.dockerenv', tag: 'wyszła', tone: 'host' }, { name: 'DNS zna wszystko', desc: 'zmyślona nazwa istnieje', tag: 'wyszła', tone: 'host' }, { name: 'limit 12 sekund', desc: 'chciała spać 120', tag: 'przerwana', tone: 'host' }, { name: 'sen pominięty', desc: 'pliki, cron, 4 zgłoszenia', tag: 'działa', tone: 'no' }],
+      note: 'Za każdym razem zmień tylko jedną rzecz.' }] },
+    { plik: 'pulapka', pytania: [4, 5, 6, 63, 64, 68, 89, 90], svg: ['przeplyw', {
+      title: 'Podchwytliwe pytanie',
+      alt: 'Domena, której nie ma.',
+      steps: [{ code: 'próbka', lines: ['pyta o', 'zmyśloną nazwę'], tone: 'host' }, { code: 'zły lab', lines: ['„jest,', 'oto adres”'], tone: 'no' }, { code: 'dobry lab', lines: ['„nie ma', 'takiej nazwy”'], tone: 'ok' }, { code: 'próbka', lines: ['czuje się', 'bezpiecznie'], tone: 'host' }],
+      note: 'Udawany DNS musi umieć powiedzieć „nie ma”.' }] },
+    { plik: 'sen', pytania: [7, 8, 9, 65, 66, 67, 86, 99], svg: ['warstwy', {
+      title: 'Widownia wyszła przed filmem',
+      alt: 'Sen i limit analizy.',
+      rows: [{ name: 'próbka chce spać', desc: 'najpierw czeka', tag: '120 s', tone: 'host' }, { name: 'limit analizy', desc: 'kod 143: zatrzymano', tag: '12 s', tone: 'no' }, { name: 'strace pomija sen', desc: 'film leci od razu', tag: '0 s', tone: 'ok' }],
+      note: 'Zapisz, ile naprawdę chciała spać.' }] },
+    { plik: 'czytanie', pytania: [10, 11, 12, 69, 84, 95, 96], svg: ['warstwy', {
+      title: 'Czytanie listu nie zmienia listu',
+      alt: 'Kto widzi co?',
+      rows: [{ name: 'docker diff', desc: 'nowy plik i zmiana crontaba', tag: 'bez odczytów', tone: 'host' }, { name: 'strace', desc: 'także odczyt credentials', tag: 'widzi', tone: 'ok' }, { name: 'log sieci', desc: 'treść wysłana: TEST', tag: 'bez plików', tone: 'host' }],
+      note: 'Odczytała klucze. Wysłania nikt nie widział.' }] },
+    { plik: 'kworker', pytania: [13, 14, 15, 87, 88], svg: ['warstwy', {
+      title: 'Przebrany za wątek jądra',
+      alt: 'Prawdziwy i udawany kworker.',
+      rows: [{ name: 'prawdziwy', desc: 'bez pliku, bez polecenia', tag: 'jądro', tone: 'ok' }, { name: 'udawany', desc: '/root/.cache/fontconfig/', tag: 'zwykły program', tone: 'no' }],
+      note: 'Nazwa to plakietka, a nie dowód.' }] },
+    { plik: 'budzik', pytania: [16, 17, 18, 70], svg: ['przeplyw', {
+      title: 'Budzik co 15 minut',
+      alt: 'Wpis w crontabie.',
+      steps: [{ code: 'crontab', lines: ['co', '15 minut'], tone: 'no' }, { code: 'kill', lines: ['proces', 'znika'], tone: 'host' }, { code: 'kwadrans', lines: ['cron budzi', 'go znowu'], tone: 'no' }, { code: 'usuń', lines: ['wpis', 'i plik'], tone: 'ok' }],
+      note: 'Najpierw zrób kopię jako dowód.' }] },
+    { plik: 'meldunek', pytania: [19, 20, 21, 71, 80], svg: ['przeplyw', {
+      title: 'Czcionki, które meldują',
+      alt: 'Zgłoszenia co minutę.',
+      steps: [{ code: 'n=0', lines: ['początek', 'TEST'], tone: 'no' }, { code: 'n=1', lines: ['60 s', 'później'], tone: 'no' }, { code: 'n=2', lines: ['60 s', 'później'], tone: 'no' }, { code: 'n=3', lines: ['60 s', 'później'], tone: 'no' }],
+      note: 'Podpis zmieni łatwo, rytm trudniej.' }] },
+    { plik: 'kulisy', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Kroki aktorów za kulisami',
+      alt: 'Pliki otwarte w teście.',
+      rows: [{ name: 'pusty program', desc: 'biblioteki Pythona', tag: 'szum', tone: 'net' }, { name: 'próbka', desc: 'biblioteki i coś jeszcze', tag: 'całość', tone: 'host' }, { name: 'różnica', desc: 'tylko robota próbki', tag: 'raport', tone: 'ok' }],
+      note: 'Zawsze zmierz też pusty program.' }] },
+    { plik: 'cel', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Plan jednego banku',
+      alt: 'Próbka szuka konkretnej firmy.',
+      rows: [{ name: 'komputer z labu', desc: 'bez domeny', tag: 'nie działa', tone: 'host' }, { name: 'udawana domena', desc: 'bez prawdziwych kont', tag: 'działa', tone: 'ok' }, { name: 'domena firmy', desc: 'prawdziwe konta', tag: 'nigdy', tone: 'no' }],
+      note: 'W kodzie jest napisane, kogo szuka.' }] },
+    { plik: 'zdjecia', pytania: [28, 29, 30, 72, 73], svg: ['przeplyw', {
+      title: 'Dwa zdjęcia, a między nimi gość',
+      alt: 'Regshot i Procmon.',
+      steps: [{ code: 'zdjęcie 1', lines: ['pliku', 'nie ma'], tone: 'net' }, { code: '+2 s', lines: ['plik', 'powstaje'], tone: 'no' }, { code: '+5 s', lines: ['plik', 'znika'], tone: 'no' }, { code: 'zdjęcie 2', lines: ['pliku', 'nie ma'], tone: 'net' }],
+      note: 'Kamera (Procmon) nagrałaby to, co pomiędzy.' }] },
+    { plik: 'system', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Kto naprawdę pytał?',
+      alt: 'Ruch w czasie analizy.',
+      rows: [{ name: 'usługa Windows', desc: 'pyta o aktualizacje', tag: 'szum', tone: 'net' }, { name: 'próbka', desc: 'pyta o cdn-czcionki', tag: 'wskaźnik', tone: 'no' }],
+      note: 'Pytaj o proces, a nie tylko o adres.' }] },
+    { plik: 'leki', pytania: [34, 35, 36, 76], svg: ['warstwy', {
+      title: 'Trzy leki naraz',
+      alt: 'Który warunek pomógł?',
+      rows: [{ name: 'próba 1', desc: 'tylko dłuższy czas', tag: 'nic', tone: 'net' }, { name: 'próba 2', desc: 'tylko język polski', tag: 'działa', tone: 'ok' }, { name: 'próba 3', desc: 'tylko administrator', tag: 'nic', tone: 'net' }],
+      note: 'Tak wiadomo, że chodziło o język.' }] },
+    { plik: 'publiczny', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Oszust też to czyta',
+      alt: 'Gdzie badać próbkę?',
+      rows: [{ name: 'publiczny sandbox', desc: 'wynik widzą wszyscy', tag: 'ostrzega oszusta', tone: 'no' }, { name: 'własny lab', desc: 'widzi tylko zespół', tag: 'cisza', tone: 'ok' }],
+      note: 'Po godzinie serwer oszusta zniknął.' }] },
+    { plik: 'koperta', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Zaklejona koperta',
+      alt: 'Ruch przez TLS.',
+      rows: [{ name: 'nazwa serwera', desc: 'na kopercie', tag: 'widać', tone: 'ok' }, { name: 'treść', desc: 'w środku', tag: 'nie widać', tone: 'no' }, { name: 'pamięć programu', desc: 'przed zaklejeniem', tag: 'widać', tone: 'ok' }],
+      note: 'W raporcie oddziel adres od treści.' }] },
+    { plik: 'pamiec', pytania: [43, 44, 45, 78], svg: ['warstwy', {
+      title: 'Rozpakował się dopiero w pamięci',
+      alt: 'Gdzie jest adres?',
+      rows: [{ name: 'plik na dysku', desc: 'spakowany', tag: 'nie widać', tone: 'host' }, { name: 'żywy proces', desc: 'adres odszyfrowany', tag: 'widać', tone: 'ok' }, { name: 'po zatrzymaniu', desc: 'pamięć znika', tag: 'za późno', tone: 'no' }],
+      note: 'Zrzut zrób, zanim zatrzymasz program.' }] },
+    { plik: 'gra', pytania: [46, 47, 48, 49, 50, 51, 79], svg: ['warstwy', {
+      title: 'Gra też sprawdza maszynę',
+      alt: 'Czy to już dowód?',
+      rows: [{ name: 'gra', desc: 'sprawdza i nic więcej', tag: 'zwyczajne', tone: 'ok' }, { name: 'próbka', desc: 'sprawdza, cron, ukryty plik', tag: 'podejrzane', tone: 'no' }],
+      note: 'Liczy się kilka śladów, a nie jeden.' }] },
+    { plik: 'biblioteka', pytania: [52, 53, 54, 91], svg: ['przeplyw', {
+      title: 'Miała liczyć, a dzwoni',
+      alt: 'Nowa wersja zależności.',
+      steps: [{ code: 'test', lines: ['nowa', 'wersja'], tone: 'net' }, { code: 'biblioteka', lines: ['dzwoni do', 'obcej domeny'], tone: 'no' }, { code: 'sieć labu', lines: ['bez', 'wyjścia'], tone: 'ok' }, { code: 'budowa', lines: ['zatrzymana', 'na czerwono'], tone: 'ok' }],
+      note: 'Stos wywołań pokaże klasę, która dzwoniła.' }] },
+    { plik: 'jfr', pytania: [55, 56, 57, 77, 92], svg: ['warstwy', {
+      title: '2000 zapisów, a ile widać?',
+      alt: 'Próba w JDK 25.',
+      rows: [{ name: 'domyślnie', desc: 'próg 1 ms', tag: '0', tone: 'no' }, { name: 'threshold=0ms', desc: 'zostaje limit na sekundę', tag: '40', tone: 'host' }, { name: 'i throttle=off', desc: 'bez progu i bez limitu', tag: '2000', tone: 'ok' }],
+      note: 'Zanim zaufasz nagraniu, zrób próbny zapis.' }] },
+    { plik: 'wyrok', pytania: [58, 59, 60, 75, 93, 94], svg: ['warstwy', {
+      title: '„Nie widziałem” to nie „nie zrobił”',
+      alt: 'Jak zakończyć raport?',
+      rows: [{ name: 'kod 143', desc: 'przerwano w połowie', tag: 'nie wiemy', tone: 'host' }, { name: 'kod 0 po sekundzie', desc: 'coś sprawdziła i wyszła', tag: 'nie wiemy', tone: 'host' }, { name: 'cron i meldunki', desc: 'widać w zapisie', tag: 'złośliwa', tone: 'no' }],
+      note: 'Sandbox nigdy nie dowiedzie, że plik jest czysty.' }] },
+    { plik: 'zgloszenia', pytania: [85], svg: ['warstwy', {
+      title: 'Czwarte na samej granicy',
+      alt: 'Limit 300 sekund.',
+      rows: [{ name: '120 s', desc: 'pierwsze', tag: 'widać', tone: 'ok' }, { name: '180 s', desc: 'drugie', tag: 'widać', tone: 'ok' }, { name: '240 s', desc: 'trzecie', tag: 'widać', tone: 'ok' }, { name: '300 s', desc: 'czwarte, równo z limitem', tag: 'niepewne', tone: 'host' }],
+      note: 'Na pewno zobaczysz trzy.' }] },
+  ],
 };
