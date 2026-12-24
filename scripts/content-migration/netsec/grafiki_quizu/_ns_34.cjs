@@ -900,4 +900,111 @@ module.exports = {
       rows: [{ name: 'kto, komu, co', desc: 'wykonawca, cel, rola', tag: 'zapisz', tone: 'ok' }, { name: 'przed i po', desc: 'puste, potem ADMIN', tag: 'zapisz', tone: 'ok' }, { name: 'skrót sesji', desc: 'łączy wpisy', tag: 'zapisz', tone: 'ok' }, { name: 'token sesji', desc: 'pozwala działać jako ta osoba', tag: 'nigdy', tone: 'no' }],
       note: 'Kopię wyślij do SIEM.' }] },
   ],
+  '09': [
+    { plik: 'przepis', pytania: [1, 2, 3, 62, 65], svg: ['przeplyw', {
+      title: 'Skąd wzięło się 99 sekund?',
+      alt: 'Czas istnienia Secret.zip.',
+      steps: [{ code: '02:32:39', lines: ['plik', 'powstaje'], tone: 'net' }, { code: '02:34:18', lines: ['plik', 'skasowany'], tone: 'net' }, { code: 'odejmij', lines: ['60 + 39', 'sekund'], tone: 'ok' }, { code: '99 s', lines: ['szkic miał', '98'], tone: 'no' }],
+      note: 'Wiersze i reguła pozwalają policzyć drugi raz.' }] },
+    { plik: 'godzina', pytania: [4, 5, 6, 82], svg: ['warstwy', {
+      title: 'Ta sama chwila, dwa zapisy',
+      alt: 'Pierwsze udane logowanie RDP.',
+      rows: [{ name: '03:21:48', desc: 'zegar spieszył o godzinę', tag: 'bez opisu', tone: 'no' }, { name: '02:21:48 UTC', desc: 'po korekcie 3600 s', tag: 'do raportu', tone: 'ok' }],
+      note: 'Czas surowy zostaw w załączniku.' }] },
+    { plik: 'dwieliczby', pytania: [7, 8, 9, 66], svg: ['warstwy', {
+      title: 'Każda liczba potrzebuje opisu',
+      alt: 'Trzy liczby z jednej sprawy.',
+      rows: [{ name: '29 309', desc: 'próby połączenia, sieć', tag: 'to nie hasła', tone: 'host' }, { name: '95', desc: 'odrzucone hasła, log', tag: 'to są hasła', tone: 'ok' }, { name: '111 603', desc: 'bajty z DC01 na zewnątrz', tag: 'to nie rozmiar', tone: 'net' }],
+      note: 'Napisz, co policzono i z którego pliku.' }] },
+    { plik: 'pewnosc', pytania: [10, 11, 12, 63, 76, 93], svg: ['warstwy', {
+      title: 'Ile naprawdę wiemy?',
+      alt: 'Czy Secret.zip wysłano?',
+      rows: [{ name: 'za', desc: 'ZIP istniał, połączenia otwarte', tag: 'możliwe', tone: 'ok' }, { name: 'brak', desc: 'treści ruchu i pliku u odbiorcy', tag: 'luka', tone: 'no' }, { name: 'inna wersja', desc: 'tylko usunięty', tag: 'też pasuje', tone: 'host' }],
+      note: 'Uczciwe zdanie: możliwe, pewność średnia.' }] },
+    { plik: 'crlf', pytania: [13, 14, 15, 73, 74, 87, 88], svg: ['warstwy', {
+      title: 'Ten sam tekst, dwa skróty',
+      alt: 'zdarzenia.csv',
+      rows: [{ name: 'LF', desc: 'jeden bajt na końcu wiersza', tag: 'ae83785f...', tone: 'ok' }, { name: 'CRLF', desc: 'dwa bajty na końcu wiersza', tag: '88ab1804...', tone: 'no' }, { name: '.gitattributes', desc: 'oznacz dowód jako binary', tag: 'bez zamiany', tone: 'net' }],
+      note: 'Nie poprawiaj dowodu, weź dobrą kopię.' }] },
+    { plik: 'bajt', pytania: [16, 17, 18, 67, 90], svg: ['przeplyw', {
+      title: 'Zły skrót kończy ocenę',
+      alt: 'Zmieniono jeden bajt.',
+      steps: [{ code: 'dowód', lines: ['1 bajt', 'inny'], tone: 'no' }, { code: 'godzina', lines: ['02:17:49 zamiast', '02:27:49'], tone: 'host' }, { code: 'SHA-256', lines: ['nie zgadza', 'się'], tone: 'no' }, { code: 'program', lines: ['przerywa', 'ocenę'], tone: 'ok' }],
+      note: 'Liczby ze zmienionego dowodu nic nie znaczą.' }] },
+    { plik: 'zakres', pytania: [19, 20, 21, 75, 81, 83, 91, 92], svg: ['warstwy', {
+      title: 'Co widać, a co ktoś dopowiada?',
+      alt: 'Trzy rodzaje zdań.',
+      rows: [{ name: 'zapisano logowanie', desc: 'widać w logu', tag: 'fakt', tone: 'ok' }, { name: 'odgadnięto hasło', desc: '95 prób, potem sukces', tag: 'wniosek', tone: 'host' }, { name: 'popełnił przestępstwo', desc: 'decyduje sąd', tag: 'usuń', tone: 'no' }],
+      note: 'Odpowiadaj tylko na pytania ze zlecenia.' }] },
+    { plik: 'role', pytania: [22, 23, 24, 28, 29, 30, 68, 69, 71], svg: ['warstwy', {
+      title: 'Kto jest kim w sprawie?',
+      alt: 'Trzy role w Polsce.',
+      rows: [{ name: 'świadek', desc: 'opowiada, co widział i robił', tag: 'administrator', tone: 'net' }, { name: 'biegły', desc: 'powołuje go sąd lub prokurator', tag: 'opinia', tone: 'ok' }, { name: 'autor z firmy', desc: 'zlecenie prywatne', tag: 'raport prywatny', tone: 'host' }],
+      note: 'Świadek zdarzenia nie może być w sprawie biegłym.' }] },
+    { plik: 'druga', pytania: [25, 26, 27, 70], svg: ['przeplyw', {
+      title: 'Druga opinia od zera',
+      alt: 'Dlaczego nie pokazywać pierwszej?',
+      steps: [{ code: 'dowody', lines: ['te same', 'dane'], tone: 'net' }, { code: 'badanie', lines: ['bez cudzej', 'opinii'], tone: 'ok' }, { code: 'wynik', lines: ['własny', 'wniosek'], tone: 'ok' }, { code: 'porównanie', lines: ['dopiero', 'teraz'], tone: 'net' }],
+      note: 'Zgodność coś znaczy, gdy nikt nie przepisywał.' }] },
+    { plik: 'zrzut', pytania: [31, 32, 33, 58, 59, 60, 61], svg: ['warstwy', {
+      title: 'Obrazek czy przepis?',
+      alt: 'Co dostaje recenzent?',
+      rows: [{ name: 'zrzut ekranu', desc: 'widać wynik, nie drogę', tag: 'nie powtórzy', tone: 'no' }, { name: 'sama nazwa plaso', desc: 'inna wersja, inny licznik', tag: 'nie powtórzy', tone: 'no' }, { name: 'polecenie i wersja', desc: 'te same dane wejściowe', tag: 'powtórzy', tone: 'ok' }],
+      note: 'Druga osoba powinna dostać ten sam wynik.' }] },
+    { plik: 'niewygodny', pytania: [34, 35, 36, 100], svg: ['warstwy', {
+      title: 'Data, która nie pasuje',
+      alt: 'Plik z 18 czy z 19 września?',
+      rows: [{ name: 'usunięta z osi', desc: 'nikt nie wie, że była', tag: 'ukryta', tone: 'no' }, { name: 'na osi z opisem', desc: 'nie zgadza się z dwoma śladami', tag: 'uczciwie', tone: 'ok' }],
+      note: 'Niewygodny ślad też należy do raportu.' }] },
+    { plik: 'konto', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Konto ala czy Ala?',
+      alt: 'Jedno logowanie w logu.',
+      rows: [{ name: 'konto ala', desc: 'log to zapisał', tag: 'fakt', tone: 'ok' }, { name: 'urządzenie i MFA', desc: 'czyj telefon to zatwierdził?', tag: 'sprawdź', tone: 'net' }, { name: 'Ala', desc: 'hasło mógł mieć ktoś inny', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Najpierw zapytaj Alę innym kanałem.' }] },
+    { plik: 'wersja', pytania: [40, 41, 42, 95, 96], svg: ['warstwy', {
+      title: 'A gdyby było inaczej?',
+      alt: 'Wniosek: hasło odgadnięto.',
+      rows: [{ name: 'odgadnięto', desc: '95 prób, potem sukces', tag: 'pasuje', tone: 'ok' }, { name: 'hasło z wycieku', desc: 'seria prób też by była', tag: 'też pasuje', tone: 'host' }, { name: 'źródło hasła', desc: 'nie ma go w logu', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Zapytaj, jaki ślad rozróżni obie wersje.' }] },
+    { plik: 'streszczenie', pytania: [43, 44, 45, 77], svg: ['przeplyw', {
+      title: 'Pierwsza strona dla zarządu',
+      alt: '80 stron raportu.',
+      steps: [{ code: '1 strona', lines: ['odpowiedzi', 'na pytania'], tone: 'ok' }, { code: 'ustalenia', lines: ['fakty', 'i źródła'], tone: 'net' }, { code: 'wnioski', lines: ['pewność', 'i inne wersje'], tone: 'net' }, { code: 'załączniki', lines: ['pełne', 'wyniki'], tone: 'host' }],
+      note: 'Skrócić można początek, nie dowody.' }] },
+    { plik: 'wydanie', pytania: [46, 47, 48, 78], svg: ['przeplyw', {
+      title: 'Który plik jest final?',
+      alt: 'Poprawka po wydaniu.',
+      steps: [{ code: '1.0', lines: ['skrót', 'i data'], tone: 'ok' }, { code: 'błąd', lines: ['ktoś go', 'zauważa'], tone: 'host' }, { code: '1.1', lines: ['opis', 'zmiany'], tone: 'ok' }, { code: '1.0', lines: ['nadal', 'dostępna'], tone: 'net' }],
+      note: 'Podmieniony po cichu plik podważa oba.' }] },
+    { plik: 'ai', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Adres, którego nie ma w logu',
+      alt: 'Streszczenie zrobione przez AI.',
+      steps: [{ code: 'AI', lines: ['podaje', 'adres'], tone: 'host' }, { code: 'log', lines: ['szukasz', 'wiersza'], tone: 'net' }, { code: 'brak wiersza', lines: ['adres', 'usuń'], tone: 'no' }, { code: 'metoda', lines: ['opisz', 'użycie AI'], tone: 'ok' }],
+      note: 'Każdy fakt musi mieć wiersz źródłowy.' }] },
+    { plik: 'odbiorcy', pytania: [52, 53, 54, 97, 98], svg: ['warstwy', {
+      title: 'Trzech odbiorców, te same liczby',
+      alt: 'Co dostaje każdy?',
+      rows: [{ name: 'zarząd', desc: 'streszczenie, skutki, decyzje', tag: '1 strona', tone: 'ok' }, { name: 'ubezpieczyciel', desc: 'daty, szkoda, koszty', tag: 'według umowy', tone: 'net' }, { name: 'hosting', desc: 'adresy, godziny, zasoby', tag: 'bez klientów', tone: 'host' }],
+      note: '5870 adresów klientów nie wysyłaj nikomu.' }] },
+    { plik: 'niebadane', pytania: [55, 56, 57, 94], svg: ['warstwy', {
+      title: 'Dobra odpowiedź w sądzie',
+      alt: 'Pytanie o plik spoza badania.',
+      rows: [{ name: 'pewnie był groźny', desc: 'domysł brzmi jak wynik', tag: 'źle', tone: 'no' }, { name: 'nie badałem tego', desc: 'zgodne z listą materiału', tag: 'dobrze', tone: 'ok' }, { name: 'proszę powtórzyć', desc: 'gdy pytanie jest niejasne', tag: 'dobrze', tone: 'ok' }],
+      note: 'Potem nie dopowiadaj, żeby wypełnić ciszę.' }] },
+    { plik: 'uwagi', pytania: [64, 80, 99], svg: ['warstwy', {
+      title: '17, 1 i 0 uwag',
+      alt: 'Program sprawdza trzy wersje.',
+      rows: [{ name: 'zły raport', desc: 'brak źródeł, zła godzina', tag: '17', tone: 'no' }, { name: 'szkic', desc: '98 zamiast 99', tag: '1', tone: 'host' }, { name: 'po poprawce', desc: 'liczby się zgadzają', tag: '0', tone: 'ok' }],
+      note: 'Sens wniosków nadal ocenia człowiek.' }] },
+    { plik: 'typy', pytania: [89], svg: ['warstwy', {
+      title: '99 nie równa się 99',
+      alt: 'Java, metoda equals().',
+      rows: [{ name: 'Integer 99 i Integer 99', desc: 'ten sam typ', tag: 'true', tone: 'ok' }, { name: 'Integer 99 i Long 99', desc: 'różne typy', tag: 'false', tone: 'no' }],
+      note: 'Ustal jeden typ liczb przed porównaniem.' }] },
+    { plik: 'darek', pytania: [72, 84, 85, 86], svg: ['warstwy', {
+      title: 'Czego brakuje w opinii Darka?',
+      alt: 'Plik ukradziono. Podpis.',
+      rows: [{ name: 'data i podpis', desc: 'są', tag: 'jest', tone: 'ok' }, { name: 'co zbadano i jak', desc: 'brak sprawozdania', tag: 'brak', tone: 'no' }, { name: 'co zobaczono', desc: 'brak spostrzeżeń', tag: 'brak', tone: 'no' }, { name: 'uzasadnienie', desc: 'skąd ten wniosek?', tag: 'brak', tone: 'no' }],
+      note: 'Bez tego zostaje tylko wiara w autora.' }] },
+  ],
 };
