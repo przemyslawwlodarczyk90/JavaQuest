@@ -116,4 +116,121 @@ module.exports = {
       rows: [{ name: '80 kontenerów', desc: 'zły wyrzuć, postaw nowy', tag: 'nowy obraz', tone: 'ok' }, { name: '12 baz', desc: 'sprawdzaj i alarmuj', tag: 'bez cofania', tone: 'net' }, { name: 'baza, wymuszanie', desc: 'cofnie ratunek w nocy', tag: 'ryzyko', tone: 'no' }],
       note: 'Bazy zmieniaj w umówionym oknie.' }] },
   ],
+  '02': [
+    { plik: 'gniazdo', pytania: [1, 2, 3, 72], svg: ['przeplyw', {
+      title: 'Kto budzi rpcbind?',
+      alt: 'Po systemctl stop.',
+      steps: [{ code: 'usługa', lines: ['zatrzymana', 'śpi'], tone: 'ok' }, { code: 'gniazdo', lines: ['dalej słucha', 'na 111'], tone: 'no' }, { code: 'pukanie', lines: ['ktoś się', 'łączy'], tone: 'net' }, { code: 'usługa', lines: ['znowu', 'działa'], tone: 'no' }],
+      note: 'Usuń pakiet i sprawdź po restarcie.' }] },
+    { plik: 'jit', pytania: [4, 5, 6, 66, 87, 88], svg: ['przeplyw', {
+      title: 'Dlaczego JVM nie wstaje?',
+      alt: 'MemoryDenyWriteExecute.',
+      steps: [{ code: 'JIT', lines: ['tłumaczy', 'bajtkod'], tone: 'net' }, { code: 'zapis', lines: ['kod trafia', 'do pamięci'], tone: 'host' }, { code: 'wykonanie', lines: ['z tej samej', 'pamięci'], tone: 'no' }, { code: 'opcja', lines: ['zabrania', '→ koniec'], tone: 'no' }],
+      note: 'GraalVM native image kompiluje wcześniej, więc może działać.' }] },
+    { plik: 'sonda', pytania: [7, 8, 9, 64, 65, 96], svg: ['warstwy', {
+      title: 'Co może ta sama aplikacja?',
+      alt: 'Pięć groźnych prób.',
+      rows: [{ name: 'zwykła, root', desc: 'shadow, cron, home, kod, powłoka', tag: '5 z 5', tone: 'no' }, { name: 'w piaskownicy', desc: 'żadna się nie udała', tag: '0 z 5', tone: 'ok' }],
+      note: 'Strona odpowiada w obu. Ocena 9,6 i 1,5.' }] },
+    { plik: 'lynis', pytania: [10, 11, 12, 62, 63, 78, 81, 82], svg: ['warstwy', {
+      title: 'Co było ważniejsze?',
+      alt: 'Lynis i porty.',
+      rows: [{ name: 'usunięte usługi', desc: '8 portów, a potem 1', tag: '+0 punktów', tone: 'ok' }, { name: 'sysctl, moduły, umask', desc: 'port bez zmian', tag: '+9 punktów', tone: 'host' }],
+      note: 'Lynis liczy ustawienia, a nie drzwi.' }] },
+    { plik: 'stan', pytania: [13, 14, 15, 68, 69], svg: ['warstwy', {
+      title: 'Gdzie wolno pisać?',
+      alt: 'ProtectSystem=strict.',
+      rows: [{ name: '/etc, /opt, /usr', desc: 'tylko do odczytu', tag: 'nie', tone: 'no' }, { name: '/var/lib/app', desc: 'StateDirectory=app', tag: 'tak', tone: 'ok' }],
+      note: 'Jeden wyjątek, a nie wyłączona ochrona.' }] },
+    { plik: 'seccomp', pytania: [16, 17, 18, 70], svg: ['przeplyw', {
+      title: 'Skąd status 31/SYS?',
+      alt: 'SystemCallFilter.',
+      steps: [{ code: 'aplikacja', lines: ['prosi', 'jądro'], tone: 'net' }, { code: 'lista', lines: ['tego', 'tu nie ma'], tone: 'host' }, { code: 'jądro', lines: ['zabija', '31/SYS'], tone: 'no' }, { code: 'naprawa', lines: ['dopuść', 'to jedno'], tone: 'ok' }],
+      note: 'Dziennik poda numer wywołania.' }] },
+    { plik: 'sudo', pytania: [19, 20, 21, 74, 91, 92], svg: ['warstwy', {
+      title: 'Z którego sudo wyjdziesz do roota?',
+      alt: 'Cztery wpisy.',
+      rows: [{ name: 'vim', desc: 'uruchomi powłokę', tag: 'root', tone: 'no' }, { name: 'less', desc: '!sh', tag: 'root', tone: 'no' }, { name: 'tar', desc: 'wykona podane polecenie', tag: 'root', tone: 'no' }, { name: 'restart shop', desc: 'jedna usługa', tag: 'tylko to', tone: 'ok' }],
+      note: 'Do edycji plików służy sudoedit.' }] },
+    { plik: 'stara', pytania: [22, 23, 24, 73, 90], svg: ['przeplyw', {
+      title: 'Załatane, a jednak stare?',
+      alt: 'Proces działa 90 dni.',
+      steps: [{ code: 'dzień 1', lines: ['proces', 'wczytał starą'], tone: 'host' }, { code: 'dzień 89', lines: ['nowa', 'na dysku'], tone: 'ok' }, { code: 'pamięć', lines: ['dalej', 'stara'], tone: 'no' }, { code: 'restart', lines: ['wczyta', 'nową'], tone: 'ok' }],
+      note: 'needrestart pokaże, kto trzyma starą.' }] },
+    { plik: 'czwarta', pytania: [25, 26, 27, 89], svg: ['przeplyw', {
+      title: 'Jak nie zgasnąć o czwartej?',
+      alt: 'Restart po łatkach.',
+      steps: [{ code: 'wyjmij', lines: ['z load', 'balancera'], tone: 'net' }, { code: 'restart', lines: ['jeden', 'serwer'], tone: 'host' }, { code: 'sprawdź', lines: ['czy', 'odpowiada'], tone: 'ok' }, { code: 'następny', lines: ['i tak', 'po kolei'], tone: 'ok' }],
+      note: 'Wszystkie naraz: nie ma na kogo przełączyć.' }] },
+    { plik: 'rola', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'ip_forward = 0',
+      alt: 'Ta sama reguła, dwie role.',
+      rows: [{ name: 'zwykły serwer', desc: 'nie podaje pakietów dalej', tag: 'dobrze', tone: 'ok' }, { name: 'host kontenerów', desc: 'podaje je kontenerom', tag: 'brak sieci', tone: 'no' }],
+      note: 'Jeden wyjątek z powodem, reszta zostaje.' }] },
+    { plik: 'obok', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Kto uruchomił Javę?',
+      alt: 'Rodzic procesu.',
+      rows: [{ name: 'systemd', desc: 'piaskownica założona', tag: 'chroniona', tone: 'ok' }, { name: 'bash roota', desc: 'nikt jej nie założył', tag: 'bez ochrony', tone: 'no' }],
+      note: 'Alarm: java z UID 0.' }] },
+    { plik: 'uid0', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Ile jest kont roota?',
+      alt: 'Trzecia kolumna /etc/passwd.',
+      rows: [{ name: 'root', desc: 'UID 0', tag: 'jeden wystarczy', tone: 'ok' }, { name: 'backup2, test, admin', desc: 'też UID 0', tag: 'też root', tone: 'no' }, { name: 'jan przez sudo', desc: 'w logu jest imię', tag: 'tak rób', tone: 'ok' }],
+      note: 'Liczy się numer, a nie nazwa.' }] },
+    { plik: 'sekret', pytania: [37, 38, 39, 75, 84], svg: ['warstwy', {
+      title: 'Kto przeczyta hasło bazy?',
+      alt: 'Trzy miejsca.',
+      rows: [{ name: 'Environment=', desc: 'systemctl show', tag: 'każdy', tone: 'no' }, { name: 'ExecStart', desc: 'lista procesów', tag: 'każdy', tone: 'no' }, { name: 'LoadCredential', desc: 'plik dla usługi', tag: 'tylko ona', tone: 'ok' }],
+      note: 'Spring czyta ten plik przez configtree.' }] },
+    { plik: 'petla', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: '400 startów na minutę',
+      alt: 'StartLimitIntervalSec=0.',
+      steps: [{ code: 'start', lines: ['zły adres', 'bazy'], tone: 'no' }, { code: 'koniec', lines: ['i od razu', 'znowu'], tone: 'no' }, { code: 'RestartSec', lines: ['odczekaj', 'chwilę'], tone: 'host' }, { code: 'limit', lines: ['po 5', 'zawołaj'], tone: 'ok' }],
+      note: 'Złego adresu nie naprawi restart.' }] },
+    { plik: 'kody', pytania: [43, 44, 45, 76], svg: ['warstwy', {
+      title: 'Co mówi kod wyjścia?',
+      alt: '128 + numer sygnału.',
+      rows: [{ name: '143', desc: '128 + 15, TERM', tag: 'poproszono', tone: 'ok' }, { name: '137', desc: '128 + 9, KILL', tag: 'zabito', tone: 'no' }],
+      note: 'SuccessExitStatus=143, żeby prośba nie była błędem.' }] },
+    { plik: 'siec', pytania: [46, 47, 48, 79, 83], svg: ['warstwy', {
+      title: 'Z kim może rozmawiać usługa?',
+      alt: 'IPAddressDeny=any.',
+      rows: [{ name: 'baza 10.0.3.7', desc: 'wyjątek', tag: 'tak', tone: 'ok' }, { name: 'load balancer', desc: 'też wyjątek, bo filtr w obie strony', tag: 'tak', tone: 'ok' }, { name: 'reszta świata', desc: 'odrzucone', tag: 'nie', tone: 'no' }],
+      note: 'Reszta serwera tego nie odczuje.' }] },
+    { plik: 'suid', pytania: [49, 50, 51, 77], svg: ['przeplyw', {
+      title: 'Plik, do którego nikt się nie przyznaje',
+      alt: 'SUID w /usr/local/bin.',
+      steps: [{ code: 'dpkg -S', lines: ['żaden', 'pakiet'], tone: 'no' }, { code: 'data', lines: ['kto był', 'wtedy?'], tone: 'host' }, { code: 'zbadaj', lines: ['skopiuj,', 'potem usuń'], tone: 'net' }, { code: 'usługi', lines: ['NoNew', 'Privileges'], tone: 'ok' }],
+      note: 'SUID: uruchomi każdy, a działa jako root.' }] },
+    { plik: 'profiler', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Czego potrzebuje profiler?',
+      alt: '„Wyłączcie piaskownicę”.',
+      rows: [{ name: 'wyłączyć wszystko', desc: '„do jutra” trwa latami', tag: 'nie', tone: 'no' }, { name: 'jedno wywołanie', desc: 'drop-in z datą', tag: 'na chwilę', tone: 'host' }, { name: 'środowisko testowe', desc: 'bez ryzyka', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Zapytaj, czego dokładnie mu odmówiono.' }] },
+    { plik: 'sugestie', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Co zrobić z 39 sugestiami?',
+      alt: 'Lynis podpowiada.',
+      rows: [{ name: 'przyjęta', desc: 'ma test', tag: 'tak', tone: 'ok' }, { name: 'zaplanowana', desc: 'ma datę', tag: 'później', tone: 'host' }, { name: 'odrzucona', desc: 'ma powód', tag: 'nie', tone: 'net' }],
+      note: 'Wszystkie naraz: 39 możliwych przyczyn awarii.' }] },
+    { plik: 'porty', pytania: [58, 59, 60, 71, 93, 94], svg: ['warstwy', {
+      title: 'Kto może dojść do tych portów?',
+      alt: 'ss -ltunp.',
+      rows: [{ name: '0.0.0.0:5005', desc: 'debugger, uruchomi cudzy kod', tag: 'zamknij teraz', tone: 'no' }, { name: '0.0.0.0:22', desc: 'SSH', tag: 'tylko bastion', tone: 'host' }, { name: '0.0.0.0:8080', desc: 'aplikacja', tag: 'load balancer', tone: 'host' }, { name: '127.0.0.1:5432', desc: 'słyszy tylko ta maszyna', tag: 'zostaje', tone: 'ok' }],
+      note: 'Sprawdź z innego komputera.' }] },
+    { plik: 'grupy', pytania: [85, 86, 95], svg: ['przeplyw', {
+      title: 'Która opcja zepsuła aplikację?',
+      alt: 'Dodawaj po trochu.',
+      steps: [{ code: 'grupa A', lines: ['test', 'działa'], tone: 'ok' }, { code: 'grupa B', lines: ['test', 'działa'], tone: 'ok' }, { code: 'grupa C', lines: ['test', 'nie działa'], tone: 'no' }, { code: 'cofnij C', lines: ['skasuj', 'drop-in'], tone: 'ok' }],
+      note: 'Test sprawdza też to, co ma działać.' }] },
+    { plik: 'ssh', pytania: [80], svg: ['przeplyw', {
+      title: 'Kiedy zamknąć stare okno?',
+      alt: 'Zmiana w SSH.',
+      steps: [{ code: 'okno 1', lines: ['zmiana', 'i reload'], tone: 'host' }, { code: 'okno 2', lines: ['nowe', 'logowanie'], tone: 'net' }, { code: 'udało się', lines: ['można', 'zamknąć 1'], tone: 'ok' }, { code: 'nie udało', lines: ['cofnij', 'w oknie 1'], tone: 'no' }],
+      note: 'Stare połączenie to jedyna droga powrotu.' }] },
+    { plik: 'rachunek', pytania: [61, 97, 98], svg: ['warstwy', {
+      title: 'Usunąć czy łatać?',
+      alt: '60 serwerów po 6 gniazd.',
+      rows: [{ name: 'łatać', desc: 'co miesiąc 360 miejsc', tag: 'bez końca', tone: 'no' }, { name: 'usunąć', desc: 'raz i spokój', tag: '360 mniej', tone: 'ok' }],
+      note: 'Najpierw 15 serwerów z krytyczną luką (25% z 60).' }] },
+  ],
 };
