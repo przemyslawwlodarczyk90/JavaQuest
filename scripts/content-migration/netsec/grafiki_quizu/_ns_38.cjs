@@ -243,4 +243,116 @@ module.exports = {
       steps: [{ code: '14:03', lines: ['DELETE', 'bez WHERE'], tone: 'no' }, { code: 'replika', lines: ['usuwa', 'to samo'], tone: 'no' }, { code: 'kopia', lines: ['stan', 'z nocy'], tone: 'net' }, { code: 'WAL', lines: ['zmiany', 'do 14:02'], tone: 'ok' }],
       note: 'Replika na awarię, kopia na pomyłkę.' }] },
   ],
+  '03': [
+    { plik: 'haslo', pytania: [1, 2, 3, 67, 72], svg: ['warstwy', {
+      title: '15 czy 8 znaków?',
+      alt: 'Jedna liczba w dwóch dokumentach.',
+      rows: [{ name: 'STD-02', desc: 'hasło ma co najmniej', tag: '15 znaków', tone: 'ok' }, { name: 'PRO-03', desc: 'hasło co najmniej', tag: '8 znaków', tone: 'no' }, { name: 'PRO-03 po zmianie', desc: 'długość według STD-02', tag: 'link', tone: 'ok' }],
+      note: 'Liczbę zapisz raz.' }] },
+    { plik: 'std09', pytania: [4, 5, 6], svg: ['przeplyw', {
+      title: 'Dokument, którego nie ma',
+      alt: 'Od procedury do standardu.',
+      steps: [{ code: 'PRO-02', lines: ['podstawa:', 'STD-09'], tone: 'net' }, { code: 'STD-09', lines: ['nie', 'istnieje'], tone: 'no' }, { code: 'lista', lines: ['numery', 'i wersje'], tone: 'host' }, { code: 'kontrola', lines: ['każdy numer', 'prowadzi do tekstu'], tone: 'ok' }],
+      note: 'Takie braki znajdzie program.' }] },
+    { plik: 'odpowiednio', pytania: [7, 8, 9, 71, 87], svg: ['warstwy', {
+      title: 'Słowa, których nie da się sprawdzić',
+      alt: 'Popraw zdanie.',
+      rows: [{ name: 'odpowiednio', desc: 'każdy rozumie inaczej', tag: 'szyfrowanie', tone: 'ok' }, { name: 'regularnie', desc: 'raz w roku też pasuje', tag: 'co 15 minut', tone: 'ok' }, { name: 'niezwłocznie', desc: 'dziś czy w tym miesiącu?', tag: 'do 1 godziny', tone: 'ok' }],
+      note: 'Dwie osoby mają dać tę samą odpowiedź.' }] },
+    { plik: 'eksport', pytania: [10, 11, 12, 80, 95, 96], svg: ['warstwy', {
+      title: 'Plik na chwilę',
+      alt: 'eksport-do-testow, klasa poufne.',
+      rows: [{ name: 'dostęp publiczny', desc: 'kto go otworzył?', tag: 'zamknij', tone: 'no' }, { name: 'brak właściciela', desc: 'kogo zapytać?', tag: 'ustal', tone: 'host' }, { name: 'prawdziwi klienci', desc: 'po co w testach?', tag: 'usuń', tone: 'no' }, { name: 'generator danych', desc: 'zmyślone zamiast prawdziwych', tag: 'przyczyna', tone: 'ok' }],
+      note: 'Bez generatora plik wróci.' }] },
+    { plik: 'faktury', pytania: [13, 14, 15, 16, 17, 18, 75, 76], svg: ['warstwy', {
+      title: 'Dwa stare pliki, dwa wyniki',
+      alt: 'Limit: 90 dni.',
+      rows: [{ name: 'faktury', desc: 'przepis i data usunięcia', tag: 'wyjątek', tone: 'ok' }, { name: 'kopia klientów z 2024', desc: 'nikt nie wie, po co jest', tag: 'usuń', tone: 'no' }],
+      note: 'Liczy się zapisany powód, a nie wiek.' }] },
+    { plik: 'lato', pytania: [19, 20, 21, 74], svg: ['przeplyw', {
+      title: 'Lato2026! i Lato2027!',
+      alt: 'Zmiana hasła co 30 dni.',
+      steps: [{ code: '30 dni', lines: ['trzeba', 'zmienić'], tone: 'host' }, { code: 'człowiek', lines: ['dodaje', 'cyfrę'], tone: 'no' }, { code: 'napastnik', lines: ['zna stare,', 'zgaduje nowe'], tone: 'no' }, { code: 'lepiej', lines: ['15 znaków', 'i MFA'], tone: 'ok' }],
+      note: 'Zmień hasło po podejrzeniu przejęcia.' }] },
+    { plik: 'podpis', pytania: [22, 23, 24, 77], svg: ['warstwy', {
+      title: 'Podpisał, ale czy wie?',
+      alt: 'Polityka AI.',
+      rows: [{ name: 'podpis', desc: 'dostał dokument', tag: '100% osób', tone: 'host' }, { name: 'pytanie o sytuację', desc: 'wskazuje dobre narzędzie', tag: 'połowa osób', tone: 'no' }],
+      note: 'Zapytaj: klient chce plik mailem, co robisz?' }] },
+    { plik: 'usb', pytania: [25, 26, 27, 97, 98], svg: ['warstwy', {
+      title: 'Zakaz, który łamią wszyscy',
+      alt: 'Maszyna aktualizuje się z USB.',
+      rows: [{ name: 'zakaz pendrive', desc: 'praca stoi albo jest łamany', tag: 'nie działa', tone: 'no' }, { name: 'zgoda na każdy', desc: 'wejdzie też zły plik', tag: 'ryzyko', tone: 'no' }, { name: 'jeden sprawdzany', desc: 'kroki i osoba', tag: 'działa', tone: 'ok' }],
+      note: 'Masowe omijanie mówi coś o zasadzie.' }] },
+    { plik: 'wyjatek', pytania: [28, 29, 30, 73, 82, 83], svg: ['przeplyw', {
+      title: 'Wyjątek z datą końca',
+      alt: 'Miał trwać miesiąc.',
+      steps: [{ code: 'zgoda', lines: ['powód', 'i osoba'], tone: 'net' }, { code: 'ostatni dzień', lines: ['jeszcze', 'działa'], tone: 'host' }, { code: 'następny', lines: ['zasada', 'wraca'], tone: 'ok' }, { code: 'bez daty', lines: ['trwa', '4 lata'], tone: 'no' }],
+      note: 'Kto potrzebuje dłużej, prosi ponownie.' }] },
+    { plik: 'zarzad', pytania: [31, 32, 33, 79], svg: ['warstwy', {
+      title: 'Kto nie ma MFA?',
+      alt: 'Im więcej konto może, tym gorzej.',
+      rows: [{ name: 'stażysta', desc: 'mało może, ma MFA', tag: 'chroniony', tone: 'ok' }, { name: 'prezes', desc: 'może dużo, nie ma MFA', tag: 'cel ataku', tone: 'no' }],
+      note: 'Zarząd włącza MFA pierwszy.' }] },
+    { plik: 'klasy', pytania: [34, 35, 36, 68, 69, 70], svg: ['warstwy', {
+      title: 'Klasa mówi, czego wymagać',
+      alt: 'Każda dodaje coś nowego.',
+      rows: [{ name: 'publiczne', desc: 'właściciel i zgoda', tag: 'opis kursu', tone: 'ok' }, { name: 'wewnętrzne', desc: 'konto firmowe i MFA', tag: 'wiki', tone: 'net' }, { name: 'poufne', desc: 'szyfrowanie, usuwanie', tag: 'dane klientów', tone: 'host' }, { name: 'tajne', desc: 'lista nazwisk, zapis dostępu', tag: 'hasła, płace', tone: 'no' }],
+      note: 'Nie wiesz? Przyjmij poufne i zapytaj.' }] },
+    { plik: 'katalog', pytania: [37, 38, 39, 84, 93, 94], svg: ['warstwy', {
+      title: 'Co robi program bez klasy?',
+      alt: 'Pole klasa w zasobie.',
+      rows: [{ name: 'poufne', desc: 'sprawdza szyfrowanie', tag: 'wynik', tone: 'ok' }, { name: 'puste', desc: 'nie wie, czego wymagać', tag: 'błąd: klasa', tone: 'host' }, { name: 'pufne, literówka', desc: 'nie ma jej na liście', tag: 'przepuści', tone: 'no' }],
+      note: 'Sprawdź też, czy klasa jest jedną z czterech.' }] },
+    { plik: 'odejscie', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'Ostatni dzień w pracy',
+      alt: 'Procedura mówi: niezwłocznie.',
+      steps: [{ code: 'piątek', lines: ['ostatni', 'dzień'], tone: 'net' }, { code: 'niezwłocznie', lines: ['kadry za', 'miesiąc'], tone: 'no' }, { code: '30 dni', lines: ['konto', 'działa'], tone: 'no' }, { code: 'termin', lines: ['blokada', 'w piątek'], tone: 'ok' }],
+      note: 'Porównaj datę odejścia i blokady.' }] },
+    { plik: 'strony', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: '48 stron i jedno pytanie',
+      alt: 'Czy mogę zabrać laptop?',
+      rows: [{ name: '48 stron', desc: 'pracownik nie szuka', tag: 'brak odpowiedzi', tone: 'no' }, { name: '1 strona', desc: 'najczęstsze pytania i linki', tag: 'minuta', tone: 'ok' }],
+      note: 'Pisz odpowiedzi na prawdziwe pytania.' }] },
+    { plik: 'logi', pytania: [46, 47, 48, 89, 90], svg: ['warstwy', {
+      title: '30 czy 180 dni?',
+      alt: 'Dwa rodzaje logów.',
+      rows: [{ name: 'zwykłe logi WWW', desc: 'dane klientów', tag: '30 dni', tone: 'ok' }, { name: 'logi bezpieczeństwa', desc: 'mało osób z dostępem', tag: '180 dni', tone: 'net' }, { name: 'spór w sądzie', desc: 'usuwanie wstrzymane', tag: 'do końca sprawy', tone: 'host' }],
+      note: 'Zapisz też, od kiedy liczysz czas.' }] },
+    { plik: 'bank', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Polityka pożyczona od banku',
+      alt: 'Kto to zrobi?',
+      rows: [{ name: 'dział ryzyka', desc: 'bank go ma, ta firma nie', tag: 'nikt', tone: 'no' }, { name: 'Ewa', desc: 'zatwierdza', tag: 'prawdziwa rola', tone: 'ok' }, { name: 'Darek', desc: 'sprawdza co noc', tag: 'prawdziwa rola', tone: 'ok' }],
+      note: 'Przy każdej roli wpisz imię.' }] },
+    { plik: 'telefon', pytania: [52, 53, 54, 88, 91, 92], svg: ['przeplyw', {
+      title: 'Zgubiony telefon',
+      alt: 'Godzina czy trzy dni?',
+      steps: [{ code: 'zguba', lines: ['telefon', 'z pocztą'], tone: 'no' }, { code: 'strach', lines: ['milczy', 'trzy dni'], tone: 'no' }, { code: 'bez kary', lines: ['zgłasza', 'w godzinę'], tone: 'ok' }, { code: 'firma', lines: ['kasuje tylko', 'profil pracy'], tone: 'ok' }],
+      note: 'Prywatne zdjęcia zostają.' }] },
+    { plik: 'final', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Trzy pliki final',
+      alt: 'Która zasada obowiązuje?',
+      rows: [{ name: 'final', desc: 'dostał ją marketing', tag: 'inna', tone: 'no' }, { name: 'final2', desc: 'dostało ją IT', tag: 'inna', tone: 'no' }, { name: 'repozytorium', desc: 'data, autor i historia', tag: 'ta jedna', tone: 'ok' }],
+      note: 'Wysyłaj link, a nie kopię.' }] },
+    { plik: 'ci', pytania: [58, 59, 60, 78], svg: ['warstwy', {
+      title: 'Wyłączyć czy zrobić wyjątek?',
+      alt: 'CI odrzuca jeden zasób.',
+      rows: [{ name: 'wyłączona kontrola', desc: 'nikt nie sprawdza niczego', tag: 'wszystkie', tone: 'no' }, { name: 'wyjątek z datą', desc: 'reszta dalej sprawdzana', tag: 'jeden zasób', tone: 'ok' }],
+      note: 'Historia zmian pokaże, kto i dlaczego.' }] },
+    { plik: 'rodzaje', pytania: [61, 62, 63, 64, 81, 85, 86], svg: ['warstwy', {
+      title: 'Cztery zdania, cztery dokumenty',
+      alt: 'Temat: szyfrowanie.',
+      rows: [{ name: 'polityka', desc: 'chronimy dane klientów', tag: 'po co?', tone: 'net' }, { name: 'standard', desc: 'laptop ma szyfrowany dysk', tag: 'co musi być?', tone: 'no' }, { name: 'procedura', desc: 'kliknij Ustawienia', tag: 'jak zrobić?', tone: 'ok' }, { name: 'wytyczne', desc: 'warto użyć filtra na ekran', tag: 'co pomaga?', tone: 'host' }],
+      note: 'Rada, która jest obowiązkiem, to standard.' }] },
+    { plik: 'audytor', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Kto wybiera próbkę?',
+      alt: 'Czy szyfrowanie działa?',
+      rows: [{ name: 'administrator', desc: 'pokaże trzy najlepsze', tag: 'słaby dowód', tone: 'no' }, { name: 'audytor', desc: 'wybierze sam', tag: 'dobry dowód', tone: 'ok' }, { name: 'błąd i naprawa', desc: '19.12 wykryte, 20.12 naprawione', tag: 'kontrola działa', tone: 'ok' }],
+      note: 'Zawsze 100% budzi pytania.' }] },
+    { plik: 'wynik', pytania: [66], svg: ['warstwy', {
+      title: '24 zasoby pod lupą',
+      alt: 'Wynik labu.',
+      rows: [{ name: 'zgodne', desc: 'w tym faktury i umowy z wyjątkiem', tag: '16', tone: 'ok' }, { name: 'łamią standard', desc: 'np. brak MFA', tag: '7', tone: 'no' }, { name: 'bez klasy', desc: 'katalog-wspolny', tag: '1', tone: 'host' }],
+      note: 'Program nie zna klasy, dopóki jej nie wybierzesz.' }] },
+  ],
 };
