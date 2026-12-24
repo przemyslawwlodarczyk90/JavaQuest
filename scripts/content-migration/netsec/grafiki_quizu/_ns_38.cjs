@@ -604,4 +604,121 @@ module.exports = {
       rows: [{ name: 'dzień i miesiąc', desc: 'wystarczy na życzenia', tag: 'dobrowolnie', tone: 'ok' }, { name: 'pełna data', desc: 'sześć cyfr PESEL', tag: 'za dużo', tone: 'no' }],
       note: 'Wiek potwierdzi samo oświadczenie, jeśli przepisy na to pozwalają.' }] },
   ],
+  '06': [
+    { plik: 'lancuch', pytania: [1, 2, 3, 75, 76, 98], svg: ['przeplyw', {
+      title: 'Dlaczego klient pyta o SBOM?',
+      alt: 'Od ustawy do programisty.',
+      steps: [{ code: 'ustawa', lines: ['obowiązki', 'dla elektrowni'], tone: 'net' }, { code: 'elektrownia', lines: ['sprawdza', 'dostawców'], tone: 'host' }, { code: 'umowa', lines: ['SBOM, telefon,', 'terminy'], tone: 'host' }, { code: 'studio', lines: ['daje', 'dowody'], tone: 'ok' }],
+      note: 'Ustawa nie obejmuje studia, ale umowa tak.' }] },
+    { plik: 'status', pytania: [4, 5, 6, 68, 69, 97], svg: ['warstwy', {
+      title: 'Ta sama firma, dwa wyniki',
+      alt: 'JavaQuest Studio, 60 osób.',
+      rows: [{ name: 'pisze kod', desc: 'także dla elektrowni', tag: 'poza', tone: 'ok' }, { name: 'administruje u klientów', desc: 'ma dostęp do ich systemów', tag: 'ważny', tone: 'no' }],
+      note: 'Zapytaj prawnika i weź odpowiedź na piśmie.' }] },
+    { plik: 'biuro', pytania: [7, 8, 9, 78], svg: ['przeplyw', {
+      title: 'Luka zgłoszona w sobotę',
+      alt: 'Dokąd napisał badacz?',
+      steps: [{ code: 'sobota', lines: ['mail na', 'biuro@'], tone: 'net' }, { code: 'dwa dni', lines: ['nikt', 'nie czyta'], tone: 'no' }, { code: 'security.txt', lines: ['adres', 'i dyżur'], tone: 'ok' }, { code: '4 godziny', lines: ['jest', 'odpowiedź'], tone: 'ok' }],
+      note: 'Sprawdź to próbnym zgłoszeniem.' }] },
+    { plik: 'miara', pytania: [10, 11, 12, 82], svg: ['warstwy', {
+      title: 'Niezwłocznie, czyli kiedy?',
+      alt: 'Od potwierdzenia luki.',
+      rows: [{ name: 'krytyczna', desc: 'usuń albo daj obejście', tag: '7 dni', tone: 'no' }, { name: 'wysoka', desc: 'usuń', tag: '30 dni', tone: 'host' }, { name: 'średnia', desc: 'usuń', tag: '90 dni', tone: 'net' }],
+      note: 'Najpierw próba, potem wpis do umowy.' }] },
+    { plik: 'telefon', pytania: [13, 14, 15, 83, 87, 88, 91], svg: ['warstwy', {
+      title: 'Ile czasu zostaje klientowi?',
+      alt: 'Klient ma 24 godziny.',
+      rows: [{ name: 'telefon po 1 h', desc: 'można spokojnie ocenić', tag: '23 h', tone: 'ok' }, { name: 'telefon po 12 h', desc: 'umówiony termin', tag: '12 h', tone: 'host' }, { name: 'telefon po 20 h', desc: 'pośpiech', tag: '4 h', tone: 'no' }, { name: 'telefon po 30 h', desc: 'już po terminie', tag: '-6 h', tone: 'no' }],
+      note: 'Dzwoń przed gotową poprawką.' }] },
+    { plik: 'sciezka', pytania: [16, 17, 18], svg: ['przeplyw', {
+      title: 'Poprawka jest, luka też',
+      alt: 'Trzy tygodnie do wdrożenia.',
+      steps: [{ code: 'poprawka', lines: ['gotowa', 'w studiu'], tone: 'ok' }, { code: 'czekanie', lines: ['testy, podpis,', 'okno'], tone: 'no' }, { code: '3 tygodnie', lines: ['system nadal', 'dziurawy'], tone: 'no' }, { code: 'szybka droga', lines: ['próba', 'w 2 dni'], tone: 'ok' }],
+      note: 'Drogę awaryjną przećwiczcie razem.' }] },
+    { plik: 'audyt', pytania: [19, 20, 21, 55, 56, 57], svg: ['warstwy', {
+      title: 'Ile pokazać klientowi?',
+      alt: 'Studio robi jeden moduł.',
+      rows: [{ name: 'nic', desc: 'klient nie ma dowodu', tag: 'za mało', tone: 'no' }, { name: 'moduł i jego proces', desc: 'wyniki, SBOM, audyt', tag: 'w sam raz', tone: 'ok' }, { name: 'cała firma, na stałe', desc: 'nowe wejście dla obcych', tag: 'za dużo', tone: 'no' }],
+      note: 'Zapytaj, czego klient chce się dowiedzieć.' }] },
+    { plik: 'iso', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'ISO 27001 i KSC',
+      alt: 'Co już jest, a czego brak?',
+      rows: [{ name: 'ryzyko i zasady', desc: 'jest w obu', tag: 'gotowe', tone: 'ok' }, { name: 'zgłoszenie przez S46', desc: 'tylko w ustawie', tag: 'brak', tone: 'no' }, { name: 'terminy 24 h i 72 h', desc: 'tylko w ustawie', tag: 'brak', tone: 'no' }],
+      note: 'Zrób tabelę luk z osobą i datą.' }] },
+    { plik: 'kierownik', pytania: [25, 26, 27, 71], svg: ['warstwy', {
+      title: 'Co można oddać?',
+      alt: 'Kierownik i administrator.',
+      rows: [{ name: 'praca', desc: 'robi ją administrator', tag: 'można oddać', tone: 'ok' }, { name: 'decyzja o ryzyku', desc: 'podpisuje kierownik', tag: 'zostaje', tone: 'host' }, { name: 'odpowiedzialność', desc: 'także po piśmie', tag: 'zostaje', tone: 'no' }],
+      note: 'Zadanie bez budżetu nie zostanie zrobione.' }] },
+    { plik: 'szkolenie', pytania: [28, 29, 30, 72], svg: ['przeplyw', {
+      title: 'Szkolenie co rok kalendarzowy',
+      alt: 'Nie co 365 dni.',
+      steps: [{ code: '2026', lines: ['szkolenie', 'jest wpis'], tone: 'ok' }, { code: '2027', lines: ['brak', 'wpisu'], tone: 'no' }, { code: '31.12.2027', lines: ['ostatni', 'dzień'], tone: 'host' }, { code: '2028', lines: ['potrzebny', 'nowy wpis'], tone: 'net' }],
+      note: 'Zostaw dokument udziału.' }] },
+    { plik: 'sbom', pytania: [31, 32, 33, 92], svg: ['warstwy', {
+      title: 'SBOM do którego wydania?',
+      alt: 'Od niego było 14 wydań.',
+      rows: [{ name: 'wdrożone', desc: 'to działa u klienta', tag: '5.2.0', tone: 'net' }, { name: 'stary SBOM', desc: 'opisuje inny program', tag: 'starszy numer', tone: 'no' }, { name: 'dobry SBOM', desc: 'opisuje to, co działa', tag: '5.2.0', tone: 'ok' }],
+      note: 'Porównaj numery, a nie daty plików.' }] },
+    { plik: 'pytanie', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Czy ktoś użył podatnej funkcji?',
+      alt: 'Co jest w logach?',
+      rows: [{ name: 'czas i adres', desc: 'ktoś był', tag: 'nie wiadomo', tone: 'no' }, { name: 'do tego wersja', desc: 'czy miała lukę?', tag: 'wiadomo', tone: 'ok' }, { name: 'do tego funkcja', desc: 'czy ktoś jej użył?', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Odpowiedź ma powstać w godzinę.' }] },
+    { plik: 'podwykonawca', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Kto naprawdę zmienił kod?',
+      alt: 'Łańcuch ma jeszcze jedno ogniwo.',
+      steps: [{ code: 'elektrownia', lines: ['zna tylko', 'studio'], tone: 'net' }, { code: 'studio', lines: ['zleca', 'dalej'], tone: 'host' }, { code: 'nieznany', lines: ['zmienia', 'kod'], tone: 'no' }, { code: 'zasada', lines: ['informacja', 'przed zmianą'], tone: 'ok' }],
+      note: 'Trzymaj listę podwykonawców i dostępów.' }] },
+    { plik: 'kogo', pytania: [40, 41, 42, 43, 44, 45, 85, 86], svg: ['warstwy', {
+      title: 'Kogo obejmuje ustawa?',
+      alt: 'Sektor, wielkość i wyjątki.',
+      rows: [{ name: 'maszyny, 300 osób', desc: 'załącznik nr 2', tag: 'ważny', tone: 'host' }, { name: 'DNS, 8 osób', desc: 'wielkość nie ma znaczenia', tag: 'kluczowy', tone: 'no' }, { name: 'woda, 120 osób', desc: 'średnia firma, załącznik nr 1', tag: 'ważny', tone: 'host' }, { name: 'piekarnia, 15 osób', desc: 'za mała', tag: 'poza', tone: 'ok' }],
+      note: 'Policz też obrót, bilans i powiązane firmy.' }] },
+    { plik: 'nowy', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Firma, która dorosła później',
+      alt: 'Nowy podmiot, styczeń 2027.',
+      steps: [{ code: 'sty 2027', lines: ['spełnia', 'warunki'], tone: 'net' }, { code: '6 miesięcy', lines: ['wniosek', 'o wpis'], tone: 'host' }, { code: 'sty 2028', lines: ['obowiązki', 'po 12 miesiącach'], tone: 'ok' }, { code: 'sty 2029', lines: ['audyt, gdy', 'kluczowy'], tone: 'ok' }],
+      note: 'Data 3.04.2027 jest dla objętych od początku.' }] },
+    { plik: 'niezalezny', pytania: [49, 50, 51, 79], svg: ['warstwy', {
+      title: 'Kto może sprawdzać?',
+      alt: 'Liczy się ostatni rok.',
+      rows: [{ name: 'administrator SZBI', desc: 'robi to teraz', tag: 'nie może', tone: 'no' }, { name: 'zmienił dział w maju', desc: 'robił to w tym roku', tag: 'nie może', tone: 'no' }, { name: 'uprawniona osoba obok', desc: 'nie robiła tych zadań', tag: 'może', tone: 'ok' }],
+      note: 'Administrator może pokazywać i wyjaśniać.' }] },
+    { plik: 'jira', pytania: [52, 53, 54, 81], svg: ['przeplyw', {
+      title: 'Z 40 stron do jednego zadania',
+      alt: 'Od przepisu do dowodu.',
+      steps: [{ code: 'przepis', lines: ['reaguj na', 'podatności'], tone: 'net' }, { code: 'wymaganie', lines: ['skan', 'co noc'], tone: 'host' }, { code: 'osoba', lines: ['Darek', 'do marca'], tone: 'host' }, { code: 'dowód', lines: ['wynik', 'i data naprawy'], tone: 'ok' }],
+      note: 'Jeden wpis, jedna rzecz do pokazania.' }] },
+    { plik: 'daty', pytania: [58, 59, 60, 61, 63, 64, 80], svg: ['przeplyw', {
+      title: 'Trzy ważne daty w ustawie',
+      alt: 'Dla objętych od początku.',
+      steps: [{ code: '3.04.2026', lines: ['ustawa', 'działa'], tone: 'net' }, { code: '3.04.2027', lines: ['obowiązki', 'z rozdziału 3'], tone: 'host' }, { code: '3.04.2028', lines: ['pierwszy audyt', 'kluczowych'], tone: 'host' }, { code: 'od tego dnia', lines: ['możliwe', 'główne kary'], tone: 'no' }],
+      note: 'Zacznij dziś, bo praca trwa miesiące.' }] },
+    { plik: 'zegar', pytania: [66, 67, 74], svg: ['przeplyw', {
+      title: 'Incydent poważny',
+      alt: 'Od wykrycia u klienta.',
+      steps: [{ code: '24 h', lines: ['wczesne', 'ostrzeżenie'], tone: 'no' }, { code: '72 h', lines: ['zgłoszenie', 'incydentu'], tone: 'host' }, { code: 'miesiąc', lines: ['sprawozdanie', 'końcowe'], tone: 'net' }, { code: 'S46', lines: ['tędy', 'to wysyłasz'], tone: 'ok' }],
+      note: 'Na początku wystarczy to, co już wiesz.' }] },
+    { plik: 'kara', pytania: [73, 89, 90], svg: ['warstwy', {
+      title: 'Wyższa z dwóch kwot',
+      alt: 'Podmiot kluczowy.',
+      rows: [{ name: 'przychód 300 mln', desc: '2% to 6 mln', tag: 'do 10 mln euro', tone: 'host' }, { name: 'przychód 900 mln', desc: '2% to 18 mln', tag: 'do 18 mln euro', tone: 'no' }, { name: 'ludzie bez prądu', desc: 'tego kara nie naprawi', tag: 'najważniejsze', tone: 'no' }],
+      note: 'To górna granica, a nie przewidywana kara.' }] },
+    { plik: 'trzybraki', pytania: [77, 93, 94], svg: ['przeplyw', {
+      title: 'Trzy braki, jedna droga',
+      alt: 'Od tego zacznij.',
+      steps: [{ code: 'zgłoszenie', lines: ['kontakt', 'i dyżur'], tone: 'no' }, { code: 'naprawa', lines: ['terminy', 'i szybkie wydanie'], tone: 'no' }, { code: 'telefon', lines: ['fakty', 'dla klienta'], tone: 'no' }, { code: 'próba', lines: ['z klientem,', 'tydzień 4'], tone: 'ok' }],
+      note: 'Przećwicz całą drogę, nie trzy osobne punkty.' }] },
+    { plik: 'ci', pytania: [95, 96], svg: ['warstwy', {
+      title: 'Co zrobi CI, a co człowiek?',
+      alt: 'Dowody dla klienta.',
+      rows: [{ name: 'SBOM i testy', desc: 'powstają przy budowaniu', tag: 'CI', tone: 'ok' }, { name: 'odtworzenie bazy', desc: 'skrypt uruchamia CI', tag: 'ocenia człowiek', tone: 'host' }, { name: 'szkolenie i telefon', desc: 'rozmowa ludzi', tag: 'człowiek', tone: 'net' }],
+      note: 'Zielony kolor nie mówi, czy dane mają sens.' }] },
+    { plik: 'zegary', pytania: [62, 99, 100], svg: ['warstwy', {
+      title: 'Jeden incydent, kilku adresatów',
+      alt: 'Kto zgłasza?',
+      rows: [{ name: 'KSC', desc: 'podmiot kluczowy lub ważny', tag: '24 h i 72 h', tone: 'net' }, { name: 'RODO', desc: 'administrator danych', tag: '72 h', tone: 'host' }, { name: 'dziennik faktów', desc: 'ten sam dla wszystkich', tag: 'UTC', tone: 'ok' }],
+      note: 'Fakty są jedne, a terminy różne.' }] },
+  ],
 };
