@@ -843,4 +843,121 @@ module.exports = {
       rows: [{ name: 'RTO 1 h', desc: 'usługa może stać', tag: 'godzinę', tone: 'host' }, { name: 'RPO 0', desc: 'przyjęte polecenie', tag: 'nie ginie', tone: 'ok' }, { name: 'skąd te liczby?', desc: 'BIA i właściciel', tag: 'nie z DORA', tone: 'net' }],
       note: 'RPO 0 nie obiecuje pracy bez przerwy.' }] },
   ],
+  '08': [
+    { plik: 'okres', pytania: [1, 2, 3, 67, 68], svg: ['warstwy', {
+      title: 'Jeden dzień i cały kwartał',
+      alt: '60 zmian w labie.',
+      rows: [{ name: 'ostatnia zmiana', desc: 'przegląd, testy i SBOM', tag: 'wszystko jest', tone: 'ok' }, { name: 'przegląd w kwartale', desc: 'brak przy 4', tag: '56 z 60', tone: 'no' }, { name: 'testy w kwartale', desc: 'brak przy 1', tag: '59 z 60', tone: 'host' }, { name: 'SBOM w kwartale', desc: 'brak przy 1', tag: '59 z 60', tone: 'host' }],
+      note: 'Razem 6 odstępstw, których nie widać na zrzucie.' }] },
+    { plik: 'zero', pytania: [4, 5, 6, 69, 82, 83], svg: ['warstwy', {
+      title: '0 błędów z 0 rekordów',
+      alt: 'Token do Git wygasł.',
+      rows: [{ name: '60 rekordów, 0 błędów', desc: 'sprawdzono', tag: 'DZIALA', tone: 'ok' }, { name: '60 rekordów, 6 błędów', desc: 'sprawdzono', tag: 'WYJATKI', tone: 'host' }, { name: '0 rekordów, 0 błędów', desc: 'nic nie sprawdzono', tag: 'BRAK_DANYCH', tone: 'no' }],
+      note: 'Pokazuj liczbę rekordów obok wyniku.' }] },
+    { plik: 'klaster', pytania: [7, 8, 9, 70], svg: ['warstwy', {
+      title: '63 wdrożenia, 60 zmian',
+      alt: 'Skąd wziąć pełną listę?',
+      rows: [{ name: 'Git', desc: 'zna to, co przez niego przeszło', tag: '60', tone: 'host' }, { name: 'klaster', desc: 'zna to, co naprawdę działa', tag: '63', tone: 'ok' }, { name: 'różnica', desc: 'zrobione ręcznie', tag: '3 bez kontroli', tone: 'no' }],
+      note: 'Listę bierz z klastra, potem szukaj zmiany w Git.' }] },
+    { plik: 'iso', pytania: [10, 11, 12, 80, 85, 86], svg: ['warstwy', {
+      title: 'Certyfikat ISO, ale czego?',
+      alt: 'Zakres na papierze.',
+      rows: [{ name: 'biuro sprzedaży', desc: 'jest w zakresie', tag: 'sprawdzone', tone: 'ok' }, { name: 'Twój hosting', desc: 'nie ma go w zakresie', tag: 'nie wiadomo', tone: 'no' }, { name: 'Twoje MFA', desc: 'dostawca go nie włączy', tag: 'Twoja część', tone: 'host' }],
+      note: 'Najpierw firma, zakres i daty.' }] },
+    { plik: 'typy', pytania: [13, 14, 15, 63, 64], svg: ['warstwy', {
+      title: 'SOC 2: dzień czy pół roku?',
+      alt: 'Klient pyta o półrocze.',
+      rows: [{ name: 'typ I', desc: '1 września', tag: 'jeden dzień', tone: 'host' }, { name: 'typ II', desc: 'np. styczeń-czerwiec', tag: 'cały okres', tone: 'ok' }, { name: 'dwa razy typ I', desc: 'dwa osobne dni', tag: 'to nie okres', tone: 'no' }],
+      note: 'Napis na okładce jest prawie taki sam.' }] },
+    { plik: 'wyjatek', pytania: [16, 17, 18, 87], svg: ['warstwy', {
+      title: 'Dobra opinia i wyjątek',
+      alt: '2 z 25 odejść.',
+      rows: [{ name: 'zasada', desc: 'zamknij konto', tag: 'w 1 dzień', tone: 'net' }, { name: '23 odejścia', desc: 'na czas', tag: 'dobrze', tone: 'ok' }, { name: '2 odejścia', desc: 'konto działało', tag: '9 dni', tone: 'no' }],
+      note: 'Zapytaj, czy były to konta administratorów.' }] },
+    { plik: 'ramka', pytania: [19, 20, 21, 72, 73, 89, 90], svg: ['warstwy', {
+      title: 'Kto widzi numer karty?',
+      alt: 'Trzy sposoby płatności.',
+      rows: [{ name: 'własny formularz', desc: 'skrypt sklepu czyta numer', tag: 'najgorzej', tone: 'no' }, { name: 'ramka operatora', desc: 'skrypt może ją zakryć', tag: 'lepiej', tone: 'host' }, { name: 'przekierowanie', desc: 'można podmienić adres', tag: 'lepiej', tone: 'host' }],
+      note: 'Twoja strona nadal wpływa na płatność.' }] },
+    { plik: 'cvc', pytania: [22, 23, 24, 65], svg: ['przeplyw', {
+      title: 'CVC sprzed roku',
+      alt: 'Gdzie się zachował?',
+      steps: [{ code: 'formularz', lines: ['CVC', 'do płatności'], tone: 'net' }, { code: 'log', lines: ['zapisał', 'całe żądanie'], tone: 'no' }, { code: 'kopia', lines: ['trzyma', 'ten log'], tone: 'no' }, { code: 'naprawa', lines: ['usuń dane', 'i przyczynę'], tone: 'ok' }],
+      note: 'Zaszyfrowanego CVC też nie wolno trzymać.' }] },
+    { plik: 'skrot', pytania: [25, 26, 27, 79], svg: ['przeplyw', {
+      title: 'Ktoś dopisał przegląd',
+      alt: 'Skrót paczki dowodów.',
+      steps: [{ code: 'paczka', lines: ['skrót', 'b38f...'], tone: 'ok' }, { code: 'dopisek', lines: ['jeden', 'przegląd'], tone: 'no' }, { code: 'nowy skrót', lines: ['inny:', '6132...'], tone: 'no' }, { code: 'wzorzec', lines: ['leży poza', 'zasięgiem autora'], tone: 'ok' }],
+      note: 'Bez pierwszej kopii nie ma z czym porównać.' }] },
+    { plik: 'jeden', pytania: [28, 29, 30, 71, 93, 94], svg: ['warstwy', {
+      title: 'Jeden dowód, trzy adresy',
+      alt: 'Każdą zmianę ocenia ktoś inny.',
+      rows: [{ name: 'ISO 27001', desc: 'przegląd i zmiany', tag: '8.28, 8.32', tone: 'net' }, { name: 'SOC 2', desc: 'zmiany', tag: 'CC8.1', tone: 'ok' }, { name: 'PCI DSS', desc: 'tylko systemy w zakresie', tag: '6.2.3, 6.5.1', tone: 'host' }],
+      note: 'Zakres sprawdź przy każdej ramie.' }] },
+    { plik: 'polityka', pytania: [31, 32, 33, 78], svg: ['warstwy', {
+      title: 'Napisane i zrobione',
+      alt: 'Przegląd kont co kwartał.',
+      rows: [{ name: 'polityka', desc: 'chcemy przeglądać', tag: 'zamiar', tone: 'host' }, { name: 'spotkanie w kalendarzu', desc: 'może się odbyło', tag: 'za mało', tone: 'no' }, { name: 'lista z decyzjami', desc: 'kto, co, kiedy usunięto', tag: 'dowód', tone: 'ok' }],
+      note: 'Poproś o wynik, a nie o zasadę.' }] },
+    { plik: 'autor', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Czy ktoś, czy ktoś inny?',
+      alt: 'Reguła przeglądu.',
+      rows: [{ name: 'Bartek i Celina', desc: 'dwie różne osoby', tag: 'dobrze', tone: 'ok' }, { name: 'Darek i Darek', desc: 'sam siebie sprawdził', tag: 'wyjątek', tone: 'no' }, { name: 'Bartek i puste', desc: 'nikt nie sprawdził', tag: 'wyjątek', tone: 'no' }],
+      note: 'Sprawdź regułę na złym przykładzie.' }] },
+    { plik: 'przedaudytem', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Skan tylko przed audytem',
+      alt: 'Luka czekała pięć miesięcy.',
+      steps: [{ code: 'audyt', lines: ['skan', 'czysty'], tone: 'ok' }, { code: 'miesiąc 1', lines: ['nowa', 'luka'], tone: 'no' }, { code: 'miesiąc 6', lines: ['następny', 'skan'], tone: 'host' }, { code: 'lepiej', lines: ['co noc', 'i przy wydaniu'], tone: 'ok' }],
+      note: 'Luka nie czeka na audyt.' }] },
+    { plik: 'tokeny', pytania: [40, 41, 42, 97, 98], svg: ['warstwy', {
+      title: 'Ile dać audytorowi?',
+      alt: 'Pytanie: czy role mają właściciela?',
+      rows: [{ name: 'konto, rola, decyzja', desc: 'odpowiada na pytanie', tag: 'daj', tone: 'ok' }, { name: 'liczba kont', desc: 'zgadza się z systemem', tag: 'daj', tone: 'ok' }, { name: 'hasła, skróty, tokeny', desc: 'niepotrzebne do ról', tag: 'nie dawaj', tone: 'no' }],
+      note: 'Za duży dowód to nowy wyciek.' }] },
+    { plik: 'soa', pytania: [43, 44, 45, 61, 62], svg: ['warstwy', {
+      title: 'Nie dotyczy, ale dlaczego?',
+      alt: 'Deklaracja stosowania, 93 pozycje.',
+      rows: [{ name: 'nie dotyczy', desc: 'pusto obok', tag: 'pytanie', tone: 'no' }, { name: 'nie dotyczy', desc: 'nie mamy własnej serwerowni', tag: 'decyzja', tone: 'ok' }, { name: 'stosujemy', desc: 'wynik odtworzenia kopii', tag: 'dowód', tone: 'ok' }],
+      note: 'Jedno zdanie powodu wystarczy.' }] },
+    { plik: 'probka', pytania: [46, 47, 48, 95, 96], svg: ['warstwy', {
+      title: 'Szansa, że nic nie zobaczysz',
+      alt: '60 zmian, 6 złych.',
+      rows: [{ name: 'losujesz 5', desc: 'wszystkie wyglądają dobrze', tag: '57,9%', tone: 'no' }, { name: 'losujesz 10', desc: 'wszystkie wyglądają dobrze', tag: '31,7%', tone: 'host' }, { name: 'losujesz 25', desc: 'wszystkie wyglądają dobrze', tag: '3,2%', tone: 'net' }, { name: 'sprawdzasz 60', desc: 'automat widzi każdą', tag: '0%', tone: 'ok' }],
+      note: 'Człowiek ocenia, czy przegląd był mądry.' }] },
+    { plik: 'miesiac', pytania: [49, 50, 51, 74], svg: ['przeplyw', {
+      title: 'Kwartał to za długo',
+      alt: 'Krytyczna poprawka, PCI 6.3.3.',
+      steps: [{ code: '1 marca', lines: ['wydana', 'poprawka'], tone: 'net' }, { code: 'do 1.04', lines: ['ma', 'działać'], tone: 'ok' }, { code: 'maj', lines: ['luka', 'po terminie'], tone: 'no' }, { code: '30.06', lines: ['plan firmy:', 'koniec kwartału'], tone: 'no' }],
+      note: 'Zadanie w Jirze nie instaluje poprawki.' }] },
+    { plik: 'plot', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Czyje to MFA?',
+      alt: 'Raport SOC 2 dostawcy.',
+      rows: [{ name: 'konta dostawcy', desc: 'pilnuje dostawca', tag: 'zrobione', tone: 'ok' }, { name: 'konta klienta', desc: 'pilnuje klient', tag: 'brak MFA', tone: 'no' }],
+      note: 'Przeczytaj rozdział o kontrolach klienta.' }] },
+    { plik: 'noc', pytania: [55, 56, 57], svg: ['przeplyw', {
+      title: 'Zmiana o trzeciej w nocy',
+      alt: 'Wyjątek, który ktoś zamknął.',
+      steps: [{ code: '3:00', lines: ['dyżurny', 'naprawia'], tone: 'host' }, { code: 'zapis', lines: ['powód', 'i decyzja'], tone: 'net' }, { code: '2 dni', lines: ['ocena', 'innej osoby'], tone: 'ok' }, { code: 'koniec', lines: ['wyjątek', 'zamknięty'], tone: 'ok' }],
+      note: 'Nie wpisuj przeglądu z nocną datą.' }] },
+    { plik: 'nazwa', pytania: [58, 59, 60, 88], svg: ['warstwy', {
+      title: 'Jak to się nazywa?',
+      alt: 'Trzy różne papiery.',
+      rows: [{ name: 'ISO 27001', desc: 'ocena systemu zarządzania', tag: 'certyfikat', tone: 'net' }, { name: 'SOC 2', desc: 'opinia biegłego', tag: 'raport', tone: 'ok' }, { name: 'bridge letter', desc: 'słowo samego dostawcy', tag: 'list', tone: 'host' }],
+      note: 'Logo z napisem certyfikat SOC 2 wprowadza w błąd.' }] },
+    { plik: 'logi', pytania: [75, 76], svg: ['warstwy', {
+      title: 'Ile trzymać logi?',
+      alt: 'PCI DSS 10.5.1.',
+      rows: [{ name: 'ostatnie 3 miesiące', desc: 'otwierasz od razu', tag: 'pod ręką', tone: 'ok' }, { name: 'do 12 miesięcy', desc: 'mogą leżeć w archiwum', tag: 'do odtworzenia', tone: 'host' }],
+      note: 'Włamanie bywa odkryte po miesiącach.' }] },
+    { plik: 'trzydziesci', pytania: [77, 99, 100], svg: ['przeplyw', {
+      title: '30 dni od zrzutów do programu',
+      alt: 'Jedna kontrola na początek.',
+      steps: [{ code: 'dni 1-7', lines: ['jedno zdanie', 'i dane'], tone: 'net' }, { code: 'dni 8-15', lines: ['reguła', 'i wyjątki'], tone: 'host' }, { code: 'dni 16-22', lines: ['kopia', 'i alarm'], tone: 'host' }, { code: 'dni 23-30', lines: ['ktoś inny', 'powtarza'], tone: 'ok' }],
+      note: 'Sukces: ten sam wynik bez Twojej pomocy.' }] },
+    { plik: 'obejscie', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Cztery zmiany bez przeglądu',
+      alt: 'Co wiemy na pewno?',
+      rows: [{ name: 'fakt', desc: '56 z 60 miało przegląd', tag: 'zawiodła', tone: 'no' }, { name: 'włamanie?', desc: 'tego dane nie mówią', tag: 'sprawdź 4 zmiany', tone: 'host' }, { name: 'naprawa', desc: 'próba obejścia się nie udaje', tag: 'nowe dane', tone: 'ok' }],
+      note: 'Otwarte drzwi to jeszcze nie złodziej.' }] },
+  ],
 };
