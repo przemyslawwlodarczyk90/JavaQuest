@@ -1343,4 +1343,116 @@ module.exports = {
       rows: [{ name: 'ISO/IEC 29147', desc: 'jak ujawniać', tag: 'norma', tone: 'net' }, { name: 'ISO/IEC 30111', desc: 'jak obsłużyć w firmie', tag: 'norma', tone: 'net' }, { name: 'CERT Polska', desc: 'koordynuje zgłoszenia', tag: 'w Polsce', tone: 'ok' }, { name: 'DORA', desc: 'TLPT dla części firm', tag: 'co 3 lata', tone: 'host' }],
       note: 'UODO zajmuje się danymi, a nie dziurami.' }] },
   ],
+  '13': [
+    { plik: 'kopia', pytania: [1, 2, 3, 65, 83], svg: ['warstwy', {
+      title: 'Dziura bez numeru CVE',
+      alt: '/backup/sklep.sql',
+      rows: [{ name: 'skaner CVE', desc: 'zna usterki w programach', tag: 'milczy', tone: 'no' }, { name: 'curl z zewnątrz', desc: 'widzi listę plików', tag: 'znajduje', tone: 'ok' }, { name: 'naprawa', desc: '404, usunięty plik, logi', tag: 'minuty', tone: 'ok' }],
+      note: 'Najgroźniejsze znalezisko nie miało numeru.' }] },
+    { plik: 'zegar', pytania: [34, 35, 36, 77, 87, 88], svg: ['przeplyw', {
+      title: 'Kopia była otwarta. Co dalej?',
+      alt: 'RODO.',
+      steps: [{ code: 'wiesz', lines: ['zegar', 'rusza'], tone: 'no' }, { code: 'logi', lines: ['kto brał', '/backup/'], tone: 'host' }, { code: 'ocena', lines: ['jakie dane,', 'ilu ludzi'], tone: 'net' }, { code: '72 h', lines: ['decyzja', 'i UODO'], tone: 'no' }],
+      note: 'Zegar liczy od wiedzy, a nie od wystawienia pliku.' }] },
+    { plik: 'jar', pytania: [4, 5, 6, 46, 47, 48, 78], svg: ['warstwy', {
+      title: 'Gdzie mieszka log4j?',
+      alt: 'Trzy piętra obrazu.',
+      rows: [{ name: 'system Alpine', desc: 'skan bazy obrazu', tag: 'nie tu', tone: 'host' }, { name: 'nginx', desc: 'napisany w C', tag: 'nie tu', tone: 'host' }, { name: 'JAR raportów', desc: 'skan zależności aplikacji', tag: 'tutaj', tone: 'no' }],
+      note: 'Pomalowany dom, a gaz ulatnia się w kuchni.' }] },
+    { plik: 'baza', pytania: [7, 8, 9, 75, 84], svg: ['warstwy', {
+      title: 'Dlaczego apk upgrade nie pomoże?',
+      alt: 'brotli w KEV.',
+      rows: [{ name: 'stary obraz', desc: 'Alpine 3.18, poprawki brak', tag: 'bez wyjścia', tone: 'no' }, { name: 'nowy obraz', desc: 'nowsze Alpine, poprawka jest', tag: 'naprawa', tone: 'ok' }],
+      note: 'Sklep z częściami do starego modelu zamknięto.' }] },
+    { plik: 'tls', pytania: [10, 11, 12, 70], svg: ['warstwy', {
+      title: 'Jedne stare drzwi dla wszystkich',
+      alt: 'TLS.',
+      rows: [{ name: 'przed', desc: '1.0, 1.1, 1.2, 1.3', tag: 'napastnik: 1.0', tone: 'no' }, { name: 'po', desc: '1.2, 1.3', tag: 'bez starych', tone: 'ok' }],
+      note: '„Tylko dla jednego klienta” nie istnieje.' }] },
+    { plik: 'zostalo', pytania: [13, 14, 15, 64, 76, 82], svg: ['warstwy', {
+      title: 'Dlaczego nie zero?',
+      alt: 'Po naprawie.',
+      rows: [{ name: 'P1', desc: 'atakowane', tag: '4 → 0', tone: 'ok' }, { name: 'P2', desc: 'prawdopodobne', tag: '20 → 0', tone: 'ok' }, { name: 'P3', desc: 'termin 30 dni', tag: '28 → 20', tone: 'host' }, { name: 'P4', desc: 'bez pośpiechu', tag: '162 → 20', tone: 'net' }],
+      note: 'Zero trwałoby do następnego poranka.' }] },
+    { plik: 'waga', pytania: [16, 17, 18, 73], svg: ['warstwy', {
+      title: 'Ta sama waga przed i po',
+      alt: 'Porównanie skanów.',
+      rows: [{ name: 'Trivy, a potem Grype', desc: 'dwie różne wagi', tag: 'nic nie wiadomo', tone: 'no' }, { name: 'Grype, a potem Grype', desc: 'ta sama wersja i data bazy', tag: 'porównanie', tone: 'ok' }],
+      note: 'Zapisuj wersję i datę obok wyniku.' }] },
+    { plik: 'csp', pytania: [19, 20, 21, 69], svg: ['przeplyw', {
+      title: 'Drzwi po wymianie zamka',
+      alt: 'CSP w sklepie.',
+      steps: [{ code: 'CSP', lines: ['nowa', 'reguła'], tone: 'ok' }, { code: 'strona', lines: ['kod 200', 'działa'], tone: 'ok' }, { code: 'płatność', lines: ['skrypt', 'zablokowany'], tone: 'no' }, { code: 'naprawa', lines: ['dopisz', 'dostawcę'], tone: 'ok' }],
+      note: 'Testuj cały zakup, a nie stronę główną.' }] },
+    { plik: 'gadatliwy', pytania: [22, 23, 24, 25, 26, 27, 71, 72], svg: ['warstwy', {
+      title: 'Co serwer mówi obcym?',
+      alt: 'Dwie drobne nieszczelności.',
+      rows: [{ name: 'stub_status', desc: 'ilu jest gości i kiedy', tag: 'tylko dla siebie', tone: 'host' }, { name: 'nagłówek Server', desc: 'nginx/1.25.3, model zamka', tag: 'zdejmij numer', tone: 'host' }],
+      note: 'Zdjęta tabliczka nie wymienia zamka.' }] },
+    { plik: 'http', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Co wraca po http?',
+      alt: 'Zapytanie na port 80.',
+      rows: [{ name: '200', desc: 'strona bez szyfrowania', tag: 'źle', tone: 'no' }, { name: '301', desc: 'idź na https', tag: 'dobrze', tone: 'ok' }, { name: '301 i HSTS', desc: 'następnym razem od razu https', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Samo 301 zostawia pierwszą wizytę odkrytą.' }] },
+    { plik: 'zarzad', pytania: [31, 32, 33, 81, 92], svg: ['warstwy', {
+      title: 'Zielony status?',
+      alt: '214 → 40.',
+      rows: [{ name: 'liczba CVE', desc: 'spadła o 81%', tag: 'mało mówi', tone: 'host' }, { name: 'KEV i P1', desc: '4 → 0', tag: 'ważne', tone: 'ok' }, { name: 'kopia bazy', desc: 'czy ktoś ją pobrał?', tag: 'otwarte', tone: 'no' }],
+      note: 'Policz pożary, a nie karteczki.' }] },
+    { plik: 'imiona', pytania: [37, 38, 39, 66], svg: ['warstwy', {
+      title: 'Dwa imiona Log4Shell',
+      alt: 'Grype.',
+      rows: [{ name: 'CVE-2021-44228', desc: 'znane wszystkim', tag: 'to samo', tone: 'ok' }, { name: 'GHSA-jfh8-c2jp-5v3q', desc: 'imię z GitHuba', tag: 'to samo', tone: 'ok' }, { name: 'CVE-2021-45046', desc: 'znaleziona zaraz potem', tag: 'inna', tone: 'no' }],
+      note: 'Drugie imię stoi w relatedVulnerabilities.' }] },
+    { plik: 'wiersze', pytania: [40, 41, 42, 61, 67, 91], svg: ['warstwy', {
+      title: 'Ile było dziur?',
+      alt: 'Przed naprawą.',
+      rows: [{ name: 'wiersze', desc: 'paczka razy CVE', tag: '214', tone: 'host' }, { name: 'unikalne', desc: 'każda raz', tag: '176', tone: 'ok' }],
+      note: 'openssl to dwie paczki, więc dwa wiersze.' }] },
+    { plik: 'critical', pytania: [43, 44, 45, 74, 89, 90], svg: ['warstwy', {
+      title: 'Critical, a tylko P3',
+      alt: 'CVE-2026-4738 w zlib.',
+      rows: [{ name: 'waga', desc: 'jak bardzo by bolało', tag: 'Critical', tone: 'no' }, { name: 'KEV', desc: 'czy ktoś atakuje', tag: 'nie', tone: 'ok' }, { name: 'EPSS', desc: 'czy ktoś spróbuje', tag: '0,0038', tone: 'ok' }],
+      note: 'Wpis do KEV przesunie ją od razu na P1.' }] },
+    { plik: 'ulica', pytania: [49, 50, 51, 63, 95, 96], svg: ['warstwy', {
+      title: 'Skąd sprawdzać zamki?',
+      alt: 'Testy konfiguracji.',
+      rows: [{ name: 'z serwera', desc: 'sam siebie widzi dobrze', tag: 'myli', tone: 'no' }, { name: 'z biura lub VPN', desc: 'to jeszcze przedpokój', tag: 'myli', tone: 'no' }, { name: 'z internetu', desc: 'tam stoi obcy', tag: 'prawda', tone: 'ok' }],
+      note: 'Codziennie i po każdym wdrożeniu.' }] },
+    { plik: 'slad', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Naprawa bez śladu',
+      alt: 'Zmiana „przy okazji”.',
+      rows: [{ name: 'nikt nie wie', desc: 'nie ma do czego wrócić', tag: 'źle', tone: 'no' }, { name: 'PR, sprawa, dowód', desc: 'minuta więcej', tag: 'dobrze', tone: 'ok' }],
+      note: 'Ludzie pamiętają tydzień, a git zawsze.' }] },
+    { plik: 'starzenie', pytania: [55, 56, 57, 86], svg: ['przeplyw', {
+      title: 'Obraz się starzeje',
+      alt: 'Nikt go nie dotyka.',
+      steps: [{ code: 'dzień 0', lines: ['P1 i P2:', 'zero'], tone: 'ok' }, { code: 'miesiąc', lines: ['EPSS', 'w górę'], tone: 'no' }, { code: 'codziennie', lines: ['skan', 'to widzi'], tone: 'net' }, { code: 'co tydzień', lines: ['build', 'z --pull'], tone: 'ok' }],
+      note: 'Bez --pull Docker weźmie starą bazę z dysku.' }] },
+    { plik: 'granica', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'O co nie zapyta automat?',
+      alt: 'IDOR.',
+      rows: [{ name: 'skaner', desc: 'czy usterka jest w katalogu?', tag: 'nie ma', tone: 'host' }, { name: 'człowiek', desc: 'czy A zobaczy zamówienie B?', tag: 'zobaczył', tone: 'no' }, { name: 'test regresji', desc: 'pyta o to przy każdym buildzie', tag: 'pilnuje', tone: 'ok' }],
+      note: 'Trzeci skaner też będzie milczał.' }] },
+    { plik: 'brama', pytania: [85, 68], svg: ['warstwy', {
+      title: 'Co ma zatrzymać build?',
+      alt: 'Próg w pipeline.',
+      rows: [{ name: 'KEV', desc: 'ktoś już atakuje', tag: 'zawsze', tone: 'no' }, { name: 'High z poprawką', desc: 'albo wyjątek z datą', tag: 'tak', tone: 'host' }, { name: 'Low', desc: 'ludzie wyłączą skaner', tag: 'nie', tone: 'ok' }],
+      note: 'Grype ma KEV i EPSS we własnej bazie.' }] },
+    { plik: 'risk', pytania: [79, 62], svg: ['warstwy', {
+      title: 'Trzy liczby, jeden kierunek',
+      alt: 'Przed i po.',
+      rows: [{ name: 'KEV', desc: 'atakowane', tag: '4 → 0', tone: 'ok' }, { name: 'konfiguracja', desc: 'testy z zewnątrz', tag: '0/9 → 9/9', tone: 'ok' }, { name: 'suma risk', desc: 'wskaźnik Grype, nie CVSS', tag: '1124 → 9,8', tone: 'net' }],
+      note: 'Zarządowi pokaż dwie pierwsze.' }] },
+    { plik: 'jedno', pytania: [93, 94], svg: ['warstwy', {
+      title: '20 wierszy, ile zgłoszeń?',
+      alt: 'P3 po naprawie.',
+      rows: [{ name: 'po wierszu', desc: 'to samo polecenie 20 razy', tag: '20', tone: 'no' }, { name: 'po działaniu', desc: 'zbuduj obraz od nowa', tag: '1', tone: 'ok' }],
+      note: 'Zamyka je skan i testy, a nie podpis.' }] },
+    { plik: 'cykl', pytania: [80, 97, 98, 99, 100], svg: ['przeplyw', {
+      title: 'Co wnosi każda lekcja?',
+      alt: 'Rozdział 22.',
+      steps: [{ code: '22/09', lines: ['patrz', 'z ulicy'], tone: 'net' }, { code: '22/06', lines: ['skanuj', 'obraz i JAR'], tone: 'net' }, { code: '22/08', lines: ['ułóż', 'kolejność'], tone: 'host' }, { code: '22/10', lines: ['napraw', 'i sprawdź'], tone: 'ok' }],
+      note: 'Pomiń pierwszą, a kopia bazy zostanie w oknie.' }] },
+  ],
 };
