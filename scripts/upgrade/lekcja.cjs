@@ -1,0 +1,59 @@
+// Nanosi poprawki jednej lekcji z opisu scripts/upgrade/poprawki/_01_00.cjs. Mozna powtarzac: wynik jest ten sam.
+//   node scripts/upgrade/lekcja.cjs _01/00
+// Opis: {
+//   teoria:  [{ naglowek, tekst?, kod?, grafika?: { plik, svg: [wzorzec, dane] } }],
+//   zadania: { nr: { prompt?, hint?, solution? } },
+//   quiz:    { nr: { q?, kod?, A?, B?, C?, D?, ok?, w? } },          w = wyjasnienie, ok = poprawna litera
+//   grafiki: [{ plik, svg: [wzorzec, dane], pytania: [nr] }],
+// }
+const fs = require('node:fs'), path = require('node:path');
+const wzorce = require('./grafika.cjs');
+const ROOT = 'src/main/resources/content', ASSETS = 'frontend/public/lesson-assets';
+const [ch, le] = process.argv[2].split('/');
+const dir = path.join(ROOT, fs.readdirSync(ROOT).find((x) => x.startsWith(ch + '_')));
+const file = path.join(dir, fs.readdirSync(dir).find((x) => x.startsWith(le + '_')));
+const opis = require(`./poprawki/${ch}_${le}.cjs`);
+const raw = fs.readFileSync(file, 'utf8'), lesson = JSON.parse(raw);
+const TOR = /^_\d/.test(ch) ? 'java' : ch.split('_')[1], prefiks = `${TOR}/${TOR === 'java' ? 'java-' : ''}${ch.replace(/^_/, '').replace(/_/g, '-')}-${le}-`;
+fs.mkdirSync(path.join(ASSETS, TOR), { recursive: true });
+const pliki = new Set();
+function rysuj({ plik, svg: [wzorzec, dane] }) {
+  const image = `${prefiks}${plik}.svg`;
+  if (!/^[a-z0-9-]+$/.test(plik) || pliki.has(image)) throw Error('Zla albo powtorzona nazwa: ' + image);
+  pliki.add(image);
+  fs.writeFileSync(path.join(ASSETS, image), wzorce[wzorzec](dane));
+  return { image, imageAlt: dane.alt };
+}
+for (const t of opis.teoria || []) {
+  const pasuje = lesson.theory.filter((x) => x.heading === t.naglowek);
+  if (pasuje.length !== 1) throw Error(`Naglowek teorii pasuje ${pasuje.length} razy: ${t.naglowek}`);
+  if (t.tekst) pasuje[0].body = t.tekst;
+  if (t.kod) pasuje[0].code = t.kod;
+  if (t.grafika) Object.assign(pasuje[0], rysuj(t.grafika));
+}
+for (const [nr, z] of Object.entries(opis.zadania || {})) {
+  if (!lesson.exercises[nr - 1]) throw Error('Brak zadania ' + nr);
+  Object.assign(lesson.exercises[nr - 1], z);
+}
+for (const [nr, p] of Object.entries(opis.quiz || {})) {
+  const q = lesson.quiz[nr - 1];
+  if (!q) throw Error('Brak pytania ' + nr);
+  if (p.q) q.question = p.q;
+  if (p.kod) q.code = p.kod;
+  for (const l of 'ABCD') if (p[l]) q.options[l] = p[l];
+  if (p.ok) q.correct = p.ok;
+  if (p.w) q.explanation = p.w;
+  if (new Set(Object.values(q.options)).size !== 4) throw Error('Powtorzona opcja w pytaniu ' + nr);
+}
+for (const q of lesson.quiz) { delete q.image; delete q.imageAlt; }
+for (const g of opis.grafiki || []) {
+  const pola = rysuj(g);
+  for (const nr of g.pytania) {
+    if (!lesson.quiz[nr - 1] || lesson.quiz[nr - 1].image) throw Error(`Pytanie ${nr}: nie istnieje albo ma juz grafike`);
+    Object.assign(lesson.quiz[nr - 1], pola);
+  }
+}
+let out = JSON.stringify(lesson, null, 2) + (raw.endsWith('\n') ? '\n' : '');
+if (raw.includes('\r\n')) out = out.replace(/\n/g, '\r\n');
+if (out !== raw) fs.writeFileSync(file, out);
+console.log(`${ch}/${le}: grafik ${pliki.size}, zmienione pytania ${Object.keys(opis.quiz || {}).length}`);
