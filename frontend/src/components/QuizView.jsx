@@ -175,7 +175,10 @@ export default function QuizView({ chapterSlug, lessonSlug, status }) {
               onClick={() => choose(question, key)}
               disabled={answered || busy}
             >
-              <strong>{key}.</strong> <InlineText text={text} chapterSlug={chapterSlug} />
+              <strong>{key}.</strong>
+              <span className={text.includes('\n') ? 'quiz-view__option-text quiz-view__option-text--output' : 'quiz-view__option-text'}>
+                <InlineText text={text} chapterSlug={chapterSlug} />
+              </span>
             </button>
           )
         })}

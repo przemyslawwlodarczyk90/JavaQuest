@@ -60,7 +60,11 @@ for (const [nr, p] of Object.entries(opis.quiz || {})) {
   if (p.w) q.explanation = p.w;
   if (new Set(Object.values(q.options)).size !== 4) throw Error('Powtorzona opcja w pytaniu ' + nr);
 }
-for (const q of lesson.quiz) { delete q.image; delete q.imageAlt; }
+// "\n" w odpowiedziach na "Co wypisze" to nowa linia wydruku, a nie dwa znaki
+for (const q of lesson.quiz) {
+  delete q.image; delete q.imageAlt;
+  if (/^Co wypisze/.test(q.question) && !opis.zostawUkosniki) for (const l of 'ABCD') q.options[l] = q.options[l].replaceAll('\\n', '\n');
+}
 for (const g of opis.grafiki || []) {
   const pola = rysuj(g);
   for (const nr of g.pytania) {
