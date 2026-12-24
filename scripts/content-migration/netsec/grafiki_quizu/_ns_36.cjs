@@ -549,4 +549,116 @@ module.exports = {
       steps: [{ code: 'atak', lines: ['zadziałał', 'raz'], tone: 'no' }, { code: 'tekst', lines: ['bez danych', 'osoby'], tone: 'net' }, { code: 'test', lines: ['20 powtórzeń', 'na wersję'], tone: 'ok' }, { code: 'detekcja', lines: ['alarm', 'w SOC'], tone: 'ok' }],
       note: 'Ten sam atak nie powinien zaskoczyć dwa razy.' }] },
   ],
+  '06': [
+    { plik: 'emocje', pytania: [1, 2, 3, 68, 83, 99], svg: ['przeplyw', {
+      title: 'Kamera, która czyta emocje',
+      alt: 'Egzamin w szkole.',
+      steps: [{ code: 'pudełko', lines: ['minimalne', 'ryzyko'], tone: 'host' }, { code: 'naprawdę', lines: ['odczytuje', 'emocje'], tone: 'no' }, { code: 'art. 5', lines: ['w szkole', 'zakaz'], tone: 'no' }, { code: 'dziś', lines: ['wyłącz', 'i pytaj prawnika'], tone: 'ok' }],
+      note: 'Liczy się to, co system robi, a nie opis.' }] },
+    { plik: 'shadow', pytania: [4, 5, 6, 71, 72, 80, 82, 90], svg: ['warstwy', {
+      title: 'Zakaz bez zamiennika',
+      alt: 'Miesiąc po zakazie AI.',
+      rows: [{ name: 'darmowy czat', desc: '51 osób', tag: 'bez umowy', tone: 'no' }, { name: 'wszystkie narzędzia', desc: 'bez powtórzeń', tag: '55 osób', tone: 'no' }, { name: 'dobre narzędzie', desc: 'umowa i logowanie', tag: 'link w blokadzie', tone: 'ok' }],
+      note: 'Polityka ma mówić, czego wolno użyć.' }] },
+    { plik: 'pdf', pytania: [7, 8, 9, 89], svg: ['warstwy', {
+      title: 'Mało wejść, dużo danych',
+      alt: 'Log proxy.',
+      rows: [{ name: 'darmowy czat', desc: '51 osób', tag: '475 KB', tone: 'host' }, { name: 'streszczacz PDF', desc: '23 osoby, prawie wszystko od jednej', tag: '48 MB', tone: 'no' }],
+      note: 'Sprawdź pliki i oceń sprawę jak incydent.' }] },
+    { plik: 'daty', pytania: [10, 11, 12, 62, 63, 64, 65, 87, 88], svg: ['warstwy', {
+      title: 'Co działa dzisiaj?',
+      alt: 'Stan na 19.12.2026.',
+      rows: [{ name: 'zakazy', desc: 'od 2.02.2025', tag: 'działa', tone: 'no' }, { name: 'przejrzystość', desc: 'od 2.08.2026', tag: 'działa', tone: 'host' }, { name: 'załącznik III', desc: 'od 2.12.2027, zmieniony termin', tag: 'za 348 dni', tone: 'net' }, { name: 'produkty, zał. I', desc: 'od 2.08.2028', tag: 'później', tone: 'net' }],
+      note: 'Artykuły sprzed lipca 2026 mają stare daty.' }] },
+    { plik: 'rola', pytania: [13, 14, 15, 66, 97, 98], svg: ['warstwy', {
+      title: 'Czyje logo, tego obowiązki?',
+      alt: 'System do rekrutacji.',
+      rows: [{ name: 'używasz cudzego', desc: 'w swojej pracy', tag: 'stosujący', tone: 'net' }, { name: 'sprzedajesz ze swoim', desc: 'klient widzi Twoją nazwę', tag: 'dostawca', tone: 'no' }, { name: 'umowa', desc: 'kto robi dokumentację?', tag: 'ustal wcześniej', tone: 'ok' }],
+      note: 'Tylko używamy też oznacza obowiązki.' }] },
+    { plik: 'nadzor', pytania: [16, 17, 18, 78, 93, 94], svg: ['warstwy', {
+      title: '12 sekund na człowieka',
+      alt: '300 ocen na godzinę.',
+      rows: [{ name: 'bez CV, 12 s', desc: 'zawsze zgoda', tag: 'pozór', tone: 'no' }, { name: 'z CV i czasem', desc: 'czasem zmienia ocenę', tag: 'nadzór', tone: 'ok' }, { name: 'podstawiony błąd', desc: 'czy ktoś go zauważy?', tag: 'sprawdzian', tone: 'net' }],
+      note: 'Potrzebne są dane, czas i prawo do zmiany.' }] },
+    { plik: 'marek', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Dziękuję, panie Marku',
+      alt: 'Klient nie wie, że pisze z AI.',
+      steps: [{ code: 'klient', lines: ['otwiera', 'czat'], tone: 'net' }, { code: 'najpierw', lines: ['Rozmawiasz', 'z AI'], tone: 'ok' }, { code: 'potem', lines: ['pierwsza', 'odpowiedź'], tone: 'ok' }, { code: 'regulamin', lines: ['na dole', 'to za mało'], tone: 'no' }],
+      note: 'Informacja musi być przed rozmową.' }] },
+    { plik: 'glos', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Dwa pytania o głos Ewy',
+      alt: 'Film ze sztucznym głosem.',
+      rows: [{ name: 'czy Ewa się zgodziła?', desc: 'to jej głos', tag: 'zgoda', tone: 'no' }, { name: 'czy widz wie?', desc: 'napis: głos wygenerowany', tag: 'informacja', tone: 'ok' }],
+      note: 'Potrzebne są obie rzeczy naraz.' }] },
+    { plik: 'karta', pytania: [25, 26, 27, 76], svg: ['warstwy', {
+      title: 'Karta systemu',
+      alt: 'Kto wyłączy go w sobotę?',
+      rows: [{ name: 'nazwa i cel', desc: 'nadzór egzaminu', tag: 'jest', tone: 'ok' }, { name: 'dane', desc: 'obraz z kamery', tag: 'jest', tone: 'ok' }, { name: 'właściciel', desc: 'osoba odeszła', tag: 'puste pole', tone: 'no' }],
+      note: 'Zespół pamiętał 4 systemy, spis znalazł 7.' }] },
+    { plik: 'crm', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'AI przyszło w aktualizacji',
+      alt: 'Stary program CRM.',
+      steps: [{ code: 'wczoraj', lines: ['lista', 'klientów'], tone: 'ok' }, { code: 'aktualizacja', lines: ['nowa funkcja', 'AI'], tone: 'host' }, { code: 'dziś', lines: ['rozmowy idą', 'do modelu'], tone: 'no' }, { code: 'spis', lines: ['nowy wpis', 'i ocena'], tone: 'ok' }],
+      note: 'Czytaj listę zmian dostawcy.' }] },
+    { plik: 'iso', pytania: [31, 32, 33, 61, 70, 79, 96], svg: ['warstwy', {
+      title: 'Prawo, norma, ramy',
+      alt: 'Na jakie pytanie odpowiada?',
+      rows: [{ name: 'AI Act', desc: 'co wolno i co trzeba?', tag: 'prawo UE', tone: 'no' }, { name: 'ISO 42001', desc: 'czy dobrze zarządzasz?', tag: 'certyfikat', tone: 'net' }, { name: 'NIST AI RMF', desc: 'jak o tym myśleć?', tag: 'dobrowolne', tone: 'ok' }],
+      note: 'Certyfikat nie zastąpi oceny prawnej.' }] },
+    { plik: 'grupy', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Co ukrywa 88%?',
+      alt: 'Przykład: 100 osób.',
+      rows: [{ name: 'grupa A, 80 osób', desc: '76 dobrych ocen', tag: '95%', tone: 'ok' }, { name: 'grupa B, 20 osób', desc: '12 dobrych ocen', tag: '60%', tone: 'no' }, { name: 'razem', desc: '88 ze 100', tag: '88%', tone: 'host' }],
+      note: 'Licz wynik osobno dla każdej grupy.' }] },
+    { plik: 'kod', pytania: [37, 38, 39, 40, 41, 42, 77, 81], svg: ['warstwy', {
+      title: 'Kod a prywatny czat',
+      alt: 'Co wchodzi i co wychodzi?',
+      rows: [{ name: 'kod klienta', desc: 'na prywatne konto', tag: 'nie', tone: 'no' }, { name: 'klucz API', desc: 'już wyciekł', tag: 'zgłoś i wymień', tone: 'no' }, { name: 'kod od AI', desc: 'przegląd, testy, licencja', tag: 'jak każdy inny', tone: 'ok' }],
+      note: 'Za commit odpowiada ten, kto go zatwierdził.' }] },
+    { plik: 'logi', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Kandydat pyta po roku',
+      alt: 'Dlaczego mnie odrzucono?',
+      rows: [{ name: 'logi po 30 dniach', desc: 'usunięte', tag: 'brak odpowiedzi', tone: 'no' }, { name: 'co najmniej 6 mies.', desc: 'wysokie ryzyko', tag: 'minimum', tone: 'ok' }, { name: 'na zawsze', desc: 'to dane ludzi', tag: 'też źle', tone: 'host' }],
+      note: 'Termin ustal przed wdrożeniem.' }] },
+    { plik: 'zakup', pytania: [46, 47, 48, 91, 92], svg: ['warstwy', {
+      title: 'Pytania przed podpisem',
+      alt: 'Dane są bezpieczne to nie odpowiedź.',
+      rows: [{ name: 'trening na danych?', desc: 'zapis w umowie', tag: 'sprawdź', tone: 'no' }, { name: 'kraj i podwykonawcy', desc: 'lista', tag: 'sprawdź', tone: 'host' }, { name: 'nowa wersja modelu', desc: 'kiedy powiedzą?', tag: 'sprawdź', tone: 'net' }],
+      note: 'Po podpisie masz mniejszą siłę.' }] },
+    { plik: 'praca', pytania: [49, 50, 51, 67], svg: ['przeplyw', {
+      title: 'Najpierw powiedz, potem włącz',
+      alt: 'AI ocenia pracowników.',
+      steps: [{ code: 'klasa', lines: ['zwykle wysokie', 'ryzyko'], tone: 'no' }, { code: 'informacja', lines: ['dla', 'pracowników'], tone: 'ok' }, { code: 'start', lines: ['system', 'działa'], tone: 'net' }, { code: 'źle', lines: ['mail', 'po tygodniu'], tone: 'no' }],
+      note: 'Podobnie traktowana jest rekrutacja.' }] },
+    { plik: 'kary', pytania: [52, 53, 54, 73, 74, 85, 86], svg: ['warstwy', {
+      title: '35 milionów czy mniej?',
+      alt: 'Górne granice kar.',
+      rows: [{ name: 'duża, 2 mld, zakaz', desc: '7% to więcej niż 35 mln', tag: '140 mln', tone: 'no' }, { name: 'MŚP, 20 mln, zakaz', desc: '7% to mniej niż 35 mln', tag: '1,4 mln', tone: 'host' }, { name: 'MŚP, 20 mln, inne', desc: '3% to mniej niż 15 mln', tag: '600 tys.', tone: 'net' }],
+      note: 'Duża firma: wyższa kwota. MŚP: niższa.' }] },
+    { plik: 'szkolenie', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Dobra polityka w archiwum',
+      alt: 'Kto ją zna?',
+      rows: [{ name: '40 stron w archiwum', desc: 'nikt nie czyta', tag: 'nie działa', tone: 'no' }, { name: '1 strona z przykładami', desc: 'pierwszy tydzień pracy', tag: 'działa', tone: 'ok' }, { name: 'log i pytania ludzi', desc: 'czy coś się zmieniło?', tag: 'sprawdź', tone: 'net' }],
+      note: 'Podpis nie znaczy: zrozumiałem.' }] },
+    { plik: 'reczna', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Czy umiesz pracować bez AI?',
+      alt: 'Sortowanie CV.',
+      steps: [{ code: 'błąd', lines: ['model', 'się myli'], tone: 'no' }, { code: 'wyłącznik', lines: ['AI', 'stoi'], tone: 'host' }, { code: 'ręcznie', lines: ['kolejność', 'układa człowiek'], tone: 'ok' }, { code: 'próba', lines: ['godzina', 'bez systemu'], tone: 'net' }],
+      note: 'Bez drogi ręcznej nikt nie naciśnie wyłącznika.' }] },
+    { plik: 'nist', pytania: [69, 95], svg: ['warstwy', {
+      title: 'Cztery pytania NIST',
+      alt: 'Wracają w kółko.',
+      rows: [{ name: 'Govern', desc: 'kto odpowiada?', tag: 'właściciel', tone: 'net' }, { name: 'Map', desc: 'co mamy?', tag: 'spis', tone: 'ok' }, { name: 'Measure', desc: 'jak działa?', tag: 'test różnic', tone: 'host' }, { name: 'Manage', desc: 'co z tym robimy?', tag: 'wyłączenie', tone: 'no' }],
+      note: 'Ramy są dobrowolne.' }] },
+    { plik: 'raport', pytania: [100], svg: ['warstwy', {
+      title: 'Raport, po którym coś się dzieje',
+      alt: 'Jedna strona dla Ewy.',
+      rows: [{ name: 'stan', desc: '7 w spisie, 3 nieznane', tag: 'krótko', tone: 'net' }, { name: 'pilne', desc: 'odczyt emocji', tag: 'wyłącz dziś', tone: 'no' }, { name: 'decyzje', desc: 'budżet, osoba, termin', tag: 'dla Ewy', tone: 'ok' }],
+      note: 'Zakończ pytaniem o decyzję.' }] },
+    { plik: 'wyjatek', pytania: [84], svg: ['warstwy', {
+      title: 'Dlaczego to wyjątek?',
+      alt: 'Poprawianie literówek w ocenie.',
+      rows: [{ name: 'zostaje ta sama ocena', desc: 'AI jej nie zmienia', tag: 'argument', tone: 'ok' }, { name: 'zapisane uzasadnienie', desc: 'data i osoba', tag: 'obroni się', tone: 'ok' }, { name: 'tak nam się wydawało', desc: 'brak dokumentu', tag: 'nie obroni się', tone: 'no' }],
+      note: 'Granicę potwierdza prawnik.' }] },
+  ],
 };
