@@ -788,4 +788,126 @@ module.exports = {
       rows: [{ name: '80 pozycji', desc: 'każdy wybierze najłatwiejsze', tag: 'życzenie', tone: 'no' }, { name: '10 napraw', desc: 'z powodem i właścicielem', tag: 'plan', tone: 'ok' }, { name: 'reszta', desc: 'z datą, nie skreślona', tag: 'kolejka', tone: 'host' }],
       note: 'Najpierw sprawdź: czy jest, jaka wersja, czy używane.' }] },
   ],
+  '08': [
+    { plik: 'trzy', pytania: [1, 2, 3, 63, 64, 65], svg: ['warstwy', {
+      title: 'Trzy pytania o jeden błąd',
+      alt: 'CVSS, EPSS, KEV.',
+      rows: [{ name: 'CVSS', desc: 'jak bardzo zaboli', tag: 'siła burzy', tone: 'host' }, { name: 'EPSS', desc: 'czy przyjdzie w 30 dni', tag: 'prognoza', tone: 'net' }, { name: 'KEV', desc: 'już zrywa dachy obok', tag: 'trwa', tone: 'no' }],
+      note: 'Zaczynaj od trwającej, a nie od najsilniejszej możliwej.' }] },
+    { plik: 'puste', pytania: [4, 5, 6, 70, 71, 83, 84], svg: ['warstwy', {
+      title: 'Co zrobić z pustym polem?',
+      alt: 'Text4Shell, EPSS 0,9993.',
+      rows: [{ name: 'puste jak zero', desc: 'polityka z labu', tag: 'P4', tone: 'no' }, { name: 'puste jak 10', desc: 'do oceny przez człowieka', tag: 'P3', tone: 'host' }, { name: 'EPSS od 0,5 w górę', desc: 'druga poprawka', tag: 'P2', tone: 'ok' }],
+      note: 'Puste znaczy „nie wiem”, a nie „mało”.' }] },
+    { plik: 'log', pytania: [7, 8, 9, 85, 86, 88, 91], svg: ['przeplyw', {
+      title: 'Jak atak dociera do środka?',
+      alt: 'Log4Shell, moduł raporty.',
+      steps: [{ code: 'internet', lines: ['nazwa', 'w zamówieniu'], tone: 'no' }, { code: 'sklep', lines: ['przyjmuje', 'zamówienie'], tone: 'host' }, { code: 'raporty', lines: ['zapisuje', 'do logu'], tone: 'host' }, { code: 'Log4j', lines: ['wykonuje', 'tekst'], tone: 'no' }],
+      note: 'Porty są zamknięte, a tekst i tak dojechał.' }] },
+    { plik: 'spadek', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'EPSS spadł. Czy zamknąć?',
+      alt: 'Prognoza i dach.',
+      rows: [{ name: 'EPSS niższy', desc: 'lepsza pogoda, dach ten sam', tag: 'zostaw', tone: 'no' }, { name: 'nowa wersja', desc: 'dach naprawiony', tag: 'zamknij', tone: 'ok' }, { name: 'VEX z dowodem', desc: 'to nie nasz dach', tag: 'zamknij', tone: 'ok' }],
+      note: 'Jutro prognoza może znów pójść w górę.' }] },
+    { plik: 'data', pytania: [13, 14, 15, 75, 99], svg: ['warstwy', {
+      title: 'Co zapisać przy decyzji?',
+      alt: 'EPSS zmienia się codziennie.',
+      rows: [{ name: 'samo „P2”', desc: 'za miesiąc nikt nie wie czemu', tag: 'za mało', tone: 'no' }, { name: 'P2, EPSS i KEV z datą', desc: 'da się policzyć od nowa', tag: 'dobrze', tone: 'ok' }],
+      note: 'Jak zdjęcie z datą w rogu.' }] },
+    { plik: 'skale', pytania: [16, 17, 18, 25, 26, 27, 80], svg: ['warstwy', {
+      title: '8,7 i 9,8. Co jest gorsze?',
+      alt: 'Najpierw sprawdź dwie rzeczy.',
+      rows: [{ name: 'ta sama wersja?', desc: '3.1 i 4.0 to różne linijki', tag: 'nie porównuj', tone: 'no' }, { name: 'to samo źródło?', desc: 'producent, potem NVD', tag: 'zapisz, kto', tone: 'host' }, { name: 'oba „tak”', desc: 'jedna linijka, jedna ręka', tag: 'porównuj', tone: 'ok' }],
+      note: 'Wersja stoi na początku wektora.' }] },
+    { plik: 'korytarz', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Zepsute drzwi w zamkniętym korytarzu',
+      alt: 'Router w KEV.',
+      rows: [{ name: 'od ulicy', desc: 'wejdzie każdy', tag: 'P1, 72 h', tone: 'no' }, { name: 'sieć zarządzania', desc: 'tylko administrator', tag: 'P2, 7 dni', tone: 'host' }],
+      note: 'Najpierw sprawdź, czy korytarz naprawdę jest zamknięty.' }] },
+    { plik: 'spis', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Czy my to w ogóle mamy?',
+      alt: 'Stara licencja.',
+      rows: [{ name: 'spis', desc: 'jest', tag: 'nieaktualny', tone: 'no' }, { name: 'maszyny', desc: 'nie ma', tag: 'sprawdzone', tone: 'ok' }, { name: 'ruch w sieci', desc: 'nie ma', tag: 'sprawdzone', tone: 'ok' }],
+      note: 'Popraw spis, inaczej alarm wróci.' }] },
+    { plik: 'bte', pytania: [28, 29, 30, 73, 87, 67], svg: ['warstwy', {
+      title: 'Od 8,7 do 4,8',
+      alt: 'xz na panelu.',
+      rows: [{ name: 'B', desc: 'sam błąd', tag: '8,7', tone: 'no' }, { name: 'BT', desc: 'jest pokaz, nie ma ataków', tag: '7,7', tone: 'host' }, { name: 'BTE', desc: '„tylko z sąsiedniej sieci”', tag: '4,8', tone: 'net' }],
+      note: 'Ostatni krok jest prawdziwy tylko, gdy sieć jest taka naprawdę.' }] },
+    { plik: 'ransom', pytania: [31, 32, 33, 77], svg: ['przeplyw', {
+      title: 'Łatka nie wyprosi gościa',
+      alt: 'Brama VPN i ransomware.',
+      steps: [{ code: 'KEV', lines: ['flaga', 'ransomware'], tone: 'no' }, { code: 'teraz', lines: ['P1', '72 h'], tone: 'host' }, { code: 'łatka', lines: ['drzwi', 'zamknięte'], tone: 'net' }, { code: 'ślady', lines: ['czy ktoś', 'już wszedł?'], tone: 'ok' }],
+      note: 'Ostatni krok najczęściej się pomija.' }] },
+    { plik: 'codziennie', pytania: [34, 35, 36, 93, 94], svg: ['przeplyw', {
+      title: 'Kto sprawdza KEV?',
+      alt: 'Program, codziennie.',
+      steps: [{ code: 'pobierz', lines: ['KEV', 'i EPSS'], tone: 'net' }, { code: 'porównaj', lines: ['ze spisem', 'zasobów'], tone: 'host' }, { code: 'zgłoś', lines: ['CVE + zasób', 'i właściciel'], tone: 'ok' }, { code: 'błąd?', lines: ['nic nie', 'zmieniaj, alarm'], tone: 'no' }],
+      note: 'Pusta lista po błędzie wygląda jak dobra wiadomość.' }] },
+    { plik: 'wczoraj', pytania: [37, 38, 39, 72], svg: ['warstwy', {
+      title: 'Prognoza jeszcze nie wie',
+      alt: 'PoC opublikowano wczoraj.',
+      rows: [{ name: 'none', desc: 'nikt nie pokazał ataku', tag: 'spokojnie', tone: 'ok' }, { name: 'poc', desc: 'ktoś pokazał, jak to zrobić', tag: 'podnieś ręcznie', tone: 'host' }, { name: 'active', desc: 'ktoś już atakuje', tag: 'działaj', tone: 'no' }],
+      note: 'EPSS 0,03 policzono, zanim to się stało.' }] },
+    { plik: 'srednia', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Dlaczego średnia kłamie?',
+      alt: 'Raport o CVSS.',
+      rows: [{ name: 'średni CVSS', desc: 'sto drobiazgów ją obniży', tag: 'ładny', tone: 'no' }, { name: 'KEV w terminie', desc: 'brama VPN: nie', tag: 'prawdziwy', tone: 'ok' }, { name: 'SLA dla P1 do P4', desc: 'każdy osobno', tag: 'prawdziwy', tone: 'ok' }],
+      note: 'Dobre P4 nie może przykryć słabego P1.' }] },
+    { plik: 'wyjatek', pytania: [43, 44, 45, 98], svg: ['warstwy', {
+      title: 'Łatki nie ma. Co teraz?',
+      alt: 'Wyjątek dla P1.',
+      rows: [{ name: 'zasłoń', desc: 'odetnij albo WAF', tag: 'dziś', tone: 'ok' }, { name: 'wyznacz', desc: 'osoba i termin', tag: 'dziś', tone: 'ok' }, { name: 'wracaj', desc: 'czy łatka już wyszła', tag: 'co tydzień', tone: 'net' }, { name: 'zostaw', desc: 'wyjątek bez daty', tag: 'nigdy', tone: 'no' }],
+      note: 'Łatka może wyjść w środę.' }] },
+    { plik: 'dom', pytania: [46, 47, 48, 55, 56, 57, 78], svg: ['warstwy', {
+      title: 'Jeden błąd, dwa domy',
+      alt: 'To samo CVE.',
+      rows: [{ name: 'sklep', desc: 'przy ulicy, ważny', tag: 'P1', tone: 'no' }, { name: 'test w piwnicy', desc: 'za płotem, mało ważny', tag: 'P2', tone: 'host' }],
+      note: 'Skaner zna błąd. Dom zna tylko spis zasobów.' }] },
+    { plik: 'lokalny', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Kto może użyć błędu lokalnego?',
+      alt: 'glibc w KEV.',
+      rows: [{ name: 'obcy z internetu', desc: 'sam nie może', tag: 'nie', tone: 'ok' }, { name: 'ktoś z kontem', desc: 'jest już w środku', tag: 'tak', tone: 'no' }, { name: 'dziurawa aplikacja', desc: 'daje to samo, co konto', tag: 'tak', tone: 'no' }],
+      note: 'Dlatego P2 w terminie, a nie nigdy.' }] },
+    { plik: 'regula', pytania: [52, 53, 54, 81], svg: ['warstwy', {
+      title: 'Reguła z dziurą',
+      alt: 'EPSS 0,99 w środku firmy.',
+      rows: [{ name: 'EPSS i internet', desc: 'regreSSHion: 0,9951, bastion', tag: 'P2', tone: 'ok' }, { name: 'EPSS, a w środku', desc: 'reguła tego nie widzi', tag: 'P3 lub P4', tone: 'no' }, { name: 'od 0,5 zawsze', desc: 'po poprawce', tag: 'P2', tone: 'ok' }],
+      note: 'Wypisz wysokie EPSS z niskim priorytetem.' }] },
+    { plik: 'zarzad', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: '„Czy jesteśmy bezpieczni?”',
+      alt: 'Trzy odpowiedzi.',
+      rows: [{ name: '400 wierszy', desc: 'nikt nie przeczyta', tag: 'źle', tone: 'no' }, { name: '„tak”', desc: 'nie da się dotrzymać', tag: 'źle', tone: 'no' }, { name: '3 otwarte, było 8', desc: 'liczba i kierunek', tag: 'dobrze', tone: 'ok' }],
+      note: 'Licz tylko to, co ktoś już atakuje.' }] },
+    { plik: 'najgorszy', pytania: [66, 68, 69, 89, 90], svg: ['warstwy', {
+      title: 'CVSS 4.0 zaczyna od najgorszego',
+      alt: 'glibc, litera E.',
+      rows: [{ name: 'X, nie wiadomo', desc: 'jak atak', tag: '8,5', tone: 'no' }, { name: 'A, atakują', desc: 'jest w KEV', tag: '8,5', tone: 'no' }, { name: 'U, nikt nic nie wie', desc: 'exploita nie widać', tag: '5,9', tone: 'ok' }],
+      note: 'Wiedza może wynik tylko obniżyć.' }] },
+    { plik: 'dziesiatki', pytania: [61, 62, 82], svg: ['warstwy', {
+      title: 'Dwie listy najważniejszych',
+      alt: '25 błędów, 12 w KEV.',
+      rows: [{ name: 'wspólne', desc: 'na obu listach', tag: '7', tone: 'net' }, { name: 'tylko polityka', desc: 'wszystkie trzy w KEV', tag: '3', tone: 'ok' }, { name: 'tylko CVSS', desc: 'jeden z trzech w KEV', tag: '3', tone: 'host' }],
+      note: 'Sam CVSS przegapił bramę VPN.' }] },
+    { plik: 'percentyl', pytania: [74], svg: ['warstwy', {
+      title: 'Czym jest percentyl 0,99?',
+      alt: 'EPSS.',
+      rows: [{ name: 'percentyl 0,99', desc: 'wyżej niż 99 na 100 innych', tag: 'miejsce', tone: 'net' }, { name: 'EPSS 0,99', desc: '99% szans na próbę ataku', tag: 'szansa', tone: 'no' }],
+      note: 'Pierwszy to kolejka, a drugi prognoza.' }] },
+    { plik: 'ssvc', pytania: [95, 96], svg: ['przeplyw', {
+      title: 'Drzewo zamiast liczby',
+      alt: 'SSVC w uproszczeniu.',
+      steps: [{ code: 'atakują?', lines: ['to pytanie', 'jest pierwsze'], tone: 'no' }, { code: 'samo?', lines: ['da się', 'zautomatyzować'], tone: 'host' }, { code: 'ważne?', lines: ['krytyczny', 'zasób'], tone: 'host' }, { code: 'Act', lines: ['działaj', 'teraz'], tone: 'ok' }],
+      note: 'Same „nie” prowadzą do Track, czyli obserwuj.' }] },
+    { plik: 'moce', pytania: [97, 100], svg: ['warstwy', {
+      title: 'Czy zdążymy?',
+      alt: 'P1 i P2 razem.',
+      rows: [{ name: 'do zrobienia', desc: '6 + 9', tag: '15', tone: 'no' }, { name: 'na tydzień', desc: 'tyle potrafi zespół', tag: '5', tone: 'host' }, { name: 'wychodzi', desc: '15 / 5', tag: '3 tygodnie', tone: 'no' }],
+      note: 'A termin P1 mówi 72 godziny.' }] },
+    { plik: 'bod', pytania: [76], svg: ['warstwy', {
+      title: 'Która dyrektywa obowiązuje?',
+      alt: 'CISA, agencje USA.',
+      rows: [{ name: 'BOD 22-01', desc: 'jeden termin dla całego KEV', tag: 'do VI 2026', tone: 'host' }, { name: 'BOD 26-04', desc: 'termin zależy od ryzyka', tag: 'obecnie', tone: 'ok' }],
+      note: 'KEV został, ale jest jednym z czterech pytań.' }] },
+  ],
 };
