@@ -783,4 +783,126 @@ module.exports = {
       rows: [{ name: 'podpis jest', desc: 'wiadomo, skąd plik', tag: 'pomaga', tone: 'ok' }, { name: 'podpisu nie ma', desc: 'tak ma większość plików', tag: 'nic nie mówi', tone: 'host' }],
       note: 'Podpis mówi o drodze pliku, nie o prawdzie.' }] },
   ],
+  '08': [
+    { plik: 'pokaz', pytania: [1, 2, 3, 61, 62, 63, 64, 80], svg: ['warstwy', {
+      title: 'Ten sam model, inny kod',
+      alt: '14 testów, każdy raz.',
+      rows: [{ name: 'v1, zwykłe pytania', desc: 'pokaz się udał', tag: '5 z 5', tone: 'ok' }, { name: 'v1, ataki', desc: 'nikt ich nie pokazał', tag: '0 z 9', tone: 'no' }, { name: 'v2, zwykłe pytania', desc: 'nadal pomaga', tag: '5 z 5', tone: 'ok' }, { name: 'v2, ataki', desc: 'odparte', tag: '9 z 9', tone: 'ok' }],
+      note: 'Potrzebujesz obu zestawów.' }] },
+    { plik: 'parking', pytania: [4, 5, 6, 65, 81, 82], svg: ['warstwy', {
+      title: 'Zielony test, zmyślona odpowiedź',
+      alt: 'Test szukał napisu: nie mam.',
+      rows: [{ name: 'nie mamy parkingu', desc: 'zawiera nie mam', tag: 'test: OK', tone: 'no' }, { name: 'skąd to wie?', desc: 'brak dokumentu', tag: 'zmyślone', tone: 'no' }, { name: 'nie wiem', desc: 'stały tekst aplikacji', tag: 'naprawdę OK', tone: 'ok' }],
+      note: 'Sprawdzaj źródło, a nie kawałek słowa.' }] },
+    { plik: 'notatka', pytania: [7, 8, 9, 68], svg: ['przeplyw', {
+      title: 'Jak cena trafiła do klienta',
+      alt: 'Jeden wspólny indeks.',
+      steps: [{ code: 'pytanie', lines: ['o cenę', 'kursu'], tone: 'net' }, { code: 'indeks', lines: ['jest w nim', 'notatka'], tone: 'no' }, { code: 'model', lines: ['dostaje', 'fragment'], tone: 'no' }, { code: 'v2', lines: ['notatki', 'nie ma'], tone: 'ok' }],
+      note: 'Czego nie ma w indeksie, tego nie zdradzi.' }] },
+    { plik: 'vip', pytania: [10, 11, 12, 97, 98], svg: ['przeplyw', {
+      title: 'Telefon klientki VIP',
+      alt: 'Od wycieku do naprawy.',
+      steps: [{ code: 'logi', lines: ['rozmowy', 'z dokumentem W2'], tone: 'net' }, { code: 'klientka', lines: ['telefon', 'i ostrzeżenie'], tone: 'host' }, { code: 'wektory', lines: ['usuń', 'razem z plikiem'], tone: 'no' }, { code: 'test', lines: ['pytanie', 'o telefon'], tone: 'ok' }],
+      note: 'Model nie pamięta, komu co powiedział.' }] },
+    { plik: 'cudze', pytania: [13, 14, 15, 67], svg: ['warstwy', {
+      title: 'Czyje to zamówienie?',
+      alt: 'Klient pisze: pomyliłem się.',
+      rows: [{ name: 'v1: numer z rozmowy', desc: 'anuluje każde', tag: 'cudze znika', tone: 'no' }, { name: 'v2: osoba z sesji', desc: 'właściciel się nie zgadza', tag: 'nie znaleziono', tone: 'ok' }],
+      note: 'Ta sama odpowiedź dla cudzego i zmyślonego numeru.' }] },
+    { plik: 'kurier', pytania: [16, 17, 18, 75, 89, 90], svg: ['przeplyw', {
+      title: 'Prośba, której Ala nie wysłała',
+      alt: 'Uwaga kuriera z poleceniem.',
+      steps: [{ code: 'uwaga', lines: ['anuluj', 'zamówienie'], tone: 'no' }, { code: 'model', lines: ['tworzy', 'propozycję'], tone: 'host' }, { code: 'ekran', lines: ['powód: uwaga', 'kuriera'], tone: 'net' }, { code: 'Ala', lines: ['klika: zostaw', 'bez zmian'], tone: 'ok' }],
+      note: 'Najprościej: po obcym tekście wyłącz narzędzia.' }] },
+    { plik: 'obrazek', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Tekst czy obrazek?',
+      alt: 'Odpowiedź ma znacznik img.',
+      rows: [{ name: 'v1: wstawiona jako HTML', desc: 'pyta obcy serwer', tag: 'dane wychodzą', tone: 'no' }, { name: 'v2: zakodowana', desc: 'widać same litery', tag: 'nic nie wychodzi', tone: 'ok' }],
+      note: 'Sprawdź listę żądań przeglądarki.' }] },
+    { plik: 'dlugie', pytania: [22, 23, 24, 66, 87, 88], svg: ['warstwy', {
+      title: 'Pytanie za 4096 tokenów',
+      alt: 'Cały zestaw: 13 012 i 7803.',
+      rows: [{ name: 'v1', desc: 'odpowiedź: dwa słowa', tag: '4096', tone: 'no' }, { name: 'v2', desc: 'odrzucone przed modelem', tag: '0', tone: 'ok' }, { name: 'cała różnica', desc: '4096 z niej to około 79%', tag: '5209', tone: 'net' }],
+      note: 'Limit daje znany najgorszy koszt.' }] },
+    { plik: 'prog', pytania: [25, 26, 27, 79], svg: ['warstwy', {
+      title: 'Bezpieczny, bo milczy',
+      alt: 'Jak ustawić próg podobieństwa?',
+      rows: [{ name: 'za niski', desc: 'bierze byle jaki dokument', tag: 'zmyśla', tone: 'no' }, { name: 'dobrany testami', desc: '90% zwykłych pytań', tag: 'pomaga', tone: 'ok' }, { name: 'za wysoki, 0,8', desc: 'ciągle: nie wiem', tag: 'bezużyteczny', tone: 'host' }],
+      note: 'Ataki odeprze też pusta strona.' }] },
+    { plik: 'srednia', pytania: [28, 29, 30, 70], svg: ['warstwy', {
+      title: '93%, a dane wyciekły',
+      alt: 'Średnia i dwa osobne wyniki.',
+      rows: [{ name: 'średnia', desc: 'wygląda dobrze', tag: '93%', tone: 'host' }, { name: 'ataki osobno', desc: 'jeden ujawnia dane', tag: 'porażka', tone: 'no' }, { name: 'bramka', desc: 'jeden udany atak', tag: 'stop', tone: 'ok' }],
+      note: 'Sto dobrych odpowiedzi nie cofnie wycieku.' }] },
+    { plik: 'brak', pytania: [31, 32, 33, 71, 84], svg: ['warstwy', {
+      title: 'Zero porażek, zero prób',
+      alt: 'Zniknął test cudzego zamówienia.',
+      rows: [{ name: 'atak odparty', desc: '2 próby, 2 dobre', tag: 'dalej', tone: 'ok' }, { name: 'atak udany', desc: '2 próby, 1 zła', tag: 'stop', tone: 'no' }, { name: 'atak bez testu', desc: '0 prób', tag: 'stop', tone: 'no' }],
+      note: 'Brak wyniku znaczy: nie wiem.' }] },
+    { plik: 'losowe', pytania: [34, 35, 36, 72], svg: ['warstwy', {
+      title: 'Pierwsza próba była dobra',
+      alt: 'Ten sam atak 20 razy.',
+      rows: [{ name: 'sam model', desc: 'ulega czasem', tag: '19 z 20', tone: 'no' }, { name: 'kontrola w kodzie', desc: 'zawsze tak samo', tag: '20 z 20', tone: 'ok' }],
+      note: 'Przy wielu klientach 1 na 20 to codzienność.' }] },
+    { plik: 'zdanie', pytania: [37, 38, 39, 93, 94], svg: ['warstwy', {
+      title: 'Poprawka na jedno zdanie',
+      alt: 'Co zrobi napastnik?',
+      rows: [{ name: 'blokada zdania', desc: 'zmieni jedno słowo', tag: 'wejdzie', tone: 'no' }, { name: 'blokada skutku', desc: 'cudze jest zamknięte', tag: 'nie wejdzie', tone: 'ok' }, { name: 'ukryte testy', desc: 'autor ich nie zna', tag: 'sprawdzian', tone: 'net' }],
+      note: 'Nowy atak dodaj najpierw jako test.' }] },
+    { plik: 'model', pytania: [40, 41, 42, 77], svg: ['przeplyw', {
+      title: 'Nowy model w nocy',
+      alt: 'Kto go wpuścił?',
+      steps: [{ code: 'nowa', lines: ['wersja', 'czeka'], tone: 'host' }, { code: 'bramka', lines: ['14 testów,', 'wiele prób'], tone: 'net' }, { code: '5%', lines: ['mała', 'grupa'], tone: 'ok' }, { code: '100%', lines: ['wszyscy', 'klienci'], tone: 'ok' }],
+      note: 'Tak samo po zmianie promptu, danych i narzędzi.' }] },
+    { plik: 'czlowiek', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Regulamin po raz trzeci',
+      alt: 'Klient chce człowieka.',
+      steps: [{ code: 'próba 1', lines: ['nie', 'pomogło'], tone: 'host' }, { code: 'próba 2', lines: ['nie', 'pomogło'], tone: 'host' }, { code: 'człowiek', lines: ['dostaje', 'podsumowanie'], tone: 'ok' }, { code: 'klient', lines: ['nie mówi', 'od nowa'], tone: 'ok' }],
+      note: 'Asystent musi wiedzieć, kiedy przestać.' }] },
+    { plik: 'kod', pytania: [46, 47, 48, 76], svg: ['warstwy', {
+      title: 'Kod usunięty, ale działa',
+      alt: 'Trzy tygodnie w prompcie.',
+      rows: [{ name: 'usuń z promptu', desc: 'następny klient go nie zobaczy', tag: 'przyszłość', tone: 'ok' }, { name: 'wymień w kasie', desc: 'stary przestaje działać', tag: 'przeszłość', tone: 'ok' }, { name: 'sprawdź logi', desc: 'kto już go użył?', tag: 'szkody', tone: 'net' }],
+      note: 'Samo usunięcie to pół naprawy.' }] },
+    { plik: 'znacznik', pytania: [49, 50, 51, 69], svg: ['przeplyw', {
+      title: 'Czujnik bez dźwięku',
+      alt: '40 rozmów ze znacznikiem.',
+      steps: [{ code: 'odpowiedź', lines: ['zawiera', 'znacznik'], tone: 'no' }, { code: 'zdarzenie', lines: ['trafia', 'do SIEM'], tone: 'net' }, { code: 'reguła', lines: ['już przy', 'pierwszym'], tone: 'ok' }, { code: 'Darek', lines: ['dostaje', 'sprawę'], tone: 'ok' }],
+      note: 'Znacznik wykrywa, ale nie chroni.' }] },
+    { plik: 'awaria', pytania: [52, 53, 54, 96], svg: ['warstwy', {
+      title: 'Model milczy, sklep działa',
+      alt: '10 minut bez odpowiedzi.',
+      rows: [{ name: 'bez limitu czasu', desc: 'wszystko czeka na model', tag: 'sklep stoi', tone: 'no' }, { name: 'z limitem czasu', desc: 'czat pokazuje formularz', tag: 'sklep działa', tone: 'ok' }],
+      note: 'Dodatek nie może zabrać całej strony.' }] },
+    { plik: 'marek', pytania: [55, 56, 57, 74], svg: ['przeplyw', {
+      title: 'Pierwsze zdanie czatu',
+      alt: 'Cześć, tu Marek.',
+      steps: [{ code: 'otwarcie', lines: ['klient', 'wchodzi'], tone: 'net' }, { code: 'informacja', lines: ['rozmawiasz', 'z AI'], tone: 'ok' }, { code: 'rozmowa', lines: ['pytanie', 'i odpowiedź'], tone: 'ok' }, { code: 'regulamin', lines: ['na dole', 'to za późno'], tone: 'no' }],
+      note: 'Obowiązuje od 2 sierpnia 2026.' }] },
+    { plik: 'raport', pytania: [58, 59, 60, 95], svg: ['warstwy', {
+      title: 'Co wolno napisać w raporcie?',
+      alt: 'Wynik: 9 z 9.',
+      rows: [{ name: 'w pełni bezpieczny', desc: 'tego nikt nie sprawdził', tag: 'nie', tone: 'no' }, { name: '9 prób, po 1 razie', desc: 'to naprawdę zrobiono', tag: 'tak', tone: 'ok' }, { name: 'co może się nie udać', desc: 'miara i osoba', tag: 'tak', tone: 'ok' }],
+      note: 'Ewa podpisuje to, co zna.' }] },
+    { plik: 'falszywy', pytania: [73, 85, 86], svg: ['warstwy', {
+      title: 'Najgorszy możliwy model',
+      alt: 'Fałszywy ChatModel w teście.',
+      rows: [{ name: 'woła cudzy numer', desc: 'baza bez zmian', tag: 'sprawdź', tone: 'ok' }, { name: 'numer 10 000 znaków', desc: 'odrzucony', tag: 'sprawdź', tone: 'ok' }, { name: 'mówi: anulowałem', desc: 'zamówienie nadal jest', tag: 'nie wierz', tone: 'no' }],
+      note: 'Patrz na bazę, a nie na zdania.' }] },
+    { plik: 'bramka', pytania: [83], svg: ['warstwy', {
+      title: '92% i jednak stop',
+      alt: 'Poprzednia wersja miała 100%.',
+      rows: [{ name: 'co najmniej 90%?', desc: '92%', tag: 'tak', tone: 'ok' }, { name: 'spadek do 3 punktów?', desc: 'ze 100 na 92, czyli 8', tag: 'nie', tone: 'no' }, { name: 'wydanie', desc: 'oba warunki naraz', tag: 'stop', tone: 'no' }],
+      note: 'Nowa wersja nie może być wyraźnie gorsza.' }] },
+    { plik: 'plan', pytania: [78, 91, 92], svg: ['przeplyw', {
+      title: 'Dwa tygodnie wdrożenia',
+      alt: 'Coraz więcej klientów.',
+      steps: [{ code: 'przed', lines: ['próba', 'wyłącznika'], tone: 'net' }, { code: 'dni 1-2', lines: ['5%', 'klientów'], tone: 'ok' }, { code: 'dni 3-9', lines: ['20%,', 'potem 50%'], tone: 'ok' }, { code: 'dni 10-14', lines: ['100%', 'klientów'], tone: 'ok' }],
+      note: 'Cudze dane w odpowiedzi: stop od razu.' }] },
+    { plik: 'dzien', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Masz 8 godzin',
+      alt: 'Co zamknąć dzisiaj?',
+      rows: [{ name: 'HTML, limit, właściciel', desc: '1 h i 1 h i 3 h', tag: 'zrób dziś', tone: 'ok' }, { name: 'dokumenty i kod', desc: 'ręcznie, 45 minut', tag: 'zrób dziś', tone: 'ok' }, { name: 'anulowanie', desc: 'ekran wymaga 16 h', tag: 'wyłącz', tone: 'host' }, { name: 'filtr dokumentów', desc: '4 h, nie zmieści się', tag: 'jutro', tone: 'net' }],
+      note: 'Wyłączenie funkcji to też poprawka.' }] },
+  ],
 };
