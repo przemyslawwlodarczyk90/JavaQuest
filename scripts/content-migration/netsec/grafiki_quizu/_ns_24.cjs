@@ -397,4 +397,106 @@ module.exports = {
       rows: [{ name: 'nie dotyczy', desc: 'każde z dowodem', tag: '4', tone: 'ok' }, { name: 'dotyczy', desc: 'potwierdzone uruchomieniem', tag: '1', tone: 'no' }, { name: 'sprawdzamy', desc: 'jeszcze bez odpowiedzi', tag: '16', tone: 'host' }],
       note: '4 + 1 + 16 = 21, a do pracy zostaje 1 + 16 = 17.' }] },
   ],
+  '05': [
+    { plik: 'zasada', pytania: [1, 2, 3, 67, 81, 98], svg: ['warstwy', {
+      title: 'Zasada, którą znacie tylko Wy',
+      alt: 'findAllUnscoped() w kontrolerze.',
+      rows: [{ name: 'CodeQL', desc: 'nazwa jak każda inna', tag: 'cisza', tone: 'no' }, { name: 'Semgrep p/java', desc: 'nazwa jak każda inna', tag: 'cisza', tone: 'no' }, { name: 'ZAP', desc: 'odpowiedź 200, wszystko gra', tag: 'cisza', tone: 'no' }, { name: 'Wasza reguła', desc: 'w kontrolerze tak nie wolno', tag: 'alarm', tone: 'ok' }],
+      note: 'Zapytanie było poprawne, tylko pokazało wszystkich klientów.' }] },
+    { plik: 'linki', pytania: [4, 5, 6, 43, 44, 45, 80, 85, 86, 100], svg: ['warstwy', {
+      title: 'Do których drzwi zapukał?',
+      alt: 'ZAP z pająkiem i ze spisem.',
+      rows: [{ name: '/search', desc: 'jest link', tag: 'zapukał', tone: 'ok' }, { name: '/fetch', desc: 'nie ma linku', tag: 'nie był', tone: 'no' }, { name: '/import', desc: 'nie ma linku', tag: 'nie był', tone: 'no' }, { name: 'wszystkie z OpenAPI', desc: 'dostał spis', tag: 'zapuka', tone: 'ok' }],
+      note: 'Brak alertu znaczy coś tylko tam, gdzie był.' }] },
+    { plik: 'md5', pytania: [7, 8, 9, 74, 89, 90], svg: ['warstwy', {
+      title: 'To samo słowo, dwa zadania',
+      alt: 'MD5 w kodzie.',
+      rows: [{ name: 'skrót hasła', desc: 'da się szybko zgadywać', tag: 'błąd', tone: 'no' }, { name: 'znacznik strony', desc: 'treść i tak jest publiczna', tag: 'w porządku', tone: 'ok' }],
+      note: 'Reguła zna słowo „MD5”, ale nie wie, po co ono tu jest.' }] },
+    { plik: 'lista', pytania: [10, 11, 12], svg: ['przeplyw', {
+      title: 'Czujnik nie zna listy',
+      alt: 'Sortowanie po kolumnie.',
+      steps: [{ code: 'żądanie', lines: ['col=', 'price'], tone: 'net' }, { code: 'lista', lines: ['name, price:', 'wolno'], tone: 'ok' }, { code: 'SQL', lines: ['ORDER BY', 'price'], tone: 'ok' }, { code: 'czujnik', lines: ['„tekst', 'z żądania!”'], tone: 'host' }],
+      note: 'Powiedz mu, że lista oczyszcza.' }] },
+    { plik: 'ochroniarz', pytania: [13, 14, 15, 69, 76, 95], svg: ['przeplyw', {
+      title: 'Zamek nadal zepsuty',
+      alt: 'RASP i błąd w kodzie.',
+      steps: [{ code: 'atak', lines: ['UNION', 'w wyszukiwarce'], tone: 'no' }, { code: 'RASP', lines: ['zatrzymuje', '2 z 2'], tone: 'ok' }, { code: 'kod', lines: ['dalej', 'sklejany'], tone: 'no' }, { code: 'naprawa', lines: ['parametr', 'i test'], tone: 'ok' }],
+      note: 'Ochroniarz pomaga, ale zamka nie wymieni.' }] },
+    { plik: 'klucz', pytania: [16, 17, 18, 66, 68, 97], svg: ['warstwy', {
+      title: 'Kto szuka czego?',
+      alt: 'Klucz API wpisany w kodzie.',
+      rows: [{ name: 'CodeQL', desc: 'dokąd płyną dane', tag: 'klucz nie płynie', tone: 'no' }, { name: 'ZAP', desc: 'co odpowiada strona', tag: 'nie widzi', tone: 'no' }, { name: 'gitleaks', desc: 'napisy podobne do kluczy', tag: 'znajdzie', tone: 'ok' }],
+      note: 'Znaleziony klucz unieważnij, a nie tylko usuń.' }] },
+    { plik: 'kiedy', pytania: [19, 20, 21, 71, 72, 91, 92], svg: ['warstwy', {
+      title: 'Kiedy który?',
+      alt: 'Czas skanów.',
+      rows: [{ name: 'Semgrep, gitleaks', desc: 'sekundy', tag: 'każdy PR', tone: 'ok' }, { name: 'CodeQL', desc: '99 s w labie', tag: 'PR albo noc', tone: 'ok' }, { name: 'ZAP pełny', desc: '4 min na 16 adresów', tag: 'noc', tone: 'net' }, { name: 'RASP', desc: 'najpierw tylko patrzy', tag: 'na końcu', tone: 'host' }],
+      note: 'Szybkie od razu, wolne bez czekania człowieka.' }] },
+    { plik: 'zgadl', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'ZAP zgadł, że to SQL',
+      alt: 'Alarm na przekierowaniu.',
+      rows: [{ name: 'co zobaczył', desc: 'inną odpowiedź niż zwykle', tag: 'podejrzane', tone: 'host' }, { name: 'co tam jest', desc: 'przekierowanie, bez bazy', tag: 'nie SQL', tone: 'ok' }, { name: 'co zrobić', desc: 'powtórz ręcznie, potem IGNORE', tag: 'z powodem', tone: 'ok' }],
+      note: 'Wysoka ocena alertu to jeszcze nie dowód.' }] },
+    { plik: 'dlug', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Wszystko czy tylko nowe?',
+      alt: 'Pierwszy dzień z Semgrepem.',
+      rows: [{ name: 'blokuj wszystko', desc: '300 starych naraz', tag: 'wyłączą go', tone: 'no' }, { name: 'blokuj nowe', desc: '2 z tej zmiany', tag: 'naprawią', tone: 'ok' }, { name: 'stare', desc: 'spis i termin', tag: 'po trochu', tone: 'net' }],
+      note: 'Podniesienie progu ukryłoby też groźne nowości.' }] },
+    { plik: 'spacer', pytania: [28, 29, 30, 73, 77], svg: ['warstwy', {
+      title: 'Czujnik idzie za testem',
+      alt: 'IAST.',
+      rows: [{ name: 'wyszukiwanie', desc: 'jest test', tag: 'widzi', tone: 'ok' }, { name: 'zamówienie', desc: 'jest test', tag: 'widzi', tone: 'ok' }, { name: 'płatność', desc: 'nikt tam nie chodzi', tag: 'nic nie wie', tone: 'no' }],
+      note: 'Cisza z miejsca, którego nikt nie odwiedził, nic nie znaczy.' }] },
+    { plik: 'miejsce', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Gdzie wolno mu szaleć?',
+      alt: 'Aktywny skan.',
+      rows: [{ name: 'wspólny test', desc: 'rano nikt się nie zaloguje', tag: 'nie', tone: 'no' }, { name: 'produkcja', desc: 'prawdziwe zamówienia', tag: 'nigdy', tone: 'no' }, { name: 'własne, na godzinę', desc: 'zmyślone konta', tag: 'tak', tone: 'ok' }],
+      note: 'Skaner zrobił to, co do niego należy.' }] },
+    { plik: 'orderby', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Apostrof tu i tam',
+      alt: 'Dwa miejsca w zapytaniu.',
+      rows: [{ name: 'LIKE ’%kubek’%’', desc: 'zapytanie się wywraca', tag: 'widać', tone: 'ok' }, { name: 'ORDER BY nazwa’', desc: 'różnica bywa mała', tag: 'trudno zauważyć', tone: 'host' }, { name: 'kod', desc: 'widać całą drogę danych', tag: 'pewne', tone: 'ok' }],
+      note: 'Od środka nie trzeba zgadywać.' }] },
+    { plik: 'gluchy', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Reguła ogłuchła po cichu',
+      alt: 'Zmiana nazwy.',
+      steps: [{ code: 'marzec', lines: ['szuka', 'findAll…'], tone: 'ok' }, { code: 'maj', lines: ['nazwa', 'się zmienia'], tone: 'host' }, { code: 'czerwiec', lines: ['cisza,', 'jak sukces'], tone: 'no' }, { code: 'z testem', lines: ['czerwono', 'tego dnia'], tone: 'ok' }],
+      note: 'Przykład zły ma złapać, a dobry przepuścić.' }] },
+    { plik: 'glosny', pytania: [40, 41, 42, 63, 64, 65, 78, 83, 84, 99], svg: ['warstwy', {
+      title: 'Kto ma rację, a kto krzyczy?',
+      alt: 'Wynik na 12 błędach.',
+      rows: [{ name: 'CodeQL', desc: '8 trafień, 2 pomyłki', tag: '8/10 = 80%', tone: 'ok' }, { name: 'SpotBugs', desc: '6 trafień, 3 pomyłki', tag: '6/9 = 67%', tone: 'host' }, { name: 'Semgrep', desc: '4 trafienia, 2 pomyłki', tag: '4/6 = 67%', tone: 'host' }, { name: 'ZAP', desc: '5 trafień, 4 pomyłki', tag: '5/9 = 56%', tone: 'no' }],
+      note: 'Drugą miarą jest pokrycie: CodeQL znalazł 8 z 12, czyli 67%.' }] },
+    { plik: 'droga', pytania: [46, 47, 48, 75], svg: ['przeplyw', {
+      title: 'Kształt czy droga?',
+      alt: 'XSS w kilku krokach.',
+      steps: [{ code: 'żądanie', lines: ['name', 'od klienta'], tone: 'net' }, { code: 'zmienna', lines: ['wygląda', 'niewinnie'], tone: 'host' }, { code: 'strona', lines: ['wstawia', 'do HTML'], tone: 'no' }, { code: 'CodeQL', lines: ['przeszedł', 'całą drogę'], tone: 'ok' }],
+      note: 'Reguła na wzorzec widziała tylko pojedyncze kroki.' }] },
+    { plik: 'zestawy', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Kto pamiętał o Random?',
+      alt: 'Przewidywalny token.',
+      rows: [{ name: 'SpotBugs', desc: 'ma taką regułę', tag: 'znalazł', tone: 'ok' }, { name: 'CodeQL', desc: 'nie ma jej w tym zestawie', tag: 'cisza', tone: 'no' }, { name: 'Semgrep p/java', desc: 'nie ma jej w tym zestawie', tag: 'cisza', tone: 'no' }],
+      note: 'Narzędzie nie powie, czego nie szuka.' }] },
+    { plik: 'obrien', pytania: [52, 53, 54, 87, 88, 96], svg: ['warstwy', {
+      title: 'O’Brien to nie włamywacz',
+      alt: 'Liczba kawałków zapytania.',
+      rows: [{ name: 'kubek', desc: 'x zamiast niego: tyle samo', tag: 'przepuść', tone: 'ok' }, { name: 'x’ UNION SELECT…', desc: 'x zamiast niego: mniej', tag: 'zatrzymaj', tone: 'ok' }, { name: 'O’Brien', desc: 'x zamiast niego: mniej', tag: 'pomyłka', tone: 'no' }, { name: 'z parametrem', desc: 'SQL zawsze ten sam', tag: 'bez problemu', tone: 'ok' }],
+      note: 'Popraw zapytanie, a nie nazwisko klienta.' }] },
+    { plik: 'gdzie', pytania: [55, 56, 57, 82], svg: ['warstwy', {
+      title: 'Gdzie programista to zobaczy?',
+      alt: 'Wyniki skanu.',
+      rows: [{ name: 'osobny portal', desc: 'inne hasło, inna karta', tag: 'nikt', tone: 'no' }, { name: 'mail co tydzień', desc: 'trafi do folderu', tag: 'mało kto', tone: 'host' }, { name: 'SARIF w PR', desc: 'przy tej linijce', tag: 'autor', tone: 'ok' }],
+      note: 'Uwaga działa tam, gdzie ktoś akurat patrzy.' }] },
+    { plik: 'papier', pytania: [58, 59, 60, 93, 94], svg: ['warstwy', {
+      title: 'Zasada na papierze',
+      alt: '„Każda zmiana danych ma @PreAuthorize”.',
+      rows: [{ name: 'dokument', desc: 'działa dobra wola', tag: 'do piątku', tone: 'no' }, { name: 'Semgrep', desc: 'PostMapping bez adnotacji', tag: 'stop w PR', tone: 'ok' }, { name: 'ArchUnit', desc: 'ten sam warunek w teście Javy', tag: 'stop w buildzie', tone: 'ok' }],
+      note: 'Reguła pamięta także w piątek o siedemnastej.' }] },
+    { plik: 'pulapki', pytania: [61, 62, 70, 79], svg: ['warstwy', {
+      title: '12 błędów i 5 pułapek',
+      alt: 'Aplikacja z labu.',
+      rows: [{ name: 'V1–V12', desc: 'naprawdę groźne', tag: 'ma zadzwonić', tone: 'no' }, { name: 'S1–S5', desc: 'tylko tak wyglądają', tag: 'ma milczeć', tone: 'ok' }, { name: 'zwykły ruch', desc: 'kubek, sortowanie', tag: '200', tone: 'ok' }],
+      note: 'Wiadomo, co ukryto, więc da się policzyć wynik.' }] },
+  ],
 };
