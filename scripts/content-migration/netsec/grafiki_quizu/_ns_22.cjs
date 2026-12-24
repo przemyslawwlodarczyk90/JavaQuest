@@ -350,4 +350,121 @@ module.exports = {
       rows: [{ name: 'sama liczba', desc: 'nie wiadomo', tag: '?', tone: 'host' }, { name: 'miesiąc temu 170', desc: 'idzie w górę', tag: 'dobrze', tone: 'ok' }, { name: 'miesiąc temu 199', desc: 'idzie w dół', tag: 'szukaj', tone: 'no' }],
       note: 'Podaj też, skąd jest liczba.' }] },
   ],
+  '04': [
+    { plik: 'token', pytania: [1, 2, 3, 70], svg: ['przeplyw', {
+      title: 'Jak przeczytano Secrety?',
+      alt: 'Token konta default.',
+      steps: [{ code: 'pod', lines: ['token', 'na dysku'], tone: 'host' }, { code: 'konto', lines: ['rola', 'admin'], tone: 'no' }, { code: 'API', lines: ['„proszę', 'bardzo”'], tone: 'no' }, { code: 'naprawa', lines: ['bez tokenu', 'i bez roli'], tone: 'ok' }],
+      note: 'Aplikacja nie rozmawia z API, więc token jest zbędny.' }] },
+    { plik: 'zero', pytania: [4, 5, 6, 65], svg: ['przeplyw', {
+      title: 'Dlaczego jest 0/1 podów?',
+      alt: 'apply pokazał ostrzeżenie.',
+      steps: [{ code: 'Deployment', lines: ['przepis', 'przyjęty'], tone: 'ok' }, { code: 'ReplicaSet', lines: ['próbuje', 'utworzyć pod'], tone: 'net' }, { code: 'bramka', lines: ['odrzuca', 'pod'], tone: 'no' }, { code: 'zdarzenia', lines: ['tu jest', 'powód'], tone: 'host' }],
+      note: '„created” to jeszcze nie działająca aplikacja.' }] },
+    { plik: 'stary', pytania: [7, 8, 9, 10, 11, 12, 63, 64, 87, 99], svg: ['przeplyw', {
+      title: 'Awaria odłożona w czasie',
+      alt: 'enforce=restricted.',
+      steps: [{ code: 'etykieta', lines: ['stary pod', 'działa dalej'], tone: 'ok' }, { code: 'tydzień', lines: ['nikt nic', 'nie widzi'], tone: 'host' }, { code: 'węzeł pada', lines: ['nowy pod', 'odrzucony'], tone: 'no' }, { code: 'naprawa', lines: ['restart od razu', 'po zmianie'], tone: 'ok' }],
+      note: 'Bramka patrzy tylko na wchodzących.' }] },
+    { plik: 'listy', pytania: [13, 14, 15, 73, 84], svg: ['warstwy', {
+      title: 'Które kontenery sprawdza polityka?',
+      alt: 'Trzy listy w podzie.',
+      rows: [{ name: 'containers', desc: 'zwykłe', tag: 'sprawdzone', tone: 'ok' }, { name: 'initContainers', desc: 'ruszają pierwsze', tag: 'pominięte', tone: 'no' }, { name: 'ephemeralContainers', desc: 'przychodzą innymi drzwiami', tag: 'pominięte', tone: 'no' }],
+      note: 'Dla trzecich dopisz zasób pods/ephemeralcontainers.' }] },
+    { plik: 'dns', pytania: [16, 17, 18, 68], svg: ['przeplyw', {
+      title: 'Dlaczego baza „zniknęła”?',
+      alt: 'UnknownHostException.',
+      steps: [{ code: 'sklep', lines: ['„gdzie jest', 'baza?”'], tone: 'net' }, { code: 'DNS', lines: ['port 53', 'zamknięty'], tone: 'no' }, { code: 'baza', lines: ['działa,', 'nikt nie pyta'], tone: 'host' }, { code: 'naprawa', lines: ['53 UDP', 'i TCP'], tone: 'ok' }],
+      note: 'Po adresie IP zadziała? Winna jest nazwa.' }] },
+    { plik: 'cni', pytania: [19, 20, 21, 78], svg: ['warstwy', {
+      title: 'Kto pilnuje NetworkPolicy?',
+      alt: 'Polityka jest, ruch przechodzi.',
+      rows: [{ name: 'NetworkPolicy', desc: 'kartka z zasadami', tag: 'zapisana', tone: 'host' }, { name: 'CNI bez wsparcia', desc: 'kartek nie czyta', tag: 'przechodzi', tone: 'no' }, { name: 'CNI ze wsparciem', desc: 'czyta i zatrzymuje', tag: 'odrzucone', tone: 'ok' }],
+      note: 'Sprawdź połączeniem, które ma się nie udać.' }] },
+    { plik: 'tmp', pytania: [22, 23, 24, 72], svg: ['warstwy', {
+      title: 'Gdzie może pisać Tomcat?',
+      alt: 'readOnlyRootFilesystem.',
+      rows: [{ name: 'obraz z kodem', desc: 'nikt go nie zmieni', tag: 'zamknięty', tone: 'ok' }, { name: '/tmp bez wolumenu', desc: 'też część obrazu', tag: 'nie wstanie', tone: 'no' }, { name: '/tmp z emptyDir', desc: 'z limitem 64Mi', tag: 'działa', tone: 'ok' }],
+      note: 'Jedno miejsce, a nie wyłączona ochrona.' }] },
+    { plik: 'uid', pytania: [25, 26, 27, 67, 80], svg: ['warstwy', {
+      title: 'Czy to na pewno nie root?',
+      alt: 'runAsNonRoot.',
+      rows: [{ name: 'USER app', desc: 'pod nazwą może być 0', tag: 'odmowa', tone: 'no' }, { name: 'USER 10001', desc: 'widać, że nie zero', tag: 'start', tone: 'ok' }],
+      note: 'Kubelet nie zagląda do /etc/passwd w obrazie.' }] },
+    { plik: 'etykieta', pytania: [28, 29, 30, 92], svg: ['przeplyw', {
+      title: 'Kto trzyma klucz do bramki?',
+      alt: 'patch namespaces.',
+      steps: [{ code: 'developer', lines: ['może', 'zmienić etykietę'], tone: 'host' }, { code: 'etykieta', lines: ['enforce=', 'privileged'], tone: 'no' }, { code: 'bramka', lines: ['wpuszcza', 'wszystko'], tone: 'no' }, { code: 'naprawa', lines: ['tylko', 'przez GitOps'], tone: 'ok' }],
+      note: 'Szukaj też ról z gwiazdką.' }] },
+    { plik: 'bramkarz', pytania: [31, 32, 33, 75, 95, 96], svg: ['warstwy', {
+      title: 'Bramkarz zachorował',
+      alt: 'failurePolicy.',
+      rows: [{ name: '1 replika, Fail', desc: 'nikt nie wchodzi', tag: 'stoją wdrożenia', tone: 'no' }, { name: '1 replika, Ignore', desc: 'wchodzi każdy', tag: 'bez ochrony', tone: 'no' }, { name: '3 repliki, Fail', desc: 'jest zastępca', tag: 'działa', tone: 'ok' }],
+      note: 'Działające pody odpowiadają dalej w każdym przypadku.' }] },
+    { plik: 'oom', pytania: [34, 35, 36, 79, 93, 94], svg: ['warstwy', {
+      title: 'Czy zmieści się w 512 MiB?',
+      alt: 'MaxRAMPercentage=70.',
+      rows: [{ name: 'sterta', desc: '70% z 512', tag: '358,4', tone: 'net' }, { name: 'reszta', desc: '90 + 60 + 30', tag: '180', tone: 'host' }, { name: 'razem', desc: 'o 26,4 za dużo', tag: '538,4', tone: 'no' }, { name: 'sterta 60%', desc: '307,2 + 180', tag: '487,2', tone: 'ok' }],
+      note: '137 = 128 + 9. Limitu nie usuwaj.' }] },
+    { plik: 'base64', pytania: [37, 38, 39, 69], svg: ['warstwy', {
+      title: 'Czy to jest zaszyfrowane?',
+      alt: 'Secret w repozytorium.',
+      rows: [{ name: 'base64', desc: 'inny alfabet, bez klucza', tag: 'każdy odczyta', tone: 'no' }, { name: 'SOPS', desc: 'szyfr z kluczem', tag: 'tylko z kluczem', tone: 'ok' }, { name: 'External Secrets', desc: 'w repozytorium sama nazwa', tag: 'nie ma czego', tone: 'ok' }],
+      note: 'Stare hasło zmień, bo zostało w historii.' }] },
+    { plik: 'sondy', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Baza padła. Co zrobić z aplikacją?',
+      alt: 'Dwie sondy.',
+      rows: [{ name: 'readiness', desc: '„nie przysyłaj ruchu”', tag: 'baza tutaj', tone: 'ok' }, { name: 'liveness', desc: '„zabij mnie i postaw nowy”', tag: 'nigdy baza', tone: 'no' }],
+      note: 'Restart aplikacji nie wyleczy bazy.' }] },
+    { plik: 'agent', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Gdzie wpuścić agenta z hostPath?',
+      alt: 'Dwa sposoby.',
+      rows: [{ name: 'w namespace sklep', desc: 'otwarte dla całego sklepu', tag: 'źle', tone: 'no' }, { name: 'w swoim namespace', desc: 'otwarte dla jednego agenta', tag: 'dobrze', tone: 'ok' }],
+      note: 'Sklep zostaje na restricted.' }] },
+    { plik: 'tag', pytania: [46, 47, 48, 74, 83], svg: ['warstwy', {
+      title: 'Co wskazuje na ten sam obraz?',
+      alt: 'Dwa węzły.',
+      rows: [{ name: 'shop:1.2.3', desc: 'można nadpisać', tag: 'różnie', tone: 'no' }, { name: 'rejestr:5000/shop', desc: 'dwukropek z portu, tagu brak', tag: 'latest', tone: 'no' }, { name: 'shop@sha256:…', desc: 'opisuje zawartość', tag: 'zawsze ten sam', tone: 'ok' }],
+      note: 'imageID pokaże, co naprawdę działa.' }] },
+    { plik: 'posel', pytania: [49, 50, 51, 76, 91], svg: ['przeplyw', {
+      title: 'Bez „get secrets”, a jednak czyta',
+      alt: 'CI tworzy pody.',
+      steps: [{ code: 'CI', lines: ['tworzy', 'pod'], tone: 'net' }, { code: 'pod', lines: ['montuje', 'każdy Secret'], tone: 'no' }, { code: 'CI', lines: ['czyta', 'z poda'], tone: 'no' }, { code: 'naprawa', lines: ['GitOps', 'tworzy pody'], tone: 'ok' }],
+      note: 'list secrets też oddaje całą zawartość.' }] },
+    { plik: 'exec', pytania: [52, 53, 54, 97, 98], svg: ['przeplyw', {
+      title: 'Jak wejść do produkcji?',
+      alt: 'Bez kubectl exec na co dzień.',
+      steps: [{ code: 'powód', lines: ['zgłoszenie', 'i zgoda'], tone: 'net' }, { code: 'dostęp', lines: ['tylko', 'na chwilę'], tone: 'host' }, { code: 'debug', lines: ['kontener', 'obok'], tone: 'ok' }, { code: 'audit', lines: ['kto, kiedy,', 'po co'], tone: 'ok' }],
+      note: 'Zrzut sterty chroń jak kopię bazy.' }] },
+    { plik: 'etcd', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Skąd złodziej weźmie Secrety?',
+      alt: 'Kopia etcd.',
+      rows: [{ name: 'API klastra', desc: 'pilnuje RBAC', tag: 'trudno', tone: 'ok' }, { name: 'kopia na serwerze', desc: 'zwykły plik', tag: 'łatwo', tone: 'no' }, { name: 'po szyfrowaniu', desc: 'zapisz Secrety jeszcze raz', tag: 'trudno', tone: 'ok' }],
+      note: 'Szyfruje się dopiero przy zapisie.' }] },
+    { plik: 'kadry', pytania: [58, 59, 60, 85, 86], svg: ['warstwy', {
+      title: 'Z kim rozmawia sklep?',
+      alt: 'Klaster bez polityk i z nimi.',
+      rows: [{ name: 'baza', desc: 'potrzebna', tag: 'przed i po', tone: 'ok' }, { name: 'DNS', desc: 'potrzebny', tag: 'przed i po', tone: 'ok' }, { name: 'kadry', desc: 'niepotrzebne', tag: 'tylko przed', tone: 'no' }],
+      note: 'Namespace to tabliczka na drzwiach, a nie zamek.' }] },
+    { plik: 'bramki', pytania: [61, 62, 66, 81, 82, 88], svg: ['warstwy', {
+      title: 'Która bramka co złapie?',
+      alt: 'Sześć złych podów i jeden dobry.',
+      rows: [{ name: 'Pod Security', desc: 'privileged, hostPath, root', tag: '3 z 6', tone: 'net' }, { name: 'Kyverno z labu', desc: 'latest, rejestr, limit', tag: '3 z 6', tone: 'host' }, { name: 'obie', desc: 'dobry pod przechodzi', tag: '6 z 6', tone: 'ok' }],
+      note: 'Zasady dla wszystkich i zasady Twojej firmy.' }] },
+    { plik: 'capeff', pytania: [89, 90, 71], svg: ['warstwy', {
+      title: 'Policz jedynki w a80425fb',
+      alt: 'CapEff.',
+      rows: [{ name: 'a 8 0 4', desc: '2 + 1 + 0 + 1', tag: '4', tone: 'net' }, { name: '2 5 f b', desc: '1 + 2 + 4 + 3', tag: '10', tone: 'net' }, { name: 'razem', desc: 'tyle daje kontener', tag: '14', tone: 'host' }, { name: 'port 8080', desc: 'powyżej 1023', tag: 'potrzeba 0', tone: 'ok' }],
+      note: 'drop: ALL zabiera wszystkie.' }] },
+    { plik: 'bench', pytania: [77], svg: ['warstwy', {
+      title: 'Kto co sprawdza?',
+      alt: 'Cztery narzędzia.',
+      rows: [{ name: 'kube-bench', desc: 'ustawienia węzłów, CIS', tag: 'klaster', tone: 'net' }, { name: 'Pod Security, Kyverno', desc: 'manifest przy wejściu', tag: 'pod', tone: 'ok' }, { name: 'Falco', desc: 'co robi po starcie', tag: 'działanie', tone: 'host' }],
+      note: 'Żadne nie zastąpi pozostałych.' }] },
+    { plik: 'odbior', pytania: [100], svg: ['warstwy', {
+      title: 'Czy namespace jest gotowy?',
+      alt: 'Wyłączony sklep też „przejdzie”.',
+      rows: [{ name: 'UID, token, latest', desc: 'groźne rzeczy się nie udają', tag: 'potrzebne', tone: 'net' }, { name: 'HTTP 200, główny test', desc: 'sklep sprzedaje', tag: 'też potrzebne', tone: 'ok' }],
+      note: 'Bez drugiego wiersza wygra zepsuta aplikacja.' }] },
+  ],
 };
