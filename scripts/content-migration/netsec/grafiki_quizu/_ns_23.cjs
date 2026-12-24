@@ -1594,4 +1594,106 @@ module.exports = {
       rows: [{ name: 'Log4Shell', desc: 'Log4j, CVE-2021-44228', tag: '${jndi:…}', tone: 'no' }, { name: 'Text4Shell', desc: 'commons-text, CVE-2022-42889', tag: '${script:…}', tone: 'no' }],
       note: 'Obie wykonały tekst, który miał być tylko tekstem.' }] },
   ],
+  '16': [
+    { plik: 'sqli', pytania: [1, 2, 3, 49, 50, 51], svg: ['warstwy', {
+      title: 'Dopisek, który stał się poleceniem',
+      alt: 'Wyszukiwarka.',
+      rows: [{ name: 'sklejanie', desc: 'LIKE ’%x’ UNION SELECT password…', tag: 'skrót Boba', tone: 'no' }, { name: 'filtr na UNION', desc: 'UnIoN, UN/**/ION', tag: 'przejdzie', tone: 'no' }, { name: 'parametr', desc: 'LIKE ?, a tekst osobno', tag: 'pusta lista', tone: 'ok' }],
+      note: 'Oddziel dane od polecenia i nie ma czego filtrować.' }] },
+    { plik: 'xss', pytania: [4, 5, 6], svg: ['przeplyw', {
+      title: 'Imię ze znacznikami',
+      alt: 'XSS w powitaniu.',
+      steps: [{ code: 'name', lines: ['<script>', 'alert(1)'], tone: 'no' }, { code: 'bez zmian', lines: ['przeglądarka', 'wykona'], tone: 'no' }, { code: 'htmlEscape', lines: ['&lt;script', '&gt;'], tone: 'ok' }, { code: 'na ekranie', lines: ['zwykły', 'napis'], tone: 'ok' }],
+      note: 'CSP stoi z tyłu, na wypadek gdyby ktoś zapomniał.' }] },
+    { plik: 'bola', pytania: [7, 8, 9, 67, 76, 95, 96], svg: ['warstwy', {
+      title: 'Czyje jest 202?',
+      alt: 'Alice pyta o zamówienia.',
+      rows: [{ name: '101', desc: 'jej własne', tag: '200', tone: 'ok' }, { name: '202 przed', desc: 'zamówienie Boba', tag: '200', tone: 'no' }, { name: '202 po', desc: 'AND owner = ’alice’', tag: '404', tone: 'ok' }, { name: '999', desc: 'nie istnieje', tag: '404', tone: 'net' }],
+      note: 'Cudze i nieistniejące wyglądają tak samo.' }] },
+    { plik: 'role', pytania: [10, 11, 12, 68], svg: ['warstwy', {
+      title: 'Czy to drzwi dla niej?',
+      alt: 'DELETE /api/admin/users',
+      rows: [{ name: 'bez logowania', desc: 'kim jesteś?', tag: '401', tone: 'ok' }, { name: 'Alice przed', desc: 'authenticated()', tag: 'usunęła konto', tone: 'no' }, { name: 'Alice po', desc: 'hasRole(ADMIN)', tag: '403', tone: 'ok' }, { name: 'admin', desc: 'hasRole(ADMIN)', tag: '200', tone: 'ok' }],
+      note: 'Ukryty przycisk nie zatrzyma curla.' }] },
+    { plik: 'pola', pytania: [13, 14, 15, 70, 83], svg: ['warstwy', {
+      title: 'Formularz z dopiskiem',
+      alt: 'PUT /api/me',
+      rows: [{ name: 'email', desc: 'wolno zmienić', tag: 'zapisany', tone: 'ok' }, { name: 'role przed', desc: 'ADMIN', tag: 'zapisana', tone: 'no' }, { name: 'role po', desc: 'nie ma takiego pola', tag: 'pominięta', tone: 'ok' }],
+      note: 'Lista dozwolonych pól, a nie zakazanych.' }] },
+    { plik: 'hasla', pytania: [16, 17, 18, 64, 65], svg: ['warstwy', {
+      title: 'Poznaj po długości',
+      alt: 'Skrót w bazie.',
+      rows: [{ name: '3f3def178746…', desc: 'MD5, 32 znaki, bez soli', tag: 'szybko pęka', tone: 'no' }, { name: '$2a$12$…', desc: 'bcrypt, 60 znaków, z solą', tag: 'wolny', tone: 'ok' }],
+      note: 'Dwa takie same hasła mają taki sam MD5.' }] },
+    { plik: 'proby', pytania: [19, 20, 21, 66], svg: ['warstwy', {
+      title: 'Dwadzieścia pomyłek',
+      alt: 'Logowanie.',
+      rows: [{ name: 'przed', desc: '20 prób', tag: '20 razy: źle', tone: 'no' }, { name: 'po, próby 1–5', desc: 'wolno się pomylić', tag: 'zwykły błąd', tone: 'ok' }, { name: 'po, próby 6–20', desc: 'za często', tag: '15 razy 429', tone: 'ok' }],
+      note: '5 + 15 = 20.' }] },
+    { plik: 'ssrf', pytania: [22, 23, 24, 74, 89, 90], svg: ['przeplyw', {
+      title: 'Dobry adres, który odsyła do środka',
+      alt: 'SSRF przez przekierowanie.',
+      steps: [{ code: 'klient', lines: ['https://', 'ładny.example'], tone: 'ok' }, { code: 'sprawdzenie', lines: ['to nie jest', '127.0.0.1'], tone: 'host' }, { code: 'odpowiedź', lines: ['302 do', '127.0.0.1'], tone: 'no' }, { code: 'ochrona', lines: ['lista hostów,', 'bez przekierowań'], tone: 'ok' }],
+      note: 'Zapora na wyjściu to druga linia.' }] },
+    { plik: 'plik', pytania: [25, 26, 27, 75, 85, 86], svg: ['warstwy', {
+      title: 'Dwa pytania o plik',
+      alt: 'Alice prosi o fakturę.',
+      rows: [{ name: '../app-secret.txt', desc: 'wyszedł z katalogu', tag: '404', tone: 'ok' }, { name: 'bob-202.txt', desc: 'w katalogu, ale nie jej', tag: '404', tone: 'ok' }, { name: 'alice-101.txt', desc: 'w katalogu i jej', tag: '200', tone: 'ok' }],
+      note: 'Sama normalizacja oddałaby fakturę Boba.' }] },
+    { plik: 'xxe', pytania: [28, 29, 30, 73], svg: ['przeplyw', {
+      title: 'XML, który prosi o plik',
+      alt: 'XXE.',
+      steps: [{ code: 'DOCTYPE', lines: ['x to plik', 'serwera'], tone: 'no' }, { code: '&x;', lines: ['wklej go', 'tutaj'], tone: 'no' }, { code: 'parser', lines: ['domyślnie', 'wkleja'], tone: 'host' }, { code: 'disallow', lines: ['DOCTYPE?', 'odmowa'], tone: 'ok' }],
+      note: 'Bez DOCTYPE nie ma skąd wziąć encji.' }] },
+    { plik: 'dalej', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Dokąd po logowaniu?',
+      alt: 'Parametr next.',
+      rows: [{ name: '/konto', desc: 'jeden ukośnik', tag: 'wolno', tone: 'ok' }, { name: '//evil.example', desc: 'dwa ukośniki to obcy serwer', tag: 'nie', tone: 'no' }, { name: 'https://evil.example', desc: 'obcy serwer', tag: 'nie', tone: 'no' }],
+      note: 'Klient widzi w linku tylko dobry początek.' }] },
+    { plik: 'env', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Dwa błędy, które się spotkały',
+      alt: 'Actuator.',
+      rows: [{ name: 'exposure = *', desc: 'wystawione wszystko', tag: 'błąd 1', tone: 'no' }, { name: 'permitAll()', desc: 'wejdzie każdy', tag: 'błąd 2', tone: 'no' }, { name: 'health i denyAll()', desc: 'reszta zamknięta', tag: '401', tone: 'ok' }],
+      note: 'Razem dały obcym 13 720 bajtów ustawień.' }] },
+    { plik: 'blad', pytania: [37, 38, 39, 71], svg: ['warstwy', {
+      title: 'Kto dostaje szczegóły?',
+      alt: 'Błąd 500.',
+      rows: [{ name: 'klient przed', desc: 'jdbc:h2:…, stack trace', tag: 'za dużo', tone: 'no' }, { name: 'klient po', desc: '500 i godzina', tag: 'wystarczy', tone: 'ok' }, { name: 'log', desc: 'pełny wyjątek', tag: 'dla zespołu', tone: 'ok' }],
+      note: 'W Boot 4 ustawienie nazywa się spring.web.error.' }] },
+    { plik: 'naglowki', pytania: [40, 41, 42, 43, 44, 45, 84], svg: ['warstwy', {
+      title: 'Dwie linie konfiguracji',
+      alt: 'CORS i nagłówki.',
+      rows: [{ name: 'origin * i credentials', desc: 'obca strona czyta jako klient', tag: 'groźne', tone: 'no' }, { name: 'lista własnych stron', desc: 'sklep.test', tag: 'dobrze', tone: 'ok' }, { name: 'headers.disable()', desc: 'znikają wszystkie naraz', tag: 'usuń', tone: 'no' }, { name: 'CSP', desc: 'Spring sam jej nie doda', tag: 'dopisz', tone: 'ok' }],
+      note: 'Jedno trzeba zwęzić, a drugiego nie wyłączać.' }] },
+    { plik: 'para', pytania: [46, 47, 48, 78, 82, 97], svg: ['warstwy', {
+      title: 'Zawsze w parze',
+      alt: 'Test ataku i test funkcji.',
+      rows: [{ name: 'atak przechodzi', desc: 'funkcja działa', tag: 'dziura', tone: 'no' }, { name: 'atak odbity', desc: 'funkcja nie działa', tag: 'zepsute', tone: 'no' }, { name: 'atak odbity', desc: 'funkcja działa', tag: 'naprawione', tone: 'ok' }],
+      note: 'Zamurowane drzwi też nikogo nie wpuszczą.' }] },
+    { plik: 'wraca', pytania: [52, 53, 54, 100], svg: ['przeplyw', {
+      title: 'Błąd, który wrócił',
+      alt: 'Regresja.',
+      steps: [{ code: 'marzec', lines: ['AND owner = ?', 'naprawione'], tone: 'ok' }, { code: 'czerwiec', lines: ['nowe zapytanie', 'bez właściciela'], tone: 'no' }, { code: 'bez testu', lines: ['nikt nie wie', 'aż do wycieku'], tone: 'no' }, { code: 'z testem', lines: ['czerwono', 'po minucie'], tone: 'ok' }],
+      note: 'Pentest raz w roku mówi o jednym dniu.' }] },
+    { plik: 'kto', pytania: [55, 56, 57, 72, 81], svg: ['warstwy', {
+      title: 'Kto to znajdzie?',
+      alt: '15 błędów.',
+      rows: [{ name: 'skaner kodu', desc: 'sklejanie, MD5, parser XML', tag: 'wzorce', tone: 'ok' }, { name: 'skaner strony', desc: 'nagłówki, CORS, błędy', tag: 'odpowiedzi', tone: 'ok' }, { name: 'człowiek i macierz', desc: 'czyje 202, kto usuwa, jakie pola', tag: 'B03, B04, B05', tone: 'host' }],
+      note: 'Dla skanera „WHERE id = ?” to wzorowy kod.' }] },
+    { plik: 'blokada', pytania: [58, 59, 60, 91, 92], svg: ['warstwy', {
+      title: 'Kogo karze ten limit?',
+      alt: 'Trzy sposoby.',
+      rows: [{ name: 'trwała blokada konta', desc: 'obcy zamyka konto Boba', tag: 'karze Boba', tone: 'no' }, { name: 'rosnące czekanie', desc: '1, 2, 4… sekundy', tag: 'karze obcego', tone: 'ok' }, { name: 'licznik na adres', desc: 'jeden adres, wiele kont', tag: 'widać spraying', tone: 'ok' }],
+      note: 'Zwalniaj, zamiast zamykać.' }] },
+    { plik: 'wynik', pytania: [61, 62, 63, 79], svg: ['warstwy', {
+      title: '22 kontrole',
+      alt: 'Dwie wersje, dwie osobne Javy.',
+      rows: [{ name: 'podatna', desc: 'bezpieczeństwo 0 z 15', tag: 'funkcje 7 z 7', tone: 'no' }, { name: 'naprawiona', desc: 'bezpieczeństwo 15 z 15', tag: 'funkcje 7 z 7', tone: 'ok' }],
+      note: 'Test, który od początku jest zielony, niczego nie dowodzi.' }] },
+    { plik: 'migracja', pytania: [87, 88], svg: ['przeplyw', {
+      title: 'Stare hasła bez pytania ludzi',
+      alt: 'Z MD5 do bcrypt.',
+      steps: [{ code: 'dziś', lines: ['md5(hasło)', 'w bazie'], tone: 'no' }, { code: 'od razu', lines: ['bcrypt( md5 )', 'dla wszystkich'], tone: 'ok' }, { code: 'logowanie', lines: ['Spring zna', 'prawdziwe hasło'], tone: 'host' }, { code: 'zapis', lines: ['czysty', 'bcrypt'], tone: 'ok' }],
+      note: 'Kto nie loguje się od roku, też jest chroniony.' }] },
+  ],
 };
