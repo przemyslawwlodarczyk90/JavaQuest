@@ -601,4 +601,106 @@ module.exports = {
       steps: [{ code: 'zmiana', lines: ['z numerem', 'incydentu'], tone: 'host' }, { code: 'termin', lines: ['sama', 'wygasa'], tone: 'ok' }, { code: 'rano', lines: ['do Gita', 'albo cofnij'], tone: 'ok' }, { code: 'próba', lines: ['dzwoni', 'telefon?'], tone: 'ok' }],
       note: 'Dopisek ołówkiem ktoś kiedyś nadpisze.' }] },
   ],
+  '07': [
+    { plik: 'pamiec', pytania: [1, 2, 3, 61, 62, 63, 82], svg: ['warstwy', {
+      title: 'Nauczył się zadań na pamięć',
+      alt: 'Ten sam zestaw reguł.',
+      rows: [{ name: 'znane nagrania', desc: 'oglądał je przy pisaniu', tag: '12 z 12', tone: 'host' }, { name: 'nowe nagrania', desc: 'widzi je pierwszy raz', tag: '3 z 6', tone: 'no' }],
+      note: 'Podawaj oba wyniki. Drugi mówi więcej.' }] },
+    { plik: 'pies', pytania: [4, 5, 6, 80], svg: ['warstwy', {
+      title: 'Pies to nie tylko mały i brązowy',
+      alt: 'Trzy nagrania mshta.',
+      rows: [{ name: 'VBScript', desc: 'reguła na vbscript: łapie', tag: 'wykryty', tone: 'ok' }, { name: 'JavaScript i SCT', desc: 'nie ma tego słowa', tag: 'pominięty', tone: 'no' }, { name: 'plik HTA', desc: 'nie ma tego słowa', tag: 'pominięty', tone: 'no' }],
+      note: 'Wspólne dla wszystkich: mshta uruchomiło inny program.' }] },
+    { plik: 'nazwisko', pytania: [7, 8, 9, 72], svg: ['warstwy', {
+      title: 'Nie przedstawił się',
+      alt: 'Mimikatz przez PowerShell.',
+      rows: [{ name: 'słowo mimikatz', desc: 'w poleceniu go nie ma', tag: 'cisza', tone: 'no' }, { name: 'odczyt LSASS', desc: 'ktoś zagląda do sejfu', tag: 'alarm', tone: 'ok' }],
+      note: 'Patrz, co robi, a nie jak się nazywa.' }] },
+    { plik: 'sejf', pytania: [10, 11, 12, 69, 70, 83, 84], svg: ['warstwy', {
+      title: 'Zapytał czy zajrzał?',
+      alt: 'GrantedAccess do LSASS.',
+      rows: [{ name: '0x1000', desc: 'podstawowe informacje', tag: 'nie czyta', tone: 'ok' }, { name: '0x1400', desc: '0x1000 i 0x0400', tag: 'nie czyta', tone: 'ok' }, { name: '0x1410', desc: 'jest bit 0x10', tag: 'czyta pamięć', tone: 'no' }, { name: '0x1fffff', desc: 'pełny dostęp', tag: 'czyta pamięć', tone: 'no' }],
+      note: 'Z 63 podejść do sejfu tylko 4 miały ten bit.' }] },
+    { plik: 'kabel', pytania: [13, 14, 15, 75, 81, 97], svg: ['przeplyw', {
+      title: 'Gdzie urwał się kabel?',
+      alt: 'Od ataku do reakcji.',
+      steps: [{ code: 'agent', lines: ['zapisał?', 'napraw dane'], tone: 'net' }, { code: 'SIEM', lines: ['dotarło?', 'napraw drogę'], tone: 'net' }, { code: 'reguła', lines: ['zadzwoniła?', 'popraw ją'], tone: 'host' }, { code: 'człowiek', lines: ['odebrał?', 'popraw proces'], tone: 'ok' }],
+      note: 'Nagranie omija dwa pierwsze kroki.' }] },
+    { plik: 'zamek', pytania: [16, 17, 18, 79], svg: ['warstwy', {
+      title: 'Zamek zadziałał, a alarm?',
+      alt: 'Antywirus usunął plik.',
+      rows: [{ name: 'zamek', desc: 'złodziej nie wszedł', tag: 'działa', tone: 'ok' }, { name: 'alarm', desc: 'nie miał okazji zadzwonić', tag: 'nie wiadomo', tone: 'host' }],
+      note: 'Zapisz „zatrzymane” i sprawdź alarm osobno.' }] },
+    { plik: 'okno', pytania: [19, 20, 21, 73, 74], svg: ['przeplyw', {
+      title: 'Zostawione otwarte okno',
+      alt: 'Test zapory, port 450.',
+      steps: [{ code: 'przeczytaj', lines: ['co zrobi', 'i jak cofnąć'], tone: 'ok' }, { code: 'migawka', lines: ['stan', 'sprzed testu'], tone: 'ok' }, { code: 'test', lines: ['otwiera', 'port 450'], tone: 'no' }, { code: 'sprzątanie', lines: ['cofnij', 'i sprawdź'], tone: 'ok' }],
+      note: '„Zamkniemy przy okazji” zwykle znaczy nigdy.' }] },
+    { plik: 'salon', pytania: [22, 23, 24, 89, 90], svg: ['warstwy', {
+      title: 'Gaszenie pożaru w salonie',
+      alt: 'Gdzie uruchamiać testy?',
+      rows: [{ name: 'laptop firmowy', desc: 'wyłączył sobie dziennik', tag: 'nigdy', tone: 'no' }, { name: 'maszyna do ćwiczeń', desc: 'migawka, tylko droga do logów', tag: 'tu', tone: 'ok' }],
+      note: 'Zgodę daje właściciel maszyny, a nie tester.' }] },
+    { plik: 'straz', pytania: [25, 26, 27, 93], svg: ['warstwy', {
+      title: 'Próbny alarm bez uprzedzenia',
+      alt: 'Dyżur i test.',
+      rows: [{ name: 'nikt nie wie', desc: 'straż jedzie na sygnale', tag: 'stracony dzień', tone: 'no' }, { name: 'godzina i numer testu', desc: 'ktoś powie „to nasze”', tag: 'dwie minuty', tone: 'ok' }],
+      note: 'Numer nadaje środowisko, a nie klient.' }] },
+    { plik: 'kukla', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Poznaje kukłę, nie człowieka',
+      alt: 'Reguła na „atomic testing”.',
+      rows: [{ name: 'nazwa z testu', desc: '„atomic testing”', tag: 'alarm', tone: 'host' }, { name: 'inna nazwa', desc: 'to samo działanie', tag: 'cisza', tone: 'no' }, { name: 'sam dodany wpis', desc: 'dowolna nazwa', tag: 'alarm', tone: 'ok' }],
+      note: 'Złodziej nie podpisze się „to jest test”.' }] },
+    { plik: 'dwiekamery', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Zobaczyła go inna kamera',
+      alt: 'PowerDump czyta SAM.',
+      rows: [{ name: 'reguła SAM', desc: 'przy tym sejfie', tag: 'śpi', tone: 'no' }, { name: 'reguła LSASS', desc: 'na korytarzu', tag: 'widzi', tone: 'ok' }],
+      note: 'W raporcie napisz jedno i drugie.' }] },
+    { plik: 'omowiony', pytania: [34, 35, 36, 78], svg: ['przeplyw', {
+      title: 'Omówiony sprawdzian to ćwiczenie',
+      alt: 'Życie zestawu ślepego.',
+      steps: [{ code: 'nowy', lines: ['nikt go', 'nie widział'], tone: 'ok' }, { code: 'wynik', lines: ['pierwszy', '3 z 6'], tone: 'host' }, { code: 'poprawka', lines: ['reguły już', 'go znają'], tone: 'no' }, { code: 'regresja', lines: ['pilnuje', 'starych'], tone: 'net' }],
+      note: 'Na następną ocenę weź nowe nagrania.' }] },
+    { plik: 'klucz', pytania: [37, 38, 39, 99], svg: ['warstwy', {
+      title: 'Jeden klucz to nie cały zamek',
+      alt: 'Raport z testów.',
+      rows: [{ name: '„technika pokryta”', desc: 'sprawdzono jeden sposób', tag: 'obiecuje za dużo', tone: 'no' }, { name: 'lista prób', desc: 'co, jak i z jakim wynikiem', tag: 'uczciwie', tone: 'ok' }],
+      note: 'Licz wykryte próby, a nie liczbę zdarzeń.' }] },
+    { plik: 'skrzynka', pytania: [40, 41, 42, 94], svg: ['przeplyw', {
+      title: 'Do skrzynki raz na godzinę',
+      alt: 'Alert po 47 minutach.',
+      steps: [{ code: 'atak', lines: ['godzina', '12:13'], tone: 'no' }, { code: 'zapis', lines: ['po kilku', 'sekundach'], tone: 'ok' }, { code: 'reguła', lines: ['rusza dopiero', 'o 13:00'], tone: 'host' }, { code: 'alert', lines: ['47 minut', 'później'], tone: 'no' }],
+      note: 'Zmierz całą drogę. Test ma mieć limit czasu.' }] },
+    { plik: 'wyciszony', pytania: [43, 44, 45, 98], svg: ['warstwy', {
+      title: 'Telefon był wyciszony',
+      alt: 'Alert bez odpowiedzi.',
+      rows: [{ name: 'reguła', desc: 'zadzwoniła', tag: 'działa', tone: 'ok' }, { name: 'priorytet', desc: 'najniższy, nikt nie patrzy', tag: 'do poprawy', tone: 'no' }, { name: 'dyżurny', desc: 'potwierdza w ustalonym czasie', tag: 'koniec testu', tone: 'ok' }],
+      note: 'Zmienianie zapytania tu nie pomoże.' }] },
+    { plik: 'formularz', pytania: [46, 47, 48, 96], svg: ['warstwy', {
+      title: 'Stary formularz bez rubryki',
+      alt: 'Nagranie z 2020 roku.',
+      rows: [{ name: 'stary agent', desc: 'nie ma tego pola', tag: 'reguła milczy', tone: 'no' }, { name: 'Wasz agent', desc: 'pole jest', tag: 'reguła działa', tone: 'ok' }],
+      note: 'Testuj na nagraniu i na tym, co macie dziś.' }] },
+    { plik: 'drzwi', pytania: [49, 50, 51, 71, 87, 88, 92], svg: ['warstwy', {
+      title: 'Dwa klucze, te same drzwi',
+      alt: 'Wyłączenie EventLog.',
+      rows: [{ name: 'reg.exe', desc: 'wpisał Start = 4', tag: 'ten sam skutek', tone: 'no' }, { name: 'PowerShell', desc: 'wpisał Start = 4', tag: 'ten sam skutek', tone: 'no' }, { name: 'reguła na wpis', desc: 'Sysmon 13, wartość 4', tag: 'łapie oba', tone: 'ok' }],
+      note: 'Pytaj o wpis, a nie o długopis.' }] },
+    { plik: 'przycisk', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Przycisk „otwórz wszystkie drzwi”',
+      alt: 'Endpoint do testów.',
+      rows: [{ name: 'w paczce na produkcji', desc: 'nacisnąć może każdy', tag: 'włamanie', tone: 'no' }, { name: 'tylko w testach CI', desc: 'w paczce go nie ma', tag: 'spokój', tone: 'ok' }],
+      note: 'Wyłącznik w ustawieniach ktoś kiedyś przestawi.' }] },
+    { plik: 'kasa', pytania: [55, 56, 57, 58, 59, 60, 77], svg: ['warstwy', {
+      title: 'Co jest w nagraniu?',
+      alt: 'Materiał do testów.',
+      rows: [{ name: 'hasła w poleceniach', desc: 'widzi je cały zespół', tag: 'wymień je', tone: 'no' }, { name: 'gałąź master', desc: 'jutro będzie inna', tag: 'przypnij commit', tone: 'host' }, { name: 'czyste i przypięte', desc: 'zawsze ten sam wynik', tag: 'dobre', tone: 'ok' }],
+      note: 'Inny wynik ma znaczyć, że zmieniła się reguła.' }] },
+    { plik: 'dwadziescia', pytania: [85, 86], svg: ['warstwy', {
+      title: 'Dwadzieścia prób',
+      alt: 'Gdzie się gubią?',
+      rows: [{ name: 'dane dotarły', desc: '17 z 20', tag: '85%', tone: 'net' }, { name: 'alert powstał', desc: '11 z 20', tag: '55%', tone: 'host' }, { name: 'reakcja na czas', desc: '8 z 20', tag: '40%', tone: 'ok' }],
+      note: '17 bez 11 to 6: dane są, a nikt nie dzwoni.' }] },
+  ],
 };
