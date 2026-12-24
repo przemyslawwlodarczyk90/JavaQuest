@@ -509,4 +509,106 @@ module.exports = {
       rows: [{ name: 'A: 25 alertów', desc: 'precyzja 16%, czułość 100%', tag: 'do przeglądu', tone: 'host' }, { name: 'B: 3 alerty', desc: 'precyzja 100%, czułość 75%', tag: 'niech dzwoni', tone: 'ok' }],
       note: 'Nie trzeba wybierać. Używaj obu.' }] },
   ],
+  '06': [
+    { plik: 'zegar', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 49, 50, 51, 69, 75], svg: ['warstwy', {
+      title: 'Zegar na ścianie czy intruz?',
+      alt: 'Równe kroki.',
+      rows: [{ name: 'monitoring', desc: 'chodzi tam 40 laptopów', tag: 'legalne', tone: 'ok' }, { name: 'licencja', desc: 'jeden laptop, ale od tygodnia', tag: 'legalne', tone: 'ok' }, { name: 'beacon', desc: 'jeden laptop i nowy cel', tag: 'sprawdź', tone: 'no' }],
+      note: 'Rytm mają wszyscy trzej. Pytaj, ilu i od kiedy.' }] },
+    { plik: 'kawa', pytania: [10, 11, 12, 63, 64], svg: ['warstwy', {
+      title: 'Strażnik poszedł na kawę',
+      alt: 'Beacon z przerwą 3,5 godziny.',
+      rows: [{ name: 'odchylenie / średnia', desc: 'jedna przerwa wszystko psuje', tag: '5,01', tone: 'no' }, { name: 'mediana i MAD', desc: 'patrzą na zwykły krok', tag: '120 s i 6 s', tone: 'ok' }],
+      note: 'Dalej chodzi co dwie minuty.' }] },
+    { plik: 'okno', pytania: [13, 14, 15, 40, 41, 42, 76], svg: ['warstwy', {
+      title: 'Ile trzeba słuchać?',
+      alt: 'Beacon co 2 godziny.',
+      rows: [{ name: '5 minut', desc: 'najwyżej jeden krok', tag: 'nic nie widać', tone: 'no' }, { name: 'doba', desc: '12 kroków', tag: 'widać rytm', tone: 'ok' }],
+      note: 'Przy pięciu krokach napisz „jeszcze nie wiem”.' }] },
+    { plik: 'losowy', pytania: [16, 17, 18, 67, 82, 95], svg: ['warstwy', {
+      title: 'Chodzi, kiedy chce',
+      alt: 'Całkiem losowe odstępy.',
+      rows: [{ name: 'kto chodzi równo?', desc: 'nie usłyszy go', tag: '0,67, za mało', tone: 'no' }, { name: 'kto jest nowy?', desc: 'jeden laptop, nowy cel', tag: 'znajdzie', tone: 'ok' }],
+      note: 'Potrzebne są obie listy.' }] },
+    { plik: 'ksiazki', pytania: [19, 20, 21, 70, 71], svg: ['warstwy', {
+      title: 'Biblioteka po jednej książce',
+      alt: '48 wysyłek po 3 MB.',
+      rows: [{ name: 'limit 500 MB na raz', desc: 'każda książka się mieści', tag: 'cisza', tone: 'no' }, { name: 'suma z doby', desc: 'półka jest pusta', tag: 'ok. 143 MB', tone: 'ok' }],
+      note: 'Licz razem to, co wysłała ta sama para.' }] },
+    { plik: 'wywoz', pytania: [22, 23, 24, 25, 26, 27, 72, 73], svg: ['warstwy', {
+      title: 'Śmieciarka i konto w banku',
+      alt: 'Porównanie z własną historią.',
+      rows: [{ name: 'srv-kopie', desc: 'zawsze około 3 GB co noc', tag: 'zwyczajne', tone: 'ok' }, { name: 'lap-33', desc: 'zwykle do 21,5 MB, dziś 626,9', tag: 'zapytaj', tone: 'no' }],
+      note: 'Znana chmura to bank. Konto może być prywatne.' }] },
+    { plik: 'ciezarowka', pytania: [28, 29, 30, 80, 93, 94], svg: ['przeplyw', {
+      title: 'Ciężarówka w środku nocy',
+      alt: '900 MB o 02:24.',
+      steps: [{ code: 'sieć', lines: ['ile i dokąd', 'wyjechało'], tone: 'net' }, { code: 'laptop', lines: ['kto, czym', 'i jakie pliki'], tone: 'ok' }, { code: 'droga', lines: ['zablokuj', 'cel'], tone: 'no' }, { code: 'pamięć', lines: ['zachowaj,', 'nie wyłączaj'], tone: 'host' }],
+      note: 'Statystyka mówi, gdzie patrzeć. Dowód jest na hoście.' }] },
+    { plik: 'zegarki', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Trzydzieści nowych zegarków',
+      alt: 'Nowa usługa o poranku.',
+      rows: [{ name: 'zgłoszenie i podpis', desc: 'wiadomo, kto je rozdał', tag: 'legalne', tone: 'ok' }, { name: 'brak zgłoszenia', desc: 'zaraza też się tak szerzy', tag: 'sprawdź', tone: 'no' }],
+      note: 'Reguła na 2 hosty pominie oba przypadki.' }] },
+    { plik: 'lawka', pytania: [34, 35, 36, 77, 97, 98], svg: ['warstwy', {
+      title: 'Siedział tak długo, że uznano go za sąsiada',
+      alt: 'Profil znanych celów.',
+      rows: [{ name: 'automat po tygodniu', desc: 'wystarczy poczekać', tag: 'zatruty profil', tone: 'no' }, { name: 'ktoś potwierdza', desc: 'zapisane kto i kiedy', tag: 'znany cel', tone: 'ok' }],
+      note: '„Długo” to nie to samo co „dobrze”.' }] },
+    { plik: 'autobus', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Wszyscy wsiadają do autobusu',
+      alt: 'Firmowe proxy.',
+      rows: [{ name: 'przystanek', desc: 'jeden adres dla całej firmy', tag: 'cel nieznany', tone: 'no' }, { name: 'kierowca', desc: 'log proxy zna domenę', tag: 'cel znany', tone: 'ok' }],
+      note: 'Wyjątek dla proxy wyłączyłby wykrywanie wszystkim.' }] },
+    { plik: 'wiezowiec', pytania: [43, 44, 45, 89], svg: ['warstwy', {
+      title: 'Numer budynku i nazwisko',
+      alt: 'Jeden adres CDN.',
+      rows: [{ name: 'grupuj po IP', desc: 'tysiąc rodzin naraz', tag: 'tłum', tone: 'no' }, { name: 'grupuj po domenie', desc: 'widać jednego gościa', tag: 'rzadki cel', tone: 'ok' }],
+      note: 'SNI to nazwisko na domofonie.' }] },
+    { plik: 'siedzi', pytania: [46, 47, 48, 90], svg: ['warstwy', {
+      title: 'Wszedł raz i siedzi',
+      alt: 'Tunel przez 30 godzin.',
+      rows: [{ name: 'odstępy', desc: 'jeden początek, brak kroków', tag: 'brak odstępów', tone: 'no' }, { name: 'duration', desc: 'jak długo siedzi', tag: '30 godzin', tone: 'ok' }],
+      note: 'Rytm i długość to dwie osobne reguły.' }] },
+    { plik: 'krok', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Słyszysz co tysięczny krok',
+      alt: 'Próbkowanie 1:1000.',
+      rows: [{ name: 'próbki', desc: 'rytm ginie', tag: 'wygląda losowo', tone: 'no' }, { name: 'pełny log', desc: 'wszystkie połączenia', tag: 'rytm widać', tone: 'ok' }],
+      note: 'Zepsute są dane, a nie metoda.' }] },
+    { plik: 'pozar', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Ktoś krzyknął „pożar!”',
+      alt: 'Treść alertu.',
+      rows: [{ name: 'samo „C2”', desc: 'gdzie? dlaczego?', tag: 'od zera', tone: 'no' }, { name: 'powody i wykres', desc: 'co ile, u ilu, od kiedy', tag: 'minuta pracy', tone: 'ok' }],
+      note: 'Wyższa waga bez powodu tylko głośniej krzyczy.' }] },
+    { plik: 'kwartal', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Raz na kwartał więcej papierów',
+      alt: 'Wysyłka 25 MB.',
+      rows: [{ name: 'profil z 7 dni', desc: 'pięć razy więcej', tag: 'alarm', tone: 'host' }, { name: 'profil z kwartału', desc: 'tyle co ostatnio', tag: 'zwyczajne', tone: 'ok' }],
+      note: 'Tydzień nigdy nie zobaczy końca marca.' }] },
+    { plik: 'metody', pytania: [65, 66, 68], svg: ['warstwy', {
+      title: 'Cztery sita',
+      alt: 'Ile alertów, ile beaconów z pięciu?',
+      rows: [{ name: 'odchylenie / średnia', desc: 'monitoring na każdym laptopie', tag: '194, ma 2', tone: 'no' }, { name: 'mediana i MAD', desc: 'lepiej, ale głośno', tag: '148, ma 4', tone: 'host' }, { name: 'do tego ≤ 2 hosty', desc: 'tłum odpada', tag: '6, znalazło 4', tone: 'ok' }, { name: 'i nowy cel', desc: 'odpada licencja', tag: '5, znalazło 4', tone: 'ok' }],
+      note: 'Najwięcej dało pytanie „ilu tam chodzi?”.' }] },
+    { plik: 'mad', pytania: [83, 84, 85], svg: ['warstwy', {
+      title: 'Kto stoi w środku?',
+      alt: 'Odstępy z jedną przerwą.',
+      rows: [{ name: 'odstępy', desc: '58 59 60 60 61 62 3600', tag: 'środek 60', tone: 'net' }, { name: 'odległości', desc: '0 0 1 1 2 2 3540', tag: 'środek 1', tone: 'ok' }, { name: 'średnia', desc: '3960 / 7', tag: '565,7', tone: 'no' }],
+      note: 'Średnia podaje odstęp, który nigdy nie wystąpił.' }] },
+    { plik: 'jitter', pytania: [62, 87, 88], svg: ['warstwy', {
+      title: 'Trochę wcześniej, trochę później',
+      alt: '300 s i odchylenie 50%.',
+      rows: [{ name: 'najwcześniej', desc: '300 − 150', tag: '150 s', tone: 'net' }, { name: 'najpóźniej', desc: '300 + 150', tag: '450 s', tone: 'net' }, { name: 'w 8 godzin', desc: '28 800 / 300', tag: 'około 96 razy', tone: 'ok' }],
+      note: 'Im więcej kroków, tym łatwiej poznać chód.' }] },
+    { plik: 'zero', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Pięć razy zero to zero',
+      alt: 'Próg z własnej historii.',
+      rows: [{ name: 'dzień roboczy', desc: '130 / 20', tag: '6,5 raza', tone: 'no' }, { name: 'sobota', desc: '5 × 0, każdy mail to alarm', tag: 'dodaj minimum', tone: 'host' }],
+      note: 'Stały próg, np. 20 MB, uspokaja weekendy.' }] },
+    { plik: 'uprzejmosc', pytania: [79, 99, 100], svg: ['warstwy', {
+      title: 'Żeby nie zapukali naraz',
+      alt: 'Zadanie na wielu instancjach.',
+      rows: [{ name: 'bez rozrzutu', desc: 'wszystkie w tej samej sekundzie', tag: 'tłok', tone: 'no' }, { name: 'mały jitter', desc: 'po kolei', tag: 'spokojnie', tone: 'ok' }, { name: 'cisza', desc: 'miał dzwonić, a nie dzwoni', tag: 'też alarm', tone: 'host' }],
+      note: 'Opisz zadanie, żeby SOC je poznał.' }] },
+  ],
 };
