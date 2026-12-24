@@ -295,4 +295,106 @@ module.exports = {
       rows: [{ name: 'Sigma', desc: 'logi', tag: 'dziennik', tone: 'net' }, { name: 'YARA', desc: 'pliki i pamięć', tag: 'przedmioty', tone: 'net' }, { name: 'Suricata', desc: 'ruch w sieci', tag: 'listy', tone: 'net' }],
       note: 'Każdą regułę sprawdź tam, gdzie ma działać.' }] },
   ],
+  '04': [
+    { plik: 'walizka', pytania: [1, 2, 3, 46, 47, 48, 63, 69, 94], svg: ['warstwy', {
+      title: 'Czytasz walizkę z zewnątrz',
+      alt: 'Reguła na spakowany JAR.',
+      rows: [{ name: 'nazwa Sync.class', desc: 'naklejka na wierzchu', tag: 'widać', tone: 'host' }, { name: 'domena w klasie', desc: 'ubranie ściśnięte w środku', tag: 'nie widać', tone: 'no' }, { name: 'po rozpakowaniu', desc: 'walizka otwarta', tag: 'widać', tone: 'ok' }],
+      note: 'Naklejkę złodziej zerwie w minutę. Otwieraj walizki.' }] },
+    { plik: 'wsrodku', pytania: [4, 5, 6, 80], svg: ['przeplyw', {
+      title: 'Walizka w walizce',
+      alt: 'Fat JAR Spring Boot.',
+      steps: [{ code: 'app.jar', lines: ['otwarta', 'sprawdzona'], tone: 'ok' }, { code: 'BOOT-INF/lib', lines: ['leży', 'kolejny JAR'], tone: 'host' }, { code: 'zly.jar', lines: ['nikt go', 'nie otworzył'], tone: 'no' }, { code: 'klasa', lines: ['tu jest', 'malware'], tone: 'no' }],
+      note: 'Schodź głębiej, ale z limitem.' }] },
+    { plik: 'janusz', pytania: [7, 8, 9, 64, 66, 67, 71], svg: ['warstwy', {
+      title: 'Szukasz Jana, trafiasz na Janusza',
+      alt: '1792 czyste JAR-y.',
+      rows: [{ name: 'java/lang/Runtime', desc: 'łapie też RuntimeException', tag: '1160', tone: 'no' }, { name: 'to samo z fullword', desc: 'słowo ma się tu skończyć', tag: '365', tone: 'host' }, { name: 'proces, cron i powłoka', desc: 'trzy cechy naraz', tag: '0', tone: 'ok' }],
+      note: 'Zobacz, co stoi zaraz za trafieniem.' }] },
+    { plik: 'odcisk', pytania: [10, 11, 12, 97, 98], svg: ['warstwy', {
+      title: 'Zmienił jedną literę',
+      alt: 'Co przeżyje przeróbkę?',
+      rows: [{ name: 'skrót', desc: 'odcisk palca: tylko ten plik', tag: 'przepada', tone: 'no' }, { name: 'domena, nazwa', desc: 'podmienione w minutę', tag: 'przepada', tone: 'no' }, { name: 'co plik robi', desc: 'proces, cron i powłoka', tag: 'zostaje', tone: 'ok' }],
+      note: 'Skrót nadal się przyda, żeby znaleźć ten sam plik na innych hostach.' }] },
+    { plik: 'schowki', pytania: [13, 14, 15, 16, 17, 18, 70, 89, 90], svg: ['warstwy', {
+      title: 'Gdzie schował ścieżkę?',
+      alt: '/etc/cron.d/ w czterech postaciach.',
+      rows: [{ name: 'wprost', desc: 'zwykły tekst', tag: 'reguła cron', tone: 'ok' }, { name: 'Base64', desc: 'szyfr dla dzieci', tag: 'base64', tone: 'ok' }, { name: 'XOR', desc: 'każda litera zamieniona kluczem', tag: 'xor', tone: 'ok' }, { name: 'tablica bajtów', desc: 'po literce, całości nie ma', tag: 'nic nie trafia', tone: 'no' }],
+      note: 'Tu pilnuj samej czynności: java pisze do crona.' }] },
+    { plik: 'namiot', pytania: [19, 20, 21, 78, 95, 96], svg: ['przeplyw', {
+      title: 'Z paczki wyskoczył cyrkowy namiot',
+      alt: 'Bomba ZIP.',
+      steps: [{ code: '40 KB', lines: ['mała', 'paczka'], tone: 'host' }, { code: 'rozpakuj', lines: ['dziesiątki', 'gigabajtów'], tone: 'no' }, { code: 'limit', lines: ['plik, suma,', 'głębokość, czas'], tone: 'ok' }, { code: 'stop', lines: ['odrzuć', 'plik'], tone: 'ok' }],
+      note: 'Licz bajty sam. Rozmiar w nagłówku może kłamać.' }] },
+    { plik: 'litera', pytania: [22, 23, 24, 85, 100], svg: ['warstwy', {
+      title: 'Sprawdź każdą literę w bibliotece',
+      alt: 'Wolny wzorzec.',
+      rows: [{ name: '{ 00 }', desc: 'jeden bajt, jest wszędzie', tag: 'cała noc', tone: 'no' }, { name: '„cmd”', desc: 'trzy litery, trafią się przypadkiem', tag: 'pełno pomyłek', tone: 'no' }, { name: '/etc/cron.d/', desc: 'długi i rzadki', tag: 'szybko', tone: 'ok' }],
+      note: 'Kompilator sam ostrzega. Popraw albo uzasadnij.' }] },
+    { plik: 'hydraulik', pytania: [25, 26, 27, 86], svg: ['warstwy', {
+      title: 'Hydraulik też nosi łom',
+      alt: 'Legalny agent monitoringu.',
+      rows: [{ name: 'wykreśl crona z reguły', desc: 'puści też złodzieja', tag: 'za szeroko', tone: 'no' }, { name: 'zwolnij ten skrót', desc: 'sprawdzony plik od dostawcy', tag: 'w sam raz', tone: 'ok' }],
+      note: 'Sprawdź podpis. Nazwę każdy może sobie wpisać.' }] },
+    { plik: 'dwoch', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Łom ma jeden, latarkę drugi',
+      alt: 'Cechy w dwóch klasach.',
+      rows: [{ name: 'klasa A', desc: 'uruchamia proces', tag: 'sama: nic', tone: 'host' }, { name: 'klasa B', desc: 'zna ścieżkę crona', tag: 'sama: nic', tone: 'host' }, { name: 'cały JAR', desc: 'złóż wyniki razem', tag: 'podejrzany', tone: 'ok' }],
+      note: 'YARA ogląda każdy plik osobno.' }] },
+    { plik: 'ciasno', pytania: [31, 32, 33, 72], svg: ['warstwy', {
+      title: 'Każda walizka jest ciasna',
+      alt: 'Entropia pliku.',
+      rows: [{ name: 'cały JAR', desc: 'kompresja, więc zawsze wysoka', tag: 'nic nie mówi', tone: 'no' }, { name: 'wpis po rozpakowaniu', desc: 'dalej ciasny? to ciekawe', tag: 'jedna z cech', tone: 'ok' }],
+      note: 'Sama ciasnota nie znaczy, że w środku jest broń.' }] },
+    { plik: 'kuchnia', pytania: [34, 35, 36, 99], svg: ['warstwy', {
+      title: 'Paczka z trucizną w kuchni',
+      alt: 'Gdzie oglądać próbkę?',
+      rows: [{ name: 'laptop', desc: 'widzi całą firmę', tag: 'nigdy', tone: 'no' }, { name: 'piaskownica', desc: 'bez wyjścia do firmy', tag: 'tu', tone: 'ok' }, { name: 'szafa na próbki', desc: 'lista osób z dostępem', tag: 'przechowuj', tone: 'ok' }],
+      note: '„Ostrożnie” na zwykłym laptopie nie wystarczy.' }] },
+    { plik: 'list', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'List z PIN-em u obcego',
+      alt: 'Publiczny skaner plików.',
+      rows: [{ name: 'cały plik', desc: 'razem z kluczami', tag: 'inni zobaczą', tone: 'no' }, { name: 'sam skrót', desc: 'niczego nie zdradza', tag: 'zacznij tu', tone: 'ok' }],
+      note: 'Klucze już wysłane? Wymień je od razu.' }] },
+    { plik: 'pudelko', pytania: [40, 41, 42, 62], svg: ['warstwy', {
+      title: 'Na pudełku „cukierki”',
+      alt: 'Pierwsze bajty pliku.',
+      rows: [{ name: '50 4B 03 04', desc: 'ZIP, czyli też JAR', tag: 'archiwum', tone: 'net' }, { name: 'CA FE BA BE', desc: 'skompilowana klasa', tag: '.class', tone: 'net' }, { name: 'końcówka .png', desc: 'wpisał ją nadawca', tag: 'nie wierz', tone: 'no' }],
+      note: 'Skaner patrzy do środka, a nie na etykietę.' }] },
+    { plik: 'osiedle', pytania: [43, 44, 45, 68, 81, 82], svg: ['warstwy', {
+      title: 'Nowy pies od razu na osiedle',
+      alt: 'Reguła z internetu.',
+      rows: [{ name: 'bez próby', desc: '300 serwerów pierwszej nocy', tag: 'chaos', tone: 'no' }, { name: 'czyste pliki w CI', desc: 'ma być zero trafień', tag: 'spokój', tone: 'ok' }],
+      note: 'Czyste pliki weź własne: aplikacje i obrazy.' }] },
+    { plik: 'skladnik', pytania: [49, 50, 51, 61, 73, 74], svg: ['warstwy', {
+      title: 'Składnik bez przepisu',
+      alt: 'error[E022].',
+      rows: [{ name: 'strings', desc: '$a i $b', tag: 'dwa składniki', tone: 'host' }, { name: 'condition: $a', desc: '$b nikt nie użył', tag: 'błąd', tone: 'no' }, { name: 'dopisz albo skreśl', desc: 'sprawdzi to CI', tag: 'działa', tone: 'ok' }],
+      note: 'YARA pyta, czy o czymś nie zapomniałeś.' }] },
+    { plik: 'koperta', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'List w zaklejonej kopercie',
+      alt: 'Klasa zaszyfrowana na dysku.',
+      steps: [{ code: 'dysk', lines: ['szyfr,', 'nic nie widać'], tone: 'no' }, { code: 'ładowanie', lines: ['odszyfruj', 'i załaduj'], tone: 'host' }, { code: 'pamięć', lines: ['klasa', 'bez koperty'], tone: 'ok' }, { code: 'dowód', lines: ['zapisz', 'i policz skrót'], tone: 'ok' }],
+      note: 'Po restarcie nic nie zostanie, więc nie wyłączaj.' }] },
+    { plik: 'noz', pytania: [55, 56, 57, 76, 79], svg: ['warstwy', {
+      title: 'Nóż w szufladzie to nie napad',
+      alt: 'Co mówi trafienie?',
+      rows: [{ name: 'YARA', desc: 'taki plik tu leży', tag: 'znaleziono', tone: 'host' }, { name: 'historia procesów', desc: 'czy ktoś go użył', tag: 'uruchomiono?', tone: 'no' }, { name: 'brak trafienia', desc: 'nic z listy nie pasuje', tag: 'nie „czysty”', tone: 'host' }],
+      note: 'W raporcie pisz to osobno.' }] },
+    { plik: 'bomba', pytania: [58, 59, 60, 77, 83, 84, 92], svg: ['warstwy', {
+      title: 'Sprawdzał bombę, odpalając ją',
+      alt: 'Jak zajrzeć do klasy?',
+      rows: [{ name: 'Class.forName', desc: 'rusza blok static', tag: 'wybuch', tone: 'no' }, { name: 'javap -v', desc: 'czyta jak książkę', tag: 'bezpiecznie', tone: 'ok' }, { name: 'skaner bajtów', desc: 'osobny proces', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Piaskownica w tej samej JVM to za słaba ściana.' }] },
+    { plik: 'procent', pytania: [87, 88], svg: ['warstwy', {
+      title: 'Mały procent z dużej liczby',
+      alt: '2 000 000 plików, 0,1% pomyłek.',
+      rows: [{ name: 'słuszne', desc: 'złośliwe pliki', tag: '10', tone: 'ok' }, { name: 'pomyłki', desc: '2 000 000 x 0,001', tag: '2000', tone: 'no' }, { name: 'celność', desc: '10 z 2010', tag: '0,5%', tone: 'host' }],
+      note: '200 pomyłek na jedno słuszne trafienie.' }] },
+    { plik: 'wynik', pytania: [91, 93], svg: ['warstwy', {
+      title: 'Kiedy wpuścić plik?',
+      alt: 'Przesłane pliki.',
+      rows: [{ name: 'czysty', desc: 'ta wersja reguł', tag: 'wpuść', tone: 'ok' }, { name: 'za długo albo błąd', desc: 'nie wiesz, co to', tag: 'odrzuć', tone: 'no' }, { name: 'zmiana reguł', desc: 'stary wynik nieważny', tag: 'skanuj znów', tone: 'host' }],
+      note: '„Nie zdążyłem” nie znaczy „czysty”.' }] },
+  ],
 };
