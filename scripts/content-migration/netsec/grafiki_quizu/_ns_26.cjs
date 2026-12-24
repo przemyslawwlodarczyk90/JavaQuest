@@ -357,4 +357,96 @@ module.exports = {
       steps: [{ code: '55', lines: ['zdarzeń', 'razem'], tone: 'host' }, { code: '18', lines: ['porażek', 'logowania'], tone: 'no' }, { code: '11', lines: ['porażek', 'na koncie test'], tone: 'no' }, { code: '1', lines: ['sukces', 'na koncie test'], tone: 'no' }],
       note: 'Seria porażek i sukces to pytanie nr 1 w SOC.' }] },
   ],
+  '05': [
+    { plik: 'log4shell', pytania: [1, 2, 3, 76, 83, 84], svg: ['przeplyw', {
+      title: 'Serwer oddzwonił',
+      alt: 'Log4Shell w 4 sekundy.',
+      steps: [{ code: '01:05:30', lines: ['nagłówek', '${jndi:ldap…'], tone: 'no' }, { code: 'log4j', lines: ['posłuchał', 'polecenia'], tone: 'no' }, { code: '01:05:34', lines: ['łączy się', 'na port 1389'], tone: 'no' }, { code: 'zapora', lines: ['serwer nie ma', 'wyjścia w świat'], tone: 'ok' }],
+      note: 'Sama próba w nagłówku jeszcze nic nie znaczy.' }] },
+    { plik: 'beacon', pytania: [4, 5, 6, 70, 71, 85, 86, 92], svg: ['przeplyw', {
+      title: 'Punktualny jak automat',
+      alt: 'Beacon: 60 połączeń w godzinę.',
+      steps: [{ code: '0:00', lines: ['puk', '175 B'], tone: 'host' }, { code: '1:00', lines: ['puk', '175 B'], tone: 'host' }, { code: '2:00', lines: ['puk', '175 B'], tone: 'host' }, { code: '59:00', lines: ['puk', '175 B'], tone: 'no' }],
+      note: 'Odchyłka 1,26 s. Człowiek tak nie klika.' }] },
+    { plik: 'dns', pytania: [7, 8, 9, 78, 87, 88], svg: ['warstwy', {
+      title: 'Dane w nazwie',
+      alt: 'DNS: 40 zapytań TXT.',
+      rows: [{ name: 'apache.org', desc: 'entropia 2', tag: 'zwykła', tone: 'ok' }, { name: 'tunel, 76 znaków', desc: 'entropia 4,5, za każdym razem inna', tag: 'tunel', tone: 'no' }],
+      note: 'Każde pytanie wynosi kawałek danych.' }] },
+    { plik: 'koperta', pytania: [10, 11, 12, 49, 50, 51, 72, 73, 89, 90, 97], svg: ['warstwy', {
+      title: 'Widać kopertę, nie list',
+      alt: 'Wysyłka danych po HTTPS.',
+      rows: [{ name: 'treść', desc: 'zaszyfrowana', tag: 'nie widać', tone: 'no' }, { name: 'do kogo', desc: 'cdn-aktualizacje.example', tag: 'widać', tone: 'ok' }, { name: 'ile', desc: '5,28 MB wysłane, 90 B wróciło', tag: 'widać', tone: 'ok' }, { name: 'kiedy i czym', desc: 'pora i odcisk klienta', tag: 'widać', tone: 'ok' }],
+      note: 'Sklep, który nagle wysyła 5 MB, to pytanie.' }] },
+    { plik: 'skan', pytania: [13, 14, 15, 74, 75], svg: ['warstwy', {
+      title: 'Trzydzieści klamek',
+      alt: 'Stany połączeń w Zeek.',
+      rows: [{ name: 'REJ', desc: '28 portów: od razu odmowa', tag: 'zamknięte', tone: 'ok' }, { name: 'SF', desc: '2 porty odpowiedziały', tag: 'otwarte', tone: 'no' }, { name: 'S0', desc: 'cisza, zwykle zapora', tag: 'brak w labie', tone: 'net' }],
+      note: 'Wiele odmów naraz od jednego adresu to skaner.' }] },
+    { plik: 'pakiety', pytania: [16, 17, 18, 55, 56, 57, 94], svg: ['warstwy', {
+      title: 'Kopia się nie zmieściła',
+      alt: 'Gubienie pakietów.',
+      rows: [{ name: 'SPAN', desc: 'ruch w obie strony na jeden port', tag: 'gubi po cichu', tone: 'no' }, { name: 'TAP', desc: 'sprzętowa kopia', tag: 'komplet', tone: 'ok' }, { name: 'liczniki strat', desc: 'capture_loss, stats', tag: 'patrz tu', tone: 'host' }],
+      note: 'Dziurawe nagranie wygląda jak dziwny atak.' }] },
+    { plik: 'cid', pytania: [19, 20, 21, 63, 65, 81], svg: ['przeplyw', {
+      title: 'Wspólny numer rozmowy',
+      alt: 'Community ID.',
+      steps: [{ code: 'adresy, porty', lines: ['jedno', 'połączenie'], tone: 'net' }, { code: 'skrót', lines: ['ten sam', 'przepis'], tone: 'host' }, { code: 'Suricata', lines: ['alert z', 'numerem'], tone: 'ok' }, { code: 'Zeek', lines: ['conn.log z', 'tym numerem'], tone: 'ok' }],
+      note: 'W labie dopasowano 157 ze 157 alertów.' }] },
+    { plik: 'kamera', pytania: [22, 23, 24, 82], svg: ['warstwy', {
+      title: 'Kamera przy bramie',
+      alt: 'Co widzi sensor?',
+      rows: [{ name: 'internet i serwer', desc: 'mija sensor na brzegu', tag: 'widać', tone: 'ok' }, { name: 'serwer i serwer', desc: 'rozmowa w środku sieci', tag: 'nie widać', tone: 'no' }, { name: 'sensor przy serwerach', desc: 'drugi punkt podsłuchu', tag: 'widać', tone: 'ok' }],
+      note: 'Więcej reguł nie pomoże, gdy ruch nie mija kamery.' }] },
+    { plik: 'halas', pytania: [28, 29, 30, 61, 62, 91], svg: ['warstwy', {
+      title: 'Kto robi hałas?',
+      alt: '157 alertów z labu.',
+      rows: [{ name: 'ET Open', desc: 'gotowy zestaw', tag: '138', tone: 'host' }, { name: 'STREAM', desc: 'kłopoty z kolejnością pakietów', tag: '12', tone: 'net' }, { name: 'własne', desc: 'każda dokładnie raz', tag: '7', tone: 'ok' }],
+      note: 'Zbędne wyłącz, głośne ogranicz, ważne podnieś.' }] },
+    { plik: 'ioc', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Nazwa czy zachowanie?',
+      alt: 'Reguła na tunel DNS.',
+      rows: [{ name: 'zła-domena.example', desc: 'nowa kosztuje parę złotych', tag: 'znika jutro', tone: 'no' }, { name: 'długie, losowe nazwy', desc: 'bez nich tunel nie działa', tag: 'zostaje', tone: 'ok' }],
+      note: 'Pisz regułę na to, co trudno zmienić.' }] },
+    { plik: 'koparka', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Sklep pobiera program?',
+      alt: 'Od pobrania do reakcji.',
+      steps: [{ code: 'java', lines: ['pobiera', 'plik ELF'], tone: 'no' }, { code: 'http.log', lines: ['skąd?', 'adres'], tone: 'ok' }, { code: 'files.log', lines: ['co?', 'skrót pliku'], tone: 'ok' }, { code: 'inne hosty', lines: ['czy też?', 'sprawdź'], tone: 'host' }],
+      note: 'Aplikacja nie dociąga sobie kodu z internetu.' }] },
+    { plik: 'klucz', pytania: [40, 41, 42, 69, 96], svg: ['warstwy', {
+      title: 'Pusto nie znaczy czysto',
+      alt: 'Cortex z wygasłym kluczem.',
+      rows: [{ name: 'przed', desc: 'brak wyników, wygląda na czysty', tag: 'fałszywy spokój', tone: 'no' }, { name: 'test co dzień', desc: 'pytaj o adres, który jest zły', tag: 'musi trafić', tone: 'ok' }],
+      note: 'Brak odpowiedzi na znany zły adres to alarm.' }] },
+    { plik: 'proba', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Sprawdź, czy zadzwoni',
+      alt: 'Pokrycie wykrywania.',
+      steps: [{ code: 'pcap', lines: ['nagrany', 'atak'], tone: 'host' }, { code: 'sensor', lines: ['te same', 'reguły'], tone: 'net' }, { code: 'wynik', lines: ['zadzwoniło?', 'porównaj'], tone: 'ok' }, { code: 'zmiana', lines: ['powtórz', 'test'], tone: 'ok' }],
+      note: '„Mamy sensor” to nie to samo co „zobaczymy atak”.' }] },
+    { plik: 'czas', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Skutek przed przyczyną',
+      alt: 'Rozjazd zegarów.',
+      rows: [{ name: 'sieć', desc: '12:00 żądanie', tag: 'dobry zegar', tone: 'ok' }, { name: 'aplikacja', desc: '12:04 to samo żądanie', tag: '4 min do przodu', tone: 'no' }, { name: 'NTP wszędzie', desc: 'jeden wzorzec czasu', tag: 'zgodne', tone: 'ok' }],
+      note: 'Porównuj jedno i to samo połączenie.' }] },
+    { plik: 'watki', pytania: [52, 53, 54, 64, 95, 68], svg: ['przeplyw', {
+      title: '157 alertów, 1 sprawa',
+      alt: 'Łączenie alertów.',
+      steps: [{ code: '157', lines: ['alertów', 'z sensora'], tone: 'no' }, { code: '4', lines: ['wątki', 'pary hostów'], tone: 'host' }, { code: '1', lines: ['sprawa', 'w TheHive'], tone: 'ok' }, { code: 'dowody', lines: ['adresy, pliki', 'w jednym miejscu'], tone: 'ok' }],
+      note: 'Trzy osobne sprawy to trzy razy po jednej trzeciej.' }] },
+    { plik: 'reguly', pytania: [58, 59, 60, 77, 80], svg: ['warstwy', {
+      title: 'Drugi plik leży obok',
+      alt: 'suricata -S et.rules.',
+      rows: [{ name: '-S', desc: 'tylko ten jeden plik', tag: 'bez Twoich 7', tone: 'no' }, { name: '-s', desc: 'dokłada do tych z konfiguracji', tag: 'razem', tone: 'ok' }, { name: 'złączony plik', desc: 'lab: cat obu do jednego', tag: 'razem', tone: 'ok' }],
+      note: 'Suricata przy starcie pisze, ile reguł wczytała.' }] },
+    { plik: 'rola', pytania: [66, 67, 79, 98], svg: ['warstwy', {
+      title: 'Kto co robi?',
+      alt: 'Skład Security Onion.',
+      rows: [{ name: 'Suricata', desc: 'ocenia ruch regułami', tag: 'alert', tone: 'no' }, { name: 'Zeek', desc: 'zapisuje wszystko, nie ocenia', tag: 'dziennik', tone: 'net' }, { name: 'Strelka', desc: 'rozbiera pliki, YARA', tag: 'pliki', tone: 'host' }, { name: 'TheHive', desc: 'prowadzi sprawy', tag: 'ludzie', tone: 'ok' }],
+      note: 'Alert mówi „coś jest nie tak”, a dziennik „co dokładnie”.' }] },
+    { plik: 'dysk', pytania: [37, 38, 39, 99, 100], svg: ['warstwy', {
+      title: 'Ile waży dzień?',
+      alt: 'Łącze ze średnio 60 Mb/s.',
+      rows: [{ name: 'pełne nagranie', desc: '60 Mb/s : 8 x 86 400 s', tag: '648 GB', tone: 'no' }, { name: 'logi Zeek', desc: 'same opisy połączeń', tag: 'ułamek', tone: 'ok' }],
+      note: 'Nagranie zawiera też cudze hasła, więc trzymaj krótko.' }] },
+  ],
 };
