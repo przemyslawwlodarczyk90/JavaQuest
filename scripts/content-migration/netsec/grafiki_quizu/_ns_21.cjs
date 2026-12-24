@@ -823,4 +823,121 @@ module.exports = {
       steps: [{ code: 'Alice', lines: ['przez proxy', 'do panelu'], tone: 'ok' }, { code: 'panel', lines: ['ma dziurę,', 'jest przejęty'], tone: 'no' }, { code: 'baza', lines: ['proxy tego', 'nie widzi'], tone: 'no' }, { code: 'segmentacja', lines: ['panel sięga', 'tylko do portu'], tone: 'ok' }],
       note: 'Wejścia pilnuje ZTNA, a środka zapory.' }] },
   ],
+  '08': [
+    { plik: 'lancuch', pytania: [1, 2, 3, 65], svg: ['przeplyw', {
+      title: 'Trzy małe błędy, całe konto',
+      alt: 'Z internetu do wszystkiego.',
+      steps: [{ code: 'serwer', lines: ['publiczny', 'adres'], tone: 'host' }, { code: 'SSRF', lines: ['aplikacja pyta', '169.254.169.254'], tone: 'no' }, { code: 'IMDSv1', lines: ['oddaje', 'klucz roli'], tone: 'no' }, { code: 'rola *', lines: ['wolno', 'wszystko'], tone: 'no' }],
+      note: 'Przerwij w jednym miejscu, a łańcuch pęknie.' }] },
+    { plik: 'publiczny', pytania: [4, 5, 6, 46, 47, 48], svg: ['warstwy', {
+      title: 'Kto przeczyta fakturę?',
+      alt: 'Zasobnik zaszyfrowany (SSE-S3).',
+      rows: [{ name: 'Principal „*”', desc: 'S3 odszyfruje każdemu', tag: 'świat', tone: 'no' }, { name: 'rola aplikacji', desc: 'S3 odszyfruje tylko jej', tag: 'aplikacja', tone: 'ok' }],
+      note: 'Szyfr chroni przed kradzieżą dysku, a nie przed zgodą.' }] },
+    { plik: 'zakres', pytania: [7, 8, 9, 66, 75, 85, 86], svg: ['warstwy', {
+      title: 'Kto dosięgnie bazy?',
+      alt: 'Port 5432, aplikacja ma 6 serwerów.',
+      rows: [{ name: '10.0.0.0/8', desc: 'VPN, partnerzy, wszystko', tag: '16 777 216', tone: 'no' }, { name: 'lista adresów', desc: 'poprawiana przy skalowaniu', tag: '6', tone: 'host' }, { name: 'grupa aplikacji', desc: 'sama nadąża', tag: '6', tone: 'ok' }],
+      note: 'Skaner tej pierwszej nie zgłosił.' }] },
+    { plik: 'klucz', pytania: [10, 11, 12, 70, 76, 87], svg: ['przeplyw', {
+      title: 'Klucz AKIA na GitHubie',
+      alt: 'Commit o 14:00.',
+      steps: [{ code: '14:25', lines: ['wyłącz', 'klucz'], tone: 'no' }, { code: '14:30', lines: ['co nim', 'zrobiono?'], tone: 'host' }, { code: '14:40', lines: ['usuń, co', 'zostawiono'], tone: 'net' }, { code: 'potem', lines: ['rola', 'zamiast klucza'], tone: 'ok' }],
+      note: 'Usunięcie commita nic nie da, bo są kopie.' }] },
+    { plik: 'gpu', pytania: [13, 14, 15], svg: ['przeplyw', {
+      title: '9000 USD w jedną noc',
+      alt: 'Serwery GPU w obcym regionie.',
+      steps: [{ code: 'przejęcie', lines: ['ktoś ma', 'klucz'], tone: 'no' }, { code: 'RunInstances', lines: ['karty', 'graficzne'], tone: 'no' }, { code: 'odbierz', lines: ['klucz', 'i serwery'], tone: 'host' }, { code: 'SCP', lines: ['obce regiony', 'zamknięte'], tone: 'ok' }],
+      note: 'Alert budżetowy to też czujnik.' }] },
+    { plik: 'passrole', pytania: [16, 17, 18, 79], svg: ['przeplyw', {
+      title: 'Jak zostać adminem bez awansu?',
+      alt: 'iam:PassRole na „*”.',
+      steps: [{ code: 'deweloper', lines: ['tworzy', 'serwer'], tone: 'net' }, { code: 'daje mu', lines: ['rolę', 'admina'], tone: 'no' }, { code: 'wchodzi', lines: ['na ten', 'serwer'], tone: 'no' }, { code: 'ma', lines: ['prawa', 'admina'], tone: 'no' }],
+      note: 'Wypisz role, które wolno przekazać.' }] },
+    { plik: 'dryf', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Kto cofnął poprawkę?',
+      alt: 'Konsola i Terraform.',
+      steps: [{ code: 'kod', lines: ['port', 'otwarty'], tone: 'no' }, { code: 'konsola', lines: ['ręcznie', 'zamknięty'], tone: 'host' }, { code: 'apply', lines: ['„w kodzie', 'otwarty”'], tone: 'no' }, { code: 'naprawa', lines: ['zmień', 'w kodzie'], tone: 'ok' }],
+      note: 'plan ma pokazać zero różnic.' }] },
+    { plik: 'zdarzenia', pytania: [22, 23, 24, 74], svg: ['warstwy', {
+      title: 'Co zapisał CloudTrail?',
+      alt: 'Ktoś pobrał pliki z S3.',
+      rows: [{ name: 'zarządzanie', desc: 'kto zmienił politykę', tag: 'zapisane', tone: 'ok' }, { name: 'dane', desc: 'kto pobrał plik', tag: 'domyślnie nie', tone: 'no' }, { name: 'Flow Logs', desc: 'adresy i porty', tag: 'bez nazw plików', tone: 'host' }],
+      note: 'Włącz przed wypadkiem, bo wstecz się nie da.' }] },
+    { plik: 'hop', pytania: [25, 26, 27, 69], svg: ['warstwy', {
+      title: 'Dlaczego kontener stracił klucze?',
+      alt: 'Hop limit 1.',
+      rows: [{ name: 'serwer', desc: 'jeden krok do IMDS', tag: 'dostaje token', tone: 'ok' }, { name: 'kontener', desc: 'dwa kroki, przez most', tag: 'bez tokenu', tone: 'no' }, { name: 'własna rola', desc: 'ECS albo Pod Identity', tag: 'działa', tone: 'ok' }],
+      note: 'Limit 2 przywróciłby pożyczanie roli.' }] },
+    { plik: 'imds', pytania: [67, 68, 89, 90], svg: ['warstwy', {
+      title: 'Co umie SSRF?',
+      alt: 'Napastnik podaje tylko adres.',
+      rows: [{ name: 'IMDSv1', desc: 'GET pod adres', tag: 'klucz', tone: 'no' }, { name: 'IMDSv2', desc: 'PUT, nagłówek, potem GET', tag: '401', tone: 'ok' }, { name: 'kod na serwerze', desc: 'zrobi także PUT', tag: 'klucz', tone: 'no' }],
+      note: 'Dlatego rola i tak ma mieć mało praw.' }] },
+    { plik: 'sekret', pytania: [28, 29, 30, 80], svg: ['warstwy', {
+      title: 'Gdzie leży to hasło?',
+      alt: 'DB_PASSWORD.',
+      rows: [{ name: 'user_data', desc: 'każdy z podglądem serwera', tag: 'widoczne', tone: 'no' }, { name: 'stan Terraform', desc: 'zwykły tekst', tag: 'widoczne', tone: 'no' }, { name: 'Secrets Manager', desc: 'pobiera tylko rola aplikacji', tag: 'ukryte', tone: 'ok' }],
+      note: 'Stare hasło zmień, bo ktoś mógł je widzieć.' }] },
+    { plik: 'partner', pytania: [31, 32, 33, 73], svg: ['przeplyw', {
+      title: 'Cudze zlecenie u Twojego partnera',
+      alt: 'ExternalId.',
+      steps: [{ code: 'ktoś obcy', lines: ['prosi', 'partnera'], tone: 'no' }, { code: 'partner', lines: ['wchodzi', 'do Ciebie'], tone: 'host' }, { code: 'rola', lines: ['„podaj', 'ExternalId”'], tone: 'net' }, { code: 'brak', lines: ['odmowa', 'dla obcego'], tone: 'ok' }],
+      note: 'Partner nie wie, że działa dla kogoś innego.' }] },
+    { plik: 'oidc', pytania: [34, 35, 36, 88, 91, 92], svg: ['warstwy', {
+      title: 'Kto może przyjąć rolę?',
+      alt: 'GitHub Actions.',
+      rows: [{ name: 'tylko aud', desc: 'każde repozytorium na GitHubie', tag: 'świat', tone: 'no' }, { name: 'repo:firma/*', desc: 'także to do prób', tag: 'cała firma', tone: 'host' }, { name: 'repo i gałąź main', desc: 'jedno repozytorium', tag: 'właściwe', tone: 'ok' }],
+      note: 'Nowe repozytoria mają w sub też numery. Odczytaj go.' }] },
+    { plik: 'slad', pytania: [37, 38, 39, 77], svg: ['przeplyw', {
+      title: 'Co ktoś ukrywa o 2:14?',
+      alt: 'StopLogging.',
+      steps: [{ code: 'do 2:14', lines: ['co robił', 'wcześniej?'], tone: 'host' }, { code: '2:14', lines: ['logi', 'wyłączone'], tone: 'no' }, { code: 'potem', lines: ['nic', 'nie wiadomo'], tone: 'no' }, { code: 'SCP', lines: ['nie da się', 'wyłączyć'], tone: 'ok' }],
+      note: 'Logi trzymaj na osobnym koncie.' }] },
+    { plik: 'kolejnosc', pytania: [40, 41, 42, 64, 81, 82], svg: ['warstwy', {
+      title: 'Od czego zacząć z 38 uwag?',
+      alt: 'Czy prowadzi do danych?',
+      rows: [{ name: 'publiczne faktury', desc: 'ktoś czyta teraz', tag: '1', tone: 'no' }, { name: 'IMDSv1', desc: 'jedno ustawienie przerywa', tag: '2', tone: 'no' }, { name: 'rola „*”', desc: 'ustal, czego używa', tag: '3', tone: 'host' }, { name: 'etykiety', desc: 'nikomu nie otwierają', tag: 'na końcu', tone: 'net' }],
+      note: 'Licznik uwag spadnie szybciej, gdy zaczniesz od etykiet.' }] },
+    { plik: 'endpoint', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Dokąd prowadzi endpoint S3?',
+      alt: 'Serwer bez internetu.',
+      rows: [{ name: 'bez polityki', desc: 'także zasobnik napastnika', tag: 'cały S3', tone: 'no' }, { name: 'ResourceOrgID', desc: 'tylko zasobniki firmy', tag: 'własne', tone: 'ok' }],
+      note: 'Wyślij plik do cudzego zasobnika, ma się nie udać.' }] },
+    { plik: 'snapshot', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Jak testowa kopia stała się wyciekiem?',
+      alt: 'Snapshot bazy.',
+      steps: [{ code: 'produkcja', lines: ['prawdziwi', 'klienci'], tone: 'net' }, { code: 'test', lines: ['ta sama', 'kopia'], tone: 'no' }, { code: 'snapshot', lines: ['dla', 'każdego'], tone: 'no' }, { code: 'naprawa', lines: ['zmyślone', 'dane'], tone: 'ok' }],
+      note: '„Testowa” to tylko nazwa.' }] },
+    { plik: 'uprawnienia', pytania: [52, 53, 54, 83, 84], svg: ['warstwy', {
+      title: 'Ile praw potrzebuje aplikacja?',
+      alt: 'Access Analyzer, 90 dni.',
+      rows: [{ name: 'nadane', desc: '400', tag: 'za dużo', tone: 'no' }, { name: 'używane', desc: '6', tag: 'potrzebne', tone: 'ok' }, { name: 'raport roczny', desc: 'mógł się nie pokazać', tag: 'sprawdź osobno', tone: 'host' }],
+      note: 'Bez DeleteObject przejęta aplikacja nie skasuje faktur.' }] },
+    { plik: 'wyjatek', pytania: [55, 56, 57, 99, 100], svg: ['warstwy', {
+      title: 'Dobry wyjątek czy zapomniana dziura?',
+      alt: 'checkov:skip.',
+      rows: [{ name: 'sam numer', desc: 'nikt nie wie, dlaczego', tag: 'dziura', tone: 'no' }, { name: 'powód i data', desc: 'test bez Multi-AZ, do czerwca', tag: 'świadoma zgoda', tone: 'ok' }],
+      note: 'SSH otwarte dla świata nie nadaje się na wyjątek.' }] },
+    { plik: 'rotacja', pytania: [58, 59, 60, 78], svg: ['przeplyw', {
+      title: 'Nowe hasło, stara pamięć',
+      alt: 'Pula połączeń.',
+      steps: [{ code: 'start', lines: ['pobiera', 'hasło A'], tone: 'ok' }, { code: 'rotacja', lines: ['baza chce', 'hasła B'], tone: 'net' }, { code: 'aplikacja', lines: ['dalej', 'podaje A'], tone: 'no' }, { code: 'naprawa', lines: ['po błędzie', 'pobierz znowu'], tone: 'ok' }],
+      note: 'Stare połączenia działają, dlatego błąd widać później.' }] },
+    { plik: 'kto', pytania: [61, 62, 63], svg: ['warstwy', {
+      title: 'Kto łata system?',
+      alt: 'Ty czy dostawca?',
+      rows: [{ name: 'EC2', desc: 'dostajesz pusty serwer', tag: 'Ty', tone: 'host' }, { name: 'RDS', desc: 'do systemu nie wejdziesz', tag: 'dostawca', tone: 'ok' }, { name: 'dane i uprawnienia', desc: 'zawsze i wszędzie', tag: 'Ty', tone: 'host' }],
+      note: 'Dostawca nigdy nie odpowiada za Twoją politykę „*”.' }] },
+    { plik: 'narzedzia', pytania: [71, 72, 95, 96], svg: ['warstwy', {
+      title: 'Kiedy zobaczysz publiczny zasobnik?',
+      alt: 'Ktoś wyklikał go w konsoli.',
+      rows: [{ name: 'Checkov', desc: 'czyta tylko kod', tag: 'nie zobaczy', tone: 'no' }, { name: 'CSPM', desc: 'patrzy na to, co jest', tag: 'po fakcie', tone: 'host' }, { name: 'SCP, blokada', desc: 'nie da się go zrobić', tag: 'wcale', tone: 'ok' }],
+      note: 'Każde działa w innym momencie, więc używaj wszystkich.' }] },
+    { plik: 'testy', pytania: [93, 94, 97, 98], svg: ['warstwy', {
+      title: 'Które testy coś dowodzą?',
+      alt: 'Nowa architektura.',
+      rows: [{ name: 'odmowa 22 i 5432', desc: 'przejdzie też, gdy nic nie działa', tag: 'za mało', tone: 'host' }, { name: 'zapis faktury', desc: 'aplikacja naprawdę działa', tag: 'potrzebny', tone: 'ok' }, { name: 'seria AccessDenied', desc: 'ktoś próbuje klamek', tag: 'sprawdź', tone: 'no' }],
+      note: 'CloudTrail pisze w UTC, więc przelicz godziny.' }] },
+  ],
 };
