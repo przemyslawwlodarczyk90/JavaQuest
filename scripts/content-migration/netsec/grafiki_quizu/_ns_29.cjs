@@ -407,4 +407,106 @@ module.exports = {
       rows: [{ name: 'atrybut', desc: 'jeden adres albo hash', tag: 'kartka', tone: 'net' }, { name: 'zdarzenie', desc: 'cały raport', tag: 'teczka', tone: 'net' }, { name: 'TheHive', desc: 'kto, co i do kiedy', tag: 'sprawa', tone: 'ok' }],
       note: 'Wiedza jest w MISP, a zadania w systemie spraw.' }] },
   ],
+  '05': [
+    { plik: 'warsztat', pytania: [1, 2, 3, 43, 44, 45], svg: ['warstwy', {
+      title: 'Warsztat z drzwiami na ulicę',
+      alt: 'Panel jenkins w Internecie.',
+      rows: [{ name: 'inna nazwa', desc: 'krzak przed tymi samymi drzwiami', tag: 'nic nie daje', tone: 'no' }, { name: 'VPN i MFA', desc: 'drzwi za furtką', tag: 'naprawione', tone: 'ok' }],
+      note: 'Naciśnij klamkę z zewnątrz i sprawdź.' }] },
+    { plik: 'lokal', pytania: [4, 5, 6, 73, 91, 92], svg: ['przeplyw', {
+      title: 'Tabliczka na pusty lokal',
+      alt: 'promo2023 i usunięta usługa.',
+      steps: [{ code: 'CNAME', lines: ['„sklep', 'za rogiem”'], tone: 'net' }, { code: 'lokal', lines: ['stoi', 'pusty'], tone: 'host' }, { code: 'ktoś obcy', lines: ['wynajmuje', 'go'], tone: 'no' }, { code: 'klienci', lines: ['idą prosto', 'do niego'], tone: 'no' }],
+      note: 'Oddajesz lokal, to zdejmij tabliczkę.' }] },
+    { plik: 'zeszyt', pytania: [7, 8, 9, 55, 56, 57, 68, 81], svg: ['warstwy', {
+      title: 'Skreślone w zeszycie',
+      alt: 'Hasło w historii Gita.',
+      rows: [{ name: 'obecny plik', desc: 'wygląda czysto', tag: '0 haseł', tone: 'host' }, { name: 'poprzednie strony', desc: 'nadal czytelne', tag: '1 hasło', tone: 'no' }, { name: 'nowe hasło', desc: 'kopie tracą znaczenie', tag: 'zrób najpierw', tone: 'ok' }],
+      note: 'Kserokopii nie odzyskasz. Zamek możesz wymienić.' }] },
+    { plik: 'szyld', pytania: [10, 11, 12, 83, 84], svg: ['warstwy', {
+      title: 'Szyld, klucz i warsztat',
+      alt: 'Wpływ razy łatwość.',
+      rows: [{ name: 'klucz chmury', desc: 'leży na chodniku', tag: '5 × 5 = 25', tone: 'no' }, { name: 'Jenkins z MFA', desc: 'groźny, ale zamknięty', tag: '5 × 2 = 10', tone: 'host' }, { name: 'nazwa api w CT', desc: 'ma być widoczna', tag: '1 × 1 = 1', tone: 'ok' }],
+      note: 'Najpierw podnieś klucz z chodnika.' }] },
+    { plik: 'odwrot', pytania: [13, 14, 15, 97, 98], svg: ['warstwy', {
+      title: 'Podpis na odwrocie kartki',
+      alt: 'Dokument na stronie firmy.',
+      rows: [{ name: 'metadane', desc: 'login, domena, serwer plików', tag: 'zdejmie automat', tone: 'ok' }, { name: 'obrazek w środku', desc: 'nazwa hosta na zrzucie', tag: 'zobaczy człowiek', tone: 'host' }],
+      note: 'DOCX to ZIP. Autor jest w docProps/core.xml.' }] },
+    { plik: 'klucze', pytania: [16, 17, 18, 77, 89, 90], svg: ['warstwy', {
+      title: 'Obcy serwis zgubił klucze',
+      alt: '14 adresów w wyciekach.',
+      rows: [{ name: 'tej osobie', desc: 'co wyciekło i co zrobić', tag: 'po cichu', tone: 'ok' }, { name: 'całej firmie', desc: 'lista nazwisk na ścianie', tag: 'wstyd', tone: 'no' }, { name: 'hasło w mailu', desc: 'drugi wyciek', tag: 'nigdy', tone: 'no' }],
+      note: 'Kogo ukarzesz, ten następnym razem nic nie powie.' }] },
+    { plik: 'zero', pytania: [19, 20, 21, 78], svg: ['warstwy', {
+      title: 'Zero to nie „silne”',
+      alt: 'Pwned Passwords.',
+      rows: [{ name: 'Haslo123!', desc: 'wystąpiło już', tag: '21 620 razy', tone: 'no' }, { name: 'Polska2026!', desc: 'jeszcze nie, ale łatwo zgadnąć', tag: '0 razy', tone: 'host' }],
+      note: 'Zakaż nazwy firmy, miasta i roku.' }] },
+    { plik: 'nazwisko', pytania: [22, 23, 24, 71, 72, 85, 86], svg: ['warstwy', {
+      title: 'Oszust podaje całe nazwisko',
+      alt: 'Fałszywe domeny z „allegro”.',
+      rows: [{ name: 'pełna marka', desc: 'allegro i dopisek', tag: '11 892', tone: 'no' }, { name: 'literówka', desc: 'jedna zmieniona litera', tag: '6', tone: 'host' }],
+      note: 'Szukaj całej nazwy marki, a literówki dodaj obok.' }] },
+    { plik: 'przeprowadzka', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Książka sprzed przeprowadzki',
+      alt: 'Obcy serwer w Shodanie.',
+      rows: [{ name: 'data skanu', desc: 'po oddaniu adresu', tag: 'to już nie nasze', tone: 'ok' }, { name: 'data skanu', desc: 'przed oddaniem adresu', tag: 'to było nasze', tone: 'host' }],
+      note: 'Skreśl i napisz dlaczego, bo wróci.' }] },
+    { plik: 'plot', pytania: [28, 29, 30, 61, 62, 76, 95, 96], svg: ['warstwy', {
+      title: 'Patrz z ulicy',
+      alt: 'Granice przeglądu.',
+      rows: [{ name: 'czytanie spisów', desc: 'CT, wyszukiwarki, archiwa', tag: 'wolno', tone: 'ok' }, { name: 'znaleziony klucz', desc: 'nie wkładaj go do zamka', tag: 'powiedz komu', tone: 'host' }, { name: 'dom sąsiada', desc: 'spoza listy', tag: 'stój i zapytaj', tone: 'no' }],
+      note: 'Otwarte drzwi zgłoś od razu, nie na koniec miesiąca.' }] },
+    { plik: 'zdjecia', pytania: [31, 32, 33, 75], svg: ['warstwy', {
+      title: 'Zdjęcia z urodzin',
+      alt: 'Dane zebrane ponad cel.',
+      rows: [{ name: 'adresy służbowe', desc: 'potrzebne do naprawy', tag: 'zostają', tone: 'ok' }, { name: 'prywatne zdjęcia', desc: 'niepotrzebne do niczego', tag: 'usuń', tone: 'no' }],
+      note: 'Publiczne dane człowieka nadal są danymi człowieka.' }] },
+    { plik: 'dwiescie', pytania: [34, 35, 36, 69, 70, 99, 100], svg: ['warstwy', {
+      title: 'Dwieście zdjęć domu',
+      alt: 'Lista i plan.',
+      rows: [{ name: '200 subdomen', desc: 'nie wiadomo, co i kto', tag: 'nikt nie zrobi', tone: 'no' }, { name: '6 pilnych z 12', desc: 'osoba i termin', tag: 'zrobione', tone: 'ok' }],
+      note: 'Mierz, jak szybko zamykacie drzwi.' }] },
+    { plik: 'zabki', pytania: [37, 38, 39, 65, 66, 67], svg: ['przeplyw', {
+      title: 'Pięć pierwszych ząbków',
+      alt: 'Sprawdzanie hasła bez wysyłania.',
+      steps: [{ code: 'u Ciebie', lines: ['skrót', '40 znaków'], tone: 'ok' }, { code: 'wysyłasz', lines: ['tylko', '5 znaków'], tone: 'net' }, { code: 'serwer', lines: ['oddaje około', '2000 końcówek'], tone: 'net' }, { code: 'u Ciebie', lines: ['porównujesz', 'resztę'], tone: 'ok' }],
+      note: 'Serwer nie wie, o który klucz pytasz.' }] },
+    { plik: 'portier', pytania: [40, 41, 42, 93, 94], svg: ['warstwy', {
+      title: 'Portier z zepsutym telefonem',
+      alt: 'Pwned Passwords nie odpowiada.',
+      rows: [{ name: 'czeka bez końca', desc: 'klienci stoją', tag: 'rejestracja stoi', tone: 'no' }, { name: '2 sekundy i lista', desc: 'długość i zakazane słowa', tag: 'wpuszcza', tone: 'ok' }, { name: 'hasło do kolejki', desc: 'dysk, kopie, logi', tag: 'nigdy', tone: 'no' }],
+      note: 'Licznik pokaże, ilu nie sprawdzono.' }] },
+    { plik: 'dowod', pytania: [46, 47, 48, 63, 79], svg: ['warstwy', {
+      title: 'Dowód na cudze nazwisko',
+      alt: 'Certyfikat z nieznanego urzędu.',
+      rows: [{ name: 'CT', desc: 'kto i kiedy go wydał', tag: 'zobacz', tone: 'net' }, { name: 'CAA', desc: 'które urzędy mogą', tag: 'ogranicz', tone: 'ok' }, { name: 'konto DNS', desc: 'tędy to potwierdził', tag: 'sprawdź', tone: 'no' }],
+      note: 'Samo unieważnienie nie zabierze mu kluczy do DNS.' }] },
+    { plik: 'ogloszenie', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Marka i rocznik zamka',
+      alt: 'Ogłoszenie o pracę.',
+      rows: [{ name: 'dokładne wersje', desc: 'wie, jaki wytrych zabrać', tag: 'zbędne', tone: 'no' }, { name: 'Java i Spring', desc: 'kandydatowi wystarczy', tag: 'dobrze', tone: 'ok' }],
+      note: 'I wymień zamek, jeśli jest stary.' }] },
+    { plik: 'skrzynka', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Skrzynka jest, sklepu nie ma',
+      alt: 'Podobna domena z rekordem MX.',
+      rows: [{ name: 'brak strony', desc: 'to nie znaczy, że jest cicho', tag: 'nie uspokaja', tone: 'host' }, { name: 'rekord MX', desc: 'może wysyłać i odbierać listy', tag: 'blokuj w poczcie', tone: 'no' }],
+      note: 'Poczekasz na sklep, a pierwszy ruch będzie jego.' }] },
+    { plik: 'plan', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Plan pokojów na płocie',
+      alt: 'Publiczne OpenAPI.',
+      rows: [{ name: 'API dla klientów', desc: 'ma być znane', tag: 'na płot', tone: 'ok' }, { name: 'usługi wewnętrzne', desc: 'adresy hostów', tag: 'do środka', tone: 'no' }],
+      note: 'To nie włamanie, ale gotowa mapa.' }] },
+    { plik: 'rodzina', pytania: [64, 87, 88], svg: ['warstwy', {
+      title: 'Co zdradza spis certyfikatów?',
+      alt: 'Certificate Transparency.',
+      rows: [{ name: 'jenkins', desc: 'imię i nazwisko', tag: 'widać', tone: 'host' }, { name: '*.k8s', desc: '„cała rodzina”', tag: 'bez imion', tone: 'ok' }, { name: 'sklep-lab-dostawa', desc: 'oszust też jest w spisie', tag: 'alarm', tone: 'no' }],
+      note: 'Własne domeny wyklucz, a resztę sprawdzaj.' }] },
+    { plik: 'uczciwie', pytania: [74, 80, 82], svg: ['warstwy', {
+      title: 'Czego nie sprawdzono?',
+      alt: 'Zdanie w raporcie.',
+      rows: [{ name: '„nikt go nie użył”', desc: 'skąd wiesz?', tag: 'zgadywanie', tone: 'no' }, { name: '„było włamanie”', desc: 'skąd wiesz?', tag: 'zgadywanie', tone: 'no' }, { name: '„nie sprawdzaliśmy”', desc: 'i kto może to zrobić', tag: 'prawda', tone: 'ok' }],
+      note: 'Obejście domu powtórz za kwartał.' }] },
+  ],
 };
