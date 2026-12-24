@@ -305,4 +305,106 @@ module.exports = {
       rows: [{ name: '[adres AND port]', desc: 'ta sama rozmowa', tag: 'dobrze', tone: 'ok' }, { name: '[adres] AND [port]', desc: 'mogą być dwie różne', tag: 'za szeroko', tone: 'no' }, { name: 'zla.example', desc: 'a www.zla.example?', tag: 'nie obejmie', tone: 'host' }],
       note: 'Wpis próbny rób na 192.0.2.0/24.' }] },
   ],
+  '04': [
+    { plik: 'autobus', pytania: [1, 2, 3, 64, 70, 71, 82, 87, 88], svg: ['warstwy', {
+      title: 'Autobus na liście poszukiwanych',
+      alt: 'Alerty Suricaty.',
+      rows: [{ name: '8.8.8.8 na liście', desc: '2 prawdziwe i 40 fałszywych', tag: 'trafność 4,8%', tone: 'no' }, { name: 'po liście ostrzeżeń', desc: 'zostają same prawdziwe', tag: '2 alerty', tone: 'ok' }],
+      note: 'Jedna reguła z dziesięciu robiła prawie cały hałas.' }] },
+    { plik: 'szkic', pytania: [4, 5, 6, 63, 69], svg: ['przeplyw', {
+      title: 'Szkic nie trafia na patrol',
+      alt: 'Od atrybutu do reguły.',
+      steps: [{ code: 'to_ids', lines: ['12 kartek', 'z gwiazdką'], tone: 'net' }, { code: 'szkic', lines: ['eksport', 'daje 0'], tone: 'no' }, { code: 'sprawdza', lines: ['druga', 'osoba'], tone: 'host' }, { code: 'published', lines: ['eksport', 'daje 10'], tone: 'ok' }],
+      note: 'Gwiazdka bez zatwierdzenia nic nie wyśle.' }] },
+    { plik: 'okladka', pytania: [7, 8, 9, 66, 67, 85, 86], svg: ['warstwy', {
+      title: 'Co stoi na okładce teczki?',
+      alt: 'Poziomy distribution.',
+      rows: [{ name: '0', desc: 'nasza organizacja', tag: 'szkic klienta', tone: 'ok' }, { name: '1', desc: 'ten serwer', tag: 'społeczność', tone: 'net' }, { name: '2', desc: 'i sąsiednie serwery', tag: 'połączone', tone: 'host' }, { name: '3', desc: 'podają dalej bez końca', tag: 'wszyscy', tone: 'no' }, { name: '4', desc: 'lista gości', tag: 'trzy firmy', tone: 'ok' }],
+      note: 'Czwórka nie znaczy „najszerzej”.' }] },
+    { plik: 'sznurek', pytania: [10, 11, 12, 13, 14, 15, 93], svg: ['warstwy', {
+      title: 'Ile waży sznurek?',
+      alt: 'Korelacja w MISP.',
+      rows: [{ name: 'adres z raportu CERT', desc: 'logował się do naszego VPN', tag: 'sprawdź zaraz', tone: 'no' }, { name: 'publiczny DNS', desc: 'wsiada tam całe miasto', tag: 'odetnij sznurek', tone: 'host' }],
+      note: 'Sznurek każe otworzyć teczkę, a nie wydać wyrok.' }] },
+    { plik: 'drzwi', pytania: [16, 17, 18, 72, 83], svg: ['warstwy', {
+      title: 'Przy których drzwiach stoi patrol?',
+      alt: 'Kierunek atrybutu.',
+      rows: [{ name: 'ip-src', desc: 'przyszedł do nas', tag: 'pilnuj wejścia', tone: 'net' }, { name: 'ip-dst', desc: 'wyniósł tam dane', tag: 'pilnuj wyjścia', tone: 'no' }],
+      note: 'Pomyłka daje regułę, która nigdy nie zadzwoni.' }] },
+    { plik: 'ksiazka', pytania: [19, 20, 21, 73, 81, 95, 96], svg: ['warstwy', {
+      title: 'Książka telefoniczna w kartotece',
+      alt: 'Feed z 27 tysiącami adresów.',
+      rows: [{ name: 'każdy jako zdarzenie', desc: 'nikt nic nie znajdzie', tag: 'bałagan', tone: 'no' }, { name: 'pamięć podręczna', desc: 'leży obok, można sprawdzić', tag: 'porządek', tone: 'ok' }, { name: 'opisana kampania', desc: 'kto, czym i po co', tag: 'importuj', tone: 'ok' }],
+      note: 'Importuj historie, a nie gołe numery.' }] },
+    { plik: 'klient', pytania: [22, 23, 24, 79], svg: ['warstwy', {
+      title: 'Klient czeka w drzwiach',
+      alt: 'Logowanie pyta MISP.',
+      rows: [{ name: 'pytanie do MISP', desc: 'MISP ma zator', tag: '30 sekund', tone: 'no' }, { name: 'spis u siebie', desc: 'odświeżany w tle', tag: 'od razu', tone: 'ok' }],
+      note: 'Gdy MISP nie działa, bierz ostatni spis.' }] },
+    { plik: 'klucze', pytania: [25, 26, 27, 80, 97, 98], svg: ['warstwy', {
+      title: 'Klucz do całego budynku',
+      alt: 'Konta i klucze API.',
+      rows: [{ name: 'jeden klucz admina', desc: 'zgubi go jeden system', tag: 'wszystko otwarte', tone: 'no' }, { name: 'każdy ma swój', desc: 'tylko do czytania', tag: 'jeden pokój', tone: 'ok' }],
+      note: 'W logu widać wtedy, kto go użył.' }] },
+    { plik: 'kregi', pytania: [28, 29, 30, 68], svg: ['przeplyw', {
+      title: 'Krąg zmniejsza się z każdym krokiem',
+      alt: 'Synchronizacja zdarzenia z poziomem 2.',
+      steps: [{ code: 'u nas', lines: ['poziom', '2'], tone: 'host' }, { code: 'partner', lines: ['poziom', '1'], tone: 'net' }, { code: 'dalszy', lines: ['poziom', '0'], tone: 'ok' }, { code: 'dalej', lines: ['już nie', 'idzie'], tone: 'ok' }],
+      note: 'Poziom 3 nie maleje i wędruje bez końca.' }] },
+    { plik: 'naklejka', pytania: [31, 32, 33, 78, 90], svg: ['warstwy', {
+      title: 'Naklejka i zamek',
+      alt: 'TLP i distribution.',
+      rows: [{ name: 'TLP:RED', desc: 'naklejka dla ludzi', tag: 'jeden pokój', tone: 'host' }, { name: 'distribution 3', desc: 'zamek dla serwera', tag: 'wysyła wszystkim', tone: 'no' }, { name: 'kontrola pary', desc: 'przed publikacją', tag: 'stop', tone: 'ok' }],
+      note: 'Serwer naklejek nie czyta.' }] },
+    { plik: 'kartki', pytania: [34, 35, 36, 65], svg: ['warstwy', {
+      title: 'Dwadzieścia kartek „to autobus”',
+      alt: 'Zgłoszenia fałszywych alarmów.',
+      rows: [{ name: 'nikt nie czyta', desc: 'reguła dzwoni dalej', tag: '20 zgłoszeń', tone: 'no' }, { name: 'przegląd co tydzień', desc: 'ktoś zdejmuje gwiazdkę', tag: 'cisza', tone: 'ok' }],
+      note: 'Po co zgłaszać, jeśli nic się nie zmienia?' }] },
+    { plik: 'spis', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Spis autobusów sprzed trzech lat',
+      alt: 'Stare warninglisty.',
+      rows: [{ name: 'nowe linie', desc: 'na starym spisie ich nie ma', tag: 'fałszywy alarm', tone: 'no' }, { name: 'spis z dziś', desc: 'odświeża się sam', tag: 'dobrze', tone: 'ok' }],
+      note: 'Niech woła, gdy odświeżenie się nie uda.' }] },
+    { plik: 'garaz', pytania: [40, 41, 42, 91, 92], svg: ['warstwy', {
+      title: 'Ciężarówka i garaż na rower',
+      alt: 'Którą platformę wybrać?',
+      rows: [{ name: 'jedna lista domen', desc: 'zwykłe pobranie z kontrolą', tag: 'skrypt', tone: 'ok' }, { name: 'wymiana z ISAC', desc: 'teczki i udostępnianie', tag: 'MISP', tone: 'ok' }, { name: 'mapa powiązań', desc: '8 GB na samą aplikację', tag: 'OpenCTI', tone: 'host' }],
+      note: 'Policz też Elasticsearch, Redis i RabbitMQ.' }] },
+    { plik: 'mapa', pytania: [43, 44, 45, 74, 75, 76], svg: ['przeplyw', {
+      title: 'Mapa ze sznurkami',
+      alt: 'Graf w OpenCTI.',
+      steps: [{ code: 'wskaźnik', lines: ['wskazuje', 'na program'], tone: 'net' }, { code: 'program', lines: ['używa', 'techniki'], tone: 'host' }, { code: 'grupa', lines: ['używa', 'programu'], tone: 'no' }, { code: 'źródło', lines: ['przy każdej', 'strzałce'], tone: 'ok' }],
+      note: 'Bez źródeł to tylko ładny obrazek.' }] },
+    { plik: 'odcisk', pytania: [46, 47, 48, 99], svg: ['warstwy', {
+      title: 'Odcisk palca i numer telefonu',
+      alt: 'Dlaczego 10 reguł, a nie 12?',
+      rows: [{ name: '10 adresów', desc: 'zapora patrzy na drogę', tag: 'Suricata', tone: 'ok' }, { name: '2 hashe', desc: 'trzeba dotknąć pliku', tag: 'EDR', tone: 'host' }, { name: '1 tekst', desc: 'bez gwiazdki to_ids', tag: 'tylko opis', tone: 'net' }],
+      note: 'Razem 13 atrybutów.' }] },
+    { plik: 'chodnik', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Kartoteka na chodniku',
+      alt: 'MISP dostępny z Internetu.',
+      rows: [{ name: 'inny numer portu', desc: 'ten sam zamek', tag: 'to nic nie daje', tone: 'no' }, { name: 'VPN, MFA, łatki', desc: 'za furtką', tag: 'bezpieczniej', tone: 'ok' }],
+      note: 'W środku są też tajemnice partnerów.' }] },
+    { plik: 'notatka', pytania: [52, 53, 54, 84, 89], svg: ['warstwy', {
+      title: 'Numer bez notatki',
+      alt: 'Kontrola przed publikacją.',
+      rows: [{ name: 'brak komentarza', desc: 'złodziej czy listonosz?', tag: 'odrzuć', tone: 'no' }, { name: '192.168.1.10', desc: 'u partnera to drukarka', tag: 'odrzuć', tone: 'no' }, { name: 'adres ofiary', desc: 'ofiary się nie ściga', tag: 'bez to_ids', tone: 'host' }],
+      note: 'Puste pole ma blokować przycisk „publikuj”.' }] },
+    { plik: 'strony', pytania: [55, 56, 57, 100], svg: ['warstwy', {
+      title: 'Zmieniły się trzy strony',
+      alt: 'Synchronizacja co minutę.',
+      rows: [{ name: 'cała książka', desc: 'co minutę od nowa', tag: 'męczy oboje', tone: 'no' }, { name: 'co się zmieniło?', desc: 'filtr czasu', tag: 'trzy strony', tone: 'ok' }],
+      note: 'Potem policz, czy wszystko doszło.' }] },
+    { plik: 'pozar', pytania: [58, 59, 60, 94], svg: ['warstwy', {
+      title: 'Jedyny egzemplarz',
+      alt: 'Kopia zapasowa MISP.',
+      rows: [{ name: 'RAID', desc: 'zepsuty dysk tak, pożar nie', tag: 'to nie kopia', tone: 'no' }, { name: 'baza, pliki, klucze', desc: 'w innym miejscu', tag: 'kopia', tone: 'ok' }, { name: 'próba odtworzenia', desc: 'otwórz ją naprawdę', tag: 'pewność', tone: 'ok' }],
+      note: 'Nieotwierana kopia to tylko nadzieja.' }] },
+    { plik: 'teczka', pytania: [61, 62, 77], svg: ['warstwy', {
+      title: 'Kartka, teczka, sprawa',
+      alt: 'Co jest czym?',
+      rows: [{ name: 'atrybut', desc: 'jeden adres albo hash', tag: 'kartka', tone: 'net' }, { name: 'zdarzenie', desc: 'cały raport', tag: 'teczka', tone: 'net' }, { name: 'TheHive', desc: 'kto, co i do kiedy', tag: 'sprawa', tone: 'ok' }],
+      note: 'Wiedza jest w MISP, a zadania w systemie spraw.' }] },
+  ],
 };
