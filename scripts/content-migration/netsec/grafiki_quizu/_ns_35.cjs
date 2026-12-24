@@ -228,4 +228,116 @@ module.exports = {
       rows: [{ name: '0', desc: 'ktoś ocenił adres jako dobry', tag: 'przepuść', tone: 'no' }, { name: 'None', desc: 'oceny nie udało się pobrać', tag: 'pyta człowieka', tone: 'ok' }],
       note: 'Nie zamieniaj braku danych na liczbę.' }] },
   ],
+  '03': [
+    { plik: 'zatruty', pytania: [1, 2, 3, 64, 68], svg: ['przeplyw', {
+      title: 'Jeden zły rekord i osiem dobrych',
+      alt: '10 rekordów, drugi uszkodzony.',
+      steps: [{ code: 'rekord 0', lines: ['obsłużony', 'dobrze'], tone: 'ok' }, { code: 'rekord 1', lines: ['błąd', 'w kółko'], tone: 'no' }, { code: 'rekordy 2-9', lines: ['czekają', 'całą noc'], tone: 'host' }, { code: 'z DLT', lines: ['1 na bok', 'reszta jedzie'], tone: 'ok' }],
+      note: 'Partycję czyta się po kolei.' }] },
+    { plik: 'klucz', pytania: [4, 5, 6, 67, 74], svg: ['przeplyw', {
+      title: 'Awaria w najgorszej chwili',
+      alt: 'Po zapisie, przed zatwierdzeniem.',
+      steps: [{ code: 'zapis', lines: ['zgłoszenie', 'powstało'], tone: 'ok' }, { code: 'awaria', lines: ['pozycji', 'nie zapisano'], tone: 'no' }, { code: 'drugi raz', lines: ['ten sam', 'alert'], tone: 'host' }, { code: 'klucz', lines: ['serwer', 'go zna'], tone: 'ok' }],
+      note: '15 powtórek w labie nie dało duplikatu.' }] },
+    { plik: 'bledy', pytania: [7, 8, 9, 10, 11, 12, 69, 83, 84], svg: ['warstwy', {
+      title: 'Ponowić czy odłożyć?',
+      alt: 'Rodzaj błędu decyduje.',
+      rows: [{ name: '503, 429, timeout', desc: 'za chwilę może się udać', tag: 'ponów', tone: 'ok' }, { name: 'ucięty JSON, 400', desc: 'dane się nie naprawią', tag: 'DLT', tone: 'host' }, { name: '401', desc: 'wygasł token usługi', tag: 'stop i alarm', tone: 'no' }],
+      note: 'Po timeout zapis mógł się już udać.' }] },
+    { plik: 'dlt', pytania: [13, 14, 15, 55, 56, 57, 91, 92], svg: ['przeplyw', {
+      title: 'Boczny tor ma właściciela',
+      alt: 'Droga złego rekordu.',
+      steps: [{ code: 'DLT', lines: ['treść', 'i powód'], tone: 'host' }, { code: 'alarm', lines: ['ktoś ma', 'zadanie'], tone: 'net' }, { code: 'poprawka', lines: ['przyczyna', 'usunięta'], tone: 'ok' }, { code: 'ponów', lines: ['jeden', 'raz'], tone: 'ok' }],
+      note: 'Nagły wzrost w DLT też jest sygnałem.' }] },
+    { plik: 'okna', pytania: [16, 17, 18, 70, 85], svg: ['warstwy', {
+      title: 'Granica minuty przecina atak',
+      alt: 'Sekundy 45, 48, 51 | 63, 66, 69. Próg 5.',
+      rows: [{ name: 'okno stałe 1', desc: '45, 48, 51', tag: '3: cisza', tone: 'no' }, { name: 'okno stałe 2', desc: '63, 66, 69', tag: '3: cisza', tone: 'no' }, { name: 'okno przesuwne', desc: 'wszystkie w 24 sekundach', tag: '6: alert', tone: 'ok' }],
+      note: 'Okno stałe zaczyna liczyć od nowa.' }] },
+    { plik: 'osiem', pytania: [86], svg: ['warstwy', {
+      title: '8 prób i nadal cisza',
+      alt: 'Próg 5 w oknie stałym.',
+      rows: [{ name: 'tuż przed minutą', desc: 'o jedną za mało', tag: '4', tone: 'host' }, { name: 'tuż po minucie', desc: 'znowu o jedną za mało', tag: '4', tone: 'host' }, { name: 'razem', desc: 'w kilka sekund', tag: '8', tone: 'no' }],
+      note: 'Każde okno widzi tylko swoją połowę.' }] },
+    { plik: 'cisza', pytania: [19, 20, 21, 71, 87, 88], svg: ['przeplyw', {
+      title: 'Jeden atak, jeden alert',
+      alt: 'Klasa Wykrywacz.',
+      steps: [{ code: '63', lines: ['czwarty', 'błąd'], tone: 'net' }, { code: '66', lines: ['piąty', 'alert'], tone: 'no' }, { code: '69 i 72', lines: ['cisza', '10 minut'], tone: 'ok' }, { code: 'po ciszy', lines: ['znowu może', 'alarmować'], tone: 'net' }],
+      note: 'Czas podajesz w danych, więc test nie czeka.' }] },
+    { plik: 'partycje', pytania: [22, 23, 24, 61, 62, 89], svg: ['warstwy', {
+      title: 'Klucz pilnuje kolejności',
+      alt: 'Logowanie i blokada jednego adresu.',
+      rows: [{ name: 'bez klucza', desc: 'dwie różne partycje', tag: 'bez kolejności', tone: 'no' }, { name: 'klucz: adres IP', desc: 'ta sama partycja', tag: 'po kolei', tone: 'ok' }],
+      note: 'Kolejność jest pewna tylko w partycji.' }] },
+    { plik: 'commit', pytania: [25, 26, 27, 63], svg: ['warstwy', {
+      title: 'Co zapisać najpierw?',
+      alt: 'Awaria pomiędzy dwoma krokami.',
+      rows: [{ name: 'pozycja, potem skutek', desc: 'nikt nie wróci do alertu', tag: 'alert ginie', tone: 'no' }, { name: 'skutek, potem pozycja', desc: 'alert przyjdzie drugi raz', tag: 'powtórka', tone: 'host' }, { name: 'skutek z kluczem', desc: 'serwer pozna powtórkę', tag: 'dobrze', tone: 'ok' }],
+      note: 'Kafka: co najmniej raz.' }] },
+    { plik: 'timeout', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: '20 minut na jedną odpowiedź',
+      alt: 'Serwer zgłoszeń wisi.',
+      rows: [{ name: 'bez limitu', desc: 'cała partycja czeka', tag: '20 min', tone: 'no' }, { name: 'limit połączenia', desc: 'czy serwer w ogóle żyje?', tag: 'kilka s', tone: 'ok' }, { name: 'limit odpowiedzi', desc: 'czy odpowiada na czas?', tag: 'kilka s', tone: 'ok' }],
+      note: 'Więcej wątków zawiśnie tak samo.' }] },
+    { plik: 'mapa', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Mapa, która tylko rośnie',
+      alt: 'Licznik dla każdego adresu.',
+      rows: [{ name: 'bez limitu', desc: 'napastnik zmienia adresy', tag: 'brak pamięci', tone: 'no' }, { name: 'MAKS_ADRESOW', desc: 'najdawniejszy wypada', tag: '100 000', tone: 'ok' }],
+      note: 'Więcej pamięci tylko odkłada awarię.' }] },
+    { plik: 'spoznione', pytania: [34, 35, 36, 72], svg: ['warstwy', {
+      title: 'Którą godzinę liczyć?',
+      alt: 'Okno minutowe, czas łaski 10 s.',
+      rows: [{ name: 'czas przyjścia', desc: 'stare zdarzenia udają nowe', tag: 'źle', tone: 'no' }, { name: 'spóźnione o 4 s', desc: 'mieści się w czasie łaski', tag: 'liczy się', tone: 'ok' }, { name: 'spóźnione o 40 s', desc: 'okno już zamknięte', tag: 'pominięte', tone: 'host' }],
+      note: 'Używaj czasu zdarzenia.' }] },
+    { plik: 'dlugosc', pytania: [37, 38, 39, 78, 93, 94], svg: ['przeplyw', {
+      title: 'Liczba, która kłamie',
+      alt: 'Plik pcap ma 300 bajtów.',
+      steps: [{ code: 'długość', lines: ['FF FF FF FF', 'z pliku'], tone: 'no' }, { code: 'int', lines: ['to jest', '-1'], tone: 'no' }, { code: 'long', lines: ['4 294 967', '295'], tone: 'host' }, { code: 'kontrola', lines: ['za duża:', 'odmowa'], tone: 'ok' }],
+      note: 'Tablicę twórz dopiero po kontroli.' }] },
+    { plik: 'acl', pytania: [40, 41, 42, 95, 96], svg: ['warstwy', {
+      title: 'Kto może dopisać alert?',
+      alt: 'Trzy konta w brokerze.',
+      rows: [{ name: 'siem', desc: 'nadawca alertów', tag: 'zapis', tone: 'ok' }, { name: 'zgloszenia', desc: 'czyta alerty, pisze do DLT', tag: 'odczyt', tone: 'net' }, { name: 'analityk', desc: 'czyta tylko DLT', tag: 'odczyt', tone: 'net' }, { name: 'ktoś obcy', desc: 'nie ma konta', tag: 'odmowa', tone: 'no' }],
+      note: 'TLS chroni drogę, ACL prawa.' }] },
+    { plik: 'watki', pytania: [43, 44, 45, 76], svg: ['warstwy', {
+      title: '10 wątków, 3 partycje',
+      alt: 'Jedna grupa czytelników.',
+      rows: [{ name: '3 wątki', desc: 'każdy ma swoją partycję', tag: 'pracują', tone: 'ok' }, { name: '7 wątków', desc: 'nie ma dla nich partycji', tag: 'czekają', tone: 'host' }],
+      note: 'Wątek ponad liczbę partycji nie pomaga.' }] },
+    { plik: 'kontrakt', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Nowe pole: kraj',
+      alt: 'Co zrobi stary odbiorca?',
+      rows: [{ name: 'odrzuca nieznane', desc: 'nowe pole to dla niego błąd', tag: 'stoi', tone: 'no' }, { name: 'pomija nieznane', desc: 'czyta to, co zna', tag: 'działa', tone: 'ok' }],
+      note: 'Usunięcie pola to już nowa wersja.' }] },
+    { plik: 'dwiewersje', pytania: [49, 50, 51, 79, 99, 100], svg: ['warstwy', {
+      title: 'Suma może kłamać',
+      alt: 'Python i Java na tym samym logu.',
+      rows: [{ name: 'źródło A', desc: 'Python 80, Java 75', tag: 'minus 5', tone: 'no' }, { name: 'źródło B', desc: 'Python 20, Java 25', tag: 'plus 5', tone: 'no' }, { name: 'suma', desc: 'Python 100, Java 100', tag: 'niby równo', tone: 'host' }],
+      note: 'Przykład. Porównuj wynik każdego źródła.' }] },
+    { plik: 'transakcja', pytania: [52, 53, 54, 75], svg: ['warstwy', {
+      title: 'Dokąd sięga transakcja?',
+      alt: 'Kafka i obce API.',
+      rows: [{ name: 'rekordy w tematach', desc: 'należą do Kafki', tag: 'w środku', tone: 'ok' }, { name: 'pozycja czytelnika', desc: 'należy do Kafki', tag: 'w środku', tone: 'ok' }, { name: 'zgłoszenie w API', desc: 'obcy serwis', tag: 'na zewnątrz', tone: 'no' }],
+      note: 'Za tą granicą działa klucz.' }] },
+    { plik: 'log', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Co zapisać przy błędzie?',
+      alt: 'Alert zawiera e-mail klienta.',
+      rows: [{ name: 'cała treść', desc: 'czyta ją każdy z dostępem', tag: 'wyciek', tone: 'no' }, { name: 'ID, partycja, pozycja', desc: 'rekord znajdziesz w Kafce', tag: 'wystarczy', tone: 'ok' }],
+      note: 'Sprawdź też tekst samego wyjątku.' }] },
+    { plik: 'liczby', pytania: [65, 66, 81, 82], svg: ['warstwy', {
+      title: 'Skąd 215 żądań?',
+      alt: 'Lab z 215 rekordami.',
+      rows: [{ name: 'różne alerty', desc: 'tyle ma być zgłoszeń', tag: '200', tone: 'ok' }, { name: 'powtórki nadawcy', desc: 'ten sam alert dwa razy', tag: '10', tone: 'host' }, { name: 'powtórki po awarii', desc: 'brak zapisanej pozycji', tag: '5', tone: 'host' }, { name: 'do DLT', desc: '3 uszkodzone i 2 z 503', tag: '5', tone: 'no' }],
+      note: 'Z kluczem 200 zgłoszeń, bez klucza 215.' }] },
+    { plik: 'tempo', pytania: [80, 90, 97, 98], svg: ['warstwy', {
+      title: 'Czy usługa nadąży?',
+      alt: 'Przychodzi 100 alertów na sekundę.',
+      rows: [{ name: '75 ms, 1 partycja', desc: '1000 dzielone przez 75', tag: '13 na s', tone: 'host' }, { name: '75 ms, 3 partycje', desc: 'kolejka rośnie', tag: '40 na s', tone: 'no' }, { name: '25 ms, 3 partycje', desc: 'krótsza obsługa', tag: '120 na s', tone: 'ok' }],
+      note: 'Gorący klucz i tak trafi do jednej partycji.' }] },
+    { plik: 'obiekty', pytania: [77], svg: ['warstwy', {
+      title: 'Nie odtwarzaj cudzych obiektów',
+      alt: 'Dane od obcej osoby.',
+      rows: [{ name: 'ObjectInputStream', desc: 'nadawca wybiera klasy', tag: 'może kod', tone: 'no' }, { name: 'JSON do rekordu', desc: 'ty wybierasz pola', tag: 'tylko dane', tone: 'ok' }],
+      note: 'Potem i tak sprawdź wartości pól.' }] },
+  ],
 };
