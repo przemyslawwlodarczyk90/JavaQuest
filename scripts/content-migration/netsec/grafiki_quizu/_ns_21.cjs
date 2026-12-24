@@ -940,4 +940,121 @@ module.exports = {
       rows: [{ name: 'odmowa 22 i 5432', desc: 'przejdzie też, gdy nic nie działa', tag: 'za mało', tone: 'host' }, { name: 'zapis faktury', desc: 'aplikacja naprawdę działa', tag: 'potrzebny', tone: 'ok' }, { name: 'seria AccessDenied', desc: 'ktoś próbuje klamek', tag: 'sprawdź', tone: 'no' }],
       note: 'CloudTrail pisze w UTC, więc przelicz godziny.' }] },
   ],
+  '09': [
+    { plik: 'rozkaz', pytania: [1, 2, 3, 63, 64, 65], svg: ['przeplyw', {
+      title: 'Dwanaście bajtów i pompa stoi',
+      alt: 'Laptop z biura.',
+      steps: [{ code: 'laptop', lines: ['„pompa', '= 0”'], tone: 'no' }, { code: 'sieć', lines: ['port 502', 'otwarty'], tone: 'no' }, { code: 'sterownik', lines: ['nie pyta,', 'kto mówi'], tone: 'host' }, { code: 'naprawa', lines: ['biuro bez', 'portu 502'], tone: 'ok' }],
+      note: 'W ramce nie ma miejsca na hasło.' }] },
+    { plik: 'zakres', pytania: [4, 5, 6, 73, 74], svg: ['warstwy', {
+      title: 'Skąd wiadomo, że to złe polecenie?',
+      alt: 'HMI zapisuje nastawę, wolno 40–80%.',
+      rows: [{ name: 'źródło', desc: 'HMI, jak zawsze', tag: 'dobre', tone: 'ok' }, { name: 'funkcja', desc: 'zapis, jak zawsze', tag: 'dobra', tone: 'ok' }, { name: 'wartość', desc: '95%', tag: 'za dużo', tone: 'no' }],
+      note: 'Granicę zna technolog, a nie lista adresów.' }] },
+    { plik: 'skan', pytania: [7, 8, 9, 72], svg: ['przeplyw', {
+      title: 'Skan, który zatrzymał linię',
+      alt: 'Sterownik z 2006 roku.',
+      steps: [{ code: 'skaner', lines: ['tysiące', 'pytań'], tone: 'net' }, { code: 'sterownik', lines: ['nie nadąża', 'i staje'], tone: 'no' }, { code: 'linia', lines: ['stoi', 'razem z nim'], tone: 'no' }, { code: 'naprawa', lines: ['słuchaj', 'kopii ruchu'], tone: 'ok' }],
+      note: 'Pytać wolno dopiero w postoju.' }] },
+    { plik: 'dmz', pytania: [10, 11, 12, 83, 85, 86, 90], svg: ['przeplyw', {
+      title: 'Jak Excel dostanie liczby?',
+      alt: 'Biuro i hala.',
+      steps: [{ code: 'sterownik', lines: ['mierzy', 'poziom'], tone: 'net' }, { code: 'historian', lines: ['zapisuje', 'i wysyła'], tone: 'ok' }, { code: 'DMZ', lines: ['kopia', 'danych'], tone: 'host' }, { code: 'Excel', lines: ['czyta', 'kopię'], tone: 'ok' }],
+      note: 'Nikt z biura nie zaczyna rozmowy z halą.' }] },
+    { plik: 'serwis', pytania: [13, 14, 15], svg: ['przeplyw', {
+      title: 'Jak wpuścić serwisanta?',
+      alt: 'Dawniej RDP z internetu.',
+      steps: [{ code: 'brama', lines: ['MFA', 'w DMZ'], tone: 'net' }, { code: 'operator', lines: ['zgadza', 'się'], tone: 'ok' }, { code: 'sesja', lines: ['2 godziny,', 'nagrywana'], tone: 'host' }, { code: 'koniec', lines: ['zamyka się', 'sama'], tone: 'ok' }],
+      note: 'Wspólne hasło nie powie, kto to był.' }] },
+    { plik: 'domena', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Dlaczego wirus z biura zamknął halę?',
+      alt: 'Active Directory.',
+      rows: [{ name: 'jedna domena', desc: 'hasło z biura działa na HMI', tag: 'razem', tone: 'no' }, { name: 'dwie domeny', desc: 'hasło z biura tu nie pasuje', tag: 'osobno', tone: 'ok' }],
+      note: 'Potem sprawdź, czy linia pracuje bez biura.' }] },
+    { plik: 'ekran', pytania: [19, 20, 21, 76, 77], svg: ['warstwy', {
+      title: 'Komu wierzyć?',
+      alt: 'Zbiornik się przelewa.',
+      rows: [{ name: 'ekran HMI', desc: 'pokazuje, co mu wysłano', tag: '55%', tone: 'no' }, { name: 'wskaźnik na zbiorniku', desc: 'mierzy sam', tag: '98%', tone: 'ok' }, { name: 'SIS', desc: 'ma swój czujnik', tag: 'zatrzymuje', tone: 'ok' }],
+      note: 'Tak działał Stuxnet: ekran był spokojny.' }] },
+    { plik: 'historian', pytania: [22, 23, 24, 68], svg: ['warstwy', {
+      title: 'Co wolno historianowi?',
+      alt: 'Baza pomiarów.',
+      rows: [{ name: 'odczyt, FC 3', desc: 'tak było zawsze', tag: 'wolno', tone: 'ok' }, { name: 'zapis, FC 16', desc: 'pierwszy raz', tag: 'przejęty?', tone: 'no' }],
+      note: 'Brama puszcza od niego tylko odczyt.' }] },
+    { plik: 'kopia', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Gdzie jest program sterownika?',
+      alt: 'Po awarii.',
+      steps: [{ code: 'sterownik', lines: ['zepsuty,', 'program też'], tone: 'no' }, { code: 'integrator', lines: ['już', 'nie istnieje'], tone: 'no' }, { code: 'bliźniak', lines: ['taka sama', 'linia'], tone: 'host' }, { code: 'odtąd', lines: ['kopia offline', 'i próba'], tone: 'ok' }],
+      note: 'Kopia, której nikt nie wgrał, może nie działać.' }] },
+    { plik: 'latka', pytania: [28, 29, 30, 78, 91, 92], svg: ['warstwy', {
+      title: '9,8 i postój za 10 tygodni',
+      alt: 'Podatność HMI.',
+      rows: [{ name: 'brak drogi z biura', desc: 'trudno dojść do dziury', tag: 'można czekać', tone: 'ok' }, { name: 'dziś', desc: 'izolacja, monitoring, właściciel', tag: 'zapisz', tone: 'host' }, { name: 'nowa droga albo ataki', desc: 'ktoś już dosięgnie', tag: 'nie czekaj', tone: 'no' }],
+      note: '9,8 nie wie, jak wygląda Twoja sieć.' }] },
+    { plik: 'ips', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Gdzie wolno blokować samemu?',
+      alt: 'IPS i „stop awaryjny”.',
+      rows: [{ name: 'biuro', desc: 'fałszywy alarm przeszkadza', tag: 'wolno', tone: 'ok' }, { name: 'pętla sterowania', desc: 'fałszywy alarm może zranić', tag: 'tylko słuchaj', tone: 'no' }],
+      note: 'Wyjątki ustal z automatykiem.' }] },
+    { plik: 'drogi', pytania: [34, 35, 36, 37, 38, 39], svg: ['warstwy', {
+      title: 'Którędy jeszcze da się wejść?',
+      alt: 'Zapora ich nie widzi.',
+      rows: [{ name: 'router LTE w szafie', desc: 'ruch omija zaporę', tag: 'usuń', tone: 'no' }, { name: 'pendrive', desc: 'wnosi go człowiek', tag: 'stacja skanująca', tone: 'no' }, { name: 'zapora', desc: 'tylko to, co idzie kablem', tag: 'za mało', tone: 'host' }],
+      note: 'Otwórz szafy, bo w dokumentach tego nie ma.' }] },
+    { plik: 'opcua', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Czy OPC UA jest bezpieczne?',
+      alt: 'Zależy od ustawienia.',
+      rows: [{ name: 'None', desc: 'bez podpisu i szyfru', tag: 'jak Modbus', tone: 'no' }, { name: 'SignAndEncrypt', desc: 'tylko znane certyfikaty', tag: 'bezpieczne', tone: 'ok' }],
+      note: 'Dopóki None jest na liście, ktoś je wybierze.' }] },
+    { plik: 'ponow', pytania: [43, 44, 45, 79], svg: ['warstwy', {
+      title: 'Trzy razy to samo polecenie',
+      alt: 'Odpowiedź nie przyszła.',
+      rows: [{ name: '„zwiększ o 5%”', desc: '40, 45, 50, 55', tag: '+15', tone: 'no' }, { name: '„ustaw 45%”', desc: '40, 45, 45, 45', tag: '+5', tone: 'ok' }],
+      note: 'Cisza nie znaczy, że nie zrobiono. Najpierw odczytaj.' }] },
+    { plik: 'klucz', pytania: [46, 47, 48, 80], svg: ['warstwy', {
+      title: 'W jakiej pozycji klucz?',
+      alt: 'Sterownik i jego program.',
+      rows: [{ name: 'REMOTE', desc: 'program zmienisz z daleka', tag: 'ryzyko', tone: 'no' }, { name: 'RUN', desc: 'pracuje, zmian nie przyjmie', tag: 'na co dzień', tone: 'ok' }],
+      note: 'Co dobę porównaj program z kopią.' }] },
+    { plik: 'wylot', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Czy DMZ coś zatrzymuje?',
+      alt: 'RDP z biura do HMI.',
+      rows: [{ name: 'to samo konto dalej', desc: 'biuro, DMZ, HMI', tag: 'korytarz', tone: 'no' }, { name: 'nowe konto i zgoda', desc: 'drugi raz trzeba się przedstawić', tag: 'śluza', tone: 'ok' }],
+      note: 'Prześledź jedną sesję od początku do końca.' }] },
+    { plik: 'baza', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Nowy adres. Alarm czy atak?',
+      alt: 'Wymieniono HMI.',
+      rows: [{ name: 'jest zgłoszenie', desc: 'robi to, co stary', tag: 'dopisz', tone: 'ok' }, { name: 'nie ma zgłoszenia', desc: 'albo robi coś innego', tag: 'sprawdzaj', tone: 'no' }],
+      note: 'Po dopisaniu sprawdź, że obcy dalej alarmuje.' }] },
+    { plik: 'panel', pytania: [55, 56, 57], svg: ['przeplyw', {
+      title: 'Mała elektrownia w wyszukiwarce',
+      alt: 'Panel w internecie.',
+      steps: [{ code: 'robot', lines: ['przegląda', 'wszystkie adresy'], tone: 'net' }, { code: 'panel', lines: ['hasło', 'z instrukcji'], tone: 'no' }, { code: 'naprawa', lines: ['VPN', 'z MFA'], tone: 'ok' }, { code: 'sprawdź', lines: ['z zewnątrz', 'nic nie widać'], tone: 'ok' }],
+      note: 'Robot nie pyta, czy jesteś duży.' }] },
+    { plik: 'purdue', pytania: [66, 67, 69, 70, 71, 84], svg: ['warstwy', {
+      title: 'Kto na którym piętrze?',
+      alt: 'Model Purdue.',
+      rows: [{ name: 'ERP', desc: 'biuro', tag: '4', tone: 'net' }, { name: 'replika, aktualizacje', desc: 'DMZ', tag: '3,5', tone: 'host' }, { name: 'historian', desc: 'zakład', tag: '3', tone: 'ok' }, { name: 'HMI, PLC, czujnik', desc: 'hala', tag: '2, 1, 0', tone: 'ok' }],
+      note: 'Rzeczy wspólne stoją na 3,5.' }] },
+    { plik: 'ramka', pytania: [62, 81, 82, 94], svg: ['warstwy', {
+      title: 'Co mówi ta ramka?',
+      alt: '000a 0000 0006 01 03 0000 0003.',
+      rows: [{ name: '01', desc: 'urządzenie', tag: '1', tone: 'net' }, { name: '03', desc: 'odczyt, niczego nie zmieni', tag: 'funkcja 3', tone: 'ok' }, { name: '0000', desc: 'od rejestru', tag: '0', tone: 'net' }, { name: '0003', desc: 'ile rejestrów', tag: '3', tone: 'net' }],
+      note: 'Starszy bajt stoi pierwszy.' }] },
+    { plik: 'tempo', pytania: [87, 88], svg: ['warstwy', {
+      title: 'Dwie dozwolone liczby, zły ruch',
+      alt: 'Wolno 40–80%, najwyżej 5 punktów na minutę.',
+      rows: [{ name: '45 na 50', desc: 'w zakresie, 5 punktów', tag: 'dobrze', tone: 'ok' }, { name: '45 na 79', desc: 'w zakresie, 34 punkty', tag: 'za szybko', tone: 'no' }, { name: '45 na 95', desc: 'poza zakresem', tag: 'za dużo', tone: 'no' }],
+      note: 'Limit ma być w sterowniku, bo monitor tylko powie.' }] },
+    { plik: 'brama', pytania: [75, 97, 98, 99], svg: ['warstwy', {
+      title: 'Które urządzenie gdzie?',
+      alt: 'Zapora, brama, dioda.',
+      rows: [{ name: 'zapora', desc: 'adres i port', tag: '95% przejdzie', tone: 'host' }, { name: 'brama protokołowa', desc: 'funkcja, rejestr, wartość', tag: '95% stanie', tone: 'ok' }, { name: 'dioda', desc: 'tylko w jedną stronę', tag: 'do kopii danych', tone: 'net' }],
+      note: 'HMI potrzebuje odpowiedzi, więc dioda odpada.' }] },
+    { plik: 'okup', pytania: [58, 59, 60, 89, 95, 96], svg: ['przeplyw', {
+      title: '3:20, na ekranach okup',
+      alt: 'Linia pracuje.',
+      steps: [{ code: 'ludzie', lines: ['kierownik', 'decyduje'], tone: 'ok' }, { code: 'ręcznie', lines: ['wskaźniki', 'na miejscu'], tone: 'host' }, { code: 'odetnij', lines: ['biuro', 'od hali'], tone: 'net' }, { code: 'nie rób', lines: ['restartu', 'HMI'], tone: 'no' }],
+      note: 'Bez ćwiczenia nikt nie będzie wiedział, jak.' }] },
+  ],
 };
