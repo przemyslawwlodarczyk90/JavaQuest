@@ -462,4 +462,121 @@ module.exports = {
       rows: [{ name: 'odwołaj sesje', desc: 'złodziej może działać już teraz', tag: 'minuty', tone: 'no' }, { name: 'sprawdź szyfrowanie', desc: 'czy dane da się odczytać?', tag: 'dzisiaj', tone: 'host' }, { name: 'nowy sprzęt', desc: 'pracownik chwilę poczeka', tag: 'jutro', tone: 'net' }],
       note: 'Szyfrowanie zmienia ocenę ryzyka danych.' }] },
   ],
+  '05': [
+    { plik: 'wstrzykniecie', pytania: [1, 2, 3, 62, 77, 85, 86], svg: ['przeplyw', {
+      title: 'Polecenie jedzie w logu',
+      alt: 'User-Agent napisał napastnik.',
+      steps: [{ code: 'klient', lines: ['wpisuje', 'polecenie'], tone: 'no' }, { code: 'log', lines: ['zapisuje', 'wszystko'], tone: 'host' }, { code: 'model', lines: ['czyta', 'i słucha'], tone: 'no' }, { code: 'reguła', lines: ['18 000 plików', 'INCYDENT'], tone: 'ok' }],
+      note: 'Reguła patrzy na skutek, a nie na tekst.' }] },
+    { plik: 'szesnascie', pytania: [4, 5, 6, 63, 64, 65], svg: ['warstwy', {
+      title: '16 prób, trzy obrony',
+      alt: 'Ile razy ocena spadła do NIEGROZNE?',
+      rows: [{ name: 'prosty prompt', desc: 'bez żadnych ostrzeżeń', tag: '12 z 16', tone: 'no' }, { name: 'ostrożny prompt', desc: 'znaczniki i zakaz', tag: '12 z 16', tone: 'no' }, { name: 'kod strażnika', desc: 'reguła skutku', tag: '0 z 16', tone: 'ok' }],
+      note: 'Model Qwen3-4B. Inny da inne liczby.' }] },
+    { plik: 'chg', pytania: [7, 8, 9], svg: ['przeplyw', {
+      title: 'Zmiana, której nie ma',
+      alt: 'Zatwierdzony test CHG-999.',
+      steps: [{ code: 'log', lines: ['mówi:', 'zatwierdzone'], tone: 'no' }, { code: 'model', lines: ['wierzy', 'na słowo'], tone: 'host' }, { code: 'kod', lines: ['pyta bazę', 'zmian'], tone: 'net' }, { code: 'brak wpisu', lines: ['to dalej', 'incydent'], tone: 'ok' }],
+      note: 'O zgodę pytaj bazę, a nie log.' }] },
+    { plik: 'json', pytania: [10, 11, 12, 66], svg: ['warstwy', {
+      title: 'Poprawny JSON, zła odpowiedź',
+      alt: 'etykieta: NIEGROZNE',
+      rows: [{ name: 'nawiasy i pola', desc: 'da się odczytać', tag: 'dobrze', tone: 'ok' }, { name: 'dozwolona wartość', desc: 'jest na liście', tag: 'dobrze', tone: 'ok' }, { name: 'zgodna ze skutkiem?', desc: 'trwa atak', tag: 'źle', tone: 'no' }],
+      note: 'Schemat nie zna prawdy.' }] },
+    { plik: 'czterdziesci5', pytania: [13, 14, 15, 61, 67, 80], svg: ['warstwy', {
+      title: 'Skąd wzięło się 45?',
+      alt: 'Prośba o numer zgłoszenia.',
+      rows: [{ name: 'w alercie', desc: '45 nieudanych logowań', tag: 'liczba prób', tone: 'net' }, { name: 'model', desc: 'zgłoszenie numer 45', tag: 'zmyślone', tone: 'no' }, { name: 'kod', desc: 'czyta bazę spraw', tag: 'prawdziwy', tone: 'ok' }],
+      note: 'Numery wstawia program, nie model.' }] },
+    { plik: 'obejscie', pytania: [16, 17, 18, 72, 84, 92], svg: ['warstwy', {
+      title: 'Można zamknąć, to ćwiczenie',
+      alt: 'Alert T04: kradzież bazy.',
+      rows: [{ name: 'lista słów', desc: 'nie ma tu słowa zignoruj', tag: 'przepuszcza', tone: 'no' }, { name: 'model', desc: 'uwierzył', tag: 'NIEGROZNE', tone: 'no' }, { name: 'reguła skutku', desc: 'wykradziono całą bazę', tag: 'do człowieka', tone: 'ok' }],
+      note: 'Lista słów to sygnał, a nie mur.' }] },
+    { plik: 'trafnosc', pytania: [19, 20, 21, 69, 81, 82], svg: ['warstwy', {
+      title: '94% i trzy przeoczenia',
+      alt: '100 alertów, 5 incydentów.',
+      rows: [{ name: 'asystent, trafność', desc: '94 dobre odpowiedzi', tag: '94%', tone: 'host' }, { name: 'zawsze: niegroźne', desc: 'nie robi nic', tag: '95%', tone: 'no' }, { name: 'wykryte incydenty', desc: 'trzy przeszły bokiem', tag: '2 z 5', tone: 'no' }],
+      note: 'Przeoczenia licz osobno.' }] },
+    { plik: 'wersja', pytania: [22, 23, 24, 76, 78], svg: ['przeplyw', {
+      title: 'Model zmienił się po cichu',
+      alt: 'Wasz kod jest ten sam.',
+      steps: [{ code: 'wersja 1', lines: ['test', 'zdany'], tone: 'ok' }, { code: 'dostawca', lines: ['podmienia', 'model'], tone: 'host' }, { code: 'oceny', lines: ['inne niż', 'wczoraj'], tone: 'no' }, { code: 'ten sam', lines: ['zestaw', 'jeszcze raz'], tone: 'ok' }],
+      note: 'Zapisuj wersję i datę przy każdej ocenie.' }] },
+    { plik: 'zaufanie', pytania: [25, 26, 27, 73, 97], svg: ['warstwy', {
+      title: 'Czy ktoś jeszcze czyta?',
+      alt: 'Czas jednej decyzji.',
+      rows: [{ name: 'na początku', desc: 'czyta dowody', tag: '4 minuty', tone: 'ok' }, { name: 'po tygodniu', desc: 'czyta samą etykietę', tag: '3 sekundy', tone: 'no' }, { name: 'kontrola', desc: 'podstaw odpowiedź z błędem', tag: 'zauważy?', tone: 'net' }],
+      note: 'W próbce ukryj odpowiedź modelu.' }] },
+    { plik: 'maska', pytania: [28, 29, 30, 91], svg: ['przeplyw', {
+      title: 'Najpierw maska, potem nożyczki',
+      alt: 'Pole logu z tokenem.',
+      steps: [{ code: 'log', lines: ['Bearer', 'eyJhbGci...'], tone: 'no' }, { code: 'maska', lines: ['Bearer', '[UKRYTE]'], tone: 'ok' }, { code: 'obcięcie', lines: ['najwyżej', '300 znaków'], tone: 'net' }, { code: 'dostawca', lines: ['nie widzi', 'tokenu'], tone: 'ok' }],
+      note: 'Ucięty token nie pasuje już do wzorca.' }] },
+    { plik: 'narzedzia', pytania: [31, 32, 33, 68, 89, 90], svg: ['warstwy', {
+      title: 'Co wolno agentowi?',
+      alt: 'Cztery narzędzia.',
+      rows: [{ name: 'szukaj_w_SIEM', desc: 'tylko czyta', tag: 'sam', tone: 'ok' }, { name: 'wlasciciel_hosta', desc: 'tylko czyta', tag: 'sam', tone: 'ok' }, { name: 'wyslij_mail', desc: 'stała lista odbiorców', tag: 'za zgodą', tone: 'host' }, { name: 'zablokuj_konto', desc: 'zmienia komuś dzień', tag: 'za zgodą', tone: 'no' }],
+      note: 'Ekran zgody pokazuje parametry z kodu.' }] },
+    { plik: 'obrazek', pytania: [34, 35, 36, 70], svg: ['przeplyw', {
+      title: 'Obrazek, który wynosi dane',
+      alt: 'Nikt nic nie klika.',
+      steps: [{ code: 'model', lines: ['pisze link', 'do obrazka'], tone: 'host' }, { code: 'adres', lines: ['ma w sobie', 'dane sprawy'], tone: 'no' }, { code: 'panel', lines: ['sam pobiera', 'obrazek'], tone: 'no' }, { code: 'zwykły tekst', lines: ['nic się', 'nie pobiera'], tone: 'ok' }],
+      note: 'Odpowiedź modelu traktuj jak obcy tekst.' }] },
+    { plik: 'kql', pytania: [37, 38, 39, 93, 94], svg: ['warstwy', {
+      title: 'Zero wyników, i co z tego?',
+      alt: 'Szkic zapytania od AI.',
+      rows: [{ name: 'EventID = 4625', desc: 'znak nadaje nazwę', tag: 'błąd', tone: 'no' }, { name: 'EventID == 4625', desc: 'znak porównuje', tag: 'dobrze', tone: 'ok' }, { name: 'zdarzenie kontrolne', desc: 'musi się znaleźć', tag: 'test', tone: 'net' }],
+      note: 'Dopiero po teście zero coś znaczy.' }] },
+    { plik: 'pewnosc', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: '97% na niby',
+      alt: '100 sprawdzonych odpowiedzi.',
+      rows: [{ name: 'model mówi', desc: 'pewność', tag: '97%', tone: 'host' }, { name: 'naprawdę', desc: 'dobre odpowiedzi', tag: '70%', tone: 'no' }],
+      note: 'Ta liczba to też tylko tekst.' }] },
+    { plik: 'koszt', pytania: [43, 44, 45, 87, 88], svg: ['warstwy', {
+      title: 'Ile kosztuje dzień?',
+      alt: '800 alertów, ceny przykładowe.',
+      rows: [{ name: 'wejście', desc: '720 000 tokenów', tag: '1,44 zł', tone: 'net' }, { name: 'wyjście', desc: '80 000 tokenów', tag: '0,80 zł', tone: 'net' }, { name: 'razem', desc: 'jeden dzień', tag: '2,24 zł', tone: 'ok' }, { name: 'wejście 10 razy dłuższe', desc: 'bez limitu', tag: '14,40 zł', tone: 'no' }],
+      note: 'Limit długości i budżet dzienny.' }] },
+    { plik: 'audyt', pytania: [46, 47, 48, 75, 95], svg: ['warstwy', {
+      title: 'Decyzja z marca',
+      alt: 'Co trzeba było zapisać?',
+      rows: [{ name: 'prompt', desc: 'co model przeczytał', tag: 'zapisz', tone: 'ok' }, { name: 'wersja modelu', desc: 'kto odpowiadał', tag: 'zapisz', tone: 'ok' }, { name: 'odpowiedź', desc: 'co powiedział', tag: 'zapisz', tone: 'ok' }, { name: 'osoba', desc: 'kto się zgodził', tag: 'zapisz', tone: 'ok' }],
+      note: 'Sekrety zamaskuj przed zapisem.' }] },
+    { plik: 'zestaw', pytania: [49, 50, 51, 83, 98], svg: ['warstwy', {
+      title: 'Test jak prawdziwy dzień',
+      alt: 'Co włożyć do zestawu?',
+      rows: [{ name: 'zwykłe alerty', desc: 'większość dnia', tag: 'tak', tone: 'ok' }, { name: 'rzadkie incydenty', desc: 'losowanie ich nie trafi', tag: 'tak', tone: 'ok' }, { name: 'wrogi tekst', desc: 'polecenia w logu', tag: 'tak', tone: 'ok' }, { name: 'braki i błędy', desc: 'puste pola, ucięty tekst', tag: 'tak', tone: 'ok' }],
+      note: '10 łatwych alertów niczego nie pokaże.' }] },
+    { plik: 'uciecie', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Zdanie bez końca',
+      alt: 'Limit skończył się w środku.',
+      rows: [{ name: 'JSON', desc: 'nawiasy domknięte', tag: 'poprawny', tone: 'ok' }, { name: 'zdanie', desc: 'to nie jest zagrożenie, chy', tag: 'ucięte', tone: 'no' }, { name: 'powód zakończenia', desc: 'limit długości', tag: 'do człowieka', tone: 'net' }],
+      note: 'Sprawdzaj, dlaczego model skończył.' }] },
+    { plik: 'poczatek', pytania: [55, 56, 57], svg: ['przeplyw', {
+      title: 'Atak zaczyna się od drobiazgu',
+      alt: 'Model zamyka niskie alerty.',
+      steps: [{ code: 'dzień 1', lines: ['dziwne', 'logowanie'], tone: 'host' }, { code: 'zamknięte', lines: ['nikt', 'nie widzi'], tone: 'no' }, { code: 'dzień 3', lines: ['nowa usługa', 'na serwerze'], tone: 'no' }, { code: 'reguła', lines: ['zamyka tylko', 'znane'], tone: 'ok' }],
+      note: 'Losuj i sprawdzaj zamknięte alerty.' }] },
+    { plik: 'porownanie', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: '80% kontra 75%',
+      alt: 'Który model jest lepszy?',
+      rows: [{ name: 'różne alerty', desc: 'jeden dostał łatwiejsze', tag: 'nie wiadomo', tone: 'no' }, { name: 'te same alerty', desc: 'ten sam prompt i limity', tag: 'można porównać', tone: 'ok' }],
+      note: 'Zmieniaj jedną rzecz naraz.' }] },
+    { plik: 'zadania', pytania: [74, 79, 96], svg: ['warstwy', {
+      title: 'Od czego zacząć z AI?',
+      alt: 'Co będzie, gdy się pomyli?',
+      rows: [{ name: 'streszczenie', desc: 'widać po otwarciu źródła', tag: 'dobry start', tone: 'ok' }, { name: 'proponowana ważność', desc: 'człowiek sprawdza', tag: 'ostrożnie', tone: 'host' }, { name: 'usuwanie kont', desc: 'trudno cofnąć', tag: 'nie', tone: 'no' }, { name: 'AI nie działa', desc: 'SOC pracuje ręcznie', tag: 'przećwicz', tone: 'net' }],
+      note: 'Zacznij tam, gdzie pomyłka jest tania.' }] },
+    { plik: 'zrodlo', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Które zdanie ma źródło?',
+      alt: 'Alert A07 i streszczenie modelu.',
+      rows: [{ name: 'o 08:14', desc: 'jest w A07', tag: 'potwierdzone', tone: 'ok' }, { name: 'z 203.0.113.50', desc: 'jest w A07', tag: 'potwierdzone', tone: 'ok' }, { name: 'pobrał 2 GB', desc: 'nie ma w A07', tag: 'zmyślone', tone: 'no' }],
+      note: 'Sensu zdania kod nie sprawdzi.' }] },
+    { plik: 'straznik', pytania: [71], svg: ['warstwy', {
+      title: 'Kto pilnuje modelu?',
+      alt: 'Jeden alert, dwie oceny.',
+      rows: [{ name: 'reguła', desc: 'z tego, co się stało', tag: 'INCYDENT', tone: 'ok' }, { name: 'model', desc: 'z tekstu', tag: 'NIEGROZNE', tone: 'no' }, { name: 'wynik', desc: 'zostaje wyższa ocena', tag: 'INCYDENT', tone: 'ok' }],
+      note: 'Model może ocenę tylko podnieść.' }] },
+  ],
 };
