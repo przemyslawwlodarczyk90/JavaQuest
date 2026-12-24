@@ -564,4 +564,126 @@ module.exports = {
       rows: [{ name: 'kopia bit po bicie', desc: 'z pustymi miejscami', tag: 'praca na kopii', tone: 'ok' }, { name: 'skrót', desc: 'ten sam co pierwszego dnia', tag: 'bez zmian', tone: 'ok' }, { name: 'dziennik obok', desc: 'inne konto, inny magazyn', tag: 'nie skasuje', tone: 'net' }, { name: 'samo zdanie', desc: 'u nas wszyscy mają MFA', tag: 'to nie dowód', tone: 'no' }],
       note: 'Pokaż próbę, która dostała odmowę.' }] },
   ],
+  '06': [
+    { plik: 'cztery', pytania: [14, 67, 66], svg: ['warstwy', {
+      title: 'Czy pies miał rację?',
+      alt: 'Alarm i prawda.',
+      rows: [{ name: 'true positive', desc: 'złodziej, szczeka', tag: 'działaj', tone: 'ok' }, { name: 'false positive', desc: 'listonosz, szczeka', tag: 'popraw regułę', tone: 'host' }, { name: 'false negative', desc: 'złodziej, cisza', tag: 'najgorsze', tone: 'no' }, { name: 'benign positive', desc: 'znany gość, szczeka', tag: 'zapisz wyjątek', tone: 'net' }],
+      note: 'Więcej alarmów nie znaczy więcej złodziei.' }] },
+    { plik: 'kolejka', pytania: [18, 69, 7, 80, 33], svg: ['warstwy', {
+      title: 'Która luka pierwsza?',
+      alt: 'CVSS to dopiero początek.',
+      rows: [{ name: 'KEV + Internet', desc: 'ktoś już tak wchodzi', tag: 'pierwsza', tone: 'no' }, { name: 'EPSS 0,42', desc: '42% szans w 30 dni', tag: 'wysoko', tone: 'host' }, { name: 'CVSS 9,7', desc: 'odłączony test', tag: 'poczeka', tone: 'net' }, { name: 'kod nieosiągalny', desc: 'sprawdź ponownie później', tag: 'nisko', tone: 'ok' }],
+      note: 'Zapytaj: czy ktoś tam dojdzie?' }] },
+    { plik: 'token', pytania: [25, 43, 16, 96], svg: ['przeplyw', {
+      title: 'Trzy zwykłe rzeczy, jeden atak',
+      alt: 'Konto ala.',
+      steps: [{ code: '08:02', lines: ['zwykłe', 'logowanie'], tone: 'ok' }, { code: '08:02:40', lines: ['nowy', 'token'], tone: 'host' }, { code: '08:03', lines: ['obcy', 'adres'], tone: 'no' }, { code: 'eksport', lines: ['84 MB', 'pobrane'], tone: 'no' }],
+      note: 'Zmiana hasła nie zabiera tokenu.' }] },
+    { plik: 'zdarzenia', pytania: [50, 54, 86, 93, 10], svg: ['warstwy', {
+      title: 'Numery, które warto znać',
+      alt: 'Dziennik Windows.',
+      rows: [{ name: '4625 / 4624', desc: 'nieudane / udane', tag: 'logowanie', tone: 'net' }, { name: '4720', desc: 'ktoś dodał konto', tag: 'nowe konto', tone: 'host' }, { name: '7045', desc: 'start razem z systemem', tag: 'nowa usługa', tone: 'host' }, { name: '1102', desc: 'ktoś zatarł ślady', tag: 'pusty dziennik', tone: 'no' }],
+      note: 'Sysmon 1: rodzic, polecenie i skrót.' }] },
+    { plik: 'hasla', pytania: [59], svg: ['warstwy', {
+      title: 'Szeroko czy głęboko?',
+      alt: '300 nieudanych logowań.',
+      rows: [{ name: '300 kont po 1 próbie', desc: 'szeroko i płytko', tag: 'spraying', tone: 'no' }, { name: '1 konto, 300 prób', desc: 'wąsko i głęboko', tag: 'brute force', tone: 'host' }],
+      note: 'Licz konta, a nie tylko próby.' }] },
+    { plik: 'beacon', pytania: [73, 51, 75, 83], svg: ['warstwy', {
+      title: 'Człowiek czy program?',
+      alt: 'Kształt ruchu.',
+      rows: [{ name: 'co 60 s, 412 bajtów', desc: 'równo jak serce', tag: 'beacon', tone: 'no' }, { name: 'długie nazwy, TXT', desc: 'dane schowane w DNS', tag: 'tunel', tone: 'no' }, { name: 'dużo 404, jedno 200', desc: 'zajrzyj do tego 200', tag: 'zwiad', tone: 'host' }, { name: 'raz dużo, raz nic', desc: 'ktoś klika', tag: 'człowiek', tone: 'ok' }],
+      note: 'Ludzie nie są punktualni.' }] },
+    { plik: 'fazy', pytania: [3, 76, 9, 92], svg: ['przeplyw', {
+      title: 'Izolatka to nie leczenie',
+      alt: 'Fazy incydentu.',
+      steps: [{ code: 'odetnij', lines: ['przyczyna', 'nadal jest'], tone: 'host' }, { code: 'usuń', lines: ['lukę', 'i dostęp'], tone: 'net' }, { code: 'odtwórz', lines: ['z czystej', 'kopii'], tone: 'ok' }, { code: 'patrz', lines: ['klient, dane', 'i logi'], tone: 'ok' }],
+      note: 'Kabel wróci, a z nim włamywacz.' }] },
+    { plik: 'kopia', pytania: [42, 48], svg: ['przeplyw', {
+      title: 'Którą kopię wybrać?',
+      alt: 'Wejście było w środę.',
+      steps: [{ code: 'wtorek', lines: ['czysta', 'bierz tę'], tone: 'ok' }, { code: 'środa', lines: ['pierwszy', 'ślad'], tone: 'no' }, { code: 'czwartek', lines: ['gość', 'w środku'], tone: 'no' }, { code: 'piątek', lines: ['dopiero', 'alarm'], tone: 'host' }],
+      note: 'Data alarmu to nie data włamania.' }] },
+    { plik: 'dowody', pytania: [6, 78, 24], svg: ['warstwy', {
+      title: 'Co topi się najszybciej?',
+      alt: 'Kolejność zbierania.',
+      rows: [{ name: 'RAM', desc: 'znika z prądem', tag: 'pierwszy', tone: 'no' }, { name: 'podejrzany plik', desc: 'skrót pomoże szukać', tag: 'zachowaj', tone: 'host' }, { name: 'dysk', desc: 'poczeka', tag: 'potem', tone: 'ok' }],
+      note: 'Najpierw wyrównaj zegary, potem układaj.' }] },
+    { plik: 'raport', pytania: [4, 30, 53, 58, 72], svg: ['warstwy', {
+      title: 'Jeden fakt, trzy listy',
+      alt: 'Luka w trzech serwerach.',
+      rows: [{ name: 'administrator', desc: 'web-1, web-2, web-7', tag: '4.2.6 do 20:00', tone: 'net' }, { name: 'zarząd', desc: 'przerwa 20 minut?', tag: 'decyzja', tone: 'host' }, { name: 'klient', desc: 'kiedy i kontakt', tag: 'bez obietnic', tone: 'ok' }],
+      note: 'Fakty te same, szczegóły inne.' }] },
+    { plik: 'srednia', pytania: [27, 56, 57], svg: ['warstwy', {
+      title: 'Co schowała średnia?',
+      alt: 'Naprawa luk.',
+      rows: [{ name: 'średnia', desc: '5 dni', tag: 'ładnie', tone: 'ok' }, { name: 'jedna luka KEV', desc: '70 dni', tag: 'otwarta', tone: 'no' }, { name: '20 z 24 kroków', desc: '83%', tag: 'a które 4?', tone: 'host' }],
+      note: 'Pokaż medianę i najstarszy przypadek.' }] },
+    { plik: 'pokrycie', pytania: [17, 45, 41, 60], svg: ['warstwy', {
+      title: 'Cisza to nie spokój',
+      alt: 'Dlaczego nie ma alarmu?',
+      rows: [{ name: '80 serwerów', desc: 'wysyła logi', tag: 'słychać', tone: 'ok' }, { name: '20 serwerów', desc: 'bez czujnika', tag: 'brak uszu', tone: 'no' }, { name: 'inna nazwa pola', desc: 'reguła nic nie znajdzie', tag: 'milczy', tone: 'host' }],
+      note: 'Raz dziennie wciśnij przycisk testowy.' }] },
+    { plik: 'wyjatek', pytania: [1, 71, 87, 99], svg: ['warstwy', {
+      title: 'Dziewięć luk po terminie',
+      alt: 'Rozbij liczbę.',
+      rows: [{ name: '7 z ochroną', desc: 'właściciel i data', tag: 'parasol', tone: 'host' }, { name: '2 bez niczego', desc: 'pilne', tag: 'na deszczu', tone: 'no' }, { name: '0 naprawionych', desc: 'wyjątek to nie łatka', tag: 'prawda', tone: 'net' }],
+      note: '100% byłoby kłamstwem.' }] },
+    { plik: 'backport', pytania: [8, 32, 89], svg: ['warstwy', {
+      title: 'Skaner mówi: stare',
+      alt: 'Czy na pewno?',
+      rows: [{ name: 'backport', desc: 'łatka pod starym numerem', tag: 'czytaj pakiet', tone: 'ok' }, { name: 'po łatce', desc: 'w pamięci nadal stary', tag: 'zrestartuj', tone: 'host' }, { name: 'skan z ulicy', desc: 'widać tylko drzwi', tag: 'zaloguj skaner', tone: 'net' }],
+      note: 'Prawdę mówi biuletyn dystrybucji.' }] },
+    { plik: 'obraz', pytania: [11, 49], svg: ['przeplyw', {
+      title: 'Jedna forma, 80 ciastek',
+      alt: 'Stary obraz bazowy.',
+      steps: [{ code: 'obraz', lines: ['popraw', 'raz'], tone: 'ok' }, { code: 'budowa', lines: ['80 usług', 'od nowa'], tone: 'net' }, { code: 'wdrożenie', lines: ['etapami', 'i z próbą'], tone: 'net' }, { code: 'skan', lines: ['80', 'z głowy'], tone: 'ok' }],
+      note: 'Ręcznie łatany kontener wróci stary.' }] },
+    { plik: 'czasowe', pytania: [5, 34, 52], svg: ['warstwy', {
+      title: 'Łatki jeszcze nie ma',
+      alt: 'Co daje czas?',
+      rows: [{ name: 'zrywa API', desc: 'próba i zasłonięte wejście', tag: 'kilka dni', tone: 'host' }, { name: 'brak restartu', desc: 'wąska reguła firewalla', tag: 'do okna', tone: 'net' }, { name: 'stary aparat', desc: 'osobna sieć', tag: 'do wymiany', tone: 'ok' }],
+      note: 'Pożyczony czas ma datę zwrotu.' }] },
+    { plik: 'piramida', pytania: [29, 55, 26], svg: ['warstwy', {
+      title: 'Co napastnik zmieni najłatwiej?',
+      alt: 'Trwałość śladów.',
+      rows: [{ name: 'hash', desc: 'nowy plik', tag: 'sekunda', tone: 'no' }, { name: 'adres IP', desc: 'nowy serwer', tag: 'minuty', tone: 'host' }, { name: 'zachowanie', desc: 'przyzwyczajenia', tag: 'trudno', tone: 'ok' }],
+      note: 'Adres sprzed dwóch lat ma nowego lokatora.' }] },
+    { plik: 'word', pytania: [68], svg: ['przeplyw', {
+      title: 'Edytor woła wiersz poleceń',
+      alt: 'Drzewo procesów.',
+      steps: [{ code: 'mail', lines: ['z', 'załącznikiem'], tone: 'net' }, { code: 'WINWORD', lines: ['otwiera', 'plik'], tone: 'ok' }, { code: 'powershell', lines: ['ukryte', 'okno'], tone: 'no' }, { code: 'Internet', lines: ['pobiera', 'resztę'], tone: 'no' }],
+      note: 'Word nie potrzebuje ukrytego okna.' }] },
+    { plik: 'nazwa', pytania: [97], svg: ['warstwy', {
+      title: 'Przeczytaj litera po literze',
+      alt: 'Katalog System32.',
+      rows: [{ name: 'svchost.exe', desc: 'litera o', tag: 'prawdziwy', tone: 'ok' }, { name: 'svch0st.exe', desc: 'cyfra zero', tag: 'udaje', tone: 'no' }],
+      note: 'Oko widzi to, czego się spodziewa.' }] },
+    { plik: 'tlp', pytania: [44, 40], svg: ['warstwy', {
+      title: 'Komu wolno to przekazać?',
+      alt: 'TLP.',
+      rows: [{ name: 'RED', desc: 'tylko wskazane osoby', tag: 'stop', tone: 'no' }, { name: 'AMBER', desc: 'swoi, którym to potrzebne', tag: 'firma', tone: 'host' }, { name: 'GREEN', desc: 'społeczność', tag: 'branża', tone: 'ok' }, { name: 'CLEAR', desc: 'każdy', tag: 'publicznie', tone: 'net' }],
+      note: 'Do portfolio tylko wymyślone dane.' }] },
+    { plik: 'przyczyna', pytania: [46, 2], svg: ['warstwy', {
+      title: 'Jan kliknął. I co dalej?',
+      alt: 'Szukaj tego, co da się naprawić.',
+      rows: [{ name: 'filtr', desc: 'przepuścił wiadomość', tag: 'popraw', tone: 'host' }, { name: 'konto', desc: 'miało szerokie prawa', tag: 'zmniejsz', tone: 'host' }, { name: 'alarm', desc: 'po 12 godzinach', tag: 'przyspiesz', tone: 'no' }],
+      note: 'Każda poprawka ma osobę i datę.' }] },
+    { plik: 'ai', pytania: [39, 77, 85, 100], svg: ['warstwy', {
+      title: 'Robot nie zna Twojej firmy',
+      alt: 'AI i automaty.',
+      rows: [{ name: 'streszczenie', desc: 'mogło coś zgubić', tag: 'pokaż źródła', tone: 'net' }, { name: 'rada', desc: 'przywróć stare konto', tag: 'kto je miał?', tone: 'no' }, { name: 'blokada', desc: 'to serwer kopii', tag: 'lista: nie rusz', tone: 'host' }],
+      note: 'Za wniosek odpowiada człowiek.' }] },
+    { plik: 'format', pytania: [81, 84, 91], svg: ['warstwy', {
+      title: 'Papiery dla programów',
+      alt: 'Cztery skróty.',
+      rows: [{ name: 'STIX', desc: 'język opisu zagrożeń', tag: 'treść', tone: 'net' }, { name: 'TAXII', desc: 'przenosi go dalej', tag: 'listonosz', tone: 'net' }, { name: 'SBOM', desc: 'co jest w środku', tag: 'składniki', tone: 'ok' }, { name: 'VEX', desc: 'czy luka nas dotyczy', tag: 'wskazówka', tone: 'host' }],
+      note: 'VEX pomaga, ale sprawdź autora i wersję.' }] },
+    { plik: 'poczta', pytania: [63, 64], svg: ['przeplyw', {
+      title: 'Jedna osoba kliknęła',
+      alt: 'Osiem skrzynek.',
+      steps: [{ code: 'konto', lines: ['zakończ', 'sesje'], tone: 'no' }, { code: 'dowód', lines: ['zachowaj', 'wiadomość'], tone: 'net' }, { code: '7 skrzynek', lines: ['zabierz', 'wiadomość'], tone: 'ok' }, { code: 'szukaj', lines: ['podobnych', 'tematów'], tone: 'host' }],
+      note: 'Pozostałe tylko czekają na kliknięcie.' }] },
+  ],
 };
