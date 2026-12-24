@@ -509,4 +509,116 @@ module.exports = {
       steps: [{ code: 'PoolMonitor', lines: ['chce', 'zadzwonić'], tone: 'no' }, { code: 'firewall', lines: ['zna bazę', 'i płatności'], tone: 'net' }, { code: 'odmowa', lines: ['nie ma', 'na liście'], tone: 'ok' }, { code: 'alarm', lines: ['proces', 'java'], tone: 'ok' }],
       note: 'Kod nadal siedzi w środku: usuń go.' }] },
   ],
+  '06': [
+    { plik: 'szesc', pytania: [1, 2, 3, 61, 65, 80, 81, 82, 99], svg: ['warstwy', {
+      title: 'Sześć alarmów, zero wirusów',
+      alt: 'Malfind na czystym Windows.',
+      rows: [{ name: 'MsMpEng.exe', desc: 'antywirus pisze sobie kod', tag: '5 trafień', tone: 'host' }, { name: 'WindowsAzureGu', desc: 'agent Azure', tag: '1 trafienie', tone: 'host' }, { name: 'infekcja', desc: 'brak innych śladów', tag: '0', tone: 'ok' }],
+      note: 'Trafienie znaczy „sprawdź”, a nie „zakażony”.' }] },
+    { plik: 'talerz', pytania: [4, 5, 6, 62, 63, 64, 83, 84], svg: ['przeplyw', {
+      title: 'Talerz po gościu, który wyszedł',
+      alt: 'PID 408 MpCmdRun.exe.',
+      steps: [{ code: '17:59:20', lines: ['start', 'procesu'], tone: 'net' }, { code: '17:59:20', lines: ['koniec', 'procesu'], tone: 'net' }, { code: 'pslist', lines: ['skreślony', 'z listy'], tone: 'ok' }, { code: 'psscan', lines: ['ślad', 'w pamięci'], tone: 'host' }],
+      note: 'Ukryty byłby ten, który nadal pracuje.' }] },
+    { plik: 'jit', pytania: [7, 8, 9, 66, 79, 86], svg: ['warstwy', {
+      title: 'Java pisze własny kod',
+      alt: 'Kod bez pliku.',
+      rows: [{ name: 'java', desc: '3 obszary, bez nagłówka', tag: 'JIT', tone: 'ok' }, { name: 'python z labu', desc: '1 obszar z nagłówkiem ELF', tag: 'podejrzany', tone: 'no' }, { name: 'zwykły python', desc: 'brak takich obszarów', tag: '0', tone: 'ok' }],
+      note: 'Reguła na sam kod bez pliku zabije produkcję.' }] },
+    { plik: 'elf', pytania: [10, 11, 12, 67], svg: ['warstwy', {
+      title: 'Cztery bajty, które zdradzają',
+      alt: 'Początek obszaru w pamięci.',
+      rows: [{ name: '7f', desc: 'znak początku', tag: 'ELF', tone: 'host' }, { name: '45 4c 46', desc: 'litery E, L, F', tag: 'ELF', tone: 'host' }, { name: 'plik na dysku', desc: 'nie ma go', tag: 'brak', tone: 'no' }],
+      note: 'Zapisz obszar przed restartem.' }] },
+    { plik: 'memfd', pytania: [13, 14, 15, 68, 85], svg: ['przeplyw', {
+      title: 'Program, którego nie było na dysku',
+      alt: 'Uruchomienie z memfd.',
+      steps: [{ code: 'memfd', lines: ['plik tylko', 'w pamięci'], tone: 'no' }, { code: 'proces', lines: ['link exe:', '/memfd:'], tone: 'host' }, { code: 'kopia', lines: ['/proc/PID/exe', 'na nośnik'], tone: 'ok' }, { code: 'stop', lines: ['dopiero', 'teraz'], tone: 'ok' }],
+      note: 'Po zatrzymaniu procesu nie ma czego kopiować.' }] },
+    { plik: 'deleted', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Dwa razy (deleted)',
+      alt: 'Link exe procesu.',
+      rows: [{ name: '/usr/sbin/nginx', desc: 'pakiet zmieniono godzinę temu', tag: 'uruchom ponownie', tone: 'ok' }, { name: '/memfd:', desc: 'na dysku nigdy nie był', tag: 'zbadaj', tone: 'no' }],
+      note: 'Bez restartu działa stara, dziurawa wersja.' }] },
+    { plik: 'rodzic', pytania: [19, 20, 21, 71], svg: ['warstwy', {
+      title: 'Zapytaj o rodzica',
+      alt: 'Dwa procesy svchost.exe.',
+      rows: [{ name: '29 prawdziwych', desc: 'rodzic: services.exe', tag: 'System32', tone: 'ok' }, { name: 'podszywający się', desc: 'rodzic: explorer.exe', tag: 'katalog Pobrane', tone: 'no' }],
+      note: 'Nazwa jest dobra u obu.' }] },
+    { plik: 'ksero', pytania: [22, 23, 24, 75, 76], svg: ['przeplyw', {
+      title: 'Zamazana kartka i jej ksero',
+      alt: 'Hasło w pamięci JVM.',
+      steps: [{ code: 'String', lines: ['hasło', 'powstaje'], tone: 'host' }, { code: 'char[]', lines: ['jego', 'kopia'], tone: 'host' }, { code: 'zerowanie', lines: ['char[]', 'czyste'], tone: 'ok' }, { code: 'String', lines: ['nadal', 'w pamięci'], tone: 'no' }],
+      note: 'Hasło ma żyć krótko i dać się odwołać.' }] },
+    { plik: 'smieci', pytania: [25, 26, 27, 74, 89], svg: ['warstwy', {
+      title: 'Zdjęcie ze śmieciami czy bez?',
+      alt: 'Dwa zrzuty sterty.',
+      rows: [{ name: 'GC.heap_dump', desc: 'najpierw sprząta', tag: '8,7 MB', tone: 'net' }, { name: 'GC.heap_dump -all', desc: 'razem z odrzuconymi', tag: '50 MB', tone: 'host' }, { name: 'odrzucony String', desc: 'tylko w pełnym zrzucie', tag: 'TAK', tone: 'no' }],
+      note: 'Zapisz w raporcie, który to był zrzut.' }] },
+    { plik: 'heapdump', pytania: [28, 29, 30, 77, 78, 90, 97, 98], svg: ['przeplyw', {
+      title: 'Pobierz sobie naszą pamięć',
+      alt: '/actuator/heapdump.',
+      steps: [{ code: 'GET', lines: ['bez', 'logowania'], tone: 'no' }, { code: '200', lines: ['duży', 'plik'], tone: 'no' }, { code: 'hasło bazy', lines: ['w środku', 'jest'], tone: 'no' }, { code: 'naprawa', lines: ['zamknij', 'i wymień hasła'], tone: 'ok' }],
+      note: 'Sprawdź w logach, kto już pobrał.' }] },
+    { plik: 'mapa', pytania: [31, 32, 33, 69], svg: ['warstwy', {
+      title: 'Mapa innego miasta',
+      alt: 'Symbole jądra.',
+      rows: [{ name: 'inna wersja', desc: 'struktury są gdzie indziej', tag: 'bzdury', tone: 'no' }, { name: 'podobna wersja', desc: 'wygląda dobrze', tag: 'bywa błędna', tone: 'host' }, { name: 'ta sama', desc: 'PDB albo banner się zgadza', tag: 'procesy', tone: 'ok' }],
+      note: '„Windows 10” to za mało, żeby wybrać mapę.' }] },
+    { plik: 'znika', pytania: [34, 35, 36, 70, 73, 93, 94], svg: ['warstwy', {
+      title: 'Co zniknie najpierw?',
+      alt: 'Kolejność zbierania.',
+      rows: [{ name: 'RAM', desc: 'do wyłączenia komputera', tag: 'najpierw', tone: 'no' }, { name: 'dysk', desc: 'zostaje po wyłączeniu', tag: 'potem', tone: 'ok' }, { name: 'logi w SIEM', desc: 'są w innym miejscu', tag: 'potem', tone: 'ok' }, { name: 'trwa szyfrowanie', desc: 'ratuj dane', tag: 'odetnij od razu', tone: 'host' }],
+      note: 'Nie wyłączaj komputera z odruchu.' }] },
+    { plik: 'buty', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'W butach po śladach',
+      alt: 'Gdzie zapisać zrzut?',
+      rows: [{ name: 'badany dysk C:', desc: 'nadpisuje usunięte pliki', tag: 'niszczy ślady', tone: 'no' }, { name: 'zewnętrzny nośnik', desc: 'zaszyfrowany', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Inny folder na C: to nadal ten sam dysk.' }] },
+    { plik: 'dwiescie', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: '200 osób czyta hasła',
+      alt: 'Zrzut w zgłoszeniu.',
+      rows: [{ name: 'w zgłoszeniu', desc: 'hasła i cudze listy', tag: '200 osób', tone: 'no' }, { name: 'w magazynie sprawy', desc: 'w zgłoszeniu tylko numer', tag: 'kilka osób', tone: 'ok' }],
+      note: 'Sprawdź, kto już pobrał plik.' }] },
+    { plik: 'wnetrze', pytania: [43, 44, 45, 72], svg: ['warstwy', {
+      title: 'Notatnik z obcym wnętrzem',
+      alt: 'Process hollowing.',
+      rows: [{ name: 'nazwa', desc: 'notepad.exe', tag: 'prawdziwa', tone: 'ok' }, { name: 'plik na dysku', desc: 'podpisany', tag: 'prawdziwy', tone: 'ok' }, { name: 'kod w pamięci', desc: 'inny niż w pliku', tag: 'podmieniony', tone: 'no' }],
+      note: 'Skan pliku nic tu nie znajdzie.' }] },
+    { plik: 'kartka', pytania: [46, 47, 48, 87, 88], svg: ['warstwy', {
+      title: 'Kartka z numerem po rozmowie',
+      alt: 'Wynik netscan.',
+      rows: [{ name: 'CLOSED', desc: 'rozmowa się skończyła', tag: 'ślad', tone: 'net' }, { name: 'ESTABLISHED', desc: 'trwała w chwili zrzutu', tag: 'sprawdź', tone: 'host' }, { name: '168.63.129.16', desc: 'usługi Azure', tag: 'zwyczajne', tone: 'ok' }],
+      note: 'Podaj stan i godzinę, a nie sam adres.' }] },
+    { plik: 'uciete', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Nazwa się nie zmieściła',
+      alt: 'Jeden program, dwa zapisy.',
+      rows: [{ name: 'nazwa w pamięci', desc: '14 znaków', tag: 'WindowsAzureGu', tone: 'host' }, { name: 'pełna ścieżka', desc: '…GuestAgent.exe', tag: 'całość', tone: 'ok' }],
+      note: 'W regule użyj pełnej ścieżki.' }] },
+    { plik: 'swiadek', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Zabity jedyny świadek',
+      alt: 'Program tylko w pamięci.',
+      steps: [{ code: 'alarm', lines: ['obcy', 'proces'], tone: 'host' }, { code: 'kill', lines: ['proces', 'znika'], tone: 'no' }, { code: 'plik', lines: ['też', 'zniknął'], tone: 'no' }, { code: 'raport', lines: ['nie ma', 'czego badać'], tone: 'no' }],
+      note: 'Najpierw kopia, potem zatrzymanie.' }] },
+    { plik: 'papier', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Zawinięty w papier',
+      alt: 'YARA na dysku i w pamięci.',
+      rows: [{ name: 'plik na dysku', desc: 'spakowany', tag: '0 trafień', tone: 'host' }, { name: 'pamięć procesu', desc: 'rozpakowany', tag: 'trafienie', tone: 'ok' }],
+      note: 'Zapisz regułę, adres i proces.' }] },
+    { plik: 'zewnatrz', pytania: [58, 59, 60, 100], svg: ['warstwy', {
+      title: 'Zdjęcie przez okno',
+      alt: 'Dwa sposoby na kopię pamięci.',
+      rows: [{ name: 'program w środku', desc: 'sam zmienia pamięć', tag: 'coś przesunie', tone: 'host' }, { name: 'migawka maszyny', desc: 'robiona z zewnątrz', tag: 'nic nie rusza', tone: 'ok' }],
+      note: 'Od razu zapisz skrót, godzinę i wersję.' }] },
+    { plik: 'punkty', pytania: [95, 96], svg: ['warstwy', {
+      title: 'Kto przekroczył próg 3?',
+      alt: 'Punkty za ślady.',
+      rows: [{ name: 'A: Java', desc: '1 za kod, 2 za wątek, -1 za JIT', tag: '2', tone: 'ok' }, { name: 'B: Python', desc: '1 za kod, 3 za nagłówek', tag: '4', tone: 'no' }],
+      note: 'Progi ustal na własnych serwerach.' }] },
+    { plik: 'drzwi', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Do ilu drzwi nie zajrzałeś?',
+      alt: 'Przegląd /proc.',
+      rows: [{ name: 'sprawdzone', desc: 'link exe odczytany', tag: 'wiemy', tone: 'ok' }, { name: 'zakończone w trakcie', desc: 'proces już wyszedł', tag: 'pomiń', tone: 'net' }, { name: 'brak uprawnień', desc: 'link niedostępny', tag: 'policz i podaj', tone: 'host' }],
+      note: 'Bez tej liczby wynik uspokaja za bardzo.' }] },
+  ],
 };
