@@ -305,4 +305,106 @@ module.exports = {
       rows: [{ name: 'noexec na /tmp', desc: 'plik się nie uruchomi', tag: 'kopalnia', tone: 'ok' }, { name: '--read-only', desc: 'brak zapisu w /etc', tag: 'cron', tone: 'ok' }, { name: 'bez powłoki', desc: 'nie ma java → sh', tag: 'incydent.sh', tone: 'ok' }],
       note: 'W kodzie podaj program i argumenty, bez sh -c.' }] },
   ],
+  '03': [
+    { plik: 'od-tylu', pytania: [1, 2, 3, 68, 69, 95, 96], svg: ['warstwy', {
+      title: 'Nazwa czytana od tyłu',
+      alt: 'Plik ze znakiem U+202E.',
+      rows: [{ name: 'co widzi człowiek', desc: 'nazwa kończy się na „doc”', tag: 'dokument?', tone: 'host' }, { name: 'co uruchamia system', desc: 'końcówka .scr', tag: 'program', tone: 'no' }, { name: 'co ma pokazać panel', desc: 'U+202E wypisane jako tekst', tag: 'widać podstęp', tone: 'ok' }],
+      note: 'Polskie litery to zwykłe znaki, reguła ich nie rusza.' }] },
+    { plik: 'uac', pytania: [4, 5, 6, 78], svg: ['przeplyw', {
+      title: 'Winda na wyższe piętro',
+      alt: 'Obejście kontroli konta.',
+      steps: [{ code: 'rejestr', lines: ['podmieniony', 'wpis'], tone: 'no' }, { code: 'sdclt', lines: ['ma wyższe', 'prawa'], tone: 'host' }, { code: 'control', lines: ['przekazuje', 'je dalej'], tone: 'host' }, { code: 'powershell', lines: ['ukryte', 'okno'], tone: 'no' }],
+      note: 'Alarmuj na cały łańcuch, a nie na jedno ogniwo.' }] },
+    { plik: 'powloki', pytania: [7, 8, 9, 76, 81, 82], svg: ['warstwy', {
+      title: 'Kto uruchomił powłokę?',
+      alt: '13 powłok do oceny.',
+      rows: [{ name: 'Azure', desc: 'collectguestlogs i agent', tag: '7 zwykłych', tone: 'ok' }, { name: 'plik .scr', desc: 'dwa razy cmd', tag: '2 z ataku', tone: 'no' }, { name: 'control i hostui', desc: 'po jednym PowerShellu', tag: '2 z ataku', tone: 'no' }, { name: 'python z Temp', desc: 'cmd i PowerShell', tag: '2 z ataku', tone: 'no' }],
+      note: 'Wyjątek opisuje rodzica ze ścieżką, a nie cmd.exe.' }] },
+    { plik: 'rundll', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Taksówka bez adresu',
+      alt: 'rundll32 i jego argumenty.',
+      rows: [{ name: 'z biblioteką', desc: 'wiadomo, co ma uruchomić', tag: 'zwykłe', tone: 'ok' }, { name: 'bez argumentów', desc: 'nie ma dokąd jechać', tag: 'przebranie', tone: 'no' }],
+      note: 'Zachowaj pamięć, bo kod może być tylko tam.' }] },
+    { plik: 'lsass', pytania: [13, 14, 15, 16, 17, 18, 65, 66, 67, 85, 86], svg: ['warstwy', {
+      title: 'Pyta czy czyta?',
+      alt: 'Dostęp do LSASS i bit 0x10.',
+      rows: [{ name: '0x1000', desc: 'pytanie o informacje', tag: 'zwykłe', tone: 'ok' }, { name: 'przy starcie', desc: '0x1fffff, wininit i csrss', tag: 'zwykłe', tone: 'host' }, { name: 'z powłoki', desc: '0x1fffff, może zabrać hasła', tag: 'podejrzane', tone: 'no' }],
+      note: 'Z 326 otwarć tylko 5 miało prawo czytania.' }] },
+    { plik: 'usluga-java', pytania: [19, 20, 21, 70, 99], svg: ['warstwy', {
+      title: 'Usługa, która udaje Javę',
+      alt: 'javamtsup w System32.',
+      rows: [{ name: 'hunt po katalogach', desc: 'pytał o Temp i AppData', tag: 'nie widzi', tone: 'no' }, { name: 'hunt po usługach', desc: 'pytał o nowe wpisy', tag: 'znalazł', tone: 'ok' }],
+      note: 'Najpierw kopia pliku i odcięcie, potem usuwanie.' }] },
+    { plik: 'uslugi', pytania: [22, 23, 24, 63, 71, 91, 92], svg: ['warstwy', {
+      title: 'Od 28 wpisów do dwóch spraw',
+      alt: 'Nowe usługi.',
+      rows: [{ name: 'końcówka _13619b', desc: 'usługi użytkownika Windows', tag: '18', tone: 'ok' }, { name: 'PSEXESVC', desc: '4 instalacje, dwa dzienniki', tag: '8', tone: 'no' }, { name: 'javamtsup', desc: '1 instalacja, dwa dzienniki', tag: '2', tone: 'no' }],
+      note: 'Samej końcówce nie wierz, da się ją podrobić.' }] },
+    { plik: 'psexec', pytania: [25, 26, 27, 73, 84], svg: ['przeplyw', {
+      title: 'Ktoś działa z daleka',
+      alt: 'Zdalne uruchomienie.',
+      steps: [{ code: 'SCRANTON', lines: ['przejęty', 'komputer'], tone: 'no' }, { code: 'port 5985', lines: ['zdalny', 'PowerShell'], tone: 'host' }, { code: 'NASHUA', lines: ['PsExec', 'cztery razy'], tone: 'no' }, { code: 'python.exe', lines: ['z katalogu', 'Temp'], tone: 'no' }],
+      note: 'Sprawcy szukaj na komputerze, z którego przyszło polecenie.' }] },
+    { plik: 'meldunek', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Melduje się po rozkazy',
+      alt: 'python.exe z Windows Temp.',
+      rows: [{ name: 'miejsce', desc: 'Temp to nie dom dla Pythona', tag: 'dziwne', tone: 'host' }, { name: '348 połączeń', desc: 'wciąż ten sam adres i port', tag: 'dziwne', tone: 'host' }, { name: 'oba razem', desc: 'kto położył ten plik?', tag: 'kanał sterowania', tone: 'no' }],
+      note: 'Poszukaj tego samego pliku na innych hostach.' }] },
+    { plik: 'word', pytania: [31, 32, 33, 72, 89, 90], svg: ['warstwy', {
+      title: 'Szukanie śladów Worda bez Worda',
+      alt: 'Office uruchamia powłokę?',
+      rows: [{ name: 'procesy Office', desc: 'nie było ich w nagraniu', tag: '0', tone: 'host' }, { name: '„nie znaleziono”', desc: 'ktoś przeczyta: nie ma', tag: 'myli', tone: 'no' }, { name: '„nie sprawdzono”', desc: 'bo nie było na czym', tag: 'uczciwie', tone: 'ok' }],
+      note: 'Najpierw policz, czy warunek mógł się spełnić.' }] },
+    { plik: 'pole', pytania: [34, 35, 36, 79, 97, 98], svg: ['warstwy', {
+      title: 'Jeden rekord bez pola',
+      alt: '447 startów procesów.',
+      rows: [{ name: '446 z polem Image', desc: 'zapytanie je widzi', tag: 'znalezione', tone: 'ok' }, { name: '1 tylko z tekstem', desc: 'ukryty PowerShell napastnika', tag: 'pominięty', tone: 'no' }],
+      note: 'Licz rekordy bez pola i trzymaj surową treść.' }] },
+    { plik: 'katalog', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Zaufany katalog z dziurą',
+      alt: 'Wyjątek na C:/Windows.',
+      rows: [{ name: 'Windows/Temp', desc: 'python.exe napastnika', tag: 'ukryty', tone: 'no' }, { name: 'System32', desc: 'javamtsup.exe napastnika', tag: 'ukryty', tone: 'no' }, { name: 'wąski wyjątek', desc: 'znany plik i podpis', tag: 'reszta widoczna', tone: 'ok' }],
+      note: 'Administrator może zapisać plik w obu miejscach.' }] },
+    { plik: 'szatnia', pytania: [40, 41, 42, 74], svg: ['warstwy', {
+      title: 'Numerek z szatni',
+      alt: 'PID i ProcessGuid.',
+      rows: [{ name: 'PID 4120', desc: 'po wyjściu dostaje go następny', tag: 'powtarza się', tone: 'no' }, { name: 'ProcessGuid', desc: 'nadany raz na zawsze', tag: 'jedyny', tone: 'ok' }],
+      note: 'Drzewo złożone po PID łączy obcych.' }] },
+    { plik: 'certutil', pytania: [43, 44, 45, 64], svg: ['warstwy', {
+      title: 'Swój program, obce zadanie',
+      alt: 'certutil.exe.',
+      rows: [{ name: 'certyfikaty', desc: 'do tego służy', tag: 'zwykłe', tone: 'ok' }, { name: '-urlcache i adres', desc: 'pobiera plik z sieci', tag: 'alarm', tone: 'no' }],
+      note: 'Zakaz całego programu zepsuje zwykłą pracę.' }] },
+    { plik: 'haslo', pytania: [46, 47, 48, 80], svg: ['warstwy', {
+      title: 'Hasło czyta 40 osób',
+      alt: 'PsExec -p w dzienniku.',
+      rows: [{ name: 'zamazać w logu', desc: 'hasło nadal działa', tag: 'za mało', tone: 'no' }, { name: 'zmienić hasło', desc: 'kopie logu już nie szkodzą', tag: 'naprawa', tone: 'ok' }],
+      note: 'Log ma kopie w SIEM, eksportach i mailach.' }] },
+    { plik: 'sprzatanie', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Spakował i posprzątał',
+      alt: 'Koniec ataku na NASHUA.',
+      steps: [{ code: '03:16:19', lines: ['Rar.exe', 'pakuje'], tone: 'no' }, { code: 'potem', lines: ['plik mógł', 'wyjść'], tone: 'host' }, { code: '03:17:41', lines: ['sdelete', 'nadpisuje'], tone: 'no' }, { code: 'zostaje', lines: ['dziennik zmian', 'i sieć'], tone: 'ok' }],
+      note: 'Pliku nie ma, ale ślady po nim są gdzie indziej.' }] },
+    { plik: 'webdav', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Folder przez HTTP',
+      alt: 'rundll32 i davclnt.dll.',
+      rows: [{ name: 'znany serwer', desc: 'na liście firmy', tag: 'wolno', tone: 'ok' }, { name: '192.168.0.4', desc: 'adres wewnętrzny, ale czyj?', tag: 'sprawdź', tone: 'no' }],
+      note: 'Prywatny adres nie znaczy, że komputer jest swój.' }] },
+    { plik: 'naklejka', pytania: [55, 56, 57, 75], svg: ['warstwy', {
+      title: 'Naklejka i tabliczka znamionowa',
+      alt: 'PsExec udaje notatnik.',
+      rows: [{ name: 'Image', desc: 'notepad.exe, zmienisz w sekundę', tag: 'naklejka', tone: 'no' }, { name: 'OriginalFileName', desc: 'PsExec, wpisane w pliku', tag: 'tabliczka', tone: 'ok' }],
+      note: 'Gdy się różnią, zapytaj dlaczego.' }] },
+    { plik: 'milczy', pytania: [58, 59, 60, 100], svg: ['warstwy', {
+      title: 'Dwa milczące komputery',
+      alt: 'Zakres huntu.',
+      rows: [{ name: '98 hostów', desc: 'sprawdzone', tag: 'wiadomo', tone: 'ok' }, { name: '2 hosty', desc: 'agent się nie odzywa', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Podaj też okres, bo 30 minut to nie cały rok.' }] },
+    { plik: 'os-czasu', pytania: [61, 62, 77, 83, 87, 88], svg: ['przeplyw', {
+      title: 'Szesnaście minut na reakcję',
+      alt: 'Oś czasu, 2 maja 2020 r.',
+      steps: [{ code: '02:55', lines: ['start', 'pliku .scr'], tone: 'no' }, { code: '03:04', lines: ['nowa', 'usługa'], tone: 'no' }, { code: '03:05', lines: ['odczyt', 'LSASS'], tone: 'no' }, { code: '03:11', lines: ['drugi', 'komputer'], tone: 'no' }],
+      note: 'Najtaniej było zatrzymać pierwszy krok.' }] },
+  ],
 };
