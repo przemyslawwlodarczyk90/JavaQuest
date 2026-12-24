@@ -805,4 +805,96 @@ module.exports = {
       rows: [{ name: 'precyzja', desc: '0,8% i potem 7,5%', tag: 'lepiej', tone: 'ok' }, { name: 'czułość', desc: '80% i potem 60%', tag: 'gorzej', tone: 'no' }],
       note: 'Zniknął jeden rodzaj ataku. Zbadaj go przed wdrożeniem.' }] },
   ],
+  '09': [
+    { plik: 'hotel', pytania: [1, 2, 3, 61, 62, 63, 80, 85], svg: ['warstwy', {
+      title: 'Karta otwiera cudze pokoje',
+      alt: 'Konto u8 i faktury.',
+      rows: [{ name: 'odmowy 403', desc: 'zamek nie pisnął', tag: '0', tone: 'host' }, { name: 'cudze faktury z 204', desc: 'drzwi się otworzyły', tag: '39', tone: 'no' }],
+      note: 'Pytaj, czyj jest pokój, a nie czy zamek zadziałał.' }] },
+    { plik: 'klamki', pytania: [4, 5, 6], svg: ['warstwy', {
+      title: 'Szarpie za klamki po kolei',
+      alt: 'Konto u7.',
+      rows: [{ name: '30 razy 403', desc: 'zamki trzymają', tag: 'ktoś próbuje', tone: 'host' }, { name: 'czy coś puściło?', desc: 'sprawdź odczyty tego konta', tag: 'najważniejsze', tone: 'no' }],
+      note: 'Odmowy mówią tylko o drzwiach zamkniętych.' }] },
+    { plik: 'wolno', pytania: [7, 8, 9, 64, 82], svg: ['warstwy', {
+      title: 'Jedna klamka co osiem minut',
+      alt: 'Konto u9.',
+      rows: [{ name: 'okno 5 minut', desc: 'jedna faktura, zwykły gość', tag: 'nie widać', tone: 'no' }, { name: 'okno 6 godzin', desc: 'dziesięć cudzych', tag: 'alert po 80 min', tone: 'ok' }],
+      note: 'Cierpliwego złodzieja łapie długie okno.' }] },
+    { plik: 'grafik', pytania: [10, 11, 12, 86], svg: ['warstwy', {
+      title: 'Sprzątaczka ma grafik',
+      alt: 'Wsparcie i 40 cudzych faktur.',
+      rows: [{ name: 'odczyt ze zgłoszeniem', desc: 'klient prosił o pomoc', tag: 'cisza', tone: 'ok' }, { name: 'odczyt bez zgłoszenia', desc: 'nikt nie prosił', tag: 'alarm', tone: 'no' }],
+      note: 'Nie zwalniaj całego działu z kontroli.' }] },
+    { plik: 'literki', pytania: [13, 14, 15, 65, 78, 84, 93, 94], svg: ['przeplyw', {
+      title: 'Słowo powiedziane po literce',
+      alt: 'JNDI w nagłówku.',
+      steps: [{ code: 'nagłówek', lines: ['słowo', 'w kawałkach'], tone: 'host' }, { code: 'normalizacja', lines: ['złóż je', 'jak biblioteka'], tone: 'net' }, { code: 'reguła', lines: ['teraz widzi', '3 z 3'], tone: 'ok' }, { code: 'host', lines: ['czy java coś', 'uruchomiła?'], tone: 'no' }],
+      note: 'Bez składania reguła widziała 1 z 3.' }] },
+    { plik: 'paczki', pytania: [16, 17, 18, 19, 20, 21, 66], svg: ['warstwy', {
+      title: 'Bomba czy pogięta paczka?',
+      alt: 'Import pliku.',
+      rows: [{ name: 'klasa spoza listy', desc: 'ktoś podał zakazaną paczkę', tag: 'alarm', tone: 'no' }, { name: 'uszkodzony plik', desc: 'paczka tylko się pogięła', tag: 'zwykły błąd', tone: 'ok' }],
+      note: 'Dwie nazwy zdarzeń i dwie wagi.' }] },
+    { plik: 'noc', pytania: [22, 23, 24, 74, 87, 88], svg: ['warstwy', {
+      title: 'Klucz dorobiony w nocy',
+      alt: 'Zmiana roli i zegar.',
+      rows: [{ name: 'w logu', desc: 'zapisane w UTC', tag: '23:10', tone: 'net' }, { name: 'w Polsce', desc: 'zimą godzina później', tag: '00:10', tone: 'host' }],
+      note: 'Sprawdź dyżur i zgłoszenie. Strefę licz z Europe/Warsaw.' }] },
+    { plik: 'portfel', pytania: [25, 26, 27, 28, 29, 30, 68, 75], svg: ['warstwy', {
+      title: 'Tłum czy jeden portfel?',
+      alt: 'Kupony.',
+      rows: [{ name: 'LATO10', desc: '40 użyć, każdy ze swoją kartą', tag: 'wyprzedaż', tone: 'ok' }, { name: 'jedna karta', desc: '8 kont, ten sam portfel', tag: 'nadużycie', tone: 'no' }],
+      note: 'Licz konta na kartę, a nie użycia kuponu.' }] },
+    { plik: 'skrzynka', pytania: [31, 32, 33, 34, 35, 36, 67, 89, 90], svg: ['przeplyw', {
+      title: 'Nowe nazwisko na skrzynce',
+      alt: 'Przejęcie konta u60.',
+      steps: [{ code: '6 błędów', lines: ['zgaduje', 'hasło'], tone: 'host' }, { code: 'wejście', lines: ['nieznane', 'urządzenie'], tone: 'no' }, { code: 'e-mail', lines: ['zmieniony', 'na swój'], tone: 'no' }, { code: 'zakup', lines: ['wszystko', 'w 8 minut'], tone: 'no' }],
+      note: 'Dzwoń na stary numer. Nowy podał już złodziej.' }] },
+    { plik: 'rubryka', pytania: [37, 38, 39, 69, 70, 95, 96], svg: ['warstwy', {
+      title: 'Dopisał cały wiersz w rubryce „imię”',
+      alt: 'Wstrzyknięcie do logu.',
+      rows: [{ name: 'zwykły tekst', desc: 'nowa linia tworzy nowy wiersz', tag: 'fałszywy wpis', tone: 'no' }, { name: 'JSON', desc: 'nowa linia zapisana jako zwykły tekst', tag: 'jedno zdarzenie', tone: 'ok' }],
+      note: 'Nie wycinaj dziwnych znaków, bo to dowód.' }] },
+    { plik: 'koperta', pytania: [40, 41, 42, 81], svg: ['warstwy', {
+      title: 'Nadawca wpisał, co chciał',
+      alt: 'X-Forwarded-For.',
+      rows: [{ name: 'nagłówek od klienta', desc: 'cudzy adres', tag: 'usuń na wejściu', tone: 'no' }, { name: 'adres połączenia', desc: 'kto naprawdę stał', tag: 'wierz', tone: 'ok' }],
+      note: 'Ufaj tylko temu, co dopisało Twoje proxy.' }] },
+    { plik: 'straz', pytania: [43, 44, 45, 77], svg: ['warstwy', {
+      title: '„Coś się zepsuło”',
+      alt: 'Jeden kod na wszystko.',
+      rows: [{ name: 'złe dane', desc: 'klient się pomylił', tag: '400', tone: 'ok' }, { name: 'awaria', desc: 'my zawiniliśmy', tag: '500', tone: 'host' }, { name: 'atak', desc: 'osobny error.type', tag: 'alarm', tone: 'no' }],
+      note: 'Straż musi wiedzieć, do czego jedzie.' }] },
+    { plik: 'mikrofon', pytania: [46, 47, 48, 72, 98], svg: ['przeplyw', {
+      title: 'Mikrofon jest, nikt nie mówi',
+      alt: 'Zdarzenia odmowy.',
+      steps: [{ code: 'odmowa', lines: ['Spring', 'mówi „nie”'], tone: 'host' }, { code: 'publisher', lines: ['ogłasza to', 'jeśli jest'], tone: 'no' }, { code: 'listener', lines: ['słyszy', 'i zapisuje'], tone: 'net' }, { code: 'test', lines: ['1 odmowa', '1 zdarzenie'], tone: 'ok' }],
+      note: 'Bez publishera listener czeka na próżno.' }] },
+    { plik: 'czapka', pytania: [49, 50, 51, 79], svg: ['warstwy', {
+      title: 'Szukał po czapce',
+      alt: 'Reguła na tekst komunikatu.',
+      rows: [{ name: 'tekst dla ludzi', desc: 'ktoś go poprawi', tag: 'reguła milknie', tone: 'no' }, { name: 'event.action', desc: 'stała nazwa', tag: 'działa dalej', tone: 'ok' }],
+      note: 'Czapkę można zmienić w każdej chwili.' }] },
+    { plik: 'donos', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Podał się za Ciebie',
+      alt: 'Blokada konta jako broń.',
+      rows: [{ name: 'blokada konta', desc: 'cierpi właściciel', tag: 'atak się udał', tone: 'no' }, { name: 'zwolnij źródło', desc: 'cierpi ten, kto puka', tag: 'lepiej', tone: 'ok' }],
+      note: 'Nazwa konta mówi, kogo udaje, a nie kim jest.' }] },
+    { plik: 'numery', pytania: [55, 56, 57, 71, 73, 83], svg: ['warstwy', {
+      title: 'Zdjęto numery z pokoi',
+      alt: 'UUID zamiast kontroli.',
+      rows: [{ name: 'sam UUID', desc: 'kto zna drogę, wejdzie', tag: 'dziura', tone: 'no' }, { name: 'sprawdzenie właściciela', desc: 'cudze daje 404', tag: 'zamek', tone: 'ok' }],
+      note: '404 nie zdradza nawet, że pokój istnieje.' }] },
+    { plik: 'ksero', pytania: [58, 59, 60, 76, 91, 92], svg: ['warstwy', {
+      title: 'Kserokopie kart w zeszycie',
+      alt: 'Numer karty w logu.',
+      rows: [{ name: 'pełny numer', desc: 'czyta go pół firmy', tag: 'usuń i z kopii', tone: 'no' }, { name: 'SHA-256 numeru', desc: 'komputer sprawdzi wszystkie', tag: 'da się odgadnąć', tone: 'no' }, { name: 'token operatora', desc: 'sam znaczek', tag: 'może zostać', tone: 'ok' }],
+      note: 'CVV nie wolno przechowywać wcale.' }] },
+    { plik: 'sito', pytania: [97, 99, 100], svg: ['warstwy', {
+      title: 'Najpierw odsiej swoje',
+      alt: '50 000 klientów po 30 odczytów.',
+      rows: [{ name: 'wszystkie odczyty', desc: '50 000 × 30', tag: '1 500 000', tone: 'no' }, { name: 'tylko cudze', desc: 'zwykły klient nie ma ich', tag: 'garstka', tone: 'ok' }],
+      note: 'Reguła ma mało pracy, gdy dostaje tylko cudze.' }] },
+  ],
 };
