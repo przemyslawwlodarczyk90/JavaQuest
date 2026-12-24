@@ -611,4 +611,106 @@ module.exports = {
       rows: [{ name: '4 ćwiczenia', desc: 'po 3 minuty', tag: '30 godzin', tone: 'net' }, { name: '2 szkolenia', desc: 'po 30 minut', tag: '150 godzin', tone: 'host' }, { name: 'razem', desc: '72 minuty na osobę', tag: '180 godzin', tone: 'ok' }, { name: 'szkolenia po 15', desc: 'oszczędność', tag: '75 godzin', tone: 'ok' }],
       note: 'Nowe osoby nie czekają do stycznia.' }] },
   ],
+  '07': [
+    { plik: 'partner', pytania: [1, 2, 3, 76], svg: ['przeplyw', {
+      title: 'Prawdziwa skrzynka, cudze ręce',
+      alt: 'Wiadomość od partnera.',
+      steps: [{ code: 'oszust', lines: ['siedzi w', 'skrzynce'], tone: 'no' }, { code: 'DMARC', lines: ['domena się', 'zgadza'], tone: 'host' }, { code: 'link', lines: ['kończy się', 'gdzie indziej'], tone: 'no' }, { code: 'telefon', lines: ['znany numer', 'partnera'], tone: 'ok' }],
+      note: 'E-mail do partnera przeczyta oszust.' }] },
+    { plik: 'posrodku', pytania: [4, 5, 6, 61, 62], svg: ['przeplyw', {
+      title: 'Ktoś stał pośrodku',
+      alt: 'AiTM krok po kroku.',
+      steps: [{ code: 'ofiara', lines: ['hasło', 'i MFA'], tone: 'net' }, { code: 'pośrednik', lines: ['przekazuje', 'wszystko'], tone: 'no' }, { code: 'logowanie', lines: ['prawdziwe,', 'wydaje sesję'], tone: 'ok' }, { code: 'pośrednik', lines: ['zapisuje', 'sesję'], tone: 'no' }],
+      note: 'Nowe hasło nie unieważnia tej sesji.' }] },
+    { plik: 'dwazrodla', pytania: [7, 8, 9, 66, 67, 69, 83, 84], svg: ['warstwy', {
+      title: 'Każde źródło ma dziurę',
+      alt: 'Jak znaleźć 10 ofiar?',
+      rows: [{ name: 'formularz w proxy', desc: '4 za dużo, 2 pominięte', tag: '12', tone: 'host' }, { name: 'pierwszy adres IP', desc: 'pominął u117', tag: '9', tone: 'host' }, { name: 'zgłosili się sami', desc: 'to inne osoby', tag: '0 ofiar', tone: 'no' }, { name: 'obca sieć i sprzęt', desc: 'bez pomyłki', tag: '10', tone: 'ok' }],
+      note: 'Proxy nie widzi telefonu na zwykłym Internecie.' }] },
+    { plik: 'passkey', pytania: [10, 11, 12, 13, 14, 15, 63], svg: ['warstwy', {
+      title: 'Podali hasło, nie stracili konta',
+      alt: 'Cztery z dwunastu osób.',
+      rows: [{ name: '2 osoby', desc: 'passkey nie zna tej strony', tag: 'brak podpisu', tone: 'ok' }, { name: '2 osoby', desc: 'odrzuciły powiadomienie', tag: 'brak sesji', tone: 'ok' }, { name: 'hasło', desc: 'oszust je zna', tag: 'zmień', tone: 'no' }],
+      note: 'Sprawdź, gdzie jeszcze jest to samo hasło.' }] },
+    { plik: 'naprawa', pytania: [16, 17, 18, 70, 71, 89], svg: ['warstwy', {
+      title: 'Co zatrzymało każde działanie?',
+      alt: 'Ruchy oszusta po naprawie.',
+      rows: [{ name: '12:10 hasła', desc: '15 odczytów na 5 kontach', tag: 'trwa', tone: 'no' }, { name: '13:05 sesje', desc: '4 działania na 2 kontach', tag: 'trwa', tone: 'host' }, { name: '14:30 MFA i zgody', desc: 'także reguły', tag: '0', tone: 'ok' }],
+      note: 'Od zgłoszenia minęło 5 godzin i 22 minuty.' }] },
+    { plik: 'karta', pytania: [19, 20, 21, 91, 92], svg: ['przeplyw', {
+      title: 'Własna karta oszusta',
+      alt: 'Konto u039.',
+      steps: [{ code: '11:28', lines: ['dodał', 'metodę MFA'], tone: 'no' }, { code: '13:05', lines: ['odwołano', 'sesje'], tone: 'ok' }, { code: '13:22', lines: ['wszedł', 'swoją metodą'], tone: 'no' }, { code: '14:30', lines: ['metoda', 'usunięta'], tone: 'ok' }],
+      note: 'Potem odwołaj sesje jeszcze raz.' }] },
+    { plik: 'kopia', pytania: [22, 23, 24, 77, 85, 86, 98], svg: ['przeplyw', {
+      title: 'Aplikacja, która czyta sama',
+      alt: 'Konto u149.',
+      steps: [{ code: '11:33', lines: ['zgoda:', 'Mail.Read'], tone: 'no' }, { code: '13:05', lines: ['odwołano', 'sesje'], tone: 'host' }, { code: 'co 20 minut', lines: ['20 listów', 'bez logowania'], tone: 'no' }, { code: 'zgoda', lines: ['usunięta', 'cisza'], tone: 'ok' }],
+      note: 'Zapytaj, kto jeszcze zaufał tej aplikacji.' }] },
+    { plik: 'fale', pytania: [25, 26, 27, 64], svg: ['warstwy', {
+      title: 'Trzecia fala z własnego biura',
+      alt: '115 wiadomości.',
+      rows: [{ name: '09:02', desc: 'od partnera', tag: '60', tone: 'host' }, { name: '10:32', desc: 'od partnera', tag: '24', tone: 'host' }, { name: '11:48', desc: 'od koleżanki u104', tag: '31', tone: 'no' }],
+      note: 'Filtr na wejściu nie widzi poczty wewnętrznej.' }] },
+    { plik: 'numery', pytania: [28, 29, 30, 68], svg: ['warstwy', {
+      title: 'Zmienił numer telefonu',
+      alt: 'Trzy adresy IP oszusta.',
+      rows: [{ name: 'adres IP', desc: 'trzy w jeden dzień', tag: 'zmienny', tone: 'host' }, { name: 'domena strony', desc: 'ta sama', tag: 'trwalsza', tone: 'ok' }, { name: 'nieznany sprzęt', desc: 'na każdym koncie', tag: 'trwalsze', tone: 'ok' }],
+      note: 'Reguła na adres złapie tylko wczorajszego oszusta.' }] },
+    { plik: 'podroznik', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Jeden wyjechał na urlop',
+      alt: 'D1 i D3 w dniu kampanii.',
+      rows: [{ name: 'D1: nowa sieć', desc: '10 ofiar i podróżnik', tag: '10 z 11', tone: 'host' }, { name: 'D3: i obcy sprzęt', desc: 'same ofiary', tag: '10 z 10', tone: 'ok' }],
+      note: 'Podróżnik ma swój laptop, oszust nie.' }] },
+    { plik: 'kieszen', pytania: [34, 35, 36, 73], svg: ['warstwy', {
+      title: 'Telefon wyszedł z biura',
+      alt: 'D2: jedna sesja, dwie sieci.',
+      rows: [{ name: 'Wi-Fi w biurze', desc: 'sesja A', tag: 'znany telefon', tone: 'ok' }, { name: 'sieć komórkowa', desc: 'sesja A', tag: 'znany telefon', tone: 'ok' }, { name: 'zwykły dzień', desc: '36 alarmów', tag: '0 ofiar', tone: 'no' }],
+      note: 'Sama zmiana sieci nie powinna dzwonić.' }] },
+    { plik: 'sasiad', pytania: [37, 38, 39, 74, 75, 87, 88], svg: ['warstwy', {
+      title: 'Oszust z sieci sąsiada',
+      alt: 'Adresy podobne do adresów ofiar.',
+      rows: [{ name: 'D1: nowa sieć', desc: 'sieć wygląda znajomo', tag: '1 z 2', tone: 'no' }, { name: 'D3: sieć i sprzęt', desc: 'nic nie znalazła', tag: '0 z 0', tone: 'no' }, { name: 'D4: co zrobił', desc: 'MFA, reguła, zgoda', tag: '4 z 4', tone: 'ok' }, { name: 'D5: po formularzu', desc: 'obcy sprzęt', tag: '8 z 8', tone: 'ok' }],
+      note: 'D4 milczy, gdy oszust tylko czyta.' }] },
+    { plik: 'pozar', pytania: [40, 41, 42, 72, 79], svg: ['warstwy', {
+      title: 'Alarm był na czas',
+      alt: 'Droga od zgłoszenia.',
+      rows: [{ name: '09:08', desc: 'pierwsze zgłoszenie', tag: 'ostrzeżenie', tone: 'ok' }, { name: '09:11', desc: 'pierwsza ofiara', tag: 'już po 3 min', tone: 'no' }, { name: '09:45', desc: 'blokada w tej chwili', tag: 'ratuje 4 konta', tone: 'host' }, { name: '14:30', desc: 'koniec naprawy', tag: '10 kont', tone: 'no' }],
+      note: 'Zmierz każdy krok i znajdź ten, który stał.' }] },
+    { plik: 'sciezka', pytania: [43, 44, 45, 90], svg: ['warstwy', {
+      title: 'Jeden adres, a nie cały partner',
+      alt: 'Co zablokować?',
+      rows: [{ name: 'partner.example', desc: 'firma go potrzebuje', tag: 'zostaw', tone: 'ok' }, { name: '/wyjscie', desc: 'przekierowanie', tag: 'zablokuj', tone: 'host' }, { name: 'logowanie-firma', desc: 'strona oszusta', tag: 'zablokuj', tone: 'no' }],
+      note: 'Telefonów poza siecią proxy nie ochroni.' }] },
+    { plik: 'schowany', pytania: [46, 47, 48, 78], svg: ['przeplyw', {
+      title: 'List, który doszedł do szuflady',
+      alt: 'Wiadomość dla u103.',
+      steps: [{ code: 'firma', lines: ['konto', 'naprawione'], tone: 'net' }, { code: 'reguła .', lines: ['przenosi', 'do RSS Feeds'], tone: 'no' }, { code: 'u103', lines: ['niczego', 'nie widzi'], tone: 'host' }, { code: 'telefon', lines: ['rozmowy nie', 'schowa'], tone: 'ok' }],
+      note: 'Najpierw usuń regułę, potem pisz.' }] },
+    { plik: 'dwieliczby', pytania: [49, 50, 51, 65, 81, 82], svg: ['warstwy', {
+      title: 'Podał hasło czy stracił konto?',
+      alt: '115 odbiorców.',
+      rows: [{ name: 'otworzyli stronę', desc: 'co najmniej tylu', tag: '18', tone: 'net' }, { name: 'formularz', desc: 'w sieci firmy', tag: '12', tone: 'host' }, { name: 'nowe hasło', desc: '12 i 2 z telefonów', tag: '14', tone: 'host' }, { name: 'przejęte konta', desc: '8,7% odbiorców', tag: '10', tone: 'no' }],
+      note: 'Każda grupa potrzebuje innej pomocy.' }] },
+    { plik: 'okno', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Mocne drzwi, otwarte okno',
+      alt: 'Sposoby logowania.',
+      rows: [{ name: 'passkey', desc: 'oszust nie przejdzie', tag: 'drzwi', tone: 'ok' }, { name: 'SMS zamiast passkey', desc: 'kod można przekazać', tag: 'okno', tone: 'no' }],
+      note: 'Oszust wybierze najsłabszy sposób.' }] },
+    { plik: 'bileter', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Bileter, który nie dzwoni do kasy',
+      alt: 'Token po odwołaniu sesji.',
+      rows: [{ name: 'sprawdza datę', desc: 'ważny jeszcze 50 minut', tag: 'wpuszcza', tone: 'no' }, { name: 'pyta o sesję', desc: 'odwołana', tag: 'odmowa', tone: 'ok' }],
+      note: 'Pytaj przynajmniej przy ważnych krokach.' }] },
+    { plik: 'cisza', pytania: [58, 59, 60, 95, 96, 99, 100], svg: ['warstwy', {
+      title: 'Cisza czy przerwa na obiad?',
+      alt: 'Zamknięcie incydentu.',
+      rows: [{ name: 'od razu', desc: 'zero działań', tag: 'to za mało', tone: 'host' }, { name: 'po godzinie', desc: 'zero działań', tag: 'lepiej', tone: 'net' }, { name: 'po dobie', desc: 'zero działań', tag: 'zamykaj', tone: 'ok' }],
+      note: 'Nie pisz „nic nie wyciekło”: czytano 5 skrzynek.' }] },
+    { plik: 'swieze', pytania: [80, 93, 94, 97], svg: ['warstwy', {
+      title: 'Świeża, ale skradziona',
+      alt: 'Zmiana metody MFA.',
+      rows: [{ name: 'świeże logowanie', desc: 'sesja oszusta też świeża', tag: 'za mało', tone: 'host' }, { name: 'znane urządzenie', desc: 'oszust ma inne', tag: 'zatrzyma', tone: 'ok' }, { name: 'stary kontakt', desc: 'właściciel się dowie', tag: 'ostrzeże', tone: 'ok' }],
+      note: 'Powiadamiaj stary kontakt, a nie nowy telefon.' }] },
+  ],
 };
