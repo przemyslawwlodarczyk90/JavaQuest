@@ -681,4 +681,111 @@ module.exports = {
       rows: [{ name: 'commons-text', desc: '1.9 → 1.10', tag: 'łagodna', tone: 'ok' }, { name: 'jackson', desc: 'przez BOM, wszystkie części', tag: 'razem', tone: 'net' }, { name: 'snakeyaml', desc: '1.x → 2.x', tag: 'zmiana w kodzie', tone: 'no' }],
       note: 'Pierwsza cyfra w górę: wolno było coś zepsuć.' }] },
   ],
+  '07': [
+    { plik: 'lejek', pytania: [61, 62, 64, 65, 66, 81, 85], svg: ['warstwy', {
+      title: 'Od 26 476 wierszy do 10 napraw',
+      alt: 'Lejek z labu.',
+      rows: [{ name: 'surowe', desc: 'dwa skanery widzą to samo', tag: '26 476', tone: 'no' }, { name: 'bez powtórzeń', desc: 'zasób, pakiet, CVE', tag: '24 895', tone: 'host' }, { name: 'w użyciu', desc: 'załadowane w pamięci', tag: '228', tone: 'net' }, { name: 'do zrobienia', desc: 'po jednym na pakiet źródłowy', tag: '10', tone: 'ok' }],
+      note: '95 ze 120 CRITICAL nikt nie uruchamia.' }] },
+    { plik: 'jadro', pytania: [1, 2, 3, 63, 83, 84], svg: ['warstwy', {
+      title: 'Czyje jądro działa w kontenerze?',
+      alt: 'linux-libc-dev, 92% listy.',
+      rows: [{ name: 'nagłówki w obrazie', desc: 'pliki do kompilowania', tag: 'nie działają', tone: 'host' }, { name: 'jądro hosta', desc: 'to ono wykonuje kod', tag: 'działa', tone: 'ok' }],
+      note: 'Wyrzuć pakiet. Filtr schowa go tylko do następnego skanu.' }] },
+    { plik: 'kupki', pytania: [4, 5, 6], svg: ['warstwy', {
+      title: 'Dlaczego skanery się nie zgadzają?',
+      alt: 'Obraz front.',
+      rows: [{ name: 'oba', desc: 'najpewniejsze', tag: '74', tone: 'ok' }, { name: 'tylko Grype', desc: 'sprawdź, jak trafił', tag: '131', tone: 'host' }, { name: 'tylko Trivy', desc: 'tu nic', tag: '0', tone: 'net' }],
+      note: 'Każda kupka dostaje własną decyzję.' }] },
+    { plik: 'pewnosc', pytania: [7, 8, 9, 68, 74, 97], svg: ['warstwy', {
+      title: 'Jak pewne jest trafienie?',
+      alt: 'Od góry do dołu.',
+      rows: [{ name: 'dane dystrybucji', desc: 'zna swoje łatki', tag: 'pewne', tone: 'ok' }, { name: 'oba skanery', desc: 'ta sama odpowiedź', tag: 'dość pewne', tone: 'net' }, { name: 'samo CPE', desc: 'nazwa i numer, 231 par', tag: 'sprawdź', tone: 'no' }],
+      note: 'Trzecie nie powinno zatrzymywać builda.' }] },
+    { plik: 'python', pytania: [10, 11, 12, 67, 87, 88], svg: ['przeplyw', {
+      title: 'Kto widzi Pythona?',
+      alt: '/usr/local/bin/python3.10.',
+      steps: [{ code: 'obraz', lines: ['skompilowany', 'ręcznie'], tone: 'net' }, { code: 'Trivy', lines: ['pyta spis', 'Debiana'], tone: 'no' }, { code: 'Grype', lines: ['ogląda', 'sam plik'], tone: 'ok' }, { code: 'sprawdź', lines: ['3.10.12', '< 3.10.18'], tone: 'host' }],
+      note: 'Jeden skaner przeciw drugiemu też może mieć rację.' }] },
+    { plik: 'zrodlo', pytania: [13, 14, 15, 69, 82, 91], svg: ['warstwy', {
+      title: 'Ile jest napraw?',
+      alt: 'Jedno źródło, kilka paczek.',
+      rows: [{ name: 'po paczkach', desc: 'libssl3, libcrypto3, openssl', tag: '115', tone: 'no' }, { name: 'po źródle', desc: 'jeden openssl', tag: '67', tone: 'ok' }],
+      note: '(115 - 67) / 115 = 42% mniej zadań.' }] },
+    { plik: 'alias', pytania: [16, 17, 18, 73], svg: ['warstwy', {
+      title: 'Ile imion ma jedna poprawka?',
+      alt: 'Aliasy.',
+      rows: [{ name: 'CVE', desc: 'wspólne dla wszystkich', tag: 'numer błędu', tone: 'ok' }, { name: 'DLA', desc: 'Debian LTS', tag: 'ogłoszenie', tone: 'net' }, { name: 'GHSA', desc: 'GitHub', tag: 'ogłoszenie', tone: 'net' }, { name: 'ALAS', desc: 'Amazon Linux', tag: 'ogłoszenie', tone: 'net' }],
+      note: 'Jeden wpis, a przy nim wszystkie imiona.' }] },
+    { plik: 'minizip', pytania: [19, 20, 21, 93, 94], svg: ['warstwy', {
+      title: 'Gdzie siedzi błąd?',
+      alt: 'CVE-2023-45853.',
+      rows: [{ name: 'zlib, źródło', desc: 'stąd powstają obie paczki', tag: 'wspólne', tone: 'host' }, { name: 'zlib1g', desc: 'sama biblioteka', tag: 'zdrowa', tone: 'ok' }, { name: 'libminizip1', desc: 'tu jest błąd', tag: 'nie ma jej tu', tone: 'no' }],
+      note: 'W VEX zapisz component_not_present.' }] },
+    { plik: 'rzadkie', pytania: [22, 23, 24, 77, 90], svg: ['przeplyw', {
+      title: 'Kiedy zrobić zdjęcie pamięci?',
+      alt: '„Niezaładowany”.',
+      steps: [{ code: 'start', lines: ['widać', 'część'], tone: 'host' }, { code: 'testy', lines: ['używasz', 'funkcji'], tone: 'net' }, { code: 'pomiar', lines: ['widać', 'więcej'], tone: 'ok' }, { code: 'raz w roku', lines: ['i tak', 'umknie'], tone: 'no' }],
+      note: 'Dlatego niżej na liście, ale nie poza nią.' }] },
+    { plik: 'waga', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'HIGH czy MEDIUM?',
+      alt: '698 par z różną oceną.',
+      rows: [{ name: 'NVD', desc: 'ocenia sam błąd', tag: 'HIGH', tone: 'no' }, { name: 'Debian', desc: 'ocenia błąd w swoim pakiecie', tag: 'MEDIUM', tone: 'host' }, { name: 'Ty', desc: 'najpierw wyższa, potem swój przypadek', tag: 'decyzja', tone: 'ok' }],
+      note: 'Reguła ma być jedna dla wszystkich.' }] },
+    { plik: 'obraz', pytania: [28, 29, 30, 75, 95, 96, 100], svg: ['przeplyw', {
+      title: 'Naprawiono, a skaner dalej zgłasza',
+      alt: 'Droga poprawki.',
+      steps: [{ code: 'repozytorium', lines: ['poprawka', 'jest'], tone: 'ok' }, { code: 'obraz', lines: ['zbuduj', 'od nowa'], tone: 'host' }, { code: 'produkcja', lines: ['wdróż,', 'sprawdź skrót'], tone: 'host' }, { code: 'skan', lines: ['milczy', 'i strona działa'], tone: 'ok' }],
+      note: 'Każdy pominięty krok zostawia starą wersję.' }] },
+    { plik: 'wlasciciel', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Czyje to jest?',
+      alt: '„To nie nasze”.',
+      rows: [{ name: 'bez etykiety', desc: 'zgłoszenie krąży', tag: 'tygodnie', tone: 'no' }, { name: 'z etykietą', desc: 'trafia od razu do zespołu', tag: 'dzień', tone: 'ok' }],
+      note: 'Wpisz właściciela w metadane obrazu.' }] },
+    { plik: 'runtime', pytania: [34, 35, 36, 70, 71, 89], svg: ['warstwy', {
+      title: 'Na dysku czy w pamięci?',
+      alt: 'Obraz front.',
+      rows: [{ name: 'skan obrazu', desc: '23 pakiety z CVE', tag: 'co masz', tone: 'host' }, { name: '/proc/*/maps', desc: '7 z nich załadowanych', tag: 'od czego zacząć', tone: 'ok' }],
+      note: 'Trzymaj obie listy. Druga jest tylko krótsza.' }] },
+    { plik: 'vex', pytania: [37, 38, 39, 72, 99], svg: ['warstwy', {
+      title: 'Gdzie zapisać decyzję?',
+      alt: 'Skaner pyta codziennie.',
+      rows: [{ name: 'w głowie', desc: 'odejdzie z człowiekiem', tag: 'pyta dalej', tone: 'no' }, { name: 'na wiki', desc: 'skaner jej nie czyta', tag: 'pyta dalej', tone: 'no' }, { name: 'VEX w repozytorium', desc: 'powód i data przeglądu', tag: 'przestaje', tone: 'ok' }],
+      note: '„Nie dotyczy, bo…”: najważniejsze jest „bo”.' }] },
+    { plik: 'glibc', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Czy ten błąd tu zadziała?',
+      alt: 'CVE-2023-4911.',
+      rows: [{ name: 'trzeba być w środku', desc: 'błąd lokalny', tag: 'warunek 1', tone: 'host' }, { name: 'trzeba programu SUID', desc: 'find / -perm -4000', tag: 'warunek 2', tone: 'host' }, { name: 'tu nie ma SUID', desc: 'zejdzie przy przebudowie', tag: 'niżej', tone: 'ok' }],
+      note: 'Jeden program SUID zmienia całą rozmowę.' }] },
+    { plik: 'zero', pytania: [43, 44, 45, 76], svg: ['warstwy', {
+      title: 'Co znaczy zero?',
+      alt: 'Dwa raporty.',
+      rows: [{ name: 'zna system', desc: 'porównał i nic nie znalazł', tag: 'dobrze', tone: 'ok' }, { name: 'nie zna systemu', desc: 'nie miał z czym porównać', tag: 'nic nie wiemy', tone: 'no' }],
+      note: 'Ostrzeżenie jest w logu, a nie w tabelce.' }] },
+    { plik: 'rusztowanie', pytania: [46, 47, 48, 98], svg: ['przeplyw', {
+      title: 'Po co pip na produkcji?',
+      alt: 'Dwa etapy budowania.',
+      steps: [{ code: 'etap 1', lines: ['pip, gcc,', 'nagłówki'], tone: 'host' }, { code: 'wynik', lines: ['gotowa', 'aplikacja'], tone: 'net' }, { code: 'etap 2', lines: ['sam', 'wynik'], tone: 'ok' }, { code: 'raport', lines: ['bez uwag', 'o pip'], tone: 'ok' }],
+      note: 'Po budowie rusztowanie się zdejmuje.' }] },
+    { plik: 'drzwi', pytania: [49, 50, 51, 86], svg: ['warstwy', {
+      title: 'Ten sam zamek, dwoje drzwi',
+      alt: 'Jedno CVE.',
+      rows: [{ name: 'front', desc: 'drzwi od ulicy', tag: 'najpierw', tone: 'no' }, { name: 'panel', desc: 'najpierw VPN', tag: 'w terminie', tone: 'host' }],
+      note: 'W 22/08 dojdzie pytanie, czy ktoś to już atakuje.' }] },
+    { plik: 'baza', pytania: [52, 53, 54, 78, 92], svg: ['warstwy', {
+      title: '300 zgłoszeń, jeden fundament',
+      alt: 'Dwa obrazy.',
+      rows: [{ name: 'po wpisach', desc: '300 kart w Jira', tag: '300', tone: 'no' }, { name: 'po obrazie bazowym', desc: 'popraw bazę, przebuduj oba', tag: '1', tone: 'ok' }],
+      note: 'W labie trzy obrazy to trzy przebudowy.' }] },
+    { plik: 'artefakt', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Przepis czy danie?',
+      alt: 'Biblioteka testowa.',
+      rows: [{ name: 'pom.xml', desc: 'jest, ze scope test', tag: 'przepis', tone: 'host' }, { name: 'JAR', desc: 'nie ma jej', tag: 'danie', tone: 'ok' }],
+      note: 'Skanuj to, co wdrażasz.' }] },
+    { plik: 'tydzien', pytania: [58, 59, 60, 79, 80], svg: ['warstwy', {
+      title: 'Ile zmieści się w tygodniu?',
+      alt: 'Lista na 80 pozycji.',
+      rows: [{ name: '80 pozycji', desc: 'każdy wybierze najłatwiejsze', tag: 'życzenie', tone: 'no' }, { name: '10 napraw', desc: 'z powodem i właścicielem', tag: 'plan', tone: 'ok' }, { name: 'reszta', desc: 'z datą, nie skreślona', tag: 'kolejka', tone: 'host' }],
+      note: 'Najpierw sprawdź: czy jest, jaka wersja, czy używane.' }] },
+  ],
 };
