@@ -1039,4 +1039,111 @@ module.exports = {
       rows: [{ name: 'CWE-209', desc: 'komunikat mówi za dużo', tag: 'błąd', tone: 'no' }, { name: 'CWE-942', desc: 'zgoda dla każdej strony', tag: 'CORS', tone: 'no' }, { name: 'RFC 9457', desc: 'jak ma wyglądać odpowiedź', tag: 'ProblemDetail', tone: 'ok' }],
       note: 'Pierwszy błąd leczy się trzecim numerem.' }] },
   ],
+  '11': [
+    { plik: 'niewiem', pytania: [1, 2, 3, 64, 69, 81, 99], svg: ['przeplyw', {
+      title: '„Nie wiem” to nie „tak”',
+      alt: 'Usługa uprawnień milczy.',
+      steps: [{ code: 'pytanie', lines: ['czy wolno', 'dokument 2?'], tone: 'net' }, { code: 'usługa', lines: ['brak', 'odpowiedzi'], tone: 'host' }, { code: 'ok = true', lines: ['200,', 'cudzy dokument'], tone: 'no' }, { code: 'ok = false', lines: ['503,', 'spróbuj później'], tone: 'ok' }],
+      note: '403 to „nie wolno”, a 503 to „nie mogę sprawdzić”.' }] },
+    { plik: 'fraud', pytania: [4, 5, 6, 65, 77, 87], svg: ['warstwy', {
+      title: 'Co z zamówieniem za 9000 zł?',
+      alt: 'Kontrola nie odpowiada.',
+      rows: [{ name: 'przyjąć', desc: 'złodziej też przejdzie', tag: 'fail open', tone: 'no' }, { name: 'odrzucić', desc: 'uczciwy też odpadnie', tag: 'za ostro', tone: 'host' }, { name: 'odłożyć', desc: 'sprawdzi człowiek', tag: '202', tone: 'ok' }],
+      note: 'Decyzję podejmij wcześniej, a nie w catch.' }] },
+    { plik: 'komunikat', pytania: [7, 8, 9, 19, 20, 21, 71, 73, 74, 86], svg: ['warstwy', {
+      title: 'Ten sam błąd dla dwóch osób',
+      alt: 'ProblemDetail.',
+      rows: [{ name: 'klient', desc: '„Nie udało się”, nr 7f3a', tag: 'zdanie i numer', tone: 'ok' }, { name: 'log', desc: 'nr 7f3a, wyjątek, stos, baza', tag: 'wszystko', tone: 'net' }, { name: 'getMessage()', desc: 'adres i hasło do bazy', tag: 'dla każdego', tone: 'no' }],
+      note: 'Numer łączy zgłoszenie z jednym wpisem.' }] },
+    { plik: 'uchwyty', pytania: [10, 11, 12, 66, 72, 80, 91, 92], svg: ['warstwy', {
+      title: 'Kto zamknie plik po wyjątku?',
+      alt: '200 błędnych importów.',
+      rows: [{ name: 'close() na końcu', desc: 'wyjątek przeskakuje linijkę', tag: '200 otwartych', tone: 'no' }, { name: 'try (…) { }', desc: 'zamyka zawsze', tag: '0 otwartych', tone: 'ok' }],
+      note: 'Śledź process.files.open: nie może tylko rosnąć.' }] },
+    { plik: 'przelew', pytania: [13, 14, 15, 67], svg: ['przeplyw', {
+      title: 'Gdzie jest 300 zł?',
+      alt: 'Przelew przerwany w połowie.',
+      steps: [{ code: 'przed', lines: ['500 + 500', 'razem 1000'], tone: 'ok' }, { code: 'zabrano', lines: ['200 + 500', 'razem 700'], tone: 'host' }, { code: 'awaria', lines: ['bez transakcji', 'zostaje 700'], tone: 'no' }, { code: 'cofnięcie', lines: ['z transakcją', 'znowu 1000'], tone: 'ok' }],
+      note: 'Suma ma się zgadzać także po błędzie.' }] },
+    { plik: 'czekanie', pytania: [16, 17, 18, 68, 97, 98], svg: ['warstwy', {
+      title: '200 wątków i wolna usługa',
+      alt: 'Ile żądań na sekundę?',
+      rows: [{ name: 'czeka 4 s', desc: '200 : 4', tag: '50 na sekundę', tone: 'no' }, { name: 'czeka 0,5 s', desc: '200 : 0,5', tag: '400 na sekundę', tone: 'ok' }],
+      note: 'Limit ustaw też w kliencie HTTP, bo wątek ma naprawdę odpuścić.' }] },
+    { plik: 'planb', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Jaki plan B?',
+      alt: 'Fallback.',
+      rows: [{ name: 'kurs walut', desc: 'ostatni znany', tag: 'może być', tone: 'ok' }, { name: 'polecane książki', desc: 'pusta lista', tag: 'może być', tone: 'ok' }, { name: 'uprawnienia', desc: '„przepuść”', tag: 'nigdy', tone: 'no' }, { name: 'uprawnienia', desc: '„odmów”', tag: 'tak', tone: 'ok' }],
+      note: 'Dla strażnika plan B to zamknięte drzwi.' }] },
+    { plik: 'nul', pytania: [25, 26, 27, 78], svg: ['warstwy', {
+      title: 'Podstaw null i policz',
+      alt: 'Warunek zakazu.',
+      rows: [{ name: 'p != null && …', desc: 'przy null: fałsz, nie ma wyjątku', tag: 'wchodzi', tone: 'no' }, { name: 'p == null || …', desc: 'przy null: prawda, jest wyjątek', tag: 'odmowa', tone: 'ok' }],
+      note: 'Pytaj o zgodę, a nie o brak zakazu.' }] },
+    { plik: 'proxy', pytania: [28, 29, 30, 75], svg: ['warstwy', {
+      title: 'Kto otwiera transakcję?',
+      alt: 'Pośrednik Springa.',
+      rows: [{ name: 'inna klasa', desc: 'wchodzi przez pośrednika', tag: 'jest', tone: 'ok' }, { name: 'ta sama klasa', desc: 'woła this.metoda()', tag: 'nie ma', tone: 'no' }, { name: 'metoda prywatna', desc: 'pośrednik jej nie widzi', tag: 'nie ma', tone: 'no' }],
+      note: 'Przenieś metodę do osobnej klasy.' }] },
+    { plik: 'retry', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Odpowiedź zginęła, zapłata nie',
+      alt: 'Ponowienie.',
+      steps: [{ code: 'próba 1', lines: ['bramka', 'pobrała 100 zł'], tone: 'ok' }, { code: 'timeout', lines: ['klient', 'nie wie'], tone: 'host' }, { code: 'bez klucza', lines: ['drugie', '100 zł'], tone: 'no' }, { code: 'z kluczem', lines: ['wynik', 'z próby 1'], tone: 'ok' }],
+      note: 'Klucz musi być ten sam przy każdej próbie.' }] },
+    { plik: 'cisza', pytania: [34, 35, 36, 49, 50, 51, 95, 96], svg: ['warstwy', {
+      title: 'Kto usłyszy ten błąd?',
+      alt: 'Trzy sposoby na wyjątek.',
+      rows: [{ name: 'pusty catch', desc: 'nie ma śladu', tag: 'nikt', tone: 'no' }, { name: 'sam log', desc: 'tysiąc linijek WARN', tag: 'nikt', tone: 'host' }, { name: 'metryka i alert', desc: 'dyżurny dostaje telefon', tag: 'człowiek', tone: 'ok' }],
+      note: 'Log to notatka, a nie alarm.' }] },
+    { plik: 'strona', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Kto odpowiada na zły adres?',
+      alt: 'Strona 404.',
+      rows: [{ name: 'Tomcat', desc: 'podaje swoją wersję', tag: 'za dużo', tone: 'no' }, { name: 'Twoja strona', desc: '„Nie ma takiej strony”', tag: 'wystarczy', tone: 'ok' }],
+      note: 'W Boot 4 ustawienia są pod spring.web.error.' }] },
+    { plik: 'import', pytania: [40, 41, 42, 93], svg: ['przeplyw', {
+      title: 'Zły wiersz w połowie pliku',
+      alt: 'Import 100 wierszy.',
+      steps: [{ code: 'wiersze 1–49', lines: ['już', 'zapisane'], tone: 'ok' }, { code: 'wiersz 50', lines: ['błąd', 'stop'], tone: 'no' }, { code: 'baza', lines: ['połowa', 'pliku'], tone: 'host' }, { code: 'lepiej', lines: ['sprawdź 100,', 'potem zapisz'], tone: 'ok' }],
+      note: 'Klient poprawi plik i wyśle go od nowa.' }] },
+    { plik: 'rozmiar', pytania: [43, 44, 45, 94], svg: ['warstwy', {
+      title: 'Ile wolno przysłać?',
+      alt: 'Rozmiar żądania.',
+      rows: [{ name: 'bez limitu', desc: 'jedno żądanie zjada pamięć', tag: 'awaria', tone: 'no' }, { name: 'z limitem', desc: 'odmowa na wstępie', tag: '413', tone: 'ok' }, { name: 'duży plik', desc: 'czytany po kawałku', tag: 'działa', tone: 'ok' }],
+      note: 'Patrz na największe żądania, a nie na średnią.' }] },
+    { plik: 'breaker', pytania: [46, 47, 48, 76, 88], svg: ['warstwy', {
+      title: 'Wolno, ale bez błędu',
+      alt: 'Circuit breaker.',
+      rows: [{ name: 'sam breaker', desc: '5 s i odpowiedź: sukces', tag: 'nie reaguje', tone: 'no' }, { name: 'limit czasu', desc: 'po 0,8 s: błąd', tag: 'jest co liczyć', tone: 'ok' }, { name: 'próg wolnych', desc: 'po 0,6 s: za wolne', tag: 'jest co liczyć', tone: 'ok' }],
+      note: 'Breaker liczy porażki, więc trzeba mu je pokazać.' }] },
+    { plik: 'filtr', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Filtr się potknął',
+      alt: 'catch w filtrze.',
+      rows: [{ name: 'catch, potem doFilter', desc: 'żądanie idzie dalej', tag: 'wchodzi', tone: 'no' }, { name: 'catch, potem 401', desc: 'żądanie kończy się tutaj', tag: 'odmowa', tone: 'ok' }],
+      note: 'doFilter to otwarcie drzwi.' }] },
+    { plik: 'kolejka', pytania: [55, 56, 57], svg: ['przeplyw', {
+      title: 'Zrobione, ale nikt nie powiedział „gotowe”',
+      alt: 'Kolejka.',
+      steps: [{ code: 'wiadomość 7', lines: ['praca', 'zrobiona'], tone: 'ok' }, { code: 'awaria', lines: ['brak', 'potwierdzenia'], tone: 'host' }, { code: 'wiadomość 7', lines: ['przychodzi', 'drugi raz'], tone: 'net' }, { code: 'numer 7', lines: ['już był,', 'pomiń'], tone: 'ok' }],
+      note: 'Zepsutą po kilku próbach odłóż do DLQ.' }] },
+    { plik: 'pogoda', pytania: [58, 59, 60, 61, 62, 63, 82, 100], svg: ['warstwy', {
+      title: 'Testy przy ładnej pogodzie',
+      alt: 'Dwie wersje programu.',
+      rows: [{ name: 'bez awarii', desc: 'obie działają', tag: 'bez różnicy', tone: 'host' }, { name: 'z awarią, zwykła', desc: 'oblewa', tag: '7 z 7', tone: 'no' }, { name: 'z awarią, poprawiona', desc: 'oblewa', tag: '0 z 7', tone: 'ok' }],
+      note: 'Różnicę widać dopiero, gdy coś zepsujesz.' }] },
+    { plik: 'trzecie', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Klienci mają stać?',
+      alt: 'Trzy wyjścia przy awarii uprawnień.',
+      rows: [{ name: 'wpuścić wszystkich', desc: 'cudze dokumenty', tag: 'nie', tone: 'no' }, { name: 'ostatnia decyzja', desc: 'z cache, przez kilka minut', tag: 'można', tone: 'ok' }, { name: 'tylko własne', desc: 'polityka zapasowa', tag: 'można', tone: 'ok' }],
+      note: 'Wybór zapisz w ADR z właścicielem ryzyka.' }] },
+    { plik: 'saga', pytania: [89, 90], svg: ['przeplyw', {
+      title: 'Dwie bazy, jeden przelew',
+      alt: 'Saga.',
+      steps: [{ code: 'serwis A', lines: ['zabiera 300', 'i pisze zdarzenie'], tone: 'net' }, { code: 'serwis B', lines: ['nie może', 'dodać'], tone: 'no' }, { code: 'zdarzenie', lines: ['„nie udało się”', 'wraca'], tone: 'host' }, { code: 'serwis A', lines: ['oddaje', '300'], tone: 'ok' }],
+      note: '@Transactional kończy się na jednej bazie.' }] },
+    { plik: 'walidacja', pytania: [85], svg: ['warstwy', {
+      title: 'Co powiedzieć o złym polu?',
+      alt: 'Błąd walidacji.',
+      rows: [{ name: 'pole i zasada', desc: 'hasło: co najmniej 12 znaków', tag: 'wystarczy', tone: 'ok' }, { name: 'wpisana wartość', desc: 'hasło: Kotek2024', tag: 'wyciek', tone: 'no' }],
+      note: 'Odpowiedź potrafi trafić do logów po drodze.' }] },
+  ],
 };
