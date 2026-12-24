@@ -101,4 +101,106 @@ module.exports = {
       rows: [{ name: 'kontener', desc: 'jądro wspólne z Dockerem', tag: 'analiza pliku', tone: 'host' }, { name: 'maszyna wirtualna', desc: 'własne jądro', tag: 'uruchamianie', tone: 'ok' }, { name: 'zwykły laptop', desc: 'wszystko wspólne', tag: 'nigdy', tone: 'no' }],
       note: 'Flagi Dockera nie zmienią tego, że jądro jest wspólne.' }] },
   ],
+  '02': [
+    { plik: 'pokoj', pytania: [1, 2, 3, 70, 81, 82], svg: ['warstwy', {
+      title: 'Pusty pokój na meble',
+      alt: 'Sekcje po UPX.',
+      rows: [{ name: '.text zwykły', desc: '62 464 na dysku i w pamięci', tag: 'tylko X', tone: 'ok' }, { name: 'UPX0', desc: '0 na dysku, 90 112 w pamięci', tag: 'X i W', tone: 'no' }, { name: 'UPX1', desc: 'spakowany kod, entropia 7,81', tag: 'X i W', tone: 'host' }],
+      note: 'Nazwę łatwo zmienić, pusty pokój zostaje.' }] },
+    { plik: 'schowane', pytania: [4, 5, 6, 71, 72], svg: ['warstwy', {
+      title: 'Schowane w środku',
+      alt: 'Ten sam uczciwy program.',
+      rows: [{ name: 'importy przed UPX', desc: 'cała lista', tag: '122', tone: 'ok' }, { name: 'importy po UPX', desc: 'resztę znajdzie po starcie', tag: '17', tone: 'host' }, { name: 'podpis', desc: 'po spakowaniu znika', tag: 'brak', tone: 'no' }],
+      note: '„Nie widać” to nie „nie ma”.' }] },
+    { plik: 'srubokret', pytania: [7, 8, 9], svg: ['warstwy', {
+      title: 'Śrubokręt ma też serwisant',
+      alt: 'Pojedyncze funkcje.',
+      rows: [{ name: 'IsDebuggerPresent', desc: 'ma je narzędzie z JDK', tag: 'to za mało', tone: 'host' }, { name: 'RegSetValueExA', desc: 'ma je narzędzie z JDK', tag: 'to za mało', tone: 'host' }, { name: 'cały zestaw', desc: 'cztery funkcje razem', tag: 'sprawdź', tone: 'no' }],
+      note: 'Jedna funkcja nie powinna robić alarmu.' }] },
+    { plik: 'zestaw', pytania: [10, 11, 12, 83, 84, 100], svg: ['przeplyw', {
+      title: 'Cztery kroki do cudzego procesu',
+      alt: 'Zestaw funkcji T1055.',
+      steps: [{ code: 'OpenProcess', lines: ['otwórz', 'cudzy proces'], tone: 'host' }, { code: 'VirtualAllocEx', lines: ['zajmij', 'miejsce'], tone: 'host' }, { code: 'WriteProcess…', lines: ['wpisz', 'kod'], tone: 'no' }, { code: 'CreateRemote…', lines: ['uruchom', 'go tam'], tone: 'no' }],
+      note: 'W próbce kod ich nie woła: ma tylko 3 bajty.' }] },
+    { plik: 'xor', pytania: [13, 14, 15, 73, 74, 85, 86], svg: ['przeplyw', {
+      title: 'Każda litera przesunięta tak samo',
+      alt: 'XOR kluczem 0x5a.',
+      steps: [{ code: '32', lines: ['daje', 'h'], tone: 'net' }, { code: '2e', lines: ['daje', 't'], tone: 'ok' }, { code: '2e', lines: ['znowu', 't'], tone: 'ok' }, { code: '2a', lines: ['daje', 'p'], tone: 'net' }],
+      note: 'Kluczy jest 255, komputer sprawdzi wszystkie.' }] },
+    { plik: 'blizniaki', pytania: [16, 17, 18, 62, 63, 64, 97], svg: ['warstwy', {
+      title: 'Prawie bliźniaki',
+      alt: 'Dopisano numer wersji.',
+      rows: [{ name: 'SHA-256', desc: 'zmienia go jeden bit', tag: 'inny', tone: 'no' }, { name: 'imphash', desc: 'patrzy na listę funkcji', tag: 'ten sam', tone: 'ok' }, { name: 'ssdeep', desc: 'mierzy podobieństwo', tag: '97 na 100', tone: 'ok' }],
+      note: 'Oba pliki należą do jednej sprawy.' }] },
+    { plik: 'data', pytania: [19, 20, 21, 79], svg: ['warstwy', {
+      title: 'Kalendarz, który kłamie',
+      alt: 'Narzędzie z JDK.',
+      rows: [{ name: 'nagłówek PE', desc: 'można wpisać cokolwiek', tag: 'styczeń 2022', tone: 'no' }, { name: 'wydanie', desc: 'ze strony wydawcy', tag: 'październik 2025', tone: 'ok' }],
+      note: 'Daty z nagłówka nie wpisuj na oś zdarzeń.' }] },
+    { plik: 'mebel', pytania: [22, 23, 24, 89, 90], svg: ['warstwy', {
+      title: 'Rozłożony i złożony mebel',
+      alt: 'Oryginał i plik po UPX -d.',
+      rows: [{ name: 'ciągi i rozmiar', desc: '655 i 655', tag: 'takie same', tone: 'ok' }, { name: 'SHA-256 i imphash', desc: 'inny układ bajtów', tag: 'inne', tone: 'no' }, { name: 'podpis', desc: 'nie wraca', tag: 'brak', tone: 'no' }],
+      note: 'Kopię czytaj, ale nie podstawiaj jej za oryginał.' }] },
+    { plik: 'entropia', pytania: [25, 26, 27, 37, 38, 39, 65, 66, 93, 94], svg: ['warstwy', {
+      title: 'Jak bardzo wymieszane?',
+      alt: 'Entropia od 0 do 8.',
+      rows: [{ name: 'tekst polski', desc: 'litery się powtarzają', tag: '4,18', tone: 'ok' }, { name: 'zwykły kod', desc: 'sekcja .text', tag: '5,73', tone: 'ok' }, { name: 'kod po UPX', desc: 'sekcja UPX1', tag: '7,81', tone: 'host' }, { name: 'ZIP, JAR i PNG', desc: 'spakowane z natury', tag: 'też wysoko', tone: 'net' }],
+      note: 'Mierz sekcję kodu, a nie cały plik.' }] },
+    { plik: 'podpis', pytania: [28, 29, 30, 78], svg: ['warstwy', {
+      title: 'Kto podpisał, a kim jest?',
+      alt: 'Ważny podpis nieznanej firmy.',
+      rows: [{ name: 'podpis', desc: 'ma klucz firmy', tag: 'wiadomo', tone: 'ok' }, { name: 'uczciwość', desc: 'podpis o niej milczy', tag: 'nie wiadomo', tone: 'host' }, { name: 'skradziony klucz', desc: 'podpis nadal ważny', tag: 'możliwe', tone: 'no' }],
+      note: 'Zobacz, co jeszcze podpisano tym kluczem.' }] },
+    { plik: 'wagon', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Coś za ostatnim wagonem',
+      alt: 'Dane doklejone do pliku.',
+      rows: [{ name: 'nagłówek PE', desc: 'opisuje sekcje', tag: 'w spisie', tone: 'ok' }, { name: 'sekcje', desc: 'kod i dane', tag: 'w spisie', tone: 'ok' }, { name: '4 MB na końcu', desc: 'może być drugi plik', tag: 'poza spisem', tone: 'no' }],
+      note: 'Ten kawałek dostaje osobny skrót.' }] },
+    { plik: 'poslaniec', pytania: [34, 35, 36, 99], svg: ['warstwy', {
+      title: 'Fakt czy domysł?',
+      alt: 'Plik ma 2560 bajtów.',
+      rows: [{ name: 'importuje HTTP', desc: 'widać w pliku', tag: 'fakt', tone: 'ok' }, { name: 'ma ukryty adres', desc: 'odzyskany kluczem 0x5a', tag: 'fakt', tone: 'ok' }, { name: 'pobiera drugi etap', desc: 'nikt go nie widział', tag: 'domysł', tone: 'host' }, { name: 'ukradł hasła', desc: 'brak dowodu', tag: 'nie pisz', tone: 'no' }],
+      note: 'Domysł podpisz jako domysł.' }] },
+    { plik: 'sciezka', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Ślad z komputera autora',
+      alt: 'Ścieżka PDB.',
+      rows: [{ name: 'jedna próbka', desc: 'może być podrobiona', tag: 'słaby ślad', tone: 'host' }, { name: 'pięć próbek', desc: 'ta sama ścieżka', tag: 'mocniejszy', tone: 'ok' }],
+      note: 'Nazwa konta nie wskazuje człowieka.' }] },
+    { plik: 'nazwy', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Jeden plik, trzy nazwy',
+      alt: 'Nazwy producentów.',
+      rows: [{ name: 'producent A', desc: 'własny słownik', tag: 'Trojan.X', tone: 'net' }, { name: 'producent B', desc: 'własny słownik', tag: 'Loader.Y', tone: 'net' }, { name: 'SHA-256', desc: 'ten sam u wszystkich', tag: 'jeden', tone: 'ok' }],
+      note: 'W raporcie rządzi skrót.' }] },
+    { plik: 'utf16', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Litera na dwóch bajtach',
+      alt: 'Słowo „OK” w pliku.',
+      rows: [{ name: 'ASCII', desc: '4f 4b', tag: 'strings widzi', tone: 'ok' }, { name: 'UTF-16LE', desc: '4f 00 4b 00', tag: 'strings pomija', tone: 'no' }],
+      note: 'Szukaj dwa razy: strings i strings -e l.' }] },
+    { plik: 'ikona', pytania: [49, 50, 51, 67, 68, 69], svg: ['warstwy', {
+      title: 'Ikona, która zaczyna się od MZ',
+      alt: 'Pierwsze bajty zdradzają typ.',
+      rows: [{ name: 'MZ', desc: 'program Windows', tag: 'EXE lub DLL', tone: 'no' }, { name: 'PK', desc: 'archiwum', tag: 'ZIP lub JAR', tone: 'net' }, { name: 'CAFEBABE', desc: 'bajty 0xCAFEBABE', tag: 'klasa Javy', tone: 'net' }, { name: '%PDF', desc: 'dokument', tag: 'PDF', tone: 'net' }],
+      note: 'Etykietę zasobu autor wpisał sam.' }] },
+    { plik: 'nasze', pytania: [52, 53, 54, 95, 96], svg: ['warstwy', {
+      title: '„To nasze” trzeba umieć sprawdzić',
+      alt: 'Plik bez podpisu.',
+      rows: [{ name: 'brak podpisu', desc: 'nie wiadomo, kto zrobił', tag: 'zapytaj', tone: 'host' }, { name: 'skrót jak w wydaniu', desc: 'ten sam plik', tag: 'dobrze', tone: 'ok' }, { name: 'inny skrót', desc: 'ta sama wersja', tag: 'ktoś zmienił', tone: 'no' }],
+      note: 'Nie ładuj DLL, żeby ją sprawdzić.' }] },
+    { plik: 'buty', pytania: [55, 56, 57, 98], svg: ['warstwy', {
+      title: 'Złodziej, który miał buty',
+      alt: 'Reguła YARA.',
+      rows: [{ name: 'explorer.exe', desc: 'setki zwykłych programów', tag: 'za szeroko', tone: 'no' }, { name: 'rzadki mutex', desc: 'LAB-TEST-32', tag: 'dobry ślad', tone: 'host' }, { name: 'trzy cechy razem', desc: 'mutex, importy, rozmiar', tag: 'trafia celnie', tone: 'ok' }],
+      note: 'Zawsze sprawdź regułę na czystych plikach.' }] },
+    { plik: 'wycieraczka', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Klucz pod wycieraczką',
+      alt: 'Sekret w aplikacji.',
+      rows: [{ name: 'XOR w programie', desc: 'klucz leży obok', tag: 'sekundy', tone: 'no' }, { name: 'sekret na serwerze', desc: 'w pliku go nie ma', tag: 'bezpieczny', tone: 'ok' }],
+      note: 'Czego nie ma w pliku, tego nikt z niego nie wyjmie.' }] },
+    { plik: 'rozrzut', pytania: [87, 88, 91, 92], svg: ['warstwy', {
+      title: 'Ile niespodzianek w bajtach?',
+      alt: 'Entropia krótkich danych.',
+      rows: [{ name: 'A A A A', desc: 'zawsze to samo', tag: '0', tone: 'net' }, { name: 'A A B B', desc: 'jedno z dwóch', tag: '1', tone: 'net' }, { name: 'A B C D', desc: 'jedno z czterech', tag: '2', tone: 'net' }, { name: '256 różnych', desc: 'każda wartość raz', tag: '8', tone: 'host' }],
+      note: 'Krótki szyfr nie pokaże wysokiego wyniku.' }] },
+  ],
 };
