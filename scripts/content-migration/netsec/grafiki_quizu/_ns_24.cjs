@@ -596,4 +596,111 @@ module.exports = {
       rows: [{ name: 'GitHub i AWS', desc: 'repozytorium i środowisko', tag: 'OIDC', tone: 'ok' }, { name: 'pod i Vault', desc: 'konto usługi w Kubernetesie', tag: 'Kubernetes auth', tone: 'ok' }, { name: 'Vault i Secret', desc: 'External Secrets przenosi', tag: 'operator', tone: 'net' }],
       note: 'Nie ma stałego klucza, więc nie ma czego zgubić.' }] },
   ],
+  '07': [
+    { plik: 'ppe', pytania: [1, 2, 3, 66, 72, 75], svg: ['warstwy', {
+      title: 'Czyj kod, czyje klucze?',
+      alt: 'PR od obcego.',
+      rows: [{ name: 'pull_request', desc: 'cudzy kod, bez kluczy', tag: 'bezpiecznie', tone: 'ok' }, { name: '…_target bez checkoutu', desc: 'Wasz kod, Wasze klucze', tag: 'ostrożnie', tone: 'host' }, { name: '…_target z checkoutem', desc: 'cudzy kod, Wasze klucze', tag: 'dziura', tone: 'no' }],
+      note: 'checkout od v7 sam odmawia trzeciej kombinacji.' }] },
+    { plik: 'tytul', pytania: [4, 5, 6, 64, 67, 83, 84, 100], svg: ['przeplyw', {
+      title: 'Tytuł, który stał się poleceniem',
+      alt: 'Podstawianie w run:',
+      steps: [{ code: 'tytuł PR', lines: ['x”; echo 42;', 'echo „'], tone: 'no' }, { code: 'GitHub', lines: ['wkleja go', 'do skryptu'], tone: 'host' }, { code: 'bash', lines: ['widzi trzy', 'polecenia'], tone: 'no' }, { code: 'przez env', lines: ['widzi', 'zwykły tekst'], tone: 'ok' }],
+      note: 'Cudzysłów w skrypcie nie pomoże, bo tytuł przynosi własny.' }] },
+    { plik: 'karteczka', pytania: [7, 8, 9, 69, 73, 98], svg: ['przeplyw', {
+      title: 'Przeklejona karteczka',
+      alt: 'Tag i numer commita.',
+      steps: [{ code: 'poniedziałek', lines: ['@v35 to', 'commit a1b2'], tone: 'ok' }, { code: 'wtorek', lines: ['ktoś przekleja', 'v35 na e666'], tone: 'no' }, { code: '@v35', lines: ['bierze', 'e666'], tone: 'no' }, { code: '@a1b2…', lines: ['bierze', 'a1b2'], tone: 'ok' }],
+      note: 'Numeru commita nie da się przekleić.' }] },
+    { plik: 'kropka', pytania: [10, 11, 12, 65, 68, 71], svg: ['warstwy', {
+      title: 'Co spakowała kropka?',
+      alt: 'upload-artifact',
+      rows: [{ name: 'path: .', desc: 'jar, kod i .git/config z tokenem', tag: 'token w paczce', tone: 'no' }, { name: 'path: target/*.jar', desc: 'sam jar', tag: 'czysto', tone: 'ok' }, { name: 'checkout od v6', desc: 'token leży poza .git/config', tag: 'mniejsze ryzyko', tone: 'host' }],
+      note: 'I tak ustaw persist-credentials: false.' }] },
+    { plik: 'ekran', pytania: [13, 14, 15, 74], svg: ['warstwy', {
+      title: 'Kto mówi do runnera?',
+      alt: 'Dwa sposoby na zmienną.',
+      rows: [{ name: '::set-env:: na ekranie', desc: 'napisać to może każdy program', tag: 'groźne', tone: 'no' }, { name: 'plik GITHUB_ENV', desc: 'trzeba świadomie do niego pisać', tag: 'dobrze', tone: 'ok' }],
+      note: 'Stary sposób wraca, gdy ustawisz ALLOW_UNSECURE_COMMANDS.' }] },
+    { plik: 'prawa', pytania: [16, 17, 18, 52, 53, 54, 70, 89, 99], svg: ['warstwy', {
+      title: 'Komu ile wolno?',
+      alt: 'permissions w workflow wydania.',
+      rows: [{ name: 'góra pliku', desc: 'contents: read', tag: 'czyta', tone: 'ok' }, { name: 'job testów', desc: 'nic ponad to', tag: 'czyta', tone: 'ok' }, { name: 'job wydania', desc: 'id-token: write', tag: 'bierze bilet', tone: 'ok' }, { name: 'write-all', desc: 'testy mogą pisać w repo', tag: 'za dużo', tone: 'no' }],
+      note: 'Brak bloku oddaje decyzję ustawieniom organizacji.' }] },
+    { plik: 'mieszkanie', pytania: [19, 20, 21, 91, 92], svg: ['przeplyw', {
+      title: 'Mieszkanie po poprzednim gościu',
+      alt: 'Trwały runner.',
+      steps: [{ code: 'job 1', lines: ['obcy PR', 'zostawia proces'], tone: 'no' }, { code: 'job 2', lines: ['wydanie', 'z kluczami'], tone: 'net' }, { code: 'proces', lines: ['czyta', 'klucze'], tone: 'no' }, { code: 'nowa maszyna', lines: ['każdy job', 'ma czystą'], tone: 'ok' }],
+      note: 'Restart raz na dobę to cała doba dla gościa.' }] },
+    { plik: 'przepustka', pytania: [22, 23, 24, 82, 87, 88], svg: ['przeplyw', {
+      title: 'Przepustka zamiast klucza',
+      alt: 'OIDC.',
+      steps: [{ code: 'job', lines: ['prosi', 'GitHuba'], tone: 'net' }, { code: 'GitHub', lines: ['repo sklep,', 'production'], tone: 'ok' }, { code: 'AWS', lines: ['sprawdza', 'warunki'], tone: 'ok' }, { code: 'bilet', lines: ['jeden bucket,', 'godzina'], tone: 'ok' }],
+      note: 'Bez warunków w AWS o bilet poprosi każdy.' }] },
+    { plik: 'robot', pytania: [25, 26, 27, 77, 90], svg: ['warstwy', {
+      title: 'Kto zmienia instrukcję robota?',
+      alt: '.github/workflows',
+      rows: [{ name: 'push na main', desc: 'robot zmieniony od razu', tag: 'bez pytania', tone: 'no' }, { name: 'sam CODEOWNERS', desc: 'podpowiada, kogo spytać', tag: 'można pominąć', tone: 'host' }, { name: 'i ochrona gałęzi', desc: 'bez zgody nie wejdzie', tag: 'pilnowane', tone: 'ok' }],
+      note: 'Ten robot ma klucze do produkcji.' }] },
+    { plik: 'pom', pytania: [28, 29, 30, 85, 86], svg: ['warstwy', {
+      title: 'Budowanie to też uruchamianie',
+      alt: 'PR zmienia pom.xml.',
+      rows: [{ name: 'workflow', desc: 'nietknięty', tag: 'wygląda dobrze', tone: 'ok' }, { name: 'pom.xml', desc: 'nowa wtyczka uruchamia polecenie', tag: 'cudzy kod', tone: 'no' }, { name: 'bez kluczy w jobie', desc: 'nie ma czego ukraść', tag: 'spokój', tone: 'ok' }],
+      note: 'Lista zakazanych wtyczek zawsze będzie za krótka.' }] },
+    { plik: 'zgoda', pytania: [31, 32, 33, 76], svg: ['przeplyw', {
+      title: 'Kto powiedział „tak”?',
+      alt: 'Wydanie z tagu.',
+      steps: [{ code: 'tag v1.4', lines: ['wypchnął', 'ktokolwiek'], tone: 'host' }, { code: 'production', lines: ['czeka', 'na zgodę'], tone: 'ok' }, { code: 'Ola', lines: ['ogląda', 'i klika'], tone: 'ok' }, { code: 'wydanie', lines: ['idzie', 'w świat'], tone: 'ok' }],
+      note: 'Dobre testy to jeszcze nie zgoda na wydanie.' }] },
+    { plik: 'spizarnia', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Wspólna spiżarnia',
+      alt: 'Cache między PR a main.',
+      steps: [{ code: 'PR', lines: ['wkłada', 'zepsute'], tone: 'no' }, { code: 'cache', lines: ['jeden klucz', 'dla wszystkich'], tone: 'host' }, { code: 'main', lines: ['bierze', 'zepsute'], tone: 'no' }, { code: 'osobny klucz', lines: ['main ma', 'swoją'], tone: 'ok' }],
+      note: 'Kod na main był przez cały czas czysty.' }] },
+    { plik: 'echo', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Co zasłoni GitHub?',
+      alt: 'Sekret w logu.',
+      rows: [{ name: 'secrets.HASLO', desc: 'zna tę wartość', tag: '***', tone: 'ok' }, { name: 'hasło w base64', desc: 'to już inny napis', tag: 'widać', tone: 'no' }, { name: 'token z polecenia', desc: 'nie wie o nim', tag: 'widać', tone: 'no' }],
+      note: 'Dopisz go przez ::add-mask:: i nie włączaj set -x.' }] },
+    { plik: 'sklepik', pytania: [40, 41, 42, 96], svg: ['warstwy', {
+      title: 'Skąd wolno brać akcje?',
+      alt: 'Lista organizacji.',
+      rows: [{ name: 'actions/*', desc: 'na liście', tag: 'wolno', tone: 'ok' }, { name: 'aws-actions/*', desc: 'na liście', tag: 'wolno', tone: 'ok' }, { name: 'ktos/ladny-raport', desc: 'nikt nie sprawdził', tag: 'stop', tone: 'no' }],
+      note: 'Akcja dostaje Wasz kod i token.' }] },
+    { plik: 'telefon', pytania: [43, 44, 45, 78], svg: ['warstwy', {
+      title: 'Do kogo dzwoni build?',
+      alt: 'Połączenia z runnera.',
+      rows: [{ name: 'repo.maven.apache.org', desc: 'biblioteki', tag: 'znany', tone: 'ok' }, { name: 'api.github.com', desc: 'GitHub', tag: 'znany', tone: 'ok' }, { name: 'x7.example', desc: 'nowy od wtorku', tag: 'alarm', tone: 'no' }],
+      note: 'zizmor czyta plik, a Harden-Runner patrzy w czasie działania.' }] },
+    { plik: 'pola', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Co wpisuje obcy?',
+      alt: 'Pola w PR.',
+      rows: [{ name: 'tytuł i opis', desc: 'autor PR', tag: 'przez env', tone: 'no' }, { name: 'nazwa gałęzi', desc: 'autor PR', tag: 'przez env', tone: 'no' }, { name: 'nazwa pliku', desc: 'autor PR', tag: 'przez env', tone: 'no' }, { name: 'numer PR', desc: 'nadaje GitHub', tag: 'może zostać', tone: 'ok' }],
+      note: 'Naprawione jedno pole zostawia drzwi obok.' }] },
+    { plik: 'starynumer', pytania: [49, 50, 51, 93, 94], svg: ['warstwy', {
+      title: 'Pewny i stary',
+      alt: 'Numer sprzed dwóch lat.',
+      rows: [{ name: 'tag', desc: 'świeży, ale można go podmienić', tag: 'niepewny', tone: 'no' }, { name: 'SHA bez aktualizacji', desc: 'nie zmieni się, dziury też nie', tag: 'stary', tone: 'host' }, { name: 'SHA i Dependabot', desc: 'bot podsuwa nowy, testy sprawdzają', tag: 'dobrze', tone: 'ok' }],
+      note: 'W dependabot.yml dopisz github-actions.' }] },
+    { plik: 'curl', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Czy to ten sam plik?',
+      alt: 'curl … | bash',
+      rows: [{ name: 'prosto do powłoki', desc: 'jutro może być inny', tag: 'loteria', tone: 'no' }, { name: 'HTTPS', desc: 'wiadomo, z jakiego serwera', tag: 'za mało', tone: 'host' }, { name: 'wersja i suma', desc: 'wiadomo, że to ten sam', tag: 'pewne', tone: 'ok' }],
+      note: 'Przeczytanie skryptu raz pomoże tylko raz.' }] },
+    { plik: 'uwagi', pytania: [58, 59, 60, 61, 62, 63, 79, 81], svg: ['warstwy', {
+      title: '10 czy 20 uwag?',
+      alt: 'zizmor na tych samych plikach.',
+      rows: [{ name: 'tryb zwykły', desc: 'przed poprawkami', tag: '10', tone: 'no' }, { name: 'tryb audytora', desc: 'przed, razem z drobiazgami', tag: '20', tone: 'host' }, { name: 'oba tryby', desc: 'po poprawkach', tag: '0', tone: 'ok' }],
+      note: 'Drobiazg popraw albo zapisz, czemu zostaje.' }] },
+    { plik: 'zmienne', pytania: [80], svg: ['przeplyw', {
+      title: 'Kto dostaje zmienną?',
+      alt: 'GitLab CI.',
+      steps: [{ code: 'maskowana', lines: ['zasłonięta', 'w logu'], tone: 'host' }, { code: 'gałąź obca', lines: ['i tak ją', 'dostaje'], tone: 'no' }, { code: 'chroniona', lines: ['tylko main', 'i tagi'], tone: 'ok' }, { code: 'obie', lines: ['najlepiej', 'razem'], tone: 'ok' }],
+      note: 'Zasłonięcie w logu nie jest zakazem użycia.' }] },
+    { plik: 'poprzejeciu', pytania: [95, 97], svg: ['warstwy', {
+      title: 'Co mogła zobaczyć przejęta akcja?',
+      alt: 'Po incydencie.',
+      rows: [{ name: 'sekrety tego joba', desc: 'mogła je skopiować', tag: 'wymień', tone: 'no' }, { name: 'GITHUB_TOKEN', desc: 'wygasł po jobie, sprawdź ślady', tag: 'sprawdź', tone: 'host' }, { name: 'sekrety innych repo', desc: 'nie miała do nich dostępu', tag: 'zostaw', tone: 'ok' }],
+      note: 'Trudno udowodnić, że czegoś nie skopiowała.' }] },
+  ],
 };
