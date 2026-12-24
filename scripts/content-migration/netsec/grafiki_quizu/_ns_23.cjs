@@ -942,4 +942,101 @@ module.exports = {
       rows: [{ name: 'wewnętrzne', desc: 'skróty tekstu w dokumencie', tag: 'zostaw', tone: 'ok' }, { name: 'zewnętrzne', desc: 'pliki i adresy', tag: 'wyłącz', tone: 'no' }, { name: 'DTD z sieci', desc: 'weź własną kopię', tag: 'XML Catalog', tone: 'ok' }],
       note: 'Limity obowiązują także tutaj.' }] },
   ],
+  '10': [
+    { plik: 'env', pytania: [1, 2, 3, 71], svg: ['warstwy', {
+      title: 'Co pokazuje /actuator/env?',
+      alt: 'Wartości zakryte i odkryte.',
+      rows: [{ name: 'show-values=ALWAYS', desc: 'platnosci.klucz = sk_live_…', tag: 'każdy czyta', tone: 'no' }, { name: 'show-values=NEVER', desc: 'platnosci.klucz = ******', tag: 'zakryte', tone: 'ok' }, { name: 'nie wystawiony', desc: 'nie ma strony', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Klucz, który był widoczny, trzeba wymienić.' }] },
+    { plik: 'zrzut', pytania: [4, 5, 6, 63, 64, 69, 83, 84], svg: ['warstwy', {
+      title: 'Co aplikacja miała w głowie?',
+      alt: 'Heapdump, 61 MB.',
+      rows: [{ name: 'klucz płatności', desc: 'zwykłym tekstem', tag: 'jest', tone: 'no' }, { name: 'tokeny sesji', desc: 'można się nimi zalogować', tag: 'są', tone: 'no' }, { name: 'dane klientów', desc: 'z ostatnich zapytań', tag: 'są', tone: 'no' }],
+      note: 'Zakrycie w /env nie zmienia pamięci.' }] },
+    { plik: 'trzymies', pytania: [81, 97, 98], svg: ['przeplyw', {
+      title: 'Zrzut był otwarty trzy miesiące',
+      alt: 'Reakcja.',
+      steps: [{ code: 'zamknij', lines: ['endpoint', 'od razu'], tone: 'ok' }, { code: 'logi', lines: ['kto pobrał', '61 MB'], tone: 'net' }, { code: 'wymień', lines: ['wszystkie', 'hasła i klucze'], tone: 'host' }, { code: 'sesje', lines: ['wyloguj', 'wszystkich'], tone: 'host' }],
+      note: 'Zamknięcie drzwi nie cofa tego, co wyniesiono.' }] },
+    { plik: 'konsola', pytania: [7, 8, 9, 78, 96], svg: ['przeplyw', {
+      title: 'Wygoda, która pojechała dalej',
+      alt: 'H2 na produkcji.',
+      steps: [{ code: 'biurko', lines: ['konsola', 'pomaga'], tone: 'ok' }, { code: 'ten sam JAR', lines: ['jedzie', 'na serwer'], tone: 'host' }, { code: 'produkcja', lines: ['konsola', 'otwarta'], tone: 'no' }, { code: 'Enforcer', lines: ['H2 w paczce?', 'stop'], tone: 'ok' }],
+      note: 'Czego nie ma w paczce, tego nikt nie włączy.' }] },
+    { plik: 'blad', pytania: [10, 11, 12, 72, 93, 94], svg: ['warstwy', {
+      title: 'Jeden błąd, dwa opisy',
+      alt: 'Odpowiedź 500.',
+      rows: [{ name: 'dla klienta', desc: '„Błąd”, numer 7f3a', tag: 'krótko', tone: 'ok' }, { name: 'do logu', desc: 'numer 7f3a, wyjątek, baza', tag: 'wszystko', tone: 'net' }, { name: 'oba w odpowiedzi', desc: 'adres bazy dla każdego', tag: 'wyciek', tone: 'no' }],
+      note: 'W Boot 4 szukaj spring.web.error, a nie server.error.' }] },
+    { plik: 'haslo', pytania: [13, 14, 15, 34, 35, 36], svg: ['warstwy', {
+      title: 'Skąd się wzięło to konto?',
+      alt: 'Użytkownik domyślny.',
+      rows: [{ name: 'admin/admin', desc: 'ktoś wpisał w pliku', tag: 'zgadnie każdy', tone: 'no' }, { name: 'user i losowe hasło', desc: 'Spring sam, wypisał w logu', tag: 'kto ma logi', tone: 'host' }, { name: 'SSO', desc: 'ludzie z firmy', tag: 'dobrze', tone: 'ok' }],
+      note: 'Własni użytkownicy wyłączają tego od Springa.' }] },
+    { plik: 'cors', pytania: [16, 17, 18, 67, 73, 85, 86], svg: ['przeplyw', {
+      title: '„Proszę, czytaj” dla każdego',
+      alt: 'CORS z odbiciem Origin.',
+      steps: [{ code: 'evil.example', lines: ['pyta', 'w tle'], tone: 'no' }, { code: 'przeglądarka', lines: ['dokłada', 'ciasteczko'], tone: 'net' }, { code: 'serwer', lines: ['„zgoda dla', 'evil.example”'], tone: 'no' }, { code: 'lista', lines: ['nie ma go,', 'brak zgody'], tone: 'ok' }],
+      note: 'localhost:3000 należy do profilu dev.' }] },
+    { plik: 'naglowki', pytania: [19, 20, 21, 55, 56, 57, 68, 82], svg: ['warstwy', {
+      title: 'Przeszkadzała jedna śruba',
+      alt: 'headers().disable()',
+      rows: [{ name: 'disable()', desc: 'znikają wszystkie', tag: 'całe koło', tone: 'no' }, { name: 'sameOrigin', desc: 'znika zakaz ramki, wszędzie', tag: 'jedna śruba', tone: 'host' }, { name: 'tylko /h2-console', desc: 'reszta strony ma komplet', tag: 'jedna ścieżka', tone: 'ok' }],
+      note: 'Spring wysyła je sam, wystarczy nie przeszkadzać.' }] },
+    { plik: 'spis', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Spis treści dla włamywacza',
+      alt: 'OpenAPI.',
+      rows: [{ name: '/api/products', desc: 'i tak znany ze strony', tag: 'nic nowego', tone: 'ok' }, { name: '/admin/stats', desc: 'nikt go nie linkował', tag: 'nowość', tone: 'no' }, { name: '/api/fail', desc: 'nikt go nie linkował', tag: 'nowość', tone: 'no' }],
+      note: 'Swagger to tylko ładny widok pliku /v3/api-docs.' }] },
+    { plik: 'profil', pytania: [25, 26, 27, 40, 41, 42, 65, 95], svg: ['warstwy', {
+      title: 'Co, jeśli ktoś zapomni ustawić profil?',
+      alt: 'Dwa układy plików.',
+      rows: [{ name: 'wygody domyślnie', desc: 'zapomniany profil', tag: 'otwarte', tone: 'no' }, { name: 'prod domyślnie', desc: 'zapomniany profil', tag: 'bezpieczne', tone: 'ok' }, { name: 'dev w osobnym', desc: 'włączasz sam, na biurku', tag: 'wygodnie', tone: 'ok' }],
+      note: 'Domyślne ma być to, co trafi na produkcję.' }] },
+    { plik: 'reszta', pytania: [28, 29, 30, 79], svg: ['warstwy', {
+      title: 'Ostatnia linijka decyduje',
+      alt: 'Nowy adres, o którym zapomniano.',
+      rows: [{ name: 'permitAll', desc: 'wchodzi każdy', tag: 'wyciek', tone: 'no' }, { name: 'authenticated', desc: 'wchodzi każdy klient', tag: 'za szeroko', tone: 'host' }, { name: 'denyAll', desc: 'nie wchodzi nikt', tag: 'ktoś zgłosi', tone: 'ok' }],
+      note: 'Zapomniany adres jest właśnie „resztą”.' }] },
+    { plik: 'ssrf', pytania: [31, 32, 33, 91, 99], svg: ['przeplyw', {
+      title: 'Pytanie przychodzi ze środka',
+      alt: 'Actuator na localhost:8081.',
+      steps: [{ code: 'obcy', lines: ['adres', 'w formularzu'], tone: 'no' }, { code: 'sklep', lines: ['pyta', 'sam siebie'], tone: 'host' }, { code: '8081', lines: ['„swój”,', 'bez hasła'], tone: 'no' }, { code: 'z hasłem', lines: ['401', 'także dla sklepu'], tone: 'ok' }],
+      note: 'Osobny port i hasło, a nie jedno z nich.' }] },
+    { plik: 'helpdesk', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Plik wyszedł legalnie',
+      alt: 'Zrzut w zgłoszeniu.',
+      rows: [{ name: 'kto robi?', desc: 'jedna uprawniona osoba', tag: 'lista', tone: 'ok' }, { name: 'gdzie leży?', desc: 'zaszyfrowany, nie w Slacku', tag: 'jedno miejsce', tone: 'ok' }, { name: 'jak długo?', desc: 'do końca sprawy', tag: 'potem skasuj', tone: 'ok' }],
+      note: 'Zrzut to kopia bazy, tylko bałaganiarska.' }] },
+    { plik: 'piszace', pytania: [43, 44, 45, 46, 47, 48, 70], svg: ['warstwy', {
+      title: 'Który endpoint potrafi coś zmienić?',
+      alt: 'Actuator.',
+      rows: [{ name: 'health, info', desc: 'tylko pokazują', tag: 'na zewnątrz', tone: 'ok' }, { name: 'env, heapdump', desc: 'pokazują za dużo', tag: 'za hasłem', tone: 'host' }, { name: 'loggers, Jolokia', desc: 'także zmieniają', tag: 'za hasłem', tone: 'no' }],
+      note: 'Domyślnie przez HTTP widać tylko health.' }] },
+    { plik: 'narzedzia', pytania: [52, 53, 54, 77, 89, 90], svg: ['warstwy', {
+      title: 'Kto co znajdzie?',
+      alt: 'Trzy narzędzia.',
+      rows: [{ name: 'ZAP baseline', desc: 'chodzi po linkach', tag: 'nagłówki', tone: 'net' }, { name: 'nuclei', desc: 'puka pod znane adresy', tag: 'Actuator, H2', tone: 'net' }, { name: 'własny test', desc: 'zna Twoją aplikację', tag: 'wszystkie 8', tone: 'ok' }],
+      note: 'Cudzego zamówienia nie znajdzie żaden skaner z listą.' }] },
+    { plik: 'dryf', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Poprawka, która zniknie',
+      alt: 'Dryf konfiguracji.',
+      steps: [{ code: 'serwer', lines: ['poprawka', 'ręcznie'], tone: 'host' }, { code: 'repozytorium', lines: ['stare', 'ustawienie'], tone: 'host' }, { code: 'wdrożenie', lines: ['stare', 'wygrywa'], tone: 'no' }, { code: 'jak trzeba', lines: ['najpierw', 'repozytorium'], tone: 'ok' }],
+      note: 'Nikt nie będzie wiedział, czemu błąd wrócił.' }] },
+    { plik: 'wynik', pytania: [61, 62, 66, 74, 87, 88, 100], svg: ['warstwy', {
+      title: '0 z 8 i 8 z 8',
+      alt: 'Ten sam kod, inne ustawienia.',
+      rows: [{ name: 'po pierwszym wdrożeniu', desc: 'sklep działa', tag: '0 z 8', tone: 'no' }, { name: 'poprawiona', desc: 'sklep działa', tag: '8 z 8', tone: 'ok' }, { name: 'zamknięta na głucho', desc: 'sklep nie działa', tag: '8 z 8', tone: 'host' }],
+      note: 'Dlatego kontrola K0 pyta, czy sklep żyje.' }] },
+    { plik: 'health', pytania: [92], svg: ['warstwy', {
+      title: 'Czy żyjesz?',
+      alt: 'Endpoint health.',
+      rows: [{ name: 'obcy', desc: '{ status: UP }', tag: 'wystarczy', tone: 'ok' }, { name: 'zalogowany', desc: 'baza, dysk, kolejka', tag: 'szczegóły', tone: 'net' }],
+      note: 'Ustawienie: show-details=when-authorized.' }] },
+    { plik: 'cwe', pytania: [75, 76, 80], svg: ['warstwy', {
+      title: 'Trzy numery do zapamiętania',
+      alt: 'Błędy i CORS.',
+      rows: [{ name: 'CWE-209', desc: 'komunikat mówi za dużo', tag: 'błąd', tone: 'no' }, { name: 'CWE-942', desc: 'zgoda dla każdej strony', tag: 'CORS', tone: 'no' }, { name: 'RFC 9457', desc: 'jak ma wyglądać odpowiedź', tag: 'ProblemDetail', tone: 'ok' }],
+      note: 'Pierwszy błąd leczy się trzecim numerem.' }] },
+  ],
 };
