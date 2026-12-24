@@ -914,4 +914,101 @@ module.exports = {
       rows: [{ name: 'data utworzenia', desc: '31 października', tag: 'październik', tone: 'host' }, { name: 'data zamknięcia', desc: '1 listopada', tag: 'listopad', tone: 'host' }, { name: 'zapisana zasada', desc: 'zawsze tak samo', tag: 'jeden wynik', tone: 'ok' }],
       note: 'Oba dashboardy liczą dobrze, tylko inaczej.' }] },
   ],
+  '11': [
+    { plik: 'historia', pytania: [1, 2, 3, 62, 74, 81, 87, 88], svg: ['przeplyw', {
+      title: 'Leżał tylko w historii',
+      alt: 'Klucz c01.',
+      steps: [{ code: 'repozytorium', lines: ['plik czysty,', 'historia nie'], tone: 'host' }, { code: 'złodziej', lines: ['przeczytał:', 'cisza'], tone: 'no' }, { code: 'złodziej', lines: ['użył:', 'alert c01'], tone: 'ok' }, { code: 'zespół', lines: ['wymień', 'prawdziwe'], tone: 'ok' }],
+      note: 'Nitka milczy, dopóki ktoś jej nie zerwie.' }] },
+    { plik: 'sprzataczka', pytania: [4, 5, 6, 61, 82], svg: ['warstwy', {
+      title: 'Nitkę zrywa sprzątaczka',
+      alt: 'Rekord-przynęta w nocy.',
+      rows: [{ name: 'kopia o 2:00', desc: 'to konto, ten adres, ta godzina', tag: 'wyjątek', tone: 'ok' }, { name: 'ten sam adres o 12:00', desc: 'godzina się nie zgadza', tag: 'alarm', tone: 'no' }, { name: 'zwykły ruch', desc: '605 zdarzeń', tag: '0 alarmów', tone: 'ok' }],
+      note: 'Nie usuwaj przynęty, tylko zawęź wyjątek.' }] },
+    { plik: 'garsc', pytania: [7, 8, 9, 63, 64, 65, 91], svg: ['warstwy', {
+      title: 'Po garści, żeby nie zauważyli',
+      alt: 'Eksport po 20 rekordów.',
+      rows: [{ name: 'próg 100 naraz', desc: 'każda odpowiedź ma 20', tag: 'cisza', tone: 'no' }, { name: 'przynęta nr 145', desc: 'w ósmym zapytaniu', tag: 'alarm', tone: 'ok' }, { name: 'wyszło do alarmu', desc: '8 x 20', tag: '160', tone: 'host' }],
+      note: 'Przynęty rozstaw równo, także na początku tabeli.' }] },
+    { plik: 'laptop', pytania: [10, 11, 12], svg: ['przeplyw', {
+      title: 'Trzydzieści adresów na minutę',
+      alt: 'Laptop w sieci firmy.',
+      steps: [{ code: 'laptop', lines: ['puka do', '30 adresów'], tone: 'no' }, { code: 'honeypot', lines: ['jeden z nich', 'dzwoni'], tone: 'ok' }, { code: 'proces', lines: ['kto otwierał', 'połączenia?'], tone: 'host' }, { code: '30 celów', lines: ['sprawdź', 'każdy'], tone: 'ok' }],
+      note: 'Honeypot był tylko jednym z pukanych.' }] },
+    { plik: 'kontroler', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Zamówiony kontroler',
+      alt: 'Skaner dotyka honeypota.',
+      rows: [{ name: 'adres skanera', desc: 'w zgłoszonej godzinie', tag: 'przepuść', tone: 'ok' }, { name: 'ktokolwiek inny', desc: 'o każdej porze', tag: 'alarm', tone: 'no' }],
+      note: 'Honeypota nie wyłączaj na czas skanu.' }] },
+    { plik: 'przebranie', pytania: [16, 17, 18, 75, 85, 86], svg: ['warstwy', {
+      title: 'Przebrany za sprzątaczkę',
+      alt: 'Eksport z serwera kopii w południe.',
+      rows: [{ name: 'wyjątek: adres', desc: 'adres się zgadza', tag: 'cisza', tone: 'no' }, { name: 'adres, konto, godzina', desc: 'godzina się nie zgadza', tag: 'alarm', tone: 'ok' }],
+      note: 'Na przejętym serwerze adres zawsze będzie dobry.' }] },
+    { plik: 'prezent', pytania: [19, 20, 21, 70], svg: ['warstwy', {
+      title: 'Pułapka czy prezent?',
+      alt: 'Co otwiera klucz-przynęta?',
+      rows: [{ name: 'klucz bez uprawnień', desc: 'odmowa i cichy alert', tag: 'pułapka', tone: 'ok' }, { name: 'klucz z odczytem bazy', desc: 'otwiera prawdziwe drzwi', tag: 'prezent', tone: 'no' }],
+      note: 'Sam spróbuj coś nim przeczytać. Ma się nie udać.' }] },
+    { plik: 'nitki', pytania: [22, 23, 24, 72, 73, 97], svg: ['warstwy', {
+      title: 'Każde drzwi mają swoją nitkę',
+      alt: 'Skąd wyciekł klucz?',
+      rows: [{ name: 'ten sam w 5 miejscach', desc: 'ktoś wszedł', tag: 'gdzie?', tone: 'no' }, { name: 'skl_c01…', desc: 'historia repozytorium', tag: 'wiadomo', tone: 'ok' }, { name: 'skl_c02…', desc: 'strona na wiki', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Podpis HMAC pilnuje, żeby nikt nie podrobił numeru.' }] },
+    { plik: 'napis', pytania: [25, 26, 27, 43, 44, 45, 71, 95, 96, 98], svg: ['warstwy', {
+      title: 'Na pułapce napisano „pułapka”',
+      alt: 'Co zdradza przynętę?',
+      rows: [{ name: 'nazwa CANARY_KEY', desc: 'złodziej umie czytać', tag: 'zdradza', tone: 'no' }, { name: '403 zamiast 401', desc: 'inna odpowiedź niż zwykle', tag: 'zdradza', tone: 'no' }, { name: 'dłuższy czas', desc: 'najpierw wysyła alert', tag: 'zdradza', tone: 'no' }, { name: 'takie samo 401', desc: 'alert idzie po cichu', tag: 'nie zdradza', tone: 'ok' }],
+      note: 'Położona obok prawdziwego nie może się wyróżniać.' }] },
+    { plik: 'faktura', pytania: [28, 29, 30, 89, 90], svg: ['przeplyw', {
+      title: 'Fikcyjny klient z fakturą',
+      alt: 'Przynęta w tabeli klientów.',
+      steps: [{ code: 'tabela', lines: ['500 klientów,', '5 fikcyjnych'], tone: 'host' }, { code: 'widok', lines: ['odfiltruj', 'raz'], tone: 'ok' }, { code: 'faktury', lines: ['czytają', 'widok'], tone: 'ok' }, { code: 'raport', lines: ['czyta', 'widok'], tone: 'ok' }],
+      note: 'Warunek w każdym raporcie ktoś kiedyś pominie.' }] },
+    { plik: 'chodnik', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Nitka w poprzek chodnika',
+      alt: 'Ścieżka-pułapka w internecie.',
+      rows: [{ name: 'bot', desc: 'puka raz i znika', tag: 'zapisz', tone: 'net' }, { name: 'ten sam adres', desc: 'idzie dalej, próbuje logowania', tag: 'alarm', tone: 'no' }],
+      note: 'Sam dotyk to za mało, czekaj na drugi znak.' }] },
+    { plik: 'dzwonek', pytania: [34, 35, 36, 37, 38, 39, 79, 99], svg: ['przeplyw', {
+      title: 'Dzwonek w pustym mieszkaniu',
+      alt: 'Droga alertu.',
+      steps: [{ code: 'przynęta', lines: ['ktoś', 'dotknął'], tone: 'ok' }, { code: 'log', lines: ['pole ma inną', 'nazwę?'], tone: 'no' }, { code: 'reguła', lines: ['znalazła?', 'sprawdź'], tone: 'host' }, { code: 'dyżurny', lines: ['odebrał?', 'dopiero sukces'], tone: 'ok' }],
+      note: 'Niech robot co dzień przejdzie całą drogę.' }] },
+    { plik: 'kielbasa', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Pies złapał własną kiełbasę',
+      alt: 'Skaner sekretów w CI.',
+      rows: [{ name: 'pomiń katalog', desc: 'przepuści też prawdziwy klucz', tag: 'za szeroko', tone: 'no' }, { name: 'pomiń jeden odcisk', desc: 'tylko ta przynęta', tag: 'w sam raz', tone: 'ok' }],
+      note: 'Skaner ma rację: klucz wygląda jak prawdziwy.' }] },
+    { plik: 'ulica', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Fałszywa ulica na mapie',
+      alt: 'Reklama do fikcyjnego klienta.',
+      rows: [{ name: 'adres', desc: 'zna go tylko Twoja baza', tag: 'wyciek', tone: 'no' }, { name: 'rekord dodano 3 maja', desc: 'wcześniej go nie było', tag: 'wyciek po 3 maja', tone: 'ok' }],
+      note: 'Sprawdź wszystkie eksporty od tego dnia.' }] },
+    { plik: 'miny', pytania: [49, 50, 51, 66, 67, 83, 84, 92], svg: ['warstwy', {
+      title: 'Pięć min na 500 polach',
+      alt: 'Szansa, że trafi na przynętę.',
+      rows: [{ name: '10 rekordów', desc: 'prawie zawsze przejdzie', tag: '9,6%', tone: 'no' }, { name: '100 rekordów', desc: 'częściej wpadnie', tag: '67,4%', tone: 'host' }, { name: '300 rekordów', desc: 'prawie na pewno wpadnie', tag: '99%', tone: 'ok' }],
+      note: 'Małą kradzież łap inną regułą.' }] },
+    { plik: 'atrapa', pytania: [52, 53, 54, 93, 94, 100], svg: ['warstwy', {
+      title: 'Atrapa z prawdziwym telefonem',
+      alt: 'Izolacja honeypota.',
+      rows: [{ name: 'wejście z firmy', desc: 'po to stoi', tag: 'otwarte', tone: 'ok' }, { name: 'wyjście do logów', desc: 'żeby dał znać', tag: 'otwarte', tone: 'ok' }, { name: 'wyjście w świat', desc: 'stąd szedł spam', tag: 'zamknięte', tone: 'no' }],
+      note: 'Spróbuj wyjść z niego na świat. Ma się nie udać.' }] },
+    { plik: 'wiki', pytania: [55, 56, 57, 76, 77], svg: ['warstwy', {
+      title: 'Posprzątał nie swoje',
+      alt: 'Kto wie o przynęcie?',
+      rows: [{ name: 'podpis na stronie', desc: 'przeczyta go też złodziej', tag: 'nie', tone: 'no' }, { name: 'opiekun strony', desc: 'wie, kogo zapytać', tag: 'tak', tone: 'ok' }, { name: 'spis osobno', desc: 'miejsce, numer, właściciel', tag: 'tak', tone: 'ok' }],
+      note: 'Spisu nie trzymaj w tym samym repozytorium.' }] },
+    { plik: 'bilet', pytania: [58, 59, 60, 78], svg: ['przeplyw', {
+      title: 'Bilet do usługi, której nie ma',
+      alt: 'Konto-przynęta z SPN.',
+      steps: [{ code: 'prośba', lines: ['o bilet', 'przynęty'], tone: 'no' }, { code: '4769', lines: ['kto i', 'skąd'], tone: 'ok' }, { code: 'w domu', lines: ['łamie', 'hasło'], tone: 'no' }, { code: 'Ty', lines: ['sprawdź inne', 'konta'], tone: 'ok' }],
+      note: 'O prawdziwe bilety pewnie też poprosił.' }] },
+    { plik: 'rodzaje', pytania: [68, 69, 80], svg: ['warstwy', {
+      title: 'Rzecz czy miejsce?',
+      alt: 'Rodzaje pułapek.',
+      rows: [{ name: 'honeytoken', desc: 'klucz, rekord, dokument', tag: 'rzecz', tone: 'ok' }, { name: 'honeypot niski', desc: 'drzwi namalowane na ścianie', tag: 'miejsce', tone: 'ok' }, { name: 'honeypot wysoki', desc: 'cały działający system', tag: 'ryzyko', tone: 'host' }],
+      note: 'Cisza znaczy tylko, że nikt ich nie dotknął.' }] },
+  ],
 };
