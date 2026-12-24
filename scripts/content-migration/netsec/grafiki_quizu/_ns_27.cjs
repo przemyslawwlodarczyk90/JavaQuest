@@ -193,4 +193,106 @@ module.exports = {
       rows: [{ name: 'ruch: przepływy', desc: '20 technik / 2 GB', tag: '10', tone: 'ok' }, { name: 'polecenia', desc: '24 techniki / 8 GB', tag: '3', tone: 'host' }, { name: 'ruch: treść', desc: '22 techniki / 60 GB', tag: '0,37', tone: 'no' }],
       note: 'Największy zysk nie zawsze jest najtańszy.' }] },
   ],
+  '03': [
+    { plik: 'literowka', pytania: [1, 2, 3, 72, 93], svg: ['warstwy', {
+      title: '„Kowalksi” w książce telefonicznej',
+      alt: 'ParentImge zamiast ParentImage.',
+      rows: [{ name: 'sigma check', desc: 'gramatyka się zgadza', tag: 'przeszło', tone: 'no' }, { name: 'lista pól z logów', desc: 'nie ma takiego pola', tag: 'błąd', tone: 'ok' }, { name: 'próbny atak', desc: 'miał zadzwonić, milczy', tag: 'błąd', tone: 'ok' }],
+      note: 'Walidator nie zna nazw Twoich pól.' }] },
+    { plik: 'slownik', pytania: [4, 5, 6, 43, 44, 45, 66, 67], svg: ['przeplyw', {
+      title: 'Sól czy NaCl?',
+      alt: 'Droga reguły do SIEM.',
+      steps: [{ code: 'Sigma', lines: ['pole', 'Image'], tone: 'host' }, { code: 'pipeline', lines: ['słownik', 'nazw'], tone: 'ok' }, { code: 'backend', lines: ['język', 'SIEM-a'], tone: 'net' }, { code: 'zapytanie', lines: ['process.', 'executable'], tone: 'ok' }],
+      note: 'Bez słownika zapytanie jest poprawne i nic nie znajduje.' }] },
+    { plik: 'listonosz', pytania: [7, 8, 9, 10, 11, 12, 70], svg: ['warstwy', {
+      title: 'Listonosz czy cały budynek?',
+      alt: 'Trzy wersje wyjątku.',
+      rows: [{ name: 'bez wyjątku', desc: 'zatrzymuje każdego listonosza', tag: '40 pomyłek', tone: 'host' }, { name: 'cały ci-01', desc: 'przepuszcza też złodzieja', tag: 'atak przeszedł', tone: 'no' }, { name: 'host, konto, polecenie', desc: '„; id” na końcu dzwoni', tag: '0 pomyłek', tone: 'ok' }],
+      note: 'Znak $ zamyka polecenie, więc nic się nie doklei.' }] },
+    { plik: 'literki', pytania: [13, 14, 15, 71, 83], svg: ['warstwy', {
+      title: 'Napisane po literce',
+      alt: 'Ładunek JNDI w nagłówku.',
+      rows: [{ name: '${jndi:…}', desc: 'wprost', tag: 'złapany', tone: 'ok' }, { name: '${${lower:j}ndi:…}', desc: 'przez lower', tag: 'złapany', tone: 'ok' }, { name: '${${::-j}${::-n}di:…}', desc: 'po literce', tag: 'przeszedł', tone: 'no' }],
+      note: 'Wszystkich sztuczek nie wypiszesz. Załataj bibliotekę.' }] },
+    { plik: 'przepustka', pytania: [16, 17, 18, 84, 89], svg: ['warstwy', {
+      title: 'Przepustka bez zdjęcia',
+      alt: 'Konto svc-raport.',
+      rows: [{ name: 'wyjątek: konto', desc: '52 000 rekordów z obcego adresu', tag: 'cisza', tone: 'no' }, { name: 'wyjątek: konto i adres', desc: 'tylko 10.20.7.15', tag: 'alarm', tone: 'ok' }],
+      note: 'Skradzione hasło użyte gdzie indziej ma dzwonić.' }] },
+    { plik: 'torby', pytania: [19, 20, 21, 95, 96], svg: ['warstwy', {
+      title: 'Wynosi po małej torbie',
+      alt: '5 eksportów po 900.',
+      rows: [{ name: 'próg 1000 naraz', desc: '900 to mniej niż 1000', tag: 'cisza', tone: 'no' }, { name: 'event_count', desc: 'liczy sztuki, nie rekordy', tag: '5', tone: 'host' }, { name: 'suma w godzinę', desc: '5 x 900', tag: '4500', tone: 'ok' }],
+      note: 'Licz, ile wziął razem, a nie za jednym razem.' }] },
+    { plik: 'sasiedzi', pytania: [22, 23, 24, 73], svg: ['przeplyw', {
+      title: 'Jeden pożar, pięć telefonów',
+      alt: 'Spraying na 14 kont.',
+      steps: [{ code: '10. konto', lines: ['próg', 'alert'], tone: 'no' }, { code: '11., 12., 13.', lines: ['okno idzie', 'trzy alerty'], tone: 'host' }, { code: '14. konto', lines: ['piąty', 'alert'], tone: 'host' }, { code: 'jedna sprawa', lines: ['jeden adres,', '14 kont'], tone: 'ok' }],
+      note: 'Łącz alerty po adresie.' }] },
+    { plik: 'licznik', pytania: [25, 26, 27, 87, 88], svg: ['warstwy', {
+      title: 'W połowie wyzerowano licznik',
+      alt: '14 kont, próg 10.',
+      rows: [{ name: 'kubełek do 10:50', desc: '7 kont', tag: 'cisza', tone: 'no' }, { name: 'kubełek od 10:50', desc: '7 kont', tag: 'cisza', tone: 'no' }, { name: 'okno przesuwne', desc: '14 kont', tag: 'alarm', tone: 'ok' }],
+      note: 'Dodaj do testów atak na samej granicy.' }] },
+    { plik: 'zegarek', pytania: [28, 29, 30, 69, 74, 97, 98], svg: ['przeplyw', {
+      title: 'Zegarek na pełne pięć minut',
+      alt: 'Sukces był przed błędami.',
+      steps: [{ code: '11:36:40', lines: ['sukces', 'naprawdę'], tone: 'ok' }, { code: '11:37:40', lines: ['pierwszy', 'błąd'], tone: 'host' }, { code: 'kubełek', lines: ['błąd ma teraz', '11:35:00'], tone: 'no' }, { code: 'wynik', lines: ['„błąd był', 'wcześniej”'], tone: 'no' }],
+      note: 'Porównuj prawdziwe godziny, a nie początki kubełków.' }] },
+    { plik: 'tlumacz', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: '„Nie znam tego słowa”',
+      alt: 'Reguły 05 i 08 w czterech językach.',
+      rows: [{ name: 'KQL', desc: '05: nie, 08: nie', tag: 'napisz sam', tone: 'host' }, { name: 'ES|QL, Lucene', desc: '05: tak, 08: nie', tag: 'napisz 08', tone: 'host' }, { name: 'SPL', desc: '05: tak, 08: tak', tag: 'sprawdź sens', tone: 'net' }],
+      note: 'Odmowa jest lepsza niż złe tłumaczenie.' }] },
+    { plik: 'liczba', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: '„9” większe od „14200”',
+      alt: 'Pole records.',
+      rows: [{ name: 'tekst', desc: 'porównuje pierwszy znak: 9 i 1', tag: '9 > 14200', tone: 'no' }, { name: 'liczba', desc: 'porównuje wartość', tag: '14200 > 9', tone: 'ok' }],
+      note: 'Sprawdź 900, 1000 i 14200.' }] },
+    { plik: 'apteka', pytania: [37, 38, 39, 99, 100], svg: ['przeplyw', {
+      title: 'Nie łykaj całej apteki',
+      alt: 'Reguły z SigmaHQ.',
+      steps: [{ code: 'tysiące', lines: ['całe', 'repozytorium'], tone: 'no' }, { code: 'dane', lines: ['co', 'zbierasz?'], tone: 'host' }, { code: '30 dni', lines: ['ile razy', 'zadzwoni?'], tone: 'host' }, { code: 'kilkanaście', lines: ['z testem', 'i opiekunem'], tone: 'ok' }],
+      note: 'Własne wyjątki trzymaj osobno.' }] },
+    { plik: 'kotlet', pytania: [40, 41, 42, 91], svg: ['warstwy', {
+      title: 'Szukasz „kot”, trafiasz w „kotlet”',
+      alt: 'Wzorzec sh.',
+      rows: [{ name: 'contains: sh', desc: '/usr/bin/ssh, /usr/share', tag: 'trafia', tone: 'no' }, { name: 'endswith: /sh', desc: '/usr/bin/ssh', tag: 'nie trafia', tone: 'ok' }, { name: 'endswith: /sh', desc: '/bin/sh', tag: 'trafia', tone: 'ok' }],
+      note: 'Ukośnik i koniec ścieżki załatwiają sprawę.' }] },
+    { plik: 'zbieracz', pytania: [46, 47, 48, 68, 79], svg: ['warstwy', {
+      title: 'Jedna zbiera, druga dzwoni',
+      alt: 'Reguła bazowa i korelacja.',
+      rows: [{ name: 'logowanie_blad', desc: 'każda pomyłka, po cichu', tag: 'zbiera', tone: 'net' }, { name: 'value_count', desc: '10 różnych kont w 10 minut', tag: 'dzwoni', tone: 'ok' }],
+      note: 'Połączone są przez pole name.' }] },
+    { plik: 'komu', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Coś się stało, nie wiem komu',
+      alt: 'Co widać w alercie?',
+      rows: [{ name: 'tylko adres i liczba', desc: 'trzeba szukać samemu', tag: 'stracony czas', tone: 'no' }, { name: 'kto, gdzie, odnośnik', desc: 'można od razu ocenić', tag: 'decyzja', tone: 'ok' }],
+      note: 'Korelacja często gubi te pola. Dopisz je.' }] },
+    { plik: 'pesel', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Dwie osoby z jednym numerem',
+      alt: 'Skopiowany UUID.',
+      rows: [{ name: 'reguła A', desc: 'to samo id, wdrożona pierwsza', tag: 'znikła', tone: 'no' }, { name: 'reguła B', desc: 'to samo id, wdrożona druga', tag: 'została', tone: 'host' }],
+      note: 'CI ma odrzucić drugi taki sam numer.' }] },
+    { plik: 'kartka', pytania: [55, 56, 57, 75], svg: ['warstwy', {
+      title: 'Kartkę zdjęto, zamek działa',
+      alt: 'Reguła deprecated.',
+      rows: [{ name: 'repozytorium', desc: 'oznaczona jako wycofana', tag: 'nie ma', tone: 'host' }, { name: 'SIEM', desc: 'nikt jej nie usunął', tag: 'dalej dzwoni', tone: 'no' }, { name: 'po uzgodnieniu', desc: 'SIEM taki jak repozytorium', tag: 'nie ma', tone: 'ok' }],
+      note: 'Wdrożenie ma też zabierać, a nie tylko dodawać.' }] },
+    { plik: 'pomylka', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Każdy się czasem pomyli',
+      alt: 'Sukces po błędach.',
+      rows: [{ name: '1 błąd i sukces', desc: 'zwykła literówka', tag: 'cisza', tone: 'ok' }, { name: '3 błędy i sukces', desc: 'ktoś niewyspany', tag: 'cisza', tone: 'ok' }, { name: '5 błędów i sukces', desc: 'to już zgadywanie', tag: 'alarm', tone: 'no' }],
+      note: 'Test na trzy literówki pilnuje, żeby tak zostało.' }] },
+    { plik: 'spojniki', pytania: [62, 63, 64, 92], svg: ['warstwy', {
+      title: 'Kiedy „i”, a kiedy „lub”?',
+      alt: 'Budowa bloku.',
+      rows: [{ name: 'pola w bloku', desc: 'muszą się zgadzać wszystkie', tag: 'AND', tone: 'net' }, { name: 'lista wartości', desc: 'wystarczy jedna', tag: 'OR', tone: 'ok' }, { name: 'lista z |all', desc: 'muszą być wszystkie', tag: 'AND', tone: 'net' }, { name: 'lista map', desc: 'wystarczy jedna mapa', tag: 'OR', tone: 'ok' }],
+      note: 'Cztery przypadki, które najłatwiej pomylić.' }] },
+    { plik: 'narzedzia', pytania: [76, 77, 78, 80, 82], svg: ['warstwy', {
+      title: 'Kto na co patrzy?',
+      alt: 'Trzy języki reguł.',
+      rows: [{ name: 'Sigma', desc: 'logi', tag: 'dziennik', tone: 'net' }, { name: 'YARA', desc: 'pliki i pamięć', tag: 'przedmioty', tone: 'net' }, { name: 'Suricata', desc: 'ruch w sieci', tag: 'listy', tone: 'net' }],
+      note: 'Każdą regułę sprawdź tam, gdzie ma działać.' }] },
+  ],
 };
