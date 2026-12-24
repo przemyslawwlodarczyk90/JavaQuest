@@ -499,4 +499,101 @@ module.exports = {
       rows: [{ name: 'V1–V12', desc: 'naprawdę groźne', tag: 'ma zadzwonić', tone: 'no' }, { name: 'S1–S5', desc: 'tylko tak wyglądają', tag: 'ma milczeć', tone: 'ok' }, { name: 'zwykły ruch', desc: 'kubek, sortowanie', tag: '200', tone: 'ok' }],
       note: 'Wiadomo, co ukryto, więc da się policzyć wynik.' }] },
   ],
+  '06': [
+    { plik: 'autobus', pytania: [1, 2, 3, 68, 82, 91], svg: ['przeplyw', {
+      title: 'Klucz zgubiony w autobusie',
+      alt: 'Wyciek i naprawa.',
+      steps: [{ code: 'commit 2', lines: ['klucz', 'w .env'], tone: 'no' }, { code: 'commit 3', lines: ['plik', 'skasowany'], tone: 'host' }, { code: 'tydzień później', lines: ['klucz', 'nadal działa'], tone: 'no' }, { code: 'wymiana', lines: ['stary', 'nie otwiera'], tone: 'ok' }],
+      note: 'Najpierw zamek, a sprzątanie dopiero potem.' }] },
+    { plik: 'ile', pytania: [4, 5, 6, 61, 62, 63, 81, 83, 84, 99], svg: ['warstwy', {
+      title: 'Ile widzi skaner?',
+      alt: 'Jedno repozytorium, trzy skany.',
+      rows: [{ name: 'bieżące pliki', desc: 'tylko to, co leży dziś', tag: '2', tone: 'no' }, { name: 'klon CI, 1 commit', desc: 'prawie to samo', tag: '2', tone: 'no' }, { name: 'cała historia', desc: 'wszystkie gałęzie', tag: '7', tone: 'ok' }],
+      note: 'fetch-depth: 0 znaczy „wszystko”.' }] },
+    { plik: 'kopie', pytania: [7, 8, 9, 52, 53, 54, 64, 65, 69, 80, 97, 98], svg: ['warstwy', {
+      title: 'Kto jeszcze ma zdjęcie?',
+      alt: 'Po git filter-repo.',
+      rows: [{ name: 'Twoje repozytorium', desc: 'przepisane, 10 → 4 commity', tag: '0', tone: 'ok' }, { name: 'klon kolegi', desc: 'sprzed przepisania', tag: '7', tone: 'no' }, { name: 'fork', desc: 'sprzed przepisania', tag: '7', tone: 'no' }, { name: 'kopia z piątku', desc: 'jest po to, żeby pamiętać', tag: '7', tone: 'no' }],
+      note: 'Po wymianie klucza te kopie są bezwartościowe.' }] },
+    { plik: 'wzor', pytania: [10, 11, 12, 85, 86], svg: ['warstwy', {
+      title: 'Czy skaner zna Wasz klucz?',
+      alt: 'Reguły gitleaks.',
+      rows: [{ name: 'AKIA…', desc: 'reguła gotowa', tag: 'rozpozna', tone: 'ok' }, { name: 'ghp_…', desc: 'reguła gotowa', tag: 'rozpozna', tone: 'ok' }, { name: 'SKLEP-…', desc: 'potrzebna Wasza reguła', tag: 'bez niej zgaduje', tone: 'host' }, { name: 'changeme', desc: 'zbyt proste na klucz', tag: 'pominie', tone: 'net' }],
+      note: 'Tokeny z przedrostkiem łatwiej znaleźć.' }] },
+    { plik: 'alfabet', pytania: [13, 14, 15, 77, 78, 92], svg: ['warstwy', {
+      title: 'Inny alfabet to nie szyfr',
+      alt: 'Ten sam klucz.',
+      rows: [{ name: 'sk_live_…', desc: 'zwykły napis', tag: 'czyta każdy', tone: 'no' }, { name: 'c2tfbGl2ZV8…', desc: 'base64, jedno polecenie', tag: 'czyta każdy', tone: 'no' }, { name: 'w menedżerze', desc: 'trzeba mieć zgodę', tag: 'czyta aplikacja', tone: 'ok' }],
+      note: 'Klucz leżał na gałęzi, więc skan main by go ominął.' }] },
+    { plik: 'allow', pytania: [16, 17, 18, 66, 67, 70, 93, 94], svg: ['warstwy', {
+      title: 'Prośba o zamknięcie oczu',
+      alt: 'Hook przed commitem.',
+      rows: [{ name: 'sk_live_…', desc: 'strażnik patrzy', tag: 'stop, kod 1', tone: 'ok' }, { name: '${STRIPE_API_KEY}', desc: 'nie ma tu klucza', tag: 'wolno, kod 0', tone: 'ok' }, { name: 'sk_live_… allow', desc: 'strażnik odwraca wzrok', tag: 'wolno, kod 0', tone: 'no' }],
+      note: 'W CI użyj --ignore-gitleaks-allow albo wymagaj zgody.' }] },
+    { plik: 'nachwile', pytania: [19, 20, 21, 58, 59, 60], svg: ['warstwy', {
+      title: 'Pliki „na chwilę”',
+      alt: 'Gdzie jeszcze trafiają sekrety?',
+      rows: [{ name: 'log z CI', desc: 'webhook w środku', tag: 'w historii', tone: 'no' }, { name: 'zgłoszenie Jira', desc: 'wklejone ustawienia', tag: 'widzi firma', tone: 'no' }, { name: 'wiki, czat', desc: '„masz, użyj tego”', tag: 'widzi firma', tone: 'no' }],
+      note: 'Skaner gita do Jiry nigdy nie zajrzy.' }] },
+    { plik: 'para', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Co jest jawne, a co nie?',
+      alt: 'Para do mTLS.',
+      rows: [{ name: 'certyfikat', desc: 'może go zobaczyć każdy', tag: 'jawny', tone: 'ok' }, { name: 'klucz prywatny', desc: 'kto ma, ten się podszyje', tag: 'tajny', tone: 'no' }, { name: 'po wycieku', desc: 'unieważnij i zrób nową parę', tag: 'od razu', tone: 'host' }],
+      note: 'Hasło na starym pliku przychodzi za późno.' }] },
+    { plik: 'domy', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Jeden klucz, dwa domy',
+      alt: 'Zgubiony laptop.',
+      rows: [{ name: 'wspólne hasło', desc: 'otwiera test i produkcję', tag: 'dwa włamania', tone: 'no' }, { name: 'osobne hasła', desc: 'otwiera tylko test', tag: 'jedna wymiana', tone: 'ok' }],
+      note: 'Dłuższe, ale nadal wspólne, zgubisz tak samo.' }] },
+    { plik: 'obraz', pytania: [28, 29, 30, 74], svg: ['warstwy', {
+      title: 'Co zostaje w obrazie?',
+      alt: 'Sekret przy budowaniu.',
+      rows: [{ name: 'ENV HASLO=…', desc: 'widać w docker history', tag: 'zostaje', tone: 'no' }, { name: 'ARG HASLO', desc: 'też widać, gdy użyte w RUN', tag: 'zostaje', tone: 'no' }, { name: 'COPY .env', desc: 'leży w warstwie', tag: 'zostaje', tone: 'no' }, { name: 'RUN --mount=secret', desc: 'tylko na czas tej linii', tag: 'znika', tone: 'ok' }],
+      note: 'Kasowanie w następnej linii nie czyści poprzedniej.' }] },
+    { plik: 'brama', pytania: [31, 32, 33, 71, 73, 90], svg: ['przeplyw', {
+      title: 'Trzy bramki po drodze',
+      alt: 'Gdzie zatrzymać klucz?',
+      steps: [{ code: 'pre-commit', lines: ['laptop,', 'można pominąć'], tone: 'host' }, { code: 'push protection', lines: ['serwer', 'odmawia'], tone: 'ok' }, { code: 'CI', lines: ['klucz już', 'wszedł'], tone: 'no' }, { code: 'po bramce', lines: ['zostaje', 'tylko wymiana'], tone: 'no' }],
+      note: 'Im wcześniej, tym mniej pracy.' }] },
+    { plik: 'env', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Hasło bez gita',
+      alt: '/actuator/env',
+      rows: [{ name: 'repozytorium', desc: '${DB_PASSWORD}', tag: 'czyste', tone: 'ok' }, { name: 'działająca aplikacja', desc: 'zna prawdziwe hasło', tag: 'musi', tone: 'net' }, { name: '/actuator/env', desc: 'może je pokazać każdemu', tag: 'zamknij', tone: 'no' }],
+      note: 'Hasło, które było widoczne, wymień.' }] },
+    { plik: 'partner', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'GitHub dzwoni do AWS',
+      alt: 'Klucz w publicznym repozytorium.',
+      steps: [{ code: 'push', lines: ['klucz', 'AWS'], tone: 'no' }, { code: 'GitHub', lines: ['poznaje', 'i dzwoni'], tone: 'ok' }, { code: 'AWS', lines: ['przycina', 'uprawnienia'], tone: 'ok' }, { code: 'Ty', lines: ['wymień', 'i sprawdź ślady'], tone: 'host' }],
+      note: 'Nie zakładaj, że ktoś dokończył za Ciebie.' }] },
+    { plik: 'przyklad', pytania: [40, 41, 42, 79], svg: ['warstwy', {
+      title: 'Klucz z podręcznika',
+      alt: 'Co pomija skaner?',
+      rows: [{ name: 'AKIAIOSF…EXAMPLE', desc: 'z dokumentacji AWS', tag: 'nic nie otwiera', tone: 'ok' }, { name: 'AKIA… inny', desc: 'może być prawdziwy', tag: 'sprawdź', tone: 'no' }],
+      note: 'Wymieniać nie ma czego, bo to konto nie istnieje.' }] },
+    { plik: 'spis', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Czyj to klucz?',
+      alt: 'Spis sekretów.',
+      rows: [{ name: 'klucz 1', desc: 'płatności, Ola', tag: 'wymiana w maju', tone: 'ok' }, { name: 'klucz 2', desc: 'nie wiadomo co, nie wiadomo czyj', tag: 'nikt nie ruszy', tone: 'no' }],
+      note: 'Menedżer bez nazwisk to tylko ładniejsza szuflada.' }] },
+    { plik: 'glos', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Powłoka powtarza na głos',
+      alt: 'set -x',
+      rows: [{ name: 'skrypt', desc: 'curl -H „Token: $T”', tag: 'bezpiecznie', tone: 'ok' }, { name: 'log z set -x', desc: 'curl -H „Token: abc123”', tag: 'widać', tone: 'no' }, { name: 'log bez set -x', desc: 'nic', tag: 'cisza', tone: 'ok' }],
+      note: 'Skasowany log mógł już ktoś pobrać.' }] },
+    { plik: 'dziala', pytania: [49, 50, 51, 72, 89, 100], svg: ['warstwy', {
+      title: 'Wygląda czy działa?',
+      alt: 'Dwa narzędzia.',
+      rows: [{ name: 'gitleaks', desc: 'wygląda jak klucz', tag: 'sprawdź', tone: 'host' }, { name: 'TruffleHog', desc: 'dostawca odpowiedział „tak”', tag: 'wymień teraz', tone: 'no' }],
+      note: 'Boty czytają publiczne repozytoria w kilka minut.' }] },
+    { plik: 'bilet', pytania: [55, 56, 57, 75, 88], svg: ['przeplyw', {
+      title: 'Bilet na wczorajszy pociąg',
+      alt: 'Hasło z Vault, TTL 1 h.',
+      steps: [{ code: '9:00', lines: ['aplikacja', 'dostaje hasło'], tone: 'ok' }, { code: '9:20', lines: ['ktoś', 'je kradnie'], tone: 'no' }, { code: '10:00', lines: ['hasło', 'wygasa'], tone: 'ok' }, { code: '10:01', lines: ['złodziej', 'stoi na peronie'], tone: 'ok' }],
+      note: 'Długie TTL „na wszelki wypadek” psuje cały pomysł.' }] },
+    { plik: 'bezklucza', pytania: [76, 87, 95, 96], svg: ['warstwy', {
+      title: 'Pokaż dokument, zamiast nosić klucz',
+      alt: 'Dostęp bez stałego sekretu.',
+      rows: [{ name: 'GitHub i AWS', desc: 'repozytorium i środowisko', tag: 'OIDC', tone: 'ok' }, { name: 'pod i Vault', desc: 'konto usługi w Kubernetesie', tag: 'Kubernetes auth', tone: 'ok' }, { name: 'Vault i Secret', desc: 'External Secrets przenosi', tag: 'operator', tone: 'net' }],
+      note: 'Nie ma stałego klucza, więc nie ma czego zgubić.' }] },
+  ],
 };
