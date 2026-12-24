@@ -101,4 +101,116 @@ module.exports = {
       rows: [{ name: 'analiza zagrożeń', desc: '3 × 0,875 / 1', tag: '2,625', tone: 'ok' }, { name: 'wymagania', desc: '3 × 0,5 / 1', tag: '1,5', tone: 'ok' }, { name: 'przegląd projektu', desc: '2 × 0,875 / 2', tag: '0,875', tone: 'host' }],
       note: 'Drogie rzeczy spadają w kolejce, bo koszt dzieli.' }] },
   ],
+  '02': [
+    { plik: 'sloik', pytania: [1, 2, 3, 93, 94, 100], svg: ['warstwy', {
+      title: 'Czy mamy w środku X?',
+      alt: 'Nowe CVE, godzina na odpowiedź.',
+      rows: [{ name: 'bez SBOM', desc: 'otwieraj wydanie po wydaniu', tag: 'tygodnie', tone: 'no' }, { name: 'SBOM aplikacji', desc: 'wyszukaj nazwę', tag: 'minuta', tone: 'ok' }, { name: 'SBOM obrazu', desc: 'system i Java', tag: 'minuta', tone: 'ok' }],
+      note: '„Sprawdzamy” to też uczciwa odpowiedź.' }] },
+    { plik: 'grupy', pytania: [4, 5, 6, 65, 66, 67, 68, 83], svg: ['warstwy', {
+      title: '308 wierszy, kilka bibliotek',
+      alt: 'Wynik Grype.',
+      rows: [{ name: 'Tomcat', desc: 'podnieś raz', tag: '89', tone: 'no' }, { name: 'Netty', desc: 'podnieś raz', tag: '18', tone: 'no' }, { name: 'Spring MVC i WebFlux', desc: 'podnieś raz', tag: '28', tone: 'no' }, { name: 'reszta', desc: 'po nowym Boocie policz znowu', tag: '173', tone: 'host' }],
+      note: 'Bramkę zatrzymało 140, bo były groźne i miały poprawkę.' }] },
+    { plik: 'rodzic', pytania: [7, 8, 9, 82, 84], svg: ['przeplyw', {
+      title: 'Jeden numer rządzi resztą',
+      alt: 'spring-boot-starter-parent.',
+      steps: [{ code: 'parent', lines: ['nowy', 'numer'], tone: 'ok' }, { code: 'Tomcat', lines: ['idzie', 'za nim'], tone: 'ok' }, { code: 'Jackson', lines: ['idzie', 'za nim'], tone: 'ok' }, { code: 'Spring Cloud', lines: ['dobierz', 'do Boota'], tone: 'host' }],
+      note: 'Wersje rodzica były sprawdzone razem.' }] },
+    { plik: 'literowka', pytania: [10, 11, 12, 85, 86], svg: ['warstwy', {
+      title: 'Przeczytaj litera po literze',
+      alt: 'Nazwy z labu.',
+      rows: [{ name: 'jackson-databind', desc: 'prawdziwa', tag: '0 różnic', tone: 'ok' }, { name: 'jackson-databnid', desc: 'zamienione litery', tag: '2 różnice', tone: 'no' }, { name: 'postgresq1', desc: 'jedynka zamiast l', tag: '1 różnica', tone: 'no' }],
+      note: 'Podróbka też się kompiluje.' }] },
+    { plik: 'dwie', pytania: [13, 14, 15, 76, 87, 88], svg: ['warstwy', {
+      title: 'Dwie paczki o jednej nazwie',
+      alt: 'com.sklep:platnosci-core',
+      rows: [{ name: 'Wasz magazyn', desc: 'prawdziwa', tag: '1.4', tone: 'ok' }, { name: 'publiczny', desc: 'podłożona, wyższy numer', tag: '99.0', tone: 'no' }, { name: 'proxy z regułą', desc: 'com.sklep tylko z magazynu', tag: '1.4', tone: 'ok' }],
+      note: 'Bez reguły build mógłby wybrać 99.0.' }] },
+    { plik: 'czekaj', pytania: [16, 17, 18, 80, 91], svg: ['przeplyw', {
+      title: 'Niech to nie będziesz Ty',
+      alt: 'Przejęte konto autora.',
+      steps: [{ code: 'poniedziałek', lines: ['zła wersja', 'w sieci'], tone: 'no' }, { code: 'środa', lines: ['ktoś', 'zauważa'], tone: 'host' }, { code: 'środa', lines: ['wersja', 'znika'], tone: 'ok' }, { code: 'czwartek', lines: ['Renovate', 'dopiero patrzy'], tone: 'ok' }],
+      note: 'Trzy dni czekania ominęły cały kłopot.' }] },
+    { plik: 'obraz', pytania: [19, 20, 21, 22, 23, 24], svg: ['warstwy', {
+      title: 'Co powinno być na liście?',
+      alt: 'SBOM.',
+      rows: [{ name: 'biblioteki aplikacji', desc: 'jadą na produkcję', tag: 'tak', tone: 'ok' }, { name: 'system i Java', desc: 'jadą w obrazie', tag: 'tak, z obrazu', tone: 'ok' }, { name: 'JUnit', desc: 'zostaje w domu', tag: 'nie', tone: 'no' }],
+      note: 'Skaner nie znajdzie tego, czego mu nie pokazano.' }] },
+    { plik: 'vex', pytania: [25, 26, 27, 72], svg: ['warstwy', {
+      title: 'Jest, ale czy dotyczy?',
+      alt: 'Odpowiedź dla klienta.',
+      rows: [{ name: 'skaner', desc: 'biblioteka na liście', tag: 'alarm', tone: 'host' }, { name: 'kod', desc: 'podatnej funkcji nikt nie woła', tag: 'nieosiągalna', tone: 'ok' }, { name: 'VEX', desc: 'nie dotyczy, bo…', tag: 'z powodem', tone: 'ok' }],
+      note: 'Bez powodu to tylko prośba o zaufanie.' }] },
+    { plik: 'plaster', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'Plaster, który przyrósł',
+      alt: 'tomcat.version',
+      steps: [{ code: '2023', lines: ['wpis ręczny:', 'nowszy Tomcat'], tone: 'ok' }, { code: '2024', lines: ['Boot', 'ma już nowszy'], tone: 'host' }, { code: '2026', lines: ['wpis nadal', 'trzyma stary'], tone: 'no' }, { code: 'usuń', lines: ['rodzic znów', 'decyduje'], tone: 'ok' }],
+      note: 'Ręczny wpis wygrywa i nic przy tym nie mówi.' }] },
+    { plik: 'zakres', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Co zbudujesz jutro?',
+      alt: 'Wersja commons-text.',
+      rows: [{ name: '[1.0,)', desc: 'dziś 1.14, jutro coś innego', tag: 'loteria', tone: 'no' }, { name: '[1.10,1.15)', desc: 'węższa loteria', tag: 'loteria', tone: 'no' }, { name: '1.15.0', desc: 'dziś i za rok to samo', tag: 'pewne', tone: 'ok' }],
+      note: 'Kod się nie zmienił, a wynik tak.' }] },
+    { plik: 'droga', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Dwie różne kontrole',
+      alt: 'Pobieranie paczki.',
+      rows: [{ name: 'http', desc: 'każdy po drodze może podmienić', tag: 'otwarte', tone: 'no' }, { name: 'https', desc: 'nikt po drodze nie podmieni', tag: 'droga', tone: 'ok' }, { name: 'suma', desc: 'czy doszło to samo', tag: 'zawartość', tone: 'ok' }],
+      note: 'HTTPS pilnuje drogi, a suma zawartości.' }] },
+    { plik: 'grupyPR', pytania: [37, 38, 39, 92, 99], svg: ['warstwy', {
+      title: 'Ile PR-ów w poniedziałek?',
+      alt: 'Renovate.',
+      rows: [{ name: 'bez grup', desc: 'każda biblioteka osobno', tag: '30', tone: 'no' }, { name: 'z grupami', desc: 'Spring razem, Jackson razem', tag: '4', tone: 'ok' }, { name: 'drobne poprawki', desc: 'testy zielone, scala się samo', tag: '0 pracy', tone: 'ok' }, { name: 'duża wersja', desc: 'ogląda człowiek', tag: '1', tone: 'host' }],
+      note: 'Zmęczony zespół wyłącza posłańca.' }] },
+    { plik: 'licencje', pytania: [40, 41, 42, 97, 98], svg: ['warstwy', {
+      title: 'Kto zapyta o kod?',
+      alt: 'Licencje.',
+      rows: [{ name: 'Apache, MIT', desc: 'podaj autora', tag: 'wpuść', tone: 'ok' }, { name: 'LGPL', desc: 'zależy, jak używasz', tag: 'zapytaj', tone: 'host' }, { name: 'AGPL', desc: 'prosi o kod, nawet w SaaS', tag: 'zatrzymaj', tone: 'no' }, { name: 'brak licencji', desc: 'nikt nie pozwolił', tag: 'zapytaj', tone: 'host' }],
+      note: 'Brak licencji to nie zgoda.' }] },
+    { plik: 'mapa', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Lista dla kogo?',
+      alt: '/actuator/sbom',
+      rows: [{ name: 'dla każdego', desc: 'obcy porówna numery z CVE', tag: 'mapa ataku', tone: 'no' }, { name: 'po zalogowaniu', desc: 'czyta zespół i skaner', tag: 'pomoc', tone: 'ok' }],
+      note: 'Sam plik w jarze nikomu nie szkodzi.' }] },
+    { plik: 'kolega', pytania: [46, 47, 48, 61, 62, 63, 64, 78, 95, 96], svg: ['przeplyw', {
+      title: 'Kolega kolegi',
+      alt: 'Zależności JavaQuest.',
+      steps: [{ code: 'pom.xml', lines: ['86', 'wybranych'], tone: 'ok' }, { code: 'ich koledzy', lines: ['357', 'niewybranych'], tone: 'host' }, { code: 'najdalszy', lines: ['7 kroków', 'dalej'], tone: 'no' }, { code: 'trafienia', lines: ['24 w Twoich,', '284 w cudzych'], tone: 'no' }],
+      note: 'Mniej starterów to mniej nieznanych gości.' }] },
+    { plik: 'data', pytania: [49, 50, 51, 79], svg: ['przeplyw', {
+      title: 'Zielony wynik ma datę',
+      alt: 'To samo wydanie.',
+      steps: [{ code: '1 marca', lines: ['skan', 'czysty'], tone: 'ok' }, { code: '20 marca', lines: ['świat odkrywa', 'dziurę'], tone: 'no' }, { code: 'bez skanu', lines: ['nadal wygląda', 'na czyste'], tone: 'no' }, { code: 'codziennie', lines: ['21 marca', 'wiesz'], tone: 'ok' }],
+      note: 'Nie trzeba niczego budować od nowa.' }] },
+    { plik: 'dom', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Czy ktoś tam mieszka?',
+      alt: 'Biblioteka, którą chcesz dodać.',
+      rows: [{ name: 'ostatnie wydanie', desc: '3 lata temu', tag: 'źle', tone: 'no' }, { name: 'zgłoszenia', desc: 'nikt nie odpisuje', tag: 'źle', tone: 'no' }, { name: 'gwiazdki', desc: '20 000', tag: 'bez znaczenia', tone: 'host' }],
+      note: 'Zmień na żywą albo sam zajmij się kopią.' }] },
+    { plik: 'pomiedzy', pytania: [55, 56, 57], svg: ['przeplyw', {
+      title: 'Kod czysty, paczka nie',
+      alt: 'Atak na build.',
+      steps: [{ code: 'kod', lines: ['sprawdzony', 'w przeglądzie'], tone: 'ok' }, { code: 'serwer CI', lines: ['ktoś', 'dokłada swoje'], tone: 'no' }, { code: 'paczka', lines: ['inna', 'niż kod'], tone: 'no' }, { code: 'podpis', lines: ['skąd i z czego', 'powstała'], tone: 'ok' }],
+      note: 'Przegląd kodu niczego tu nie pokaże.' }] },
+    { plik: 'formaty', pytania: [58, 59, 60, 69, 70, 73, 74, 89, 90], svg: ['warstwy', {
+      title: 'Ta sama lista w dwóch językach',
+      alt: 'Dwa formaty SBOM.',
+      rows: [{ name: 'CycloneDX 1.6', desc: 'OWASP, ECMA-424', tag: '443 wpisy', tone: 'ok' }, { name: 'syft convert', desc: 'tłumaczy jeden na drugi', tag: 'ta sama treść', tone: 'net' }, { name: 'SPDX 2.3', desc: 'Linux Foundation, ISO 5962', tag: '445 wpisów', tone: 'ok' }],
+      note: 'Dwa osobne generatory kiedyś zaczną się różnić.' }] },
+    { plik: 'purl', pytania: [71], svg: ['warstwy', {
+      title: 'Adres paczki',
+      alt: 'pkg:maven/org.postgresql/postgresql@42.7.5',
+      rows: [{ name: 'pkg:maven', desc: 'skąd', tag: 'rodzaj', tone: 'net' }, { name: 'org.postgresql', desc: 'czyja', tag: 'grupa', tone: 'net' }, { name: 'postgresql', desc: 'co', tag: 'nazwa', tone: 'net' }, { name: '42.7.5', desc: 'która', tag: 'wersja', tone: 'net' }],
+      note: 'Po takim adresie skaner szuka w bazie dziur.' }] },
+    { plik: 'opcje', pytania: [77, 81], svg: ['warstwy', {
+      title: 'Dwie opcje Grype',
+      alt: 'Cztery znaleziska.',
+      rows: [{ name: 'Critical z poprawką', desc: '--fail-on high --only-fixed', tag: 'blokuje', tone: 'no' }, { name: 'High z poprawką', desc: '--fail-on high --only-fixed', tag: 'blokuje', tone: 'no' }, { name: 'High bez poprawki', desc: 'pominie ją --only-fixed', tag: 'przejdzie', tone: 'host' }, { name: 'Medium z poprawką', desc: 'poniżej progu high', tag: 'przejdzie', tone: 'ok' }],
+      note: 'Przepuszczone nadal widać w raporcie, jeśli zdejmiesz filtr.' }] },
+    { plik: 'a03', pytania: [75], svg: ['warstwy', {
+      title: 'Co się zmieniło w A03?',
+      alt: 'OWASP.',
+      rows: [{ name: '2021: A06', desc: 'stare i podatne składniki', tag: 'wąsko', tone: 'host' }, { name: '2025: A03', desc: 'także autor, build i dostawa', tag: 'szeroko', tone: 'ok' }],
+      note: 'Nowa nazwa obejmuje całą drogę paczki.' }] },
+  ],
 };
