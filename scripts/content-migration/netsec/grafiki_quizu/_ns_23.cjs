@@ -427,4 +427,106 @@ module.exports = {
       rows: [{ name: 'MockMvc', desc: 'odpowiedź i nagłówki', tag: 'odbity', tone: 'ok' }, { name: 'MockMvc', desc: 'co zrobi skrypt strony', tag: 'nie zobaczy', tone: 'no' }, { name: 'Playwright', desc: 'czy skrypt ruszył', tag: 'wszystkie trzy', tone: 'ok' }],
       note: 'curl też nie uruchamia skryptów.' }] },
   ],
+  '05': [
+    { plik: 'trzy', pytania: [4, 65, 66, 67, 78, 79], svg: ['warstwy', {
+      title: 'Trzy pytania po zalogowaniu',
+      alt: 'BFLA, BOLA, BOPLA.',
+      rows: [{ name: 'czy wolno to robić?', desc: 'usunąć zamówienie', tag: 'BFLA', tone: 'net' }, { name: 'czyje to jest?', desc: 'zamówienie 3', tag: 'BOLA', tone: 'net' }, { name: 'które pola?', desc: 'cena, rola, skrót hasła', tag: 'BOPLA', tone: 'net' }],
+      note: 'Wszystkie trzy to A01.' }] },
+    { plik: 'szatnia', pytania: [1, 2, 3, 22, 23, 24, 70], svg: ['warstwy', {
+      title: 'Dlaczego test był zielony?',
+      alt: 'Jeden i dwoje klientów.',
+      rows: [{ name: 'alice pyta o 1', desc: 'to jej zamówienie', tag: '200, dobrze', tone: 'ok' }, { name: 'alice pyta o 3', desc: 'to zamówienie boba', tag: '200, źle', tone: 'no' }, { name: 'po poprawce', desc: 'szuka tylko wśród swoich', tag: '404', tone: 'ok' }],
+      note: 'Bez boba w testach drugi wiersz nie istnieje.' }] },
+    { plik: 'funkcja', pytania: [5, 6, 7, 8, 9, 81], svg: ['warstwy', {
+      title: 'Komu wolno zrobić zwrot?',
+      alt: 'POST /refund.',
+      rows: [{ name: 'alice, bob', desc: 'klienci', tag: '403', tone: 'no' }, { name: 'sue', desc: 'obsługa', tag: '200', tone: 'ok' }, { name: 'adam', desc: 'administrator', tag: '200', tone: 'ok' }],
+      note: 'Alice nie może nawet przy własnym zamówieniu.' }] },
+    { plik: 'pola', pytania: [10, 11, 12, 68, 80, 83, 84], svg: ['warstwy', {
+      title: 'Co wolno dopisać w PATCH?',
+      alt: 'Zamówienie za 120 zł.',
+      rows: [{ name: 'cała encja', desc: 'total: 0.01 zapisane', tag: 'cena 0,01', tone: 'no' }, { name: 'tylko note', desc: 'total nie ma dokąd trafić', tag: 'cena 120', tone: 'ok' }, { name: 'odmowa z 400', desc: 'i widać, że ktoś próbował', tag: 'cena 120', tone: 'ok' }],
+      note: 'Klient mówi, co kupuje, a nie za ile.' }] },
+    { plik: 'kieszenie', pytania: [13, 14, 15, 69], svg: ['warstwy', {
+      title: 'Co wyszło razem z profilem?',
+      alt: 'GET /customers/alice.',
+      rows: [{ name: 'login, e-mail', desc: 'widać na stronie', tag: 'miało wyjść', tone: 'ok' }, { name: 'skrót hasła', desc: 'nie widać na stronie', tag: 'też wyszło', tone: 'no' }],
+      note: 'Oddawaj osobny rekord, a nie encję.' }] },
+    { plik: 'lista', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Czyja to lista?',
+      alt: '?owner=bob',
+      rows: [{ name: 'imię z adresu', desc: 'klient wpisze każde', tag: 'cudze', tone: 'no' }, { name: 'imię z tokenu', desc: 'klient go nie zmieni', tag: 'własne', tone: 'ok' }],
+      note: 'Z adresu tylko dla obsługi.' }] },
+    { plik: 'enum', pytania: [19, 20, 21, 64, 100, 88], svg: ['warstwy', {
+      title: 'Co zdradza odpowiedź?',
+      alt: 'Cudze i nieistniejące.',
+      rows: [{ name: '403 i 404', desc: '„jest, nie Twoje” i „nie ma”', tag: 'zdradza', tone: 'no' }, { name: '404 i 404', desc: '„nie ma” i „nie ma”', tag: 'milczy', tone: 'ok' }],
+      note: '@PreAuthorize sam z siebie daje 403.' }] },
+    { plik: 'uuid', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Trudniejszy numerek',
+      alt: 'UUID.',
+      steps: [{ code: 'mail', lines: ['link', 'z UUID'], tone: 'net' }, { code: 'przesłany', lines: ['do', 'kolegi'], tone: 'host' }, { code: 'kolega', lines: ['otwiera', 'cudze'], tone: 'no' }, { code: 'serwer', lines: ['pyta:', 'czyje to?'], tone: 'ok' }],
+      note: 'Numer to nie hasło i nikt go nie chowa.' }] },
+    { plik: 'klamka', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Zdjęta klamka, otwarte drzwi',
+      alt: 'Panel admina.',
+      rows: [{ name: 'strona', desc: 'przycisku nie widać', tag: 'schowane', tone: 'host' }, { name: 'curl /api/admin', desc: 'lista klientów', tag: '200', tone: 'no' }, { name: 'reguła na serwerze', desc: 'klient dostaje odmowę', tag: '403', tone: 'ok' }],
+      note: 'Sprawdzaj z konta klienta, a nie admina.' }] },
+    { plik: 'nowy', pytania: [31, 32, 33, 74, 85, 86, 95, 96], svg: ['przeplyw', {
+      title: 'Nowy endpoint w piątek',
+      alt: 'Macierz i denyAll.',
+      steps: [{ code: 'kod', lines: ['nowy', 'adres'], tone: 'net' }, { code: 'test', lines: ['nie ma go', 'w macierzy'], tone: 'no' }, { code: 'zespół', lines: ['komu', 'wolno?'], tone: 'host' }, { code: 'zapomniane', lines: ['denyAll:', 'nikomu'], tone: 'ok' }],
+      note: 'Listę adresów daje sam Spring, a nie README.' }] },
+    { plik: 'najemca', pytania: [34, 35, 36, 77, 91, 92], svg: ['warstwy', {
+      title: 'Kto mówi, z której jesteś firmy?',
+      alt: 'Aplikacja dla wielu firm.',
+      rows: [{ name: 'tenantId w adresie', desc: 'klient wpisze każdą', tag: 'wyciek', tone: 'no' }, { name: 'token', desc: 'podpisany', tag: 'pewne', tone: 'ok' }, { name: 'RLS w bazie', desc: 'odetnie cudze wiersze', tag: 'zapas', tone: 'ok' }],
+      note: 'Zapomniany WHERE nie kończy się wtedy wyciekiem.' }] },
+    { plik: 'kolekcja', pytania: [37, 38, 39, 76], svg: ['warstwy', {
+      title: 'Kto jest właścicielem listy?',
+      alt: '@PostAuthorize.',
+      rows: [{ name: 'jedno zamówienie', desc: 'ma właściciela', tag: 'działa', tone: 'ok' }, { name: 'lista', desc: 'sama go nie ma', tag: 'nie działa', tone: 'no' }, { name: '@PostFilter', desc: 'pyta każdy element', tag: 'działa, wolno', tone: 'host' }, { name: 'WHERE owner', desc: 'cudzych nie wczyta', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Adnotacja wygląda tak samo, a zwraca co innego.' }] },
+    { plik: 'drogi', pytania: [40, 41, 42, 55, 56, 57, 75], svg: ['warstwy', {
+      title: 'Gdzie postawić strażnika?',
+      alt: 'Cztery drogi do serwisu.',
+      rows: [{ name: 'REST', desc: 'kontroler pyta', tag: 'pilnowane', tone: 'ok' }, { name: 'GraphQL', desc: 'nikt nie pyta', tag: 'otwarte', tone: 'no' }, { name: 'zadanie nocne', desc: 'nikt nie pyta', tag: 'otwarte', tone: 'no' }, { name: 'strażnik w serwisie', desc: 'pyta każdego', tag: 'pilnowane', tone: 'ok' }],
+      note: 'Test zrób dla każdych drzwi osobno.' }] },
+    { plik: 'seria', pytania: [43, 44, 45, 90, 59], svg: ['przeplyw', {
+      title: 'Ktoś sprawdza numer po numerze',
+      alt: 'Log odmów.',
+      steps: [{ code: '101', lines: ['odmowa', '404'], tone: 'host' }, { code: '102', lines: ['odmowa', '404'], tone: 'host' }, { code: '103 … 110', lines: ['odmowa', '404'], tone: 'no' }, { code: 'alarm', lines: ['10 odmów', 'w 5 minut'], tone: 'ok' }],
+      note: 'Jedna odmowa to zwykle literówka.' }] },
+    { plik: 'rola', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: '„VIP” dopisane na bilecie',
+      alt: 'PATCH /api/me.',
+      rows: [{ name: 'przyjmujesz encję', desc: 'role: ADMIN zapisane', tag: 'klient = admin', tone: 'no' }, { name: 'przyjmujesz DTO', desc: 'pola role nie ma', tag: 'klient', tone: 'ok' }],
+      note: 'Rolę zmienia admin, osobną drogą i ze śladem.' }] },
+    { plik: 'obsluga', pytania: [49, 50, 51, 97, 98], svg: ['warstwy', {
+      title: 'Ile widzi obsługa?',
+      alt: 'Rola SUPPORT.',
+      rows: [{ name: 'dziś', desc: 'wszystko u wszystkich', tag: 'za dużo', tone: 'no' }, { name: 'widok', desc: 'bez kart i skrótów', tag: 'pola', tone: 'ok' }, { name: 'zgłoszenie', desc: 'tylko sprawy, które ktoś zgłosił', tag: 'zakres', tone: 'ok' }, { name: 'log', desc: 'kto, co, w jakiej sprawie', tag: 'ślad', tone: 'net' }],
+      note: 'Inaczej ktoś obejrzy sąsiada z ciekawości.' }] },
+    { plik: 'kolejnosc', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Spring bierze pierwszą pasującą',
+      alt: 'Klient woła /api/admin/x.',
+      rows: [{ name: '/api/** pierwsze', desc: 'pasuje: zalogowany', tag: 'wpuszcza', tone: 'no' }, { name: '/api/admin/** pierwsze', desc: 'pasuje: tylko ADMIN', tag: 'odmawia', tone: 'ok' }],
+      note: 'Od szczegółu do ogółu, na końcu denyAll.' }] },
+    { plik: 'cisza', pytania: [58, 60, 72, 73, 89, 93, 94], svg: ['warstwy', {
+      title: 'Która wersja ma więcej odmów?',
+      alt: 'Log z labu.',
+      rows: [{ name: 'dziurawa', desc: '7, tylko niezalogowani', tag: '12 dziur', tone: 'no' }, { name: 'poprawiona', desc: '15 funkcji i 5 obiektów', tag: '0 dziur', tone: 'ok' }],
+      note: 'Cisza nie znaczy spokoju. Licz też, kto ile ogląda.' }] },
+    { plik: 'macierz', pytania: [61, 62, 63, 82, 99], svg: ['warstwy', {
+      title: '35 pytań, 12 złych odpowiedzi',
+      alt: '7 endpointów × 5 osób.',
+      rows: [{ name: 'cudzy obiekt', desc: 'GET, PATCH, profil', tag: '4', tone: 'no' }, { name: 'cudza funkcja', desc: 'DELETE, zwrot, lista klientów', tag: '8', tone: 'no' }, { name: 'po poprawce', desc: 'a co wolno, dalej działa', tag: '0', tone: 'ok' }],
+      note: '10% z 35 to nadal trzy dziury.' }] },
+    { plik: 'wlacz', pytania: [71, 87], svg: ['warstwy', {
+      title: 'Co trzeba włączyć?',
+      alt: 'Spring Security.',
+      rows: [{ name: '@EnableMethodSecurity', desc: 'bez tego @PreAuthorize milczy', tag: 'sprawdza', tone: 'ok' }, { name: 'EventPublisher', desc: 'bez tego nikt nie wie o odmowie', tag: 'zapisuje', tone: 'ok' }],
+      note: 'Adnotacja bez włączenia to tylko ozdoba.' }] },
+  ],
 };
