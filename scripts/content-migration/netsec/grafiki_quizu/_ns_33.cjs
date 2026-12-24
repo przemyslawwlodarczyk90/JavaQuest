@@ -1246,4 +1246,121 @@ module.exports = {
       rows: [{ name: 'ryzyko mniejsze o 87%', desc: 'brak danych', tag: 'nie pisz', tone: 'no' }, { name: 'trzy drogi zamknięte', desc: 'wynik modelu', tag: 'napisz', tone: 'ok' }, { name: 'incydent: 34 dni', desc: 'zapisany czas pracy', tag: 'napisz', tone: 'ok' }],
       note: 'Sporny fakt sprawdź, zamiast nad nim głosować.' }] },
   ],
+  '12': [
+    { plik: 'wejscie', pytania: [1, 2, 3, 61], svg: ['przeplyw', {
+      title: 'Od pliku ZIP do powłoki',
+      alt: '18 grudnia, czas UTC.',
+      steps: [{ code: '6:02', lines: ['pierwszy', 'plik ZIP'], tone: 'host' }, { code: '6:04', lines: ['3 z 34 prób', 'udane'], tone: 'no' }, { code: '6:05', lines: ['java', 'uruchamia sh'], tone: 'no' }, { code: '6:06', lines: ['env pokazuje', 'sekrety'], tone: 'no' }],
+      note: 'Najpierw sprawdź, co serwer dostał tuż przedtem.' }] },
+    { plik: 'wersje', pytania: [4, 5, 6, 34, 35, 36, 62], svg: ['warstwy', {
+      title: 'Która wersja ma dziurę?',
+      alt: 'Bliskość w czasie to nie przyczyna.',
+      rows: [{ name: 'sprzed 5.2.0', desc: 'nie ma importu ZIP', tag: 'można wrócić', tone: 'ok' }, { name: '5.2.0', desc: 'dodała import ZIP', tag: 'luka', tone: 'no' }, { name: '5.2.1', desc: 'zmieniła styl, luka została', tag: 'luka', tone: 'no' }],
+      note: 'Powrót do 5.2.0 przywraca wejście oszusta.' }] },
+    { plik: 'flota', pytania: [7, 8, 9, 64, 76], svg: ['warstwy', {
+      title: 'Zapytaj wszystkie serwery',
+      alt: 'Ślad: java uruchamia sh.',
+      rows: [{ name: 'SRV-WEB1', desc: '6:05, z alertu', tag: 'odetnij', tone: 'no' }, { name: 'SRV-WEB2', desc: '7:30, bez alertu', tag: 'odetnij', tone: 'no' }, { name: 'pozostałe', desc: 'brak śladu', tag: 'obserwuj', tone: 'ok' }],
+      note: 'Alert mówi, gdzie zacząć, a nie gdzie skończyć.' }] },
+    { plik: 'rola', pytania: [10, 11, 12, 65], svg: ['przeplyw', {
+      title: 'Rola wyszła z serwera',
+      alt: 'Dane roli w cudzych rękach.',
+      steps: [{ code: '6:06', lines: ['env na', 'SRV-WEB1'], tone: 'no' }, { code: '6:20', lines: ['obcy adres,', 'rola web'], tone: 'no' }, { code: '6:24', lines: ['kopia bazy', 'pobrana'], tone: 'no' }, { code: '6:31', lines: ['nowy klucz', 'oszusta'], tone: 'no' }],
+      note: 'Wyłączenie serwera nie odbiera skopiowanych danych.' }] },
+    { plik: 'klucz', pytania: [13, 14, 15, 67, 69, 70, 77, 83], svg: ['warstwy', {
+      title: 'Co oszust po sobie zostawił?',
+      alt: 'Po odcięciu serwerów o 8:40.',
+      rows: [{ name: 'SRV-WEB1 i WEB2', desc: 'bez sieci', tag: 'odcięte', tone: 'ok' }, { name: 'rola web', desc: 'odwołana', tag: 'odcięta', tone: 'ok' }, { name: 'klucz serwis-raporty', desc: 'o 9:50 pobiera faktury', tag: 'działa', tone: 'no' }],
+      note: 'Szukaj w audycie CreateAccessKey.' }] },
+    { plik: 'kopia', pytania: [16, 17, 18, 71, 93], svg: ['warstwy', {
+      title: '8120 to tylko początek',
+      alt: 'Co naprawdę wyszło?',
+      rows: [{ name: 'SELECT', desc: 'jedna tabela', tag: '8120 wierszy', tone: 'host' }, { name: 'dzien.dump', desc: 'wszystkie tabele z tej nocy', tag: 'cała baza', tone: 'no' }, { name: 'w zgłoszeniu', desc: 'co najmniej 8120 kont', tag: 'uczciwie', tone: 'ok' }],
+      note: 'Zakres licz z pliku, który pobrano.' }] },
+    { plik: 'audyt', pytania: [19, 20, 21, 66, 88], svg: ['warstwy', {
+      title: 'Odmowa, która uratowała ślady',
+      alt: 'DeleteTrail o 7:02.',
+      rows: [{ name: 'rola web', desc: 'nie ma prawa usuwać audytu', tag: 'odmowa', tone: 'ok' }, { name: 'wpisy', desc: 'całe działanie w chmurze widać', tag: 'zostały', tone: 'ok' }, { name: 'kopia w innym koncie', desc: 'przetrwa też drugą próbę', tag: 'dodaj', tone: 'net' }],
+      note: 'Sprawdź jeszcze, czy w audycie nie ma przerw.' }] },
+    { plik: 'rytm', pytania: [22, 23, 24], svg: ['przeplyw', {
+      title: 'Co dziesięć minut to samo',
+      alt: 'grafana-kopie[.]example',
+      steps: [{ code: '6:13', lines: ['pierwszy', 'kontakt'], tone: 'no' }, { code: '6:23', lines: ['drugi', 'kontakt'], tone: 'no' }, { code: '6:33', lines: ['trzeci', 'kontakt'], tone: 'no' }, { code: 'alarm', lines: ['na każdy', 'równy rytm'], tone: 'ok' }],
+      note: 'Człowiek nie pyta tak równo.' }] },
+    { plik: 'adres', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Zablokowano jeden adres',
+      alt: 'Którędy oszust może jeszcze wejść?',
+      rows: [{ name: '192.0.2.88', desc: 'zablokowany', tag: 'zamknięte', tone: 'ok' }, { name: '198.51.100.231', desc: 'używa chmury', tag: 'otwarte', tone: 'no' }, { name: 'import ZIP', desc: 'działa z każdego adresu', tag: 'otwarte', tone: 'no' }, { name: 'obcy klucz', desc: 'działa z każdego adresu', tag: 'otwarte', tone: 'no' }],
+      note: 'Zamknij funkcję i dostępy, a nie listę adresów.' }] },
+    { plik: 'dowod', pytania: [28, 29, 30, 75, 87], svg: ['warstwy', {
+      title: 'Restart kasuje odpowiedź',
+      alt: 'Co zebrać i kiedy?',
+      rows: [{ name: 'odetnij sieć', desc: 'oszust traci serwer', tag: '1', tone: 'ok' }, { name: 'pamięć i procesy', desc: 'znikną po restarcie', tag: '2', tone: 'no' }, { name: '/tmp i pliki ZIP', desc: 'program i to, co go wpuściło', tag: '3', tone: 'host' }, { name: 'obraz dysku', desc: 'na końcu', tag: '4', tone: 'net' }],
+      note: 'Drugi serwer może mieć to, co zginęło na pierwszym.' }] },
+    { plik: 'czesc', pytania: [31, 32, 33, 54, 79, 90], svg: ['warstwy', {
+      title: 'Sklep wraca bez importu',
+      alt: 'Co włączyć?',
+      rows: [{ name: 'lekcje i zamówienia', desc: 'czysta instancja', tag: 'włącz', tone: 'ok' }, { name: 'logi i alarmy', desc: 'pokażą powrót oszusta', tag: 'włącz', tone: 'ok' }, { name: 'import ZIP', desc: 'luka nadal nieznana', tag: 'wyłączony', tone: 'no' }],
+      note: 'Zajęty serwer z wyłączonym przyciskiem to za mało.' }] },
+    { plik: 'rodo', pytania: [37, 38, 39, 72], svg: ['przeplyw', {
+      title: 'Od której godziny 72?',
+      alt: 'Trzy godziny w dzienniku.',
+      steps: [{ code: '8:10', lines: ['alert:', 'powłoka'], tone: 'net' }, { code: '9:15', lines: ['Filip', 'wie'], tone: 'net' }, { code: '9:30', lines: ['naruszenie', 'stwierdzone'], tone: 'no' }, { code: '21.12 9:30', lines: ['termin', 'UODO'], tone: 'host' }],
+      note: 'Zegar RODO rusza od stwierdzenia naruszenia.' }] },
+    { plik: 'niepelne', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Zgłoszenie z lukami',
+      alt: 'Poniedziałek, liczba osób nieznana.',
+      rows: [{ name: 'czekać na liczbę', desc: 'termin minie', tag: 'za późno', tone: 'no' }, { name: 'co najmniej 8120', desc: 'przybliżenie z opisem', tag: 'wyślij', tone: 'ok' }, { name: 'reszta', desc: 'podaj, kiedy ją doślesz', tag: 'później', tone: 'net' }],
+      note: 'Pusta rubryka bez wyjaśnienia wygląda jak błąd.' }] },
+    { plik: 'k0777', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Czyje konto, czyje ręce?',
+      alt: 'Konto k0777, nowy kraj.',
+      rows: [{ name: 'log', desc: 'użyto konta k0777', tag: 'wiadomo', tone: 'ok' }, { name: 'kto to był?', desc: 'klient albo ktoś z jego hasłem', tag: 'nie wiadomo', tone: 'host' }, { name: 'co zrobić?', desc: 'zamknij sesje, zadzwoń', tag: 'teraz', tone: 'net' }],
+      note: 'Nie pisz na e-mail, który może czytać oszust.' }] },
+    { plik: 'cisza', pytania: [46, 47, 48, 78], svg: ['warstwy', {
+      title: 'Dwa zera, dwa znaczenia',
+      alt: 'Zapytanie końcowe daje 0.',
+      rows: [{ name: 'agent działa', desc: 'zdarzenie testowe doszło', tag: 'spokój', tone: 'ok' }, { name: 'agent nie działa', desc: 'zdarzenie testowe nie doszło', tag: 'ślepota', tone: 'no' }],
+      note: 'Najpierw sprawdź czujnik, potem wierz w zero.' }] },
+    { plik: 'raporty', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Dwa klucze jednego konta',
+      alt: 'serwis-raporty.',
+      rows: [{ name: 'stary klucz', desc: 'używały go raporty', tag: 'sprawdź', tone: 'host' }, { name: 'klucz z 6:31', desc: 'utworzył go oszust', tag: 'usuń', tone: 'no' }, { name: 'krótka rola', desc: 'wygasa sama', tag: 'zamiast obu', tone: 'ok' }],
+      note: 'Przed usunięciem zapytaj właściciela raportów.' }] },
+    { plik: 'piatek', pytania: [52, 53, 91, 92], svg: ['warstwy', {
+      title: 'Piątek, 18:00. Zamykamy?',
+      alt: 'Co wiadomo o imporcie ZIP?',
+      rows: [{ name: 'którędy wszedł', desc: 'import ZIP', tag: 'wiadomo', tone: 'ok' }, { name: 'jaka to luka', desc: 'trzeba powtórzyć ją w izolacji', tag: 'nie wiadomo', tone: 'no' }, { name: '../../x.java', desc: 'startsWith odrzuca taką ścieżkę', tag: 'jedna z wielu', tone: 'host' }],
+      note: 'Sprawdź poprawkę plikiem użytym w ataku.' }] },
+    { plik: 'zaklocenie', pytania: [55, 56, 57, 94, 95, 96], svg: ['warstwy', {
+      title: 'Zakłócenie czy kradzież?',
+      alt: 'Co klient z tym zrobi?',
+      rows: [{ name: 'zakłócenie techniczne', desc: 'nic, przecież to awaria', tag: 'ukrywa', tone: 'no' }, { name: 'pobrano kopię bazy', desc: 'rozumie, że chodzi o niego', tag: 'fakt', tone: 'ok' }, { name: 'zmień powtarzane hasło', desc: 'robi to także w poczcie', tag: 'czynność', tone: 'ok' }],
+      note: 'Bartek potwierdza najpierw, jak zapisano hasła.' }] },
+    { plik: 'skutek', pytania: [58, 59, 60, 80, 89, 97], svg: ['warstwy', {
+      title: 'Następna luka będzie inna',
+      alt: 'Co, gdy skan ZIP zawiedzie?',
+      rows: [{ name: 'rola czyta kopie', desc: 'oszust bierze całą bazę', tag: 'duża szkoda', tone: 'no' }, { name: 'rola bez kopii i IAM', desc: 'odmowa', tag: 'mała szkoda', tone: 'ok' }, { name: 'test', desc: 'spróbuj odczytać kopię tą rolą', tag: 'odmowa', tone: 'net' }],
+      note: 'Ogranicz wejście i osobno jego skutek.' }] },
+    { plik: 'proby', pytania: [63], svg: ['warstwy', {
+      title: 'Policz tylko udane importy',
+      alt: 'Konto k0777.',
+      rows: [{ name: 'SRV-WEB1, błędne', desc: 'kod 400', tag: '31', tone: 'ok' }, { name: 'SRV-WEB1, udane', desc: 'kod 200', tag: '3', tone: 'no' }, { name: 'SRV-WEB2, udane', desc: 'kod 200', tag: '1', tone: 'no' }, { name: 'razem udane', desc: '3 + 1', tag: '4', tone: 'host' }],
+      note: '31 odrzuconych prób nie znaczy, że atak się nie udał.' }] },
+    { plik: 'zespoly', pytania: [68, 85, 86, 99, 100], svg: ['warstwy', {
+      title: 'Trzy zespoły, jeden alert',
+      alt: 'Działania oszusta po 8:10, bez reakcji 29.',
+      rows: [{ name: 'zespół 1', desc: 'jeden serwer', tag: '16, stop 44,8%', tone: 'no' }, { name: 'zespół 2', desc: 'dwa serwery, klucz został', tag: '5, stop 82,8%', tone: 'host' }, { name: 'zespół 3', desc: 'serwery, rola i klucz', tag: '4, stop 86,2%', tone: 'ok' }],
+      note: 'To jedno działanie więcej to kradzież faktur.' }] },
+    { plik: 'spoznienie', pytania: [73, 74, 81, 82, 98], svg: ['przeplyw', {
+      title: 'Dwie godziny przed alertem',
+      alt: 'Od powłoki do zespołu.',
+      steps: [{ code: '6:05', lines: ['sh pod', 'Javą'], tone: 'no' }, { code: '6:24', lines: ['kopia bazy', 'pobrana'], tone: 'no' }, { code: '6:31', lines: ['nowy', 'klucz'], tone: 'no' }, { code: '8:10', lines: ['alert po', '125 min'], tone: 'host' }],
+      note: 'Alarm w 5 minut zdążyłby przed kopią bazy.' }] },
+    { plik: 'env', pytania: [84], svg: ['warstwy', {
+      title: 'Które sekrety wymienić?',
+      alt: 'Zmienne widoczne dla procesu.',
+      rows: [{ name: 'dane roli', desc: 'oszust już ich użył', tag: 'wymień', tone: 'no' }, { name: 'hasło bazy', desc: 'mógł je przeczytać', tag: 'wymień', tone: 'no' }, { name: 'klucz API i poczta', desc: 'mógł je przeczytać', tag: 'wymień', tone: 'no' }],
+      note: 'Brak śladu użycia nie znaczy, że sekret jest bezpieczny.' }] },
+  ],
 };
