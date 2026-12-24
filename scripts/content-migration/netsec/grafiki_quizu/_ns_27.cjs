@@ -499,4 +499,106 @@ module.exports = {
       rows: [{ name: 'ten sam pcap', desc: 'dwa silniki, te same trafienia?', tag: 'porównanie', tone: 'ok' }, { name: 'zero pomyłek w teście', desc: 'ruch był wymyślony', tag: 'to nie zero', tone: 'host' }],
       note: 'Prawdziwy ruch jest dziwniejszy, niż wymyślisz.' }] },
   ],
+  '06': [
+    { plik: 'pizza', pytania: [1, 2, 3, 65, 73, 81], svg: ['warstwy', {
+      title: 'Za każdym razem nowa pizza',
+      alt: 'To samo wdrożenie dwa razy.',
+      rows: [{ name: 'POST bez numeru', desc: 'za drugim razem 6 reguł', tag: 'kopie', tone: 'no' }, { name: 'PUT ze stałym id', desc: 'za drugim razem 3 bez zmian', tag: 'spokój', tone: 'ok' }],
+      note: 'Powtórzenie ma niczego nie zmieniać.' }] },
+    { plik: 'sloik', pytania: [4, 5, 6, 64, 69], svg: ['warstwy', {
+      title: 'Etykieta ta sama, w słoiku co innego',
+      alt: 'Skąd wziąć skrót?',
+      rows: [{ name: 'pole skrot w SIEM', desc: 'zapisane przy wdrożeniu', tag: 'kłamie', tone: 'no' }, { name: 'policzony teraz', desc: 'z treści i z „włączona”', tag: 'widać zmianę', tone: 'ok' }],
+      note: 'Wyłącz regułę ręcznie i sprawdź, czy plan to pokaże.' }] },
+    { plik: 'zeszyt', pytania: [7, 8, 9, 67, 68, 76, 87], svg: ['przeplyw', {
+      title: 'Dwie osoby, jeden zeszyt',
+      alt: 'Zapis z warunkiem.',
+      steps: [{ code: 'plan', lines: ['czyta', 'wersję 7'], tone: 'ok' }, { code: 'analityk', lines: ['zapisuje', 'wersję 8'], tone: 'host' }, { code: 'potok', lines: ['„tylko gdy', 'nadal 7”'], tone: 'net' }, { code: '409', lines: ['czytaj', 'od nowa'], tone: 'ok' }],
+      note: 'Nie zapisuj na siłę, bo skasujesz cudzą pracę.' }] },
+    { plik: 'sito', pytania: [10, 11, 12, 61, 62, 83, 84], svg: ['przeplyw', {
+      title: 'Coraz droższe sita',
+      alt: 'Osiem zmian w labie.',
+      steps: [{ code: 'lint', lines: ['sekundy', 'zatrzymał 4'], tone: 'ok' }, { code: 'test', lines: ['w prawdziwym', 'silniku: 3'], tone: 'ok' }, { code: 'przegląd', lines: ['czy to', 'ma sens?'], tone: 'host' }, { code: 'wdrożenie', lines: ['przeszła', '1 zmiana'], tone: 'net' }],
+      note: 'Literówki łapie maszyna, a sens ocenia człowiek.' }] },
+    { plik: 'cyfra', pytania: [13, 14, 15, 71, 80], svg: ['warstwy', {
+      title: 'Zmieniono jedną cyfrę',
+      alt: 'Próg z 1000 na 2000.',
+      rows: [{ name: 'eksport 14 200', desc: 'stary próg: alarm', tag: 'nowy: alarm', tone: 'host' }, { name: 'eksport 1000', desc: 'stary próg: alarm', tag: 'nowy: cisza', tone: 'no' }],
+      note: 'Testuj na samym progu, a nie daleko za nim.' }] },
+    { plik: 'zatyczka', pytania: [16, 17, 18, 72, 95, 96], svg: ['warstwy', {
+      title: 'Zdjęto zatyczkę',
+      alt: 'Próba na historii.',
+      rows: [{ name: '60 trafień', desc: 'limit to 5 na regułę', tag: 'nie wchodzi', tone: 'no' }, { name: 'średnio 1,5 dziennie', desc: 'a może 40 jednego dnia?', tag: 'sprawdź szczyt', tone: 'host' }],
+      note: 'Średnia potrafi schować jeden okropny dzień.' }] },
+    { plik: 'dym', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Zaklejony czujnik dymu',
+      alt: 'Wyjątek w regule 01.',
+      rows: [{ name: './gradlew test', desc: 'uczciwa kompilacja', tag: 'ma milczeć', tone: 'ok' }, { name: './gradlew test; id', desc: 'doklejone polecenie', tag: 'ma dzwonić', tone: 'no' }],
+      note: 'Obie próby muszą przejść naraz.' }] },
+    { plik: 'lodowka', pytania: [22, 23, 24, 79, 85, 86], svg: ['przeplyw', {
+      title: 'Pusta lista, pusta lodówka',
+      alt: 'Plan wyłącza za dużo.',
+      steps: [{ code: 'checkout', lines: ['nie', 'powiódł się'], tone: 'no' }, { code: 'katalog', lines: ['zero', 'reguł'], tone: 'no' }, { code: 'plan', lines: ['wyłącz', '200'], tone: 'no' }, { code: 'limit 10%', lines: ['stop,', 'pytaj ludzi'], tone: 'ok' }],
+      note: 'Zgoda ma być jednorazowa i z listą reguł.' }] },
+    { plik: 'przesylka', pytania: [25, 26, 27, 66, 77, 91], svg: ['warstwy', {
+      title: 'Numer przesyłki',
+      alt: 'Drugie uruchomienie.',
+      rows: [{ name: 'numer losowy', desc: 'listonosz nie pamięta', tag: '7 kopii', tone: 'no' }, { name: 'reguła + zdarzenie', desc: 'ten sam numer, już był', tag: '0 nowych', tone: 'ok' }],
+      note: 'To samo zdarzenie zawsze dostaje ten sam numer.' }] },
+    { plik: 'jan', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: '„Jan” i „jan”',
+      alt: 'Ta sama reguła, dwa silniki.',
+      rows: [{ name: 'silnik z testu', desc: 'to samo słowo', tag: 'trafia', tone: 'ok' }, { name: 'SIEM', desc: 'dwa różne słowa', tag: 'milczy', tone: 'no' }],
+      note: 'Testuj tam, gdzie reguła będzie działać.' }] },
+    { plik: 'klucze', pytania: [31, 32, 33, 74], svg: ['warstwy', {
+      title: 'Klucze na stole przy gościach',
+      alt: 'Kto widzi klucz do SIEM?',
+      rows: [{ name: 'PR z forka', desc: 'może go napisać każdy', tag: 'bez klucza', tone: 'no' }, { name: 'gałąź główna', desc: 'po akceptacji', tag: 'z kluczem', tone: 'ok' }],
+      note: 'Klucz, który wyciekł, wymień od razu.' }] },
+    { plik: 'rocznik', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Który to rocznik?',
+      alt: 'Co zapisać w alercie.',
+      rows: [{ name: 'sama nazwa', desc: 'wersji było kilka', tag: 'nie wiadomo', tone: 'no' }, { name: 'id i wersja', desc: 'wiadomo, co działało', tag: 'jasne', tone: 'ok' }],
+      note: 'Dzisiejsza treść reguły może być już inna.' }] },
+    { plik: 'kartka', pytania: [37, 38, 39, 70], svg: ['warstwy', {
+      title: 'Wyrwana kartka',
+      alt: 'Wycofanie reguły.',
+      rows: [{ name: 'usuń', desc: 'stare alerty prowadzą donikąd', tag: 'dziura', tone: 'no' }, { name: 'wyłącz i opisz', desc: 'jest do czego wrócić', tag: 'porządek', tone: 'ok' }],
+      note: 'Za rok ktoś zapyta, dlaczego jej nie ma.' }] },
+    { plik: 'egzamin', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Nikt nie oblał, bo nikt nie przyszedł',
+      alt: 'Zielony potok.',
+      rows: [{ name: '0 testów, 0 błędów', desc: 'zmieniono nazwę katalogu', tag: 'to błąd', tone: 'no' }, { name: '40 testów, 0 błędów', desc: 'ktoś naprawdę sprawdził', tag: 'zielone', tone: 'ok' }],
+      note: 'Nagły spadek liczby testów też zatrzymaj.' }] },
+    { plik: 'listy', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Prawdziwi klienci w ćwiczeniach',
+      alt: 'Co zrobić z danymi w Gicie?',
+      steps: [{ code: 'zakres', lines: ['co i', 'od kiedy?'], tone: 'host' }, { code: 'usuń', lines: ['także', 'z historii'], tone: 'no' }, { code: 'oceń', lines: ['czy to', 'naruszenie?'], tone: 'host' }, { code: 'wymyśl', lines: ['sztuczne', 'dane'], tone: 'ok' }],
+      note: 'Usunięty plik nadal leży w historii.' }] },
+    { plik: 'malarze', pytania: [46, 47, 48, 75], svg: ['przeplyw', {
+      title: 'Dwóch malarzy, jedna ściana',
+      alt: 'Jedno wdrożenie naraz.',
+      steps: [{ code: 'PR 1', lines: ['maluje', 'na biało'], tone: 'ok' }, { code: 'PR 2', lines: ['czeka', 'w kolejce'], tone: 'host' }, { code: 'PR 2', lines: ['teraz', 'jego kolej'], tone: 'ok' }, { code: 'plan', lines: ['zero', 'zmian'], tone: 'ok' }],
+      note: 'Bez kolejki wychodzą paski.' }] },
+    { plik: 'listonosz', pytania: [49, 50, 51, 93, 94], svg: ['warstwy', {
+      title: 'Listonosz z kluczami do domu',
+      alt: 'Co może klucz potoku?',
+      rows: [{ name: 'reguły u siebie', desc: 'po to jest', tag: 'tak', tone: 'ok' }, { name: 'kasowanie logów', desc: 'spróbuj, ma być odmowa', tag: 'nie', tone: 'no' }, { name: 'konta i klaster', desc: 'do niczego niepotrzebne', tag: 'nie', tone: 'no' }],
+      note: 'Kto przejmie potok, wyłączy Wam alarmy.' }] },
+    { plik: 'tlumacz', pytania: [52, 53, 54, 97], svg: ['warstwy', {
+      title: 'Nowy tłumacz tłumaczy inaczej',
+      alt: 'Aktualizacja konwertera.',
+      rows: [{ name: 'YAML', desc: 'nikt go nie ruszał', tag: 'bez zmian', tone: 'ok' }, { name: 'zapytanie w SIEM', desc: 'inne niż wczoraj', tag: 'zmienione', tone: 'no' }],
+      note: 'Przypnij wersję i pokazuj różnicę zapytań.' }] },
+    { plik: 'zegarek', pytania: [55, 56, 57, 99, 100], svg: ['warstwy', {
+      title: 'Cofnąłeś wszystko, nie jedną rzecz',
+      alt: 'Powrót do v1.',
+      rows: [{ name: 'zepsuta reguła', desc: 'po to wracasz', tag: 'naprawiona', tone: 'ok' }, { name: 'podatny wyjątek', desc: 'był w v1', tag: 'wrócił', tone: 'no' }],
+      note: 'Najpierw plan. Czasem wystarczy cofnąć jedną regułę.' }] },
+    { plik: 'noc', pytania: [89, 90, 92], svg: ['przeplyw', {
+      title: 'Zmiana o trzeciej w nocy',
+      alt: 'Pilna ścieżka.',
+      steps: [{ code: 'zmiana', lines: ['z numerem', 'incydentu'], tone: 'host' }, { code: 'termin', lines: ['sama', 'wygasa'], tone: 'ok' }, { code: 'rano', lines: ['do Gita', 'albo cofnij'], tone: 'ok' }, { code: 'próba', lines: ['dzwoni', 'telefon?'], tone: 'ok' }],
+      note: 'Dopisek ołówkiem ktoś kiedyś nadpisze.' }] },
+  ],
 };
