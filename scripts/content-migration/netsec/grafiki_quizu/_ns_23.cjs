@@ -529,4 +529,106 @@ module.exports = {
       rows: [{ name: '@EnableMethodSecurity', desc: 'bez tego @PreAuthorize milczy', tag: 'sprawdza', tone: 'ok' }, { name: 'EventPublisher', desc: 'bez tego nikt nie wie o odmowie', tag: 'zapisuje', tone: 'ok' }],
       note: 'Adnotacja bez włączenia to tylko ozdoba.' }] },
   ],
+  '06': [
+    { plik: 'csrf', pytania: [1, 2, 3, 63], svg: ['przeplyw', {
+      title: 'Kto kliknął przelew?',
+      alt: 'CSRF.',
+      steps: [{ code: 'forum', lines: ['ukryty', 'formularz'], tone: 'no' }, { code: 'przeglądarka', lines: ['sama dokłada', 'ciasteczko'], tone: 'host' }, { code: 'bank bez tokenu', lines: ['znany klient,', 'wykonuję'], tone: 'no' }, { code: 'bank z tokenem', lines: ['brak tokenu:', '403'], tone: 'ok' }],
+      note: 'Token zna tylko prawdziwa strona banku.' }] },
+    { plik: 'fixation', pytania: [4, 5, 6, 66, 81], svg: ['przeplyw', {
+      title: 'Numerek od obcego',
+      alt: 'Session fixation.',
+      steps: [{ code: 'obcy', lines: ['podsuwa', 'numer 777'], tone: 'no' }, { code: 'ofiara', lines: ['loguje się', 'na 777'], tone: 'host' }, { code: 'bez zmiany', lines: ['obcy ma', 'zalogowane 777'], tone: 'no' }, { code: 'ze zmianą', lines: ['ofiara ma 912,', '777 jest puste'], tone: 'ok' }],
+      note: 'Spring zmienia numer sam, jeśli mu nie zabronisz.' }] },
+    { plik: 'wyloguj', pytania: [7, 8, 9, 64, 92], svg: ['warstwy', {
+      title: 'Co naprawdę zniknęło?',
+      alt: 'Wylogowanie.',
+      rows: [{ name: 'tylko ekran', desc: 'stare ciasteczko działa', tag: '200', tone: 'no' }, { name: 'sesja na serwerze', desc: 'stare ciasteczko jest puste', tag: '302 do logowania', tone: 'ok' }],
+      note: 'Kopia ciasteczka może leżeć gdzie indziej.' }] },
+    { plik: 'oznaczenia', pytania: [10, 11, 12, 67, 68], svg: ['warstwy', {
+      title: 'Co znaczy każde oznaczenie?',
+      alt: 'Set-Cookie.',
+      rows: [{ name: 'HttpOnly', desc: 'skrypt nie przeczyta', tag: 'XSS', tone: 'ok' }, { name: 'Secure', desc: 'tylko przez HTTPS', tag: 'podsłuch', tone: 'ok' }, { name: 'SameSite=Lax', desc: 'obcy formularz go nie dostanie', tag: 'CSRF', tone: 'ok' }, { name: 'Lax i link', desc: 'zwykłe kliknięcie przejdzie', tag: 'uwaga', tone: 'host' }],
+      note: 'HttpOnly nie ma nic wspólnego z HTTPS.' }] },
+    { plik: 'proby', pytania: [13, 14, 15, 74, 88, 100], svg: ['warstwy', {
+      title: 'Pięć prób. Na czym liczonych?',
+      alt: 'Lista haseł z wycieku.',
+      rows: [{ name: 'na konto', desc: 'po jednej próbie na konto', tag: 'milczy', tone: 'no' }, { name: 'na adres', desc: 'tysiąc z jednego', tag: 'zatrzyma', tone: 'ok' }, { name: 'na replikę', desc: '3 repliki × 5', tag: '15 prób', tone: 'no' }, { name: 'MFA', desc: 'hasło dobre, a kodu brak', tag: 'zatrzyma', tone: 'ok' }],
+      note: 'Licznik trzymaj wspólnie, na przykład w Redisie.' }] },
+    { plik: 'podpis', pytania: [16, 17, 18, 28, 29, 30, 65, 71, 98], svg: ['warstwy', {
+      title: 'Kto decyduje, jak sprawdzić?',
+      alt: 'Token mówi o sobie sam.',
+      rows: [{ name: 'alg: none', desc: '„mnie nie sprawdzaj”', tag: '401', tone: 'no' }, { name: 'obcy podpis', desc: '„mój kid to ten dobry”', tag: '401', tone: 'no' }, { name: 'RS256, klucz wydawcy', desc: 'ustalone na serwerze', tag: '200', tone: 'ok' }],
+      note: 'Nagłówek tokenu pisze ten, kto go przyniósł.' }] },
+    { plik: 'przepustka', pytania: [19, 20, 21, 22, 23, 24, 25, 26, 27, 72, 85, 99], svg: ['warstwy', {
+      title: 'Cztery pytania do przepustki',
+      alt: 'Roszczenia.',
+      rows: [{ name: 'podpis', desc: 'czy nikt nie zmienił?', tag: 'klucz', tone: 'ok' }, { name: 'exp', desc: 'czy jeszcze ważna?', tag: 'data', tone: 'ok' }, { name: 'iss', desc: 'kto wydał?', tag: 'nasze biuro', tone: 'ok' }, { name: 'aud', desc: 'dla kogo?', tag: 'dla nas', tone: 'ok' }],
+      note: 'Bilet do kina jest prawdziwy, ale nie do teatru.' }] },
+    { plik: 'confusion', pytania: [31, 32, 33, 70, 86], svg: ['przeplyw', {
+      title: 'Znany klucz jako tajne hasło',
+      alt: 'RS256 i HS256.',
+      steps: [{ code: 'klucz publiczny', lines: ['zna go', 'każdy'], tone: 'net' }, { code: 'obcy', lines: ['podpisuje nim', 'HS256'], tone: 'no' }, { code: 'naiwny serwer', lines: ['sprawdza', 'tym samym'], tone: 'no' }, { code: 'dobry serwer', lines: ['„u mnie', 'tylko RS256”'], tone: 'ok' }],
+      note: 'Klucza publicznego nie ma co ukrywać.' }] },
+    { plik: 'sekret', pytania: [34, 35, 36, 93, 82], svg: ['przeplyw', {
+      title: 'Jak pada „sklep2024”?',
+      alt: 'Zgadywanie w domu.',
+      steps: [{ code: 'własny token', lines: ['jeden', 'wystarczy'], tone: 'net' }, { code: 'komputer', lines: ['lista', 'haseł'], tone: 'host' }, { code: 'sekundy', lines: ['podpis', 'się zgadza'], tone: 'no' }, { code: 'token admina', lines: ['podpisany', 'poprawnie'], tone: 'no' }],
+      note: '32 losowych bajtów nie ma na żadnej liście.' }] },
+    { plik: 'gdzie', pytania: [37, 38, 39, 89, 90], svg: ['warstwy', {
+      title: 'Gdzie leży token?',
+      alt: 'Trzy miejsca.',
+      rows: [{ name: 'localStorage', desc: 'czyta każdy skrypt', tag: 'zły pomysł', tone: 'no' }, { name: 'ciasteczko HttpOnly', desc: 'skrypt nie, ale wraca CSRF', tag: 'z tokenem CSRF', tone: 'host' }, { name: 'na serwerze, BFF', desc: 'przeglądarka go nie zna', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Telefon: OAuth z PKCE i krótkie tokeny.' }] },
+    { plik: 'komunikat', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Co zdradza komunikat?',
+      alt: 'Logowanie.',
+      rows: [{ name: '„złe hasło dla jan”', desc: 'jan istnieje', tag: 'zdradza', tone: 'no' }, { name: '„zły login lub hasło”', desc: 'nie wiadomo, co', tag: 'milczy', tone: 'ok' }],
+      note: 'Czas odpowiedzi też nie powinien się różnić.' }] },
+    { plik: 'blokada', pytania: [43, 44, 45, 75, 87], svg: ['warstwy', {
+      title: 'Kto zamknął klientów?',
+      alt: '5 złych prób.',
+      rows: [{ name: 'na zawsze', desc: 'obcy zamknie każdego', tag: 'atak', tone: 'no' }, { name: 'na 15 minut', desc: 'zgadywanie traci sens', tag: 'dobrze', tone: 'ok' }, { name: 'bez blokady', desc: 'obcy zgaduje dalej', tag: 'atak', tone: 'no' }],
+      note: 'Dodaj limit na adres i wiadomość do klienta.' }] },
+    { plik: 'rest', pytania: [46, 47, 48, 69, 83, 84, 95], svg: ['warstwy', {
+      title: 'Czy mnie dotyczy CSRF?',
+      alt: 'Co dołącza przeglądarka.',
+      rows: [{ name: 'Cookie', desc: 'dołącza się samo', tag: 'tak', tone: 'no' }, { name: 'Authorization', desc: 'dopisuje go skrypt', tag: 'nie', tone: 'ok' }],
+      note: 'Przy ciasteczku strona odsyła jeszcze X-XSRF-TOKEN.' }] },
+    { plik: 'get', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Link, który kasuje',
+      alt: 'GET /delete?id=7',
+      rows: [{ name: 'GET', desc: 'Lax wyśle ciasteczko', tag: 'skasuje', tone: 'no' }, { name: 'POST z obcej strony', desc: 'Lax nie wyśle', tag: 'nic', tone: 'ok' }, { name: 'POST z tokenem', desc: 'tylko nasza strona', tag: 'skasuje', tone: 'ok' }],
+      note: 'GET jest do czytania.' }] },
+    { plik: 'refresh', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Skąd wiadomo, że jest kopia?',
+      alt: 'Rotacja refresh tokenu.',
+      steps: [{ code: 'token A', lines: ['użyty,', 'spalony'], tone: 'net' }, { code: 'token B', lines: ['nowy', 'dla Ciebie'], tone: 'ok' }, { code: 'znowu A', lines: ['ktoś ma', 'kopię'], tone: 'no' }, { code: 'wszystko', lines: ['odwołane,', 'zaloguj się'], tone: 'host' }],
+      note: 'Bez rotacji kopia działa miesiąc.' }] },
+    { plik: 'haslo', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Nowy zamek, złodziej w środku',
+      alt: 'Zmiana hasła.',
+      rows: [{ name: 'samo hasło', desc: 'stare sesje żyją', tag: 'złodziej został', tone: 'no' }, { name: 'hasło i sesje', desc: 'wszystkie skończone', tag: 'wyrzucony', tone: 'ok' }],
+      note: 'Spring Session pokaże wszystkie sesje jednej osoby.' }] },
+    { plik: 'kontener', pytania: [58, 59, 60, 78, 91, 96], svg: ['warstwy', {
+      title: 'Kto dopisuje oznaczenia?',
+      alt: 'MockMvc i Tomcat.',
+      rows: [{ name: 'MockMvc', desc: 'Tomcata tu nie ma', tag: 'nie zobaczy', tone: 'no' }, { name: 'RANDOM_PORT', desc: 'prawdziwa odpowiedź', tag: 'zobaczy', tone: 'ok' }],
+      note: 'W kliencie wyłącz przekierowania, inaczej 302 zniknie.' }] },
+    { plik: 'wynik', pytania: [61, 62], svg: ['warstwy', {
+      title: 'Drzwi bez zamka też wpuszczą właściciela',
+      alt: '12 punktów.',
+      rows: [{ name: 'ze skrótami', desc: 'działa tylko poprawny token', tag: '1 z 12', tone: 'no' }, { name: 'domyślny Spring', desc: 'i poprawny token też działa', tag: '12 z 12', tone: 'ok' }],
+      note: '„Działa u mnie” sprawdza jeden punkt.' }] },
+    { plik: 'pocztowka', pytania: [76, 77, 97], svg: ['warstwy', {
+      title: 'Pocztówka z pieczątką',
+      alt: 'Podpis nie szyfruje.',
+      rows: [{ name: 'przeczytać', desc: 'każdy', tag: 'tak', tone: 'host' }, { name: 'zmienić', desc: 'podpis przestanie pasować', tag: 'nie', tone: 'ok' }, { name: 'odwołać', desc: 'nikt nie dzwoni do biura', tag: 'trudno', tone: 'no' }],
+      note: 'Dlatego żyje 5–15 minut i nie trafia do logów.' }] },
+    { plik: 'kid', pytania: [94], svg: ['przeplyw', {
+      title: 'Dwa klucze przez chwilę',
+      alt: 'Zmiana sekretu.',
+      steps: [{ code: 'dziś', lines: ['stary', 'klucz'], tone: 'host' }, { code: 'przejście', lines: ['nowe tokeny', 'nowym'], tone: 'net' }, { code: 'przejście', lines: ['stare działają,', 'kid mówi który'], tone: 'net' }, { code: 'koniec', lines: ['stary', 'usunięty'], tone: 'ok' }],
+      note: 'Nagła zmiana wyrzuciłaby wszystkich naraz.' }] },
+  ],
 };
