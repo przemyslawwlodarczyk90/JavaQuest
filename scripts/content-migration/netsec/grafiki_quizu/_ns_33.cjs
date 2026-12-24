@@ -895,4 +895,121 @@ module.exports = {
       rows: [{ name: 'użycie USB', desc: 'wiele, na przykład zgoda', tag: 'słaby', tone: 'ok' }, { name: 'masowe klony', desc: 'kilka, na przykład przegląd', tag: 'średni', tone: 'host' }, { name: 'token po końcu umowy', desc: 'prawie żadnego', tag: 'mocny', tone: 'no' }],
       note: 'Przy mocnym odwołaj dostęp od razu.' }] },
   ],
+  '09': [
+    { plik: 'trzy', pytania: [1, 2, 3, 66], svg: ['warstwy', {
+      title: 'Wyciek to nie jedyne naruszenie',
+      alt: 'RODO chroni trzy cechy danych.',
+      rows: [{ name: 'poufność', desc: 'ktoś obcy je zobaczył', tag: 'wyciek', tone: 'no' }, { name: 'poprawność', desc: 'ktoś je zmienił', tag: 'zmiana', tone: 'no' }, { name: 'dostępność', desc: 'lekarz nie widzi wyników', tag: 'szyfrowanie', tone: 'no' }],
+      note: 'Ransomware narusza dostępność także bez wycieku.' }] },
+    { plik: 'starty', pytania: [4, 5, 6, 64, 82], svg: ['przeplyw', {
+      title: 'Dwie chwile, dwa zegary',
+      alt: 'Szpital, maj 2027.',
+      steps: [{ code: '14.05 22:30', lines: ['wykrycie,', 'start KSC'], tone: 'net' }, { code: '15.05 06:00', lines: ['naruszenie,', 'start RODO'], tone: 'host' }, { code: '17.05 22:30', lines: ['limit KSC', '72 h'], tone: 'net' }, { code: '18.05 06:00', lines: ['limit RODO', '72 h'], tone: 'host' }],
+      note: 'Każdy termin zapisz razem z chwilą startu.' }] },
+    { plik: 'lista40', pytania: [7, 8, 9, 83, 84, 90], svg: ['warstwy', {
+      title: '40 osób i zła skrzynka',
+      alt: 'Od czego zależy decyzja?',
+      rows: [{ name: 'książki', desc: 'niewielka szkoda', tag: 'oceń', tone: 'ok' }, { name: 'leki lub testy', desc: 'zdradzają stan zdrowia', tag: 'duże ryzyko', tone: 'no' }, { name: 'rejestr naruszeń', desc: 'wpis bez względu na decyzję', tag: 'zawsze', tone: 'net' }],
+      note: 'Rodzaj danych bywa ważniejszy niż liczba osób.' }] },
+    { plik: 'awaria', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Awaria bez włamania',
+      alt: 'Instytucja płatnicza i DORA.',
+      rows: [{ name: 'czy ktoś się włamał?', desc: 'to nie decyduje', tag: 'nieważne', tone: 'host' }, { name: 'kryteria', desc: 'klienci, czas, strata', tag: 'sprawdź', tone: 'net' }, { name: 'poważny', desc: 'zapisz godzinę klasyfikacji', tag: '4 godziny', tone: 'no' }],
+      note: 'DORA pilnuje ciągłości usług, a nie tylko ataków.' }] },
+    { plik: 'dora', pytania: [13, 14, 15, 16, 17, 18, 67, 77, 85, 86], svg: ['warstwy', {
+      title: 'Który limit DORA wygrywa?',
+      alt: 'Dowiedzenie się 16.12 o 8:00.',
+      rows: [{ name: 'klasyfikacja po 5 h', desc: 'decydują 4 godziny', tag: '16.12 17:00', tone: 'ok' }, { name: 'klasyfikacja po 22 h', desc: 'decyduje doba', tag: '17.12 08:00', tone: 'host' }, { name: 'klasyfikacja po 30 h', desc: 'znów 4 godziny od niej', tag: '17.12 18:00', tone: 'net' }],
+      note: 'Do doby wygrywa wcześniejszy z dwóch terminów.' }] },
+    { plik: 'cra', pytania: [19, 20, 21, 22, 23, 24, 71, 87, 88], svg: ['przeplyw', {
+      title: 'Dwa starty w CRA',
+      alt: 'Podatność, którą ktoś już wykorzystuje.',
+      steps: [{ code: '15.12 16:45', lines: ['firma', 'wie'], tone: 'no' }, { code: '16.12 i 18.12', lines: ['ostrzeżenie,', 'zgłoszenie'], tone: 'net' }, { code: '19.12 12:00', lines: ['poprawka', 'dostępna'], tone: 'ok' }, { code: '2.01 12:00', lines: ['raport', '14 dni później'], tone: 'host' }],
+      note: 'Raport końcowy liczysz od poprawki.' }] },
+    { plik: 'godzina', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Zegar nie czeka na naprawę',
+      alt: 'Programista zauważył wyciek.',
+      steps: [{ code: 'zauważył', lines: ['zapisz', 'godzinę'], tone: 'net' }, { code: 'do 1 h', lines: ['fakty dla', 'prawnika'], tone: 'ok' }, { code: 'naprawa', lines: ['trwa', 'równolegle'], tone: 'host' }, { code: 'organ', lines: ['przed', 'limitem'], tone: 'ok' }],
+      note: 'Do zgłoszenia w firmie nie trzeba znać przyczyny.' }] },
+    { plik: 'dostawca', pytania: [28, 29, 30, 74], svg: ['przeplyw', {
+      title: 'Od dostawcy do ludzi',
+      alt: 'Naruszenie u dostawcy hostingu.',
+      steps: [{ code: 'dostawca', lines: ['wykrył', 'naruszenie'], tone: 'no' }, { code: 'od razu', lines: ['mówi', 'klientowi'], tone: 'ok' }, { code: 'klient', lines: ['ocenia', 'ryzyko'], tone: 'net' }, { code: 'UODO', lines: ['i osoby, gdy', 'trzeba'], tone: 'host' }],
+      note: 'Dostawca nie czeka na koniec własnego śledztwa.' }] },
+    { plik: 'rejestr', pytania: [31, 32, 33, 75], svg: ['warstwy', {
+      title: 'Nie zgłaszamy, bo...',
+      alt: 'Wpis, który da się obronić.',
+      rows: [{ name: 'tylko: nie zgłaszamy', desc: 'nikt nie wie dlaczego', tag: 'za mało', tone: 'no' }, { name: 'fakty', desc: 'co się stało i jakie dane', tag: 'wpisz', tone: 'ok' }, { name: 'powód', desc: 'dlaczego ryzyko jest małe', tag: 'wpisz', tone: 'ok' }, { name: 'osoba i data', desc: 'kto zdecydował', tag: 'wpisz', tone: 'ok' }],
+      note: 'Bez wpisu decyzja wygląda jak przeoczenie.' }] },
+    { plik: 'laptop', pytania: [34, 35, 36, 99, 100], svg: ['warstwy', {
+      title: 'Zgubiony laptop',
+      alt: 'Czy znalazca zobaczy dane?',
+      rows: [{ name: 'pełne szyfrowanie', desc: 'potwierdzone w raporcie', tag: 'małe ryzyko', tone: 'ok' }, { name: 'hasło na karteczce', desc: 'klucz leży obok', tag: 'duże ryzyko', tone: 'no' }, { name: 'nowe logowanie', desc: 'ktoś go otworzył', tag: 'oceń od nowa', tone: 'no' }],
+      note: 'Ocena jest ważna tylko dla znanych faktów.' }] },
+    { plik: 'adresat', pytania: [37, 38, 39, 72, 73, 80, 89], svg: ['warstwy', {
+      title: 'Do kogo z tym zgłoszeniem?',
+      alt: 'Jeden incydent, różne adresy.',
+      rows: [{ name: 'KSC', desc: 'CSIRT NASK, GOV, MON lub sektorowy', tag: 'przez S46', tone: 'net' }, { name: 'RODO', desc: 'Prezes UODO', tag: 'dane osobowe', tone: 'ok' }, { name: 'DORA', desc: 'w Polsce zwykle KNF', tag: 'finanse', tone: 'host' }, { name: 'CRA', desc: 'CSIRT koordynator i ENISA', tag: 'producent', tone: 'net' }],
+      note: 'Brak zespołu sektorowego nie zawiesza terminu.' }] },
+    { plik: 'niedziela', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: '72 godziny mają też niedzielę',
+      alt: 'Stwierdzenie w czwartek 17.12.',
+      steps: [{ code: 'czw. 11:30', lines: ['start', 'zegara'], tone: 'net' }, { code: 'pt.', lines: ['treść', 'gotowa'], tone: 'ok' }, { code: 'nd. 11:30', lines: ['koniec', 'terminu'], tone: 'host' }, { code: 'pn.', lines: ['za', 'późno'], tone: 'no' }],
+      note: 'Licz godziny po kolei, a nie dni robocze.' }] },
+    { plik: 'dwadni', pytania: [43, 44, 45, 76, 93], svg: ['warstwy', {
+      title: 'Zdanie większe niż dowód',
+      alt: 'Logi obejmują tylko dwa dni.',
+      rows: [{ name: 'nic nie wyciekło', desc: 'a co było wcześniej?', tag: 'zgadywanie', tone: 'no' }, { name: 'nie potwierdzono', desc: 'logi z dwóch dni, sprawdzamy dalej', tag: 'prawda', tone: 'ok' }],
+      note: 'Opisz też to, czego logi nie obejmują.' }] },
+    { plik: 'ile', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Organ pyta o rodzaje danych',
+      alt: 'Co wysłać?',
+      rows: [{ name: 'cała baza', desc: 'nazwiska prawdziwych ludzi', tag: 'drugi wyciek', tone: 'no' }, { name: 'kategorie i liczba', desc: 'imię, adres, około 1 000 osób', tag: 'wystarczy', tone: 'ok' }],
+      note: 'Więcej danych to nie lepsza współpraca.' }] },
+    { plik: 'umowa', pytania: [49, 50, 51, 95, 96], svg: ['warstwy', {
+      title: 'Terminy spoza ustawy',
+      alt: 'Kto jeszcze czeka na telefon?',
+      rows: [{ name: 'ubezpieczyciel', desc: 'termin jest w polisie', tag: 'karta', tone: 'host' }, { name: 'klient', desc: 'termin jest w umowie', tag: 'karta', tone: 'host' }, { name: 'organ', desc: 'termin jest w przepisie', tag: 'karta', tone: 'net' }],
+      note: 'Umowa działa także bez statusu KSC.' }] },
+    { plik: 'projekt', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Projekt to jeszcze nie prawo',
+      alt: '72 czy 96 godzin w RODO?',
+      rows: [{ name: '72 godziny', desc: 'przepis, który się stosuje', tag: 'używaj', tone: 'ok' }, { name: '96 godzin', desc: 'propozycja zmiany', tag: 'jeszcze nie', tone: 'no' }],
+      note: 'Sprawdź status aktu i datę jego stosowania.' }] },
+    { plik: 'kazda', pytania: [55, 56, 57, 70, 79], svg: ['warstwy', {
+      title: 'Nie każda luka uruchamia zegar',
+      alt: 'CRA, 24 godziny.',
+      rows: [{ name: 'luka w bibliotece', desc: 'nikt jej nie używa', tag: 'napraw', tone: 'ok' }, { name: 'wysoki CVSS', desc: 'mówi, jak groźna jest luka', tag: 'napraw szybko', tone: 'host' }, { name: 'ślad ataku', desc: 'ktoś już jej używa', tag: '24 h', tone: 'no' }],
+      note: 'Dotyczy to producenta produktu cyfrowego.' }] },
+    { plik: 'postep', pytania: [58, 59, 60, 63], svg: ['warstwy', {
+      title: 'Miesiąc minął, incydent trwa',
+      alt: 'Szpital nadal usuwa skutki.',
+      rows: [{ name: 'milczenie', desc: 'bo nie ma ustaleń', tag: 'źle', tone: 'no' }, { name: 'raport na siłę', desc: 'ze zgadniętą przyczyną', tag: 'źle', tone: 'no' }, { name: 'sprawozdanie z postępu', desc: 'końcowe po zakończeniu', tag: 'dobrze', tone: 'ok' }],
+      note: 'Tak mówi art. 12b ustawy.' }] },
+    { plik: 'liczby', pytania: [61, 62, 68, 69, 78], svg: ['warstwy', {
+      title: 'Która liczba do którego aktu?',
+      alt: 'Pierwsze zgłoszenia.',
+      rows: [{ name: 'KSC', desc: '24 h i 72 h', tag: 'od wykrycia', tone: 'net' }, { name: 'RODO', desc: '72 h', tag: 'od stwierdzenia', tone: 'ok' }, { name: 'DORA', desc: '4 h, najwyżej 24 h', tag: 'od klasyfikacji', tone: 'host' }, { name: 'CRA', desc: '24 h i 72 h', tag: 'od wiedzy', tone: 'net' }],
+      note: 'Limit to ostatnia chwila, a nie plan wysyłki.' }] },
+    { plik: 'szpital', pytania: [81, 94], svg: ['przeplyw', {
+      title: 'Weekend w szpitalu',
+      alt: 'Najwcześniejszy limit jest w sobotę.',
+      steps: [{ code: 'pt. 22:30', lines: ['wykrycie', 'ataku'], tone: 'no' }, { code: 'sb. 22:30', lines: ['ostrzeżenie', 'KSC'], tone: 'net' }, { code: 'pn. 22:30', lines: ['zgłoszenie', 'KSC'], tone: 'net' }, { code: 'wt. 06:00', lines: ['zgłoszenie', 'RODO'], tone: 'host' }],
+      note: 'W ostrzeżeniu możesz poprosić CSIRT o pomoc.' }] },
+    { plik: 'luty', pytania: [91, 92], svg: ['warstwy', {
+      title: '31 stycznia i jeden miesiąc',
+      alt: 'Rok 2027.',
+      rows: [{ name: 'plusMonths(1)', desc: 'ostatni dzień lutego', tag: '28.02', tone: 'ok' }, { name: 'plus 30 dni', desc: 'to już marzec', tag: '2.03', tone: 'no' }, { name: '31 lutego', desc: 'nie ma takiego dnia', tag: 'nie istnieje', tone: 'no' }],
+      note: 'Miesiąc licz w strefie Europe/Warsaw.' }] },
+    { plik: 'osoby', pytania: [97, 98], svg: ['warstwy', {
+      title: 'Odczyty, konta, ludzie',
+      alt: 'Co wpisać do zgłoszenia?',
+      rows: [{ name: '1 200', desc: 'jedno konto można czytać kilka razy', tag: 'odczyty', tone: 'host' }, { name: '940', desc: '880 zwykłych i 60 wspólnych', tag: 'konta', tone: 'net' }, { name: '880 + 2 × 60', desc: 'tyle osób', tag: '1 000', tone: 'ok' }],
+      note: 'Podaj też, skąd wzięła się ta liczba.' }] },
+    { plik: 'wysokie', pytania: [65], svg: ['warstwy', {
+      title: 'Kiedy pisać do ludzi?',
+      alt: 'Trzy poziomy ryzyka.',
+      rows: [{ name: 'mało prawdopodobne', desc: 'wpis w rejestrze', tag: 'rejestr', tone: 'ok' }, { name: 'ryzyko', desc: 'zgłoszenie do UODO', tag: '72 godziny', tone: 'host' }, { name: 'wysokie ryzyko', desc: 'także wiadomość do osób', tag: 'bez zwłoki', tone: 'no' }],
+      note: 'Osoba ma wiedzieć, jak może się bronić.' }] },
+  ],
 };
