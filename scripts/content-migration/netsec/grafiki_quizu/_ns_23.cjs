@@ -1146,4 +1146,116 @@ module.exports = {
       rows: [{ name: 'pole i zasada', desc: 'hasło: co najmniej 12 znaków', tag: 'wystarczy', tone: 'ok' }, { name: 'wpisana wartość', desc: 'hasło: Kotek2024', tag: 'wyciek', tone: 'no' }],
       note: 'Odpowiedź potrafi trafić do logów po drodze.' }] },
   ],
+  '12': [
+    { plik: 'odmowy', pytania: [1, 2, 3, 61, 62, 63, 81, 82], svg: ['warstwy', {
+      title: '25 odmów w minutę',
+      alt: 'Enumeracja zamówień.',
+      rows: [{ name: 'log tekstowy', desc: 'brak wpisu o odmowie', tag: '0', tone: 'no' }, { name: 'log ECS', desc: 'authz_fail, mallory', tag: '25', tone: 'ok' }, { name: 'reguła R1', desc: 'próg 20 na minutę', tag: 'alarm', tone: 'ok' }, { name: 'alice', desc: 'jedna pomyłka', tag: 'cisza', tone: 'net' }],
+      note: 'Jedna to pomyłka, a dwadzieścia to zamiar.' }] },
+    { plik: 'adres', pytania: [4, 5, 6, 64, 83], svg: ['warstwy', {
+      title: 'Skąd ktoś zgadywał?',
+      alt: '12 nieudanych logowań.',
+      rows: [{ name: '„Login failed”', desc: '12 razy, nie wiadomo skąd', tag: 'nic nie zrobisz', tone: 'no' }, { name: 'source.ip', desc: '12 razy z 203.0.113.50', tag: 'zablokuj', tone: 'ok' }],
+      note: 'Adres musi być osobnym polem, a nie częścią zdania.' }] },
+    { plik: 'zgadl', pytania: [7, 8, 9, 65], svg: ['przeplyw', {
+      title: 'Dopiero razem mówią: zgadł',
+      alt: 'Reguła R3.',
+      steps: [{ code: '12 porażek', lines: ['ten sam', 'adres'], tone: 'host' }, { code: 'sukces', lines: ['ten sam', 'adres'], tone: 'no' }, { code: 'R3', lines: ['łączy', 'jedno z drugim'], tone: 'net' }, { code: 'reakcja', lines: ['nowe hasło,', 'koniec sesji'], tone: 'ok' }],
+      note: 'Reguła na same porażki ucichłaby w najgorszej chwili.' }] },
+    { plik: 'rola', pytania: [10, 11, 12, 94, 100], svg: ['warstwy', {
+      title: 'Zapisane szeptem',
+      alt: 'Zmiana roli na ADMIN.',
+      rows: [{ name: 'DEBUG', desc: 'produkcja tego nie słucha', tag: 'brak śladu', tone: 'no' }, { name: 'INFO', desc: 'adam: mallory -> ADMIN', tag: 'jest ślad', tone: 'ok' }, { name: 'reguła R4', desc: 'każde takie zdarzenie', tag: 'alarm', tone: 'ok' }],
+      note: 'To zdarza się rzadko, więc alarm nikogo nie zmęczy.' }] },
+    { plik: 'sekrety', pytania: [13, 14, 15, 16, 17, 18, 72, 78, 85, 99], svg: ['warstwy', {
+      title: 'Co da się zrobić z cudzym logiem?',
+      alt: 'Sekrety w logu.',
+      rows: [{ name: 'błędne hasło', desc: 'literówka prawdziwego', tag: 'zgadnie resztę', tone: 'no' }, { name: 'token sesji', desc: 'gotowy bilet', tag: 'wejdzie od razu', tone: 'no' }, { name: 'nr sesji skrócony', desc: 'nie da się nim zalogować', tag: 'nic', tone: 'ok' }],
+      note: 'Pilnuje tego test, a nie dobra wola.' }] },
+    { plik: 'crlf', pytania: [19, 20, 21, 71, 75, 84], svg: ['przeplyw', {
+      title: 'Klient dopisał wiersz do logu',
+      alt: 'Log injection.',
+      steps: [{ code: 'login', lines: ['eve, Enter,', '„Login ok…”'], tone: 'no' }, { code: 'log tekstowy', lines: ['dwa', 'wiersze'], tone: 'no' }, { code: 'analityk', lines: ['widzi', 'admina'], tone: 'host' }, { code: 'JSON', lines: ['eve\\nLogin ok', 'jedno pole'], tone: 'ok' }],
+      note: 'Administrator nigdy się nie logował.' }] },
+    { plik: 'klamry', pytania: [58, 59, 60, 74, 89, 90], svg: ['warstwy', {
+      title: 'Co robią klamry {}?',
+      alt: 'log.info(„user={}”, user)',
+      rows: [{ name: 'klamry', desc: 'wstawiają tekst jak jest', tag: 'Enter zostaje', tone: 'no' }, { name: 'layout z %enc', desc: 'koduje przy zapisie', tag: 'Enter jako \\n', tone: 'ok' }, { name: 'JSON', desc: 'koduje sam', tag: 'Enter jako \\n', tone: 'ok' }],
+      note: 'W SQL parametry chronią, a w logu nie.' }] },
+    { plik: 'spring', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Kto wymyślił to hasło?',
+      alt: 'Using generated security password.',
+      rows: [{ name: 'brak konfiguracji', desc: 'Spring tworzy konto user', tag: 'hasło w logu', tone: 'no' }, { name: 'własne konta albo SSO', desc: 'Spring nic nie tworzy', tag: 'czysto', tone: 'ok' }],
+      note: 'Ukrycie linijki w logu zostawi konto.' }] },
+    { plik: 'czas', pytania: [25, 26, 27, 76], svg: ['warstwy', {
+      title: 'Co było pierwsze?',
+      alt: 'Dwa serwery.',
+      rows: [{ name: 'Warszawa', desc: '21:00, bez strefy', tag: '?', tone: 'no' }, { name: 'Dublin', desc: '20:00, bez strefy', tag: '?', tone: 'no' }, { name: 'oba w UTC', desc: '20:00:03 i 20:00:05', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Zegary niech ustawia NTP.' }] },
+    { plik: 'wyslij', pytania: [28, 29, 30, 91, 92], svg: ['przeplyw', {
+      title: 'Zeszyt nie może leżeć na biurku',
+      alt: 'Droga logu.',
+      steps: [{ code: 'aplikacja', lines: ['JSON', 'na stdout'], tone: 'ok' }, { code: 'agent', lines: ['wysyła', 'od razu'], tone: 'net' }, { code: 'SIEM', lines: ['inny serwer', 'inne hasła'], tone: 'ok' }, { code: 'archiwum', lines: ['bez', 'kasowania'], tone: 'ok' }],
+      note: 'Kto przejmie serwer, skasuje tylko lokalną kopię.' }] },
+    { plik: 'prog', pytania: [31, 32, 33, 96], svg: ['warstwy', {
+      title: 'Kiedy krzyczeć?',
+      alt: 'Odmowy na minutę.',
+      rows: [{ name: 'zwykły dzień', desc: '1–3', tag: 'cisza', tone: 'ok' }, { name: 'próg', desc: '20', tag: 'stąd alarm', tone: 'host' }, { name: 'atak', desc: '25', tag: 'alarm', tone: 'no' }],
+      note: 'Najpierw zmierz zwykły dzień, potem ustaw próg.' }] },
+    { plik: 'karta', pytania: [34, 35, 36, 86], svg: ['warstwy', {
+      title: 'Karta czy numer zamówienia?',
+      alt: 'Test Luhna.',
+      rows: [{ name: '4111 1111 1111 1111', desc: '16 cyfr, Luhn się zgadza', tag: 'karta', tone: 'no' }, { name: '4111 1111 1111 1112', desc: '16 cyfr, Luhn się nie zgadza', tag: 'nie karta', tone: 'ok' }, { name: '20261209', desc: '8 cyfr', tag: 'nie karta', tone: 'ok' }],
+      note: 'Karta w logu wciąga go w zakres PCI DSS.' }] },
+    { plik: 'obiekt', pytania: [37, 38, 39, 49, 50, 51], svg: ['warstwy', {
+      title: 'Koperta czy cały list?',
+      alt: 'Ile zapisać?',
+      rows: [{ name: 'cały obiekt', desc: 'imię, adres, PESEL, hasło', tag: 'za dużo', tone: 'no' }, { name: 'cała treść żądania', desc: 'to samo, tylko dłużej', tag: 'za dużo', tone: 'no' }, { name: 'klient 88, PUT, 200', desc: 'kto, co, wynik', tag: 'wystarczy', tone: 'ok' }],
+      note: 'toString nie pyta, co wolno.' }] },
+    { plik: 'cisza', pytania: [40, 41, 42, 88], svg: ['warstwy', {
+      title: 'Spokój czy awaria?',
+      alt: 'Zdarzenia na godzinę.',
+      rows: [{ name: 'zwykle', desc: 'około 400', tag: 'dobrze', tone: 'ok' }, { name: 'w nocy', desc: 'około 40', tag: 'dobrze', tone: 'ok' }, { name: '0 przez kwadrans', desc: 'agent padł albo ktoś go wyłączył', tag: 'alarm', tone: 'no' }],
+      note: 'Zielony panel może po prostu nic nie dostawać.' }] },
+    { plik: 'test', pytania: [43, 44, 45, 95], svg: ['przeplyw', {
+      title: 'Reguła, która zamilkła',
+      alt: 'Zmiana nazwy pola.',
+      steps: [{ code: 'zmiana', lines: ['event.action', 'na eventType'], tone: 'host' }, { code: 'reguła', lines: ['pyta', 'po staremu'], tone: 'no' }, { code: 'wynik', lines: ['0 zdarzeń,', 'bez błędu'], tone: 'no' }, { code: 'test w CI', lines: ['udaje atak', 'i czeka na alarm'], tone: 'ok' }],
+      note: 'Reguła nie zgłasza błędu, tylko nic nie znajduje.' }] },
+    { plik: 'trace', pytania: [46, 47, 48, 80], svg: ['przeplyw', {
+      title: 'Jeden numer przez całą drogę',
+      alt: 'trace.id',
+      steps: [{ code: 'sklep', lines: ['433244e6', 'zamówienie'], tone: 'ok' }, { code: 'płatności', lines: ['433244e6', 'odmowa'], tone: 'ok' }, { code: 'magazyn', lines: ['433244e6', 'anulowano'], tone: 'ok' }, { code: 'Ty', lines: ['szukasz', '433244e6'], tone: 'net' }],
+      note: 'Godzina nie wystarczy przy stu żądaniach na sekundę.' }] },
+    { plik: 'runbook', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Trzecia w nocy, dzwoni alarm',
+      alt: 'Runbook.',
+      rows: [{ name: '1. sprawdź', desc: 'czy to nasz skaner', tag: '2 minuty', tone: 'ok' }, { name: '2. zablokuj', desc: 'adres i sesje', tag: '5 minut', tone: 'ok' }, { name: '3. zadzwoń', desc: 'imię i numer', tag: 'gdy wszedł', tone: 'ok' }],
+      note: '„Zespół” jako właściciel znaczy nikt.' }] },
+    { plik: 'xss', pytania: [55, 56, 57], svg: ['przeplyw', {
+      title: 'Zadziałało dopiero u analityka',
+      alt: 'XSS w panelu logów.',
+      steps: [{ code: 'obcy', lines: ['<script>', 'w polu e-mail'], tone: 'no' }, { code: 'sklep', lines: ['odrzuca', 'i zapisuje'], tone: 'ok' }, { code: 'panel', lines: ['pokazuje jako', 'stronę'], tone: 'no' }, { code: 'naprawa', lines: ['pokazuje jako', 'tekst'], tone: 'ok' }],
+      note: 'Log to też dane od obcego.' }] },
+    { plik: 'jezyki', pytania: [66, 79, 67, 68], svg: ['warstwy', {
+      title: 'Ta sama reguła, trzy języki',
+      alt: 'Język zapytań.',
+      rows: [{ name: 'Elasticsearch', desc: 'STATS COUNT(*) BY user.name', tag: 'ES|QL', tone: 'net' }, { name: 'Splunk', desc: 'stats count by user.name', tag: 'SPL', tone: 'net' }, { name: 'Sentinel', desc: 'summarize count() by …', tag: 'KQL', tone: 'net' }],
+      note: 'Działa tylko wtedy, gdy user.name jest osobnym polem.' }] },
+    { plik: 'authn', pytania: [69, 70, 73, 77], svg: ['warstwy', {
+      title: 'authn czy authz?',
+      alt: 'OWASP Logging Vocabulary.',
+      rows: [{ name: 'authn_login_fail', desc: 'kim jesteś? nie wiem', tag: 'logowanie', tone: 'host' }, { name: 'authz_fail', desc: 'znam Cię, ale nie wolno', tag: 'uprawnienia', tone: 'no' }, { name: 'authz_admin', desc: 'komuś zmieniono rolę', tag: 'uprawnienia', tone: 'no' }],
+      note: 'Jedna litera, a inny problem.' }] },
+    { plik: 'spray', pytania: [87, 93], svg: ['warstwy', {
+      title: 'Dwa sposoby zgadywania',
+      alt: 'Liczba kont i prób.',
+      rows: [{ name: 'zgadywanie', desc: '1 konto, wiele haseł', tag: 'konto', tone: 'host' }, { name: 'spraying', desc: 'wiele kont, 1 hasło', tag: 'source.ip', tone: 'no' }],
+      note: 'Blokada konta nie zauważy drugiego sposobu.' }] },
+    { plik: 'retencja', pytania: [97, 98], svg: ['warstwy', {
+      title: 'Jak długo trzymać?',
+      alt: 'Logi z adresami IP.',
+      rows: [{ name: 'diagnostyczne', desc: 'szukanie błędów', tag: '14–30 dni', tone: 'ok' }, { name: 'bezpieczeństwa', desc: 'śledztwa, PCI DSS', tag: '12 miesięcy', tone: 'ok' }, { name: '„na wszelki wypadek”', desc: 'nie ma celu', tag: '5 lat', tone: 'no' }],
+      note: 'Adres IP zwykle prowadzi do człowieka.' }] },
+  ],
 };
