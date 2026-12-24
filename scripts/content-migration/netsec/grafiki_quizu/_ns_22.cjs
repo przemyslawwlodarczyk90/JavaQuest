@@ -910,4 +910,121 @@ module.exports = {
       rows: [{ name: 'BOD 22-01', desc: 'jeden termin dla całego KEV', tag: 'do VI 2026', tone: 'host' }, { name: 'BOD 26-04', desc: 'termin zależy od ryzyka', tag: 'obecnie', tone: 'ok' }],
       note: 'KEV został, ale jest jednym z czterech pytań.' }] },
   ],
+  '09': [
+    { plik: 'cname', pytania: [1, 2, 3, 64, 83], svg: ['przeplyw', {
+      title: 'Jak obcy trafia na Twoją domenę?',
+      alt: 'Wiszący CNAME.',
+      steps: [{ code: 'klient', lines: ['otwiera', 'cdn.sklep.test'], tone: 'net' }, { code: 'DNS', lines: ['alias', 'do sklep-assets'], tone: 'host' }, { code: 'zasobnik', lines: ['Wasz', 'usunięto'], tone: 'no' }, { code: 'obcy', lines: ['założył taki', 'sam'], tone: 'no' }],
+      note: 'Zdejmij alias, a obcy nie dostanie gości.' }] },
+    { plik: 'ciastko', pytania: [84], svg: ['warstwy', {
+      title: 'Komu przeglądarka wyśle ciasteczko?',
+      alt: 'cdn przejął ktoś obcy.',
+      rows: [{ name: 'Domain=.sklep.test', desc: 'www, api, a także cdn', tag: 'obcy dostanie', tone: 'no' }, { name: 'bez Domain', desc: 'tylko host, który je ustawił', tag: 'nie dostanie', tone: 'ok' }],
+      note: 'Zakres całej domeny obejmuje też przejęte.' }] },
+    { plik: 'jenkins', pytania: [4, 5, 6, 79], svg: ['warstwy', {
+      title: 'Co ma Jenkins przy ulicy?',
+      alt: 'jenkins-ops.sklep.test.',
+      rows: [{ name: 'hasła do wdrożeń', desc: 'wejdzie na serwery', tag: 'ma', tone: 'no' }, { name: 'dostęp do kodu', desc: 'przeczyta i zmieni', tag: 'ma', tone: 'no' }, { name: 'wpis w CMDB', desc: 'nikt go nie pilnuje', tag: 'nie ma', tone: 'no' }, { name: 'po zmianie', desc: 'VPN i właściciel', tag: 'schowany', tone: 'ok' }],
+      note: 'Przedstawia się sam: tytułem i nagłówkiem.' }] },
+    { plik: 'staging', pytania: [7, 8, 9], svg: ['warstwy', {
+      title: '„To tylko test”',
+      alt: 'Staging przy ulicy.',
+      rows: [{ name: 'dostęp', desc: 'z internetu, bez logowania', tag: 'zamknij', tone: 'no' }, { name: 'dane', desc: 'prawdziwi klienci', tag: 'zmyśl nowe', tone: 'no' }, { name: 'debug', desc: 'pokazuje wnętrze', tag: 'wyłącz', tone: 'no' }],
+      note: 'Wszystkie trzy, bo każda osobno to za mało.' }] },
+    { plik: 'certyfikat', pytania: [10, 11, 12, 74, 88], svg: ['przeplyw', {
+      title: 'Co robi wygasły certyfikat?',
+      alt: 'Brama VPN.',
+      steps: [{ code: '20 X 2026', lines: ['certyfikat', 'wygasł'], tone: 'host' }, { code: 'ludzie', lines: ['klikają', '„dalej”'], tone: 'no' }, { code: 'nawyk', lines: ['po tygodniu', 'nikt nie czyta'], tone: 'no' }, { code: 'oszust', lines: ['też ma', 'ostrzeżenie'], tone: 'no' }],
+      note: 'Odnawiaj automatycznie, z alarmem 30 dni wcześniej.' }] },
+    { plik: 'adres', pytania: [13, 14, 15, 22, 23, 24, 80], svg: ['warstwy', {
+      title: 'Kto dziś mieszka pod tym adresem?',
+      alt: 'Wiszący rekord A.',
+      rows: [{ name: 'wczoraj', desc: 'nasz serwer poczty', tag: 'my', tone: 'ok' }, { name: 'dziś', desc: 'adres oddany, nikt', tag: 'cisza', tone: 'host' }, { name: 'jutro', desc: 'dostawca da go innym', tag: 'obcy', tone: 'no' }],
+      note: 'Zanim zeskanujesz, sprawdź, czy to jeszcze Wasze.' }] },
+    { plik: 'nieznane', pytania: [16, 17, 18, 68, 89], svg: ['warstwy', {
+      title: 'Ktoś wystawił certyfikat na nas',
+      alt: 'Alarm z CT.',
+      rows: [{ name: 'kto, co, kiedy', desc: 'przeczytaj wpis', tag: '1', tone: 'net' }, { name: 'czy to my?', desc: 'zapytaj zespoły', tag: '2', tone: 'host' }, { name: 'unieważnij', desc: 'jeśli nikt się nie przyzna', tag: '3', tone: 'no' }, { name: 'CAA', desc: 'kto może następnym razem', tag: '4', tone: 'ok' }],
+      note: 'CAA działa tylko na przyszłość.' }] },
+    { plik: 'zrodla', pytania: [19, 20, 21, 61, 62, 63, 81, 82], svg: ['warstwy', {
+      title: 'Dwie metody, osiem nazw',
+      alt: 'Nazwy z rekordem DNS.',
+      rows: [{ name: 'tylko CT', desc: 'jenkins-ops, stage-api', tag: '2', tone: 'net' }, { name: 'obie', desc: 'www, api, vpn, cdn, główna', tag: '5', tone: 'ok' }, { name: 'tylko słownik', desc: 'mail, bo bez certyfikatu', tag: '1', tone: 'host' }],
+      note: 'Jedna metoda zawsze coś przegapi.' }] },
+    { plik: 'ksiega', pytania: [25, 26, 27, 66, 67, 97, 98], svg: ['warstwy', {
+      title: 'Co trafia do publicznej księgi?',
+      alt: 'Certificate Transparency.',
+      rows: [{ name: 'pr-123-funkcja.dev', desc: 'cała nazwa', tag: 'na zawsze', tone: 'no' }, { name: '*.dev', desc: 'sama gwiazdka', tag: 'bez nazw', tone: 'ok' }, { name: 'prywatne CA', desc: 'nic', tag: 'poza księgą', tone: 'ok' }],
+      note: 'Można dopisać, nie da się wymazać.' }] },
+    { plik: 'shadow', pytania: [28, 29, 30, 77, 90], svg: ['warstwy', {
+      title: 'Skąd wiadomo o cichej usłudze?',
+      alt: 'Shadow IT.',
+      rows: [{ name: 'poczta', desc: '„witamy w usłudze”', tag: 'ślad', tone: 'net' }, { name: 'proxy, CASB', desc: 'kto tam zagląda', tag: 'ślad', tone: 'net' }, { name: 'CT', desc: 'certyfikat na nieznaną nazwę', tag: 'ślad', tone: 'net' }, { name: 'potem', desc: 'spis, SSO, właściciel', tag: 'wciągnij', tone: 'ok' }],
+      note: 'Sam zakaz nauczy lepiej się chować.' }] },
+    { plik: 'axfr', pytania: [31, 32, 33, 73], svg: ['warstwy', {
+      title: 'Kto dostaje całą książkę?',
+      alt: 'Transfer strefy.',
+      rows: [{ name: 'serwer zastępczy', desc: 'z podpisem TSIG', tag: 'dostaje', tone: 'ok' }, { name: 'obcy z internetu', desc: 'Transfer failed', tag: 'odmowa', tone: 'ok' }, { name: 'obcy, zła konfiguracja', desc: 'wszystkie nazwy naraz', tag: 'dostaje', tone: 'no' }],
+      note: 'Sprawdzaj z zewnątrz, a nie z biura.' }] },
+    { plik: 'ciagle', pytania: [34, 35, 36, 99, 100], svg: ['przeplyw', {
+      title: 'Dlaczego raz w roku to za mało?',
+      alt: 'stage-api.',
+      steps: [{ code: 'luty', lines: ['roczny', 'przegląd'], tone: 'ok' }, { code: 'marzec', lines: ['powstaje', 'stage-api'], tone: 'no' }, { code: 'rok', lines: ['nikt', 'nie patrzy'], tone: 'no' }, { code: 'co dobę', lines: ['nowa nazwa?', 'alarm'], tone: 'ok' }],
+      note: 'Podrzuć coś celowo i zobacz, czy znajdzie.' }] },
+    { plik: 'wycofanie', pytania: [37, 38, 39, 75, 91, 92], svg: ['przeplyw', {
+      title: 'W jakiej kolejności wycofać?',
+      alt: 'Najpierw drogowskaz.',
+      steps: [{ code: '1. DNS', lines: ['usuń', 'rekord'], tone: 'ok' }, { code: '2. czekaj', lines: ['co najmniej', 'TTL'], tone: 'host' }, { code: '3. dig', lines: ['ma', 'milczeć'], tone: 'net' }, { code: '4. zasób', lines: ['teraz', 'usuń'], tone: 'ok' }],
+      note: 'Odwrotnie zostaje drogowskaz do pustej działki.' }] },
+    { plik: 'swagger', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Czy Swagger to dziura?',
+      alt: 'Produkcja.',
+      rows: [{ name: 'sam Swagger', desc: 'mapa wszystkich wejść', tag: 'ułatwia', tone: 'host' }, { name: 'nic nie ustawiono', desc: 'działa domyślnie', tag: 'widoczny', tone: 'no' }, { name: 'api-docs wyłączone', desc: 'w profilu prod', tag: 'schowany', tone: 'ok' }],
+      note: 'Dziwny adres zatrzyma tylko uprzejmych.' }] },
+    { plik: 'zasobnik', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Kto może otworzyć szafę?',
+      alt: 'Zasobnik w chmurze.',
+      rows: [{ name: 'publiczny', desc: 'każdy, razem ze spisem', tag: 'cała szafa', tone: 'no' }, { name: 'przez CDN', desc: 'link z podpisem, na chwilę', tag: 'jeden plik', tone: 'ok' }],
+      note: 'Blokada publicznego dostępu chroni też przed pomyłką.' }] },
+    { plik: 'bzdura', pytania: [46, 47, 48, 49, 50, 51, 72], svg: ['warstwy', {
+      title: 'Zapytaj o bzdurę',
+      alt: 'qx7zk.dev.sklep.test',
+      rows: [{ name: 'NXDOMAIN', desc: 'inne odpowiedzi są prawdziwe', tag: 'ufaj', tone: 'ok' }, { name: 'jakiś adres', desc: 'tu wszystko „istnieje”', tag: 'nie ufaj', tone: 'no' }],
+      note: 'Gwiazdka w certyfikacie to nie gwiazdka w DNS.' }] },
+    { plik: 'port', pytania: [52, 53, 54, 93], svg: ['warstwy', {
+      title: 'Dwoje drzwi do Jenkinsa',
+      alt: '443 i 8080.',
+      rows: [{ name: '443', desc: 'hasło w kopercie', tag: 'TLS', tone: 'ok' }, { name: '8080', desc: 'hasło jawnie', tag: 'bez TLS', tone: 'no' }],
+      note: 'Zostaw jedne drzwi.' }] },
+    { plik: 'wlasciciel', pytania: [55, 56, 57, 86], svg: ['warstwy', {
+      title: 'Czyje to jest?',
+      alt: 'Nikt się nie przyznaje.',
+      rows: [{ name: 'kod', desc: 'kto pisał', tag: 'repozytorium', tone: 'net' }, { name: 'rachunek', desc: 'kto płaci', tag: 'chmura', tone: 'net' }, { name: 'wdrożenie', desc: 'kto uruchomił', tag: 'logi', tone: 'net' }, { name: 'dalej cisza', desc: 'podaj datę wyłączenia', tag: 'eskalacja', tone: 'host' }],
+      note: 'Rzecz bez właściciela nie doczeka się łatki.' }] },
+    { plik: 'ctem', pytania: [58, 59, 60, 69, 70, 95, 96], svg: ['przeplyw', {
+      title: 'Pięć etapów CTEM',
+      alt: 'W kółko, a nie raz w roku.',
+      steps: [{ code: 'zakres', lines: ['co jest', 'nasze'], tone: 'net' }, { code: 'odkrywanie', lines: ['co widać', 'z ulicy'], tone: 'net' }, { code: 'kolejność, test', lines: ['co ważne', 'i czy się da'], tone: 'host' }, { code: 'mobilizacja', lines: ['właściciel', 'naprawia'], tone: 'ok' }],
+      note: 'Bez ostatniego zostaje tylko ładny raport.' }] },
+    { plik: 'terminy', pytania: [65, 87], svg: ['warstwy', {
+      title: 'Co naprawić najpierw?',
+      alt: '11 ustaleń.',
+      rows: [{ name: '24 godziny', desc: 'alias, Jenkins, staging', tag: '5 wysokich', tone: 'no' }, { name: '7 dni', desc: 'VPN, mail, wpisy w spisie', tag: '4 średnie', tone: 'host' }, { name: '30 dni', desc: 'gwiazdka, old-shop', tag: '2 informacje', tone: 'net' }],
+      note: 'Pierwszą grupę obcy może wykorzystać już dziś.' }] },
+    { plik: 'spis', pytania: [76, 85], svg: ['warstwy', {
+      title: 'Spis i rzeczywistość',
+      alt: 'CMDB z labu.',
+      rows: [{ name: 'działa, brak w spisie', desc: 'jenkins-ops, stage-api', tag: '2', tone: 'no' }, { name: 'wycofane, a w DNS', desc: 'cdn, mail', tag: '2', tone: 'host' }, { name: 'zgadza się', desc: 'www, api, vpn, główna', tag: '4', tone: 'ok' }],
+      note: 'Nie obronisz tego, o czym nie wiesz.' }] },
+    { plik: 'pasywne', pytania: [71, 78], svg: ['warstwy', {
+      title: 'Kto puka do drzwi?',
+      alt: 'Sposoby szukania.',
+      rows: [{ name: 'CT', desc: 'czyta publiczną księgę', tag: 'nie puka', tone: 'ok' }, { name: 'curl, openssl', desc: 'otwiera połączenie', tag: 'puka', tone: 'host' }, { name: 'nmap', desc: 'sprawdza wszystkie drzwi', tag: 'puka głośno', tone: 'no' }],
+      note: 'Pukaj tylko do swoich, za zgodą.' }] },
+    { plik: 'webhook', pytania: [94], svg: ['przeplyw', {
+      title: 'Jak wpuścić sam webhook?',
+      alt: 'Jenkins bez publicznego adresu.',
+      steps: [{ code: 'GitHub', lines: ['wysyła', 'webhook'], tone: 'net' }, { code: 'proxy', lines: ['jedna ścieżka', 'i podpis'], tone: 'ok' }, { code: 'Jenkins', lines: ['w sieci', 'wewnętrznej'], tone: 'ok' }, { code: 'panel', lines: ['tylko', 'przez VPN'], tone: 'ok' }],
+      note: 'Okienko na paczki zamiast otwartych drzwi.' }] },
+  ],
 };
