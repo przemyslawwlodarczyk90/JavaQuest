@@ -218,4 +218,126 @@ module.exports = {
       rows: [{ name: 'teraz', desc: 'różne, krótsze okresy', tag: '166 GB', tone: 'net' }, { name: '90 dni', desc: '7,9 × 90', tag: '711 GB', tone: 'host' }, { name: 'do dokupienia', desc: '711 − 166', tag: '545 GB', tone: 'no' }],
       note: 'Tanie archiwum może oddawać dane po godzinach.' }] },
   ],
+  '03': [
+    { plik: 'niepewne', pytania: [1, 2, 3, 62, 74], svg: ['warstwy', {
+      title: 'Niepewne nie znaczy błahe',
+      alt: 'Logowanie administratora, pewność 0,5.',
+      rows: [{ name: 'to właściciel', desc: 'koszt sprawdzenia: jeden telefon', tag: 'mała strata', tone: 'ok' }, { name: 'to oszust', desc: 'czyta całą bazę', tag: 'ogromna strata', tone: 'no' }],
+      note: 'Sprawdź od razu, bo telefon jest tani.' }] },
+    { plik: 'jedno', pytania: [4, 5, 6, 66, 87, 88], svg: ['przeplyw', {
+      title: 'Dwa zgłoszenia, jedno konto',
+      alt: 'Jak łączą się Z6 i Z1?',
+      steps: [{ code: 'Z6', lines: ['logowanie', 'z obcego kraju'], tone: 'no' }, { code: 'konto', lines: ['administratora', 'bazy'], tone: 'host' }, { code: 'SELECT', lines: ['ciężkie', 'zapytania'], tone: 'host' }, { code: 'Z1', lines: ['CPU bazy', '90%'], tone: 'no' }],
+      note: 'Zapisz sesje, a potem zatrzymaj konto.' }] },
+    { plik: 'klucz', pytania: [7, 8, 9, 67, 81], svg: ['warstwy', {
+      title: 'Usunięty plik, działający klucz',
+      alt: 'Co naprawdę zatrzymuje oszusta?',
+      rows: [{ name: 'usunięty commit', desc: 'kopie klucza działają dalej', tag: 'nic nie daje', tone: 'no' }, { name: 'odwołany klucz', desc: 'usługa go nie przyjmie', tag: 'zatrzymuje', tone: 'ok' }, { name: 'próba użycia', desc: 'kończy się odmową', tag: 'dowód', tone: 'ok' }],
+      note: 'Sprawdź też użycie od chwili publikacji.' }] },
+    { plik: 'spoznione', pytania: [10, 11, 12, 97, 98], svg: ['przeplyw', {
+      title: 'Log, który przyszedł później',
+      alt: 'Klucz Z4.',
+      steps: [{ code: '09:08', lines: ['użycie', 'klucza'], tone: 'no' }, { code: '09:11', lines: ['klucz', 'odwołany'], tone: 'ok' }, { code: '09:20', lines: ['log pusty', 'ocena P4'], tone: 'host' }, { code: '10:30', lines: ['wpis z 09:08', 'znów w górę'], tone: 'no' }],
+      note: 'Zapisz, do której godziny log jest kompletny.' }] },
+    { plik: 'wyciek', pytania: [13, 14, 15, 63, 77], svg: ['warstwy', {
+      title: 'Najpierw zakręć kran',
+      alt: 'Klient widzi cudze zamówienie.',
+      rows: [{ name: 'wyłącz endpoint', desc: 'flaga, kilka sekund', tag: 'najpierw', tone: 'no' }, { name: 'policz osoby', desc: 'logi, bez otwierania zamówień', tag: 'potem', tone: 'host' }, { name: 'popraw kod', desc: 'i dodaj test uprawnień', tag: 'na końcu', tone: 'ok' }],
+      note: 'Czekanie na pełną listę tylko ją wydłuża.' }] },
+    { plik: 'prezes', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Głośne nie znaczy ważne',
+      alt: 'Dwa zgłoszenia o tej samej godzinie.',
+      rows: [{ name: 'prezes i wiki', desc: 'niewygoda, dane bezpieczne', tag: 'P4', tone: 'ok' }, { name: 'administrator bazy', desc: 'możliwy dostęp do wszystkiego', tag: 'P1', tone: 'no' }],
+      note: 'Wyjątek: wiki potrzebna do decyzji kryzysowej.' }] },
+    { plik: 'producent', pytania: [19, 20, 21, 78], svg: ['warstwy', {
+      title: 'Ten sam alert, dwa komputery',
+      alt: 'Producent oba oznaczył CRITICAL.',
+      rows: [{ name: 'odcięta maszyna testowa', desc: 'brak danych i dostępów', tag: 'niski', tone: 'ok' }, { name: 'serwer płatności', desc: 'dane i dostęp do bazy', tag: 'krytyczny', tone: 'no' }],
+      note: 'Producent zna atak, a Ty znasz swoją firmę.' }] },
+    { plik: 'skala', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Gdy wszystko jest P1',
+      alt: 'Poziomy JavaQuest.',
+      rows: [{ name: 'P1', desc: 'trwa wyciek danych wielu osób', tag: 'natychmiast', tone: 'no' }, { name: 'P2', desc: 'stoi duża część usługi', tag: 'od razu', tone: 'host' }, { name: 'P3', desc: 'mały zasięg, jest obejście', tag: 'tego dnia', tone: 'net' }, { name: 'P4', desc: 'drobna sprawa', tag: 'kolejka', tone: 'ok' }],
+      note: 'Dziesięć spraw P1 nie mówi, od której zacząć.' }] },
+    { plik: 'laczenie', pytania: [25, 26, 27, 91, 92], svg: ['warstwy', {
+      title: 'Czy to ta sama sprawa?',
+      alt: 'Co łączy dwa zgłoszenia?',
+      rows: [{ name: 'wspólne konto', desc: 'działa zwykle jedna osoba', tag: 'mocny powód', tone: 'ok' }, { name: 'wspólny host i czas', desc: 'ślady obok siebie', tag: 'dobry powód', tone: 'ok' }, { name: 'wspólny adres IP', desc: 'za proxy siedzi wiele osób', tag: 'wskazówka', tone: 'host' }],
+      note: 'Pokaż powód połączenia, a decyzję zostaw człowiekowi.' }] },
+    { plik: 'zadanie', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: '„Sprawdzić bazę” to za mało',
+      alt: 'Dwa wpisy w dzienniku.',
+      rows: [{ name: 'sprawdzić bazę', desc: 'kto? co? na kiedy?', tag: 'nikt nie robi', tone: 'no' }, { name: 'Celina', desc: 'kto', tag: 'osoba', tone: 'ok' }, { name: 'lista aktywnych sesji', desc: 'co', tag: 'wynik', tone: 'ok' }, { name: 'do 09:15', desc: 'na kiedy', tag: 'termin', tone: 'ok' }],
+      note: 'O 09:15 można zapytać o rezultat.' }] },
+    { plik: 'restart', pytania: [31, 32, 33, 82], svg: ['warstwy', {
+      title: 'Restart kasuje świadka',
+      alt: 'Aktywne sesje bazy.',
+      rows: [{ name: 'zapisz sesje', desc: 'kto, skąd, jakie zapytanie', tag: 'najpierw', tone: 'ok' }, { name: 'zablokuj konto', desc: 'oszust traci dostęp', tag: 'potem', tone: 'host' }, { name: 'restart bazy', desc: 'lista sesji znika', tag: 'nie teraz', tone: 'no' }],
+      note: 'Po restarcie szukaj w logach na innym serwerze.' }] },
+    { plik: 'przyczyna', pytania: [34, 35, 36, 71], svg: ['przeplyw', {
+      title: 'Winne wdrożenie?',
+      alt: 'Kolejność zdarzeń.',
+      steps: [{ code: 'tydzień temu', lines: ['pierwszy', 'błąd'], tone: 'no' }, { code: 'wczoraj', lines: ['nowa', 'wersja'], tone: 'host' }, { code: 'dziś', lines: ['ktoś mówi:', 'to wdrożenie'], tone: 'host' }, { code: 'logi', lines: ['błąd był', 'wcześniej'], tone: 'ok' }],
+      note: 'Hipotezę zapisz razem ze sposobem sprawdzenia.' }] },
+    { plik: 'zmiana', pytania: [37, 38, 39, 75], svg: ['warstwy', {
+      title: 'Dlaczego waga spadła?',
+      alt: 'Dwa wpisy w dzienniku.',
+      rows: [{ name: 'P1 → P3', desc: 'bez powodu i osoby', tag: 'niejasne', tone: 'no' }, { name: 'P1 → P4, 09:20', desc: 'klucz odwołany, log pusty', tag: 'uzasadnione', tone: 'ok' }],
+      note: 'Stary wpis zostaje, a nowy dopisujesz.' }] },
+    { plik: 'jednaosoba', pytania: [40, 41, 42, 76], svg: ['warstwy', {
+      title: 'Dwie oceny jednej sprawy',
+      alt: 'Wyciek danych jednego klienta.',
+      rows: [{ name: 'waga techniczna', desc: 'system działa, mały zasięg', tag: 'P3', tone: 'ok' }, { name: 'ocena prawna', desc: 'co grozi tej osobie?', tag: 'osobno', tone: 'no' }],
+      note: 'P3 nie zwalnia z obowiązku zgłoszenia.' }] },
+    { plik: 'ogladanie', pytania: [43, 44, 45, 72, 89, 90], svg: ['warstwy', {
+      title: 'Ile zamówień wyciekło?',
+      alt: 'Trzy drogi do odpowiedzi.',
+      rows: [{ name: 'otwieranie zamówień', desc: 'oglądasz cudze dane', tag: 'nowa szkoda', tone: 'no' }, { name: 'logi', desc: 'konto żądania i właściciel', tag: 'policzone', tone: 'ok' }, { name: 'konta testowe', desc: 'A próbuje zobaczyć B', tag: 'błąd widać', tone: 'ok' }],
+      note: 'Treści zamówień otwierać nie trzeba.' }] },
+    { plik: 'zielony', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Zielona kontrolka, puste konto',
+      alt: 'Co sprawdza monitoring?',
+      rows: [{ name: 'strona główna', desc: 'odpowiada', tag: 'zielona', tone: 'ok' }, { name: 'płatność', desc: 'nikt jej nie mierzy', tag: 'nie działa', tone: 'no' }, { name: 'próbna płatność', desc: 'pokazuje prawdę', tag: 'dodaj', tone: 'net' }],
+      note: 'Kontrolka zna tylko to, co mierzy.' }] },
+    { plik: 'minuta', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Co można zrobić w minutę?',
+      alt: 'Konto z prawami globalnymi.',
+      rows: [{ name: 'sesja', desc: 'minęła po minucie', tag: 'koniec', tone: 'ok' }, { name: 'nowy administrator', desc: 'działa dalej', tag: 'zostaje', tone: 'no' }, { name: 'nowy klucz', desc: 'działa dalej', tag: 'zostaje', tone: 'no' }],
+      note: 'Przejrzyj całą sesję, a nie sam alert.' }] },
+    { plik: 'eskalacja', pytania: [52, 53, 54, 73, 93, 94], svg: ['przeplyw', {
+      title: 'P1 o drugiej w nocy',
+      alt: 'Kto i kiedy dołącza?',
+      steps: [{ code: '0 min', lines: ['dwóch', 'dyżurnych'], tone: 'no' }, { code: '5 min', lines: ['zastępca,', 'gdy cisza'], tone: 'host' }, { code: '15 min', lines: ['właścicielka', 'lub zastępca'], tone: 'net' }, { code: '30 min', lines: ['prawnik,', 'gdy są dane'], tone: 'net' }],
+      note: 'Pilną blokadę dyżurny ma zatwierdzoną z góry.' }] },
+    { plik: 'zrzut', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Dowód na oczach 80 osób',
+      alt: 'Zrzut z adresem klienta.',
+      rows: [{ name: 'wspólny kanał', desc: 'widzi 80 osób', tag: 'nowy wyciek', tone: 'no' }, { name: 'magazyn dowodów', desc: 'widzą prowadzący sprawę', tag: 'dobrze', tone: 'ok' }, { name: 'kanał', desc: 'odnośnik i numer sprawy', tag: 'dobrze', tone: 'ok' }],
+      note: 'Skasowanie wiadomości nie usuwa pobranych kopii.' }] },
+    { plik: 'pytanie', pytania: [58, 59, 60, 95, 96], svg: ['warstwy', {
+      title: 'Które pytanie teraz?',
+      alt: 'Sprawa Z6.',
+      rows: [{ name: 'czy sesja trwa?', desc: 'tak: blokuj', tag: 'zmienia krok', tone: 'ok' }, { name: 'czy to właściciel?', desc: 'nie: ogłoś incydent', tag: 'zmienia krok', tone: 'ok' }, { name: 'jaka to grupa?', desc: 'robisz to samo', tag: 'może czekać', tone: 'host' }],
+      note: 'Pytaj o to, co zmieni następną decyzję.' }] },
+    { plik: 'kolejka', pytania: [64, 69, 70], svg: ['warstwy', {
+      title: 'Ile czeka administrator bazy?',
+      alt: 'Dwie osoby, każda sprawa po 10 minut.',
+      rows: [{ name: 'kolejność zgłoszeń', desc: 'przed Z6 są cztery sprawy', tag: '20 min', tone: 'no' }, { name: 'kolejność wagi', desc: 'Z4 i Z6 idą pierwsze', tag: '0 min', tone: 'ok' }],
+      note: 'Prezes czeka w obu wypadkach 20 minut.' }] },
+    { plik: 'nowefakty', pytania: [65, 79], svg: ['warstwy', {
+      title: 'Kilka minut później',
+      alt: 'Zmiana punktów po nowych faktach.',
+      rows: [{ name: 'Z6 administrator', desc: 'właściciel zaprzeczył', tag: '12,2 → 15,0', tone: 'no' }, { name: 'Z1 wolna baza', desc: 'to samo konto co Z6', tag: '6,2 → 11,2', tone: 'no' }, { name: 'Z4 klucz', desc: 'odwołany, log pusty', tag: '14,0 → 2,5', tone: 'ok' }],
+      note: 'Triage powtarzaj po każdym ważnym fakcie.' }] },
+    { plik: 'rachunek', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Punkty dla Z6',
+      alt: 'Wpływ 4, 3, 4, 4; suma 15.',
+      rows: [{ name: 'największy i średnia', desc: '2 × 4 + 15 / 4', tag: '11,75', tone: 'net' }, { name: 'szkoda trwa', desc: '× 1,3', tag: '15,28', tone: 'host' }, { name: 'pewność 0,5', desc: '× 0,8', tag: '12,2', tone: 'ok' }],
+      note: 'Różnica 0,1 punktu niczego nie rozstrzyga.' }] },
+    { plik: 'fakty', pytania: [85, 86, 99, 100], svg: ['warstwy', {
+      title: 'Do której szuflady?',
+      alt: 'Cztery zdania o 09:30.',
+      rows: [{ name: 'logowanie z IP X', desc: 'jest wpis w logu', tag: 'fakt', tone: 'ok' }, { name: 'był phishing', desc: 'brak dowodu', tag: 'hipoteza', tone: 'host' }, { name: 'ile rekordów?', desc: 'brak logu odczytów', tag: 'niewiadoma', tone: 'net' }, { name: 'następna wiadomość', desc: '10:05', tag: 'rytm', tone: 'ok' }],
+      note: 'Niewiadoma nie znaczy, że nic nie wyciekło.' }] },
+  ],
 };
