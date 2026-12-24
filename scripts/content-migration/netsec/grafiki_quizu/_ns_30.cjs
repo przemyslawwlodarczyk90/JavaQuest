@@ -611,4 +611,106 @@ module.exports = {
       rows: [{ name: 'skaner', desc: 'sprawdź 3 odpowiedzi', tag: '400', tone: 'host' }, { name: 'własny test i JNDI', desc: 'zgłoszenie, brak Log4j', tag: '57 i 25', tone: 'net' }, { name: 'cichy napastnik', desc: 'dwa sukcesy', tag: '6', tone: 'no' }, { name: 'konto 17', desc: 'nie ma go w kolejce', tag: '0', tone: 'no' }],
       note: 'Liczba alarmów nie mówi, co jest pilne.' }] },
   ],
+  '07': [
+    { plik: 'aitm', pytania: [1, 2, 3, 65, 66], svg: ['przeplyw', {
+      title: 'MFA było poprawne',
+      alt: 'Podstawiona strona pośrednicząca.',
+      steps: [{ code: 'u023', lines: ['zatwierdza', 'MFA'], tone: 'ok' }, { code: 'pośrednik', lines: ['przekazuje', 'dalej'], tone: 'no' }, { code: 'VPN', lines: ['wydaje', 'sesję'], tone: 'net' }, { code: 'napastnik', lines: ['zostawia ją', 'sobie'], tone: 'no' }],
+      note: 'Passkey sprawdza adres strony i odmówi.' }] },
+    { plik: 'szesc', pytania: [4, 5, 6, 63, 81], svg: ['warstwy', {
+      title: 'Sześć nowych sieci',
+      alt: 'Logowania z H1.',
+      rows: [{ name: 'u011, u030, u052', desc: 'telefon, własny laptop', tag: 'zwykłe', tone: 'ok' }, { name: 'u004, u045', desc: 'za granicą, własny laptop', tag: 'spytaj', tone: 'host' }, { name: 'u023', desc: 'serwerownia, DESKTOP-8F2K', tag: 'pilne', tone: 'no' }],
+      note: 'MFA mieli poprawne wszyscy.' }] },
+    { plik: 'repozytoria', pytania: [7, 8, 9, 64, 82], svg: ['warstwy', {
+      title: 'Dużo to jeszcze nie źle',
+      alt: 'Repozytoria w jeden dzień.',
+      rows: [{ name: 'zwykły dzień', desc: 'tyle otwiera programista', tag: '1–3', tone: 'ok' }, { name: 'u007', desc: 'przegląd zależności', tag: '18', tone: 'host' }, { name: 'u023', desc: 'obca sieć i obcy komputer', tag: '44', tone: 'no' }],
+      note: 'Różnicę robi drugi sygnał, a nie sam próg.' }] },
+    { plik: 'kropka', pytania: [10, 11, 12, 67, 68, 69, 83, 84], svg: ['warstwy', {
+      title: 'Kropka, która chowa plik',
+      alt: 'sysstat-summary na 26 serwerach.',
+      rows: [{ name: 'sama nazwa', desc: 'wygląda jak norma', tag: '26', tone: 'host' }, { name: 'sa2', desc: 'z pakietu sysstat', tag: '24', tone: 'ok' }, { name: '.sa2', desc: 'nie należy do pakietu', tag: '2', tone: 'no' }],
+      note: 'Licz nazwę razem z poleceniem.' }] },
+    { plik: 'jedynki', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Jedynka z właścicielem',
+      alt: 'Rzadkie zadania systemowe.',
+      rows: [{ name: 'certbot', desc: 'jeden serwer ma certyfikat', tag: 'właściciel jest', tone: 'ok' }, { name: 'kopia-faktur', desc: 'zgłoszenie zmiany', tag: 'właściciel jest', tone: 'ok' }, { name: 'bez właściciela', desc: 'nikt nie wie, co robi', tag: 'sprawdź', tone: 'no' }],
+      note: 'Dopisz do normy z datą przeglądu.' }] },
+    { plik: 'dns', pytania: [16, 17, 18, 19, 20, 21, 70, 71], svg: ['warstwy', {
+      title: 'Losowe nazwy w dwóch domenach',
+      alt: 'Zapytania TXT.',
+      rows: [{ name: 'av-reputacja', desc: '4042 nazwy, pytają wszyscy', tag: '30 hostów', tone: 'ok' }, { name: 'px-metrics', desc: '977 nazw, co godzinę', tag: '2 hosty', tone: 'no' }],
+      note: 'Rozstrzyga, kto pyta, a nie jak wygląda nazwa.' }] },
+    { plik: 'nadawca', pytania: [22, 23, 24, 25, 26, 27, 72], svg: ['warstwy', {
+      title: 'Znane drzwi, obca osoba',
+      alt: 'Wysyłka do chmury kopii.',
+      rows: [{ name: 'SRV-FILE-04', desc: 'wysyła tam kopie', tag: 'zwykłe', tone: 'ok' }, { name: 'SRV-DB-02', desc: '2,1 GB, pierwszy raz', tag: 'sprawdź', tone: 'no' }, { name: 'próg 5 GB', desc: '2,1 to mniej', tag: 'milczy', tone: 'host' }],
+      note: 'Pilnuj pary: kto i dokąd.' }] },
+    { plik: 'naklejki', pytania: [28, 29, 30, 74, 75], svg: ['warstwy', {
+      title: 'Nowe naklejki, ten sam styl',
+      alt: 'Miesiąc po zmianie nazw.',
+      rows: [{ name: 'blokada domeny', desc: 'nowa domena w minutę', tag: '0 z 2', tone: 'no' }, { name: 'nazwa .sa2', desc: 'nowy plik', tag: '0 z 2', tone: 'no' }, { name: 'D1, D2, D3', desc: 'pilnują zachowania', tag: '3 z 3', tone: 'ok' }],
+      note: 'Testuj zawsze ze zmienionymi nazwami.' }] },
+    { plik: 'cichy', pytania: [31, 32, 33, 76, 77, 87], svg: ['warstwy', {
+      title: 'Ten, który przeszedł pod progiem',
+      alt: 'Ostrożniejszy napastnik.',
+      rows: [{ name: 'D1, D2, D3', desc: 'rzadziej i mniej', tag: '0 z 3', tone: 'no' }, { name: 'hunt H1', desc: 'jest na krótkiej liście', tag: '1 z 6', tone: 'ok' }, { name: 'hunt H6', desc: 'jest na krótkiej liście', tag: '1 z 1', tone: 'ok' }],
+      note: 'Listę musi co miesiąc obejrzeć człowiek.' }] },
+    { plik: 'ogniwo', pytania: [34, 35, 36, 79, 99], svg: ['przeplyw', {
+      title: 'Brakujące ogniwo',
+      alt: 'Od laptopa do serwera.',
+      steps: [{ code: '23.11', lines: ['u023 otwiera', 'repozytoria'], tone: 'no' }, { code: '28 godzin', lines: ['nikt tego', 'nie zapisał'], tone: 'host' }, { code: '25.11', lines: ['SRV-APP-07', 'java → sh'], tone: 'no' }, { code: 'dowód', lines: ['log użycia', 'sekretu'], tone: 'ok' }],
+      note: 'Do tego czasu pisz „oceniamy”.' }] },
+    { plik: 'chwast', pytania: [37, 38, 39, 80], svg: ['warstwy', {
+      title: 'Wyrwany jeden chwast',
+      alt: 'Usunięto plik z SRV-APP-07.',
+      rows: [{ name: 'SRV-APP-07', desc: 'plik usunięty', tag: 'cisza', tone: 'ok' }, { name: 'SRV-DB-02', desc: 'nadal pyta DNS', tag: 'ktoś tam jest', tone: 'no' }, { name: 'sesja i sekrety', desc: 'z 44 repozytoriów', tag: 'nadal działają', tone: 'no' }],
+      note: 'Szukaj tego samego wzorca na całej flocie.' }] },
+    { plik: 'list', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'List do złodzieja',
+      alt: 'Jak ostrzec użytkownika u023?',
+      rows: [{ name: 'e-mail i czat', desc: 'to samo przejęte konto', tag: 'czyta napastnik', tone: 'no' }, { name: 'telefon', desc: 'numer znany firmie', tag: 'odbierze u023', tone: 'ok' }],
+      note: 'Ostrzeżony napastnik sprząta ślady.' }] },
+    { plik: 'garnitur', pytania: [43, 44, 45, 88], svg: ['warstwy', {
+      title: 'Garnitur na jedną osobę',
+      alt: 'Jak sprawdzić regułę?',
+      rows: [{ name: 'te same dane', desc: 'z nich powstała', tag: 'zawsze pasuje', tone: 'host' }, { name: 'spokojny miesiąc', desc: 'czy dzwoni bez powodu', tag: 'fałszywe', tone: 'ok' }, { name: 'inny napastnik', desc: 'czego nie widzi', tag: 'pominięte', tone: 'ok' }],
+      note: 'Potem miesiąc obserwacji na własnych logach.' }] },
+    { plik: 'paczka', pytania: [46, 47, 48, 97, 98], svg: ['warstwy', {
+      title: 'Nikt nie otworzył paczki',
+      alt: 'Raport o 2,1 GB.',
+      rows: [{ name: 'wiemy', desc: 'ile, skąd i kiedy', tag: '2,1 GB', tone: 'ok' }, { name: 'nie wiemy', desc: 'co było w środku', tag: 'brak audytu', tone: 'no' }],
+      note: 'Zarząd ma dziś zdecydować o przerwie w sklepie.' }] },
+    { plik: 'wycieraczka', pytania: [49, 50, 51, 95, 96], svg: ['przeplyw', {
+      title: 'Klucz pod wycieraczką',
+      alt: '25 listopada, 02:19.',
+      steps: [{ code: 'java', lines: ['uruchamia', 'sh'], tone: 'no' }, { code: 'sh', lines: ['wywołuje', 'systemctl'], tone: 'no' }, { code: 'strict', lines: ['zapis', 'zabroniony'], tone: 'ok' }, { code: 'zadanie', lines: ['nie', 'powstanie'], tone: 'ok' }],
+      note: 'JVM potrzebuje JIT, więc nie każdy zakaz do niej pasuje.' }] },
+    { plik: 'kampania', pytania: [52, 53, 54, 61], svg: ['warstwy', {
+      title: 'Hunt, który się nie kończy',
+      alt: 'Granice kampanii.',
+      rows: [{ name: 'jeden cel', desc: 'i data końca', tag: 'kampania', tone: 'ok' }, { name: 'nowy pomysł', desc: 'na osobną kartę', tag: 'później', tone: 'net' }, { name: 'cel wciąż inny', desc: 'trzeci miesiąc', tag: 'bez końca', tone: 'no' }],
+      note: 'Bez celu nie wiadomo, czy się udało.' }] },
+    { plik: 'czekanie', pytania: [55, 56, 57, 73, 78], svg: ['przeplyw', {
+      title: 'Raport poczeka, on nie',
+      alt: 'Kiedy zgłosić?',
+      steps: [{ code: '1. źródło', lines: ['samo', 'podejrzenie'], tone: 'host' }, { code: '2. źródło', lines: ['już', 'potwierdzone'], tone: 'no' }, { code: 'zgłoszenie', lines: ['od razu', 'do IR'], tone: 'ok' }, { code: 'kampania', lines: ['trwa', 'dalej'], tone: 'net' }],
+      note: 'Od wejścia do dużej wysyłki minęło 17,2 dnia.' }] },
+    { plik: 'niczyje', pytania: [58, 59, 60, 100], svg: ['warstwy', {
+      title: 'Zadanie niczyje',
+      alt: 'Log odczytów bazy.',
+      rows: [{ name: '„należy włączyć”', desc: 'kto? kiedy?', tag: 'nie działa', tone: 'no' }, { name: 'zespół bazy, 8.01', desc: 'i próbny odczyt', tag: 'działa', tone: 'ok' }],
+      note: 'Zrobione znaczy: test przeszedł.' }] },
+    { plik: 'prog', pytania: [85, 86, 89, 90], svg: ['warstwy', {
+      title: 'Pod progiem',
+      alt: 'Jak omija się reguły?',
+      rows: [{ name: 'DNS co 6 godzin', desc: '4 na dobę, próg 12', tag: 'cisza', tone: 'no' }, { name: 'to samo w 7 dni', desc: '4 × 7', tag: '28 nazw', tone: 'ok' }, { name: '5 × 400 MB', desc: 'próg 500 MB', tag: 'cisza', tone: 'no' }, { name: 'suma z dnia', desc: '5 × 400 MB', tag: '2 GB', tone: 'ok' }],
+      note: 'Dłuższe okno widzi więcej, ale później.' }] },
+    { plik: 'swiadkowie', pytania: [62, 91, 92, 93, 94], svg: ['warstwy', {
+      title: 'Trzej świadkowie',
+      alt: 'Hunty na SRV-APP-07.',
+      rows: [{ name: 'H3', desc: 'powłoka z Javy', tag: '02:19', tone: 'no' }, { name: 'H4', desc: 'obce zadanie', tag: '02:30', tone: 'no' }, { name: 'H5', desc: 'losowe nazwy DNS', tag: 'chwilę później', tone: 'no' }, { name: 'stare reguły', desc: '14 spraw o hasła', tag: '0 z ataku', tone: 'host' }],
+      note: 'Licz różne hunty, a nie wpisy, i zamknij wszystko naraz.' }] },
+  ],
 };
