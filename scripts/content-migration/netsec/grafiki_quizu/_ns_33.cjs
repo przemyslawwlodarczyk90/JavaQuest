@@ -671,4 +671,116 @@ module.exports = {
       steps: [{ code: '11.12 1:00', lines: ['czysta', 'kopia'], tone: 'ok' }, { code: '+1 h 40 min', lines: ['pierwszy', 'ślad'], tone: 'no' }, { code: '+78 h 20 min', lines: ['odcięcie', 'usługi'], tone: 'host' }, { code: 'razem 80 h', lines: ['danych do', 'uzupełnienia'], tone: 'net' }],
       note: 'Czas ataku i utrata danych to nie to samo.' }] },
   ],
+  '07': [
+    { plik: 'replika', pytania: [1, 2, 3, 64, 66], svg: ['warstwy', {
+      title: 'Replika powtarza także błędy',
+      alt: 'DROP TABLE na bazie głównej.',
+      rows: [{ name: 'baza główna', desc: 'tabela usunięta', tag: 'brak', tone: 'no' }, { name: 'replika', desc: 'powtórzyła to samo', tag: 'brak', tone: 'no' }, { name: 'kopia i WAL', desc: 'stan sprzed usunięcia', tag: 'jest', tone: 'ok' }],
+      note: 'Replika chroni przed awarią serwera, a nie przed usunięciem.' }] },
+    { plik: 'sejf', pytania: [4, 5, 6, 69, 70], svg: ['warstwy', {
+      title: 'Oszust sięga tylko tam, gdzie serwer',
+      alt: 'Co zostało po ataku?',
+      rows: [{ name: 'tabela', desc: 'serwer miał do niej dostęp', tag: 'usunięta', tone: 'no' }, { name: 'lokalne archiwum', desc: 'serwer miał do niego dostęp', tag: '0 plików', tone: 'no' }, { name: 'sejf', desc: 'serwer go nie widział', tag: '6 elementów', tone: 'ok' }],
+      note: 'Administrator hosta mógłby usunąć także ten sejf.' }] },
+    { plik: 'film', pytania: [7, 8, 9, 63, 65, 82], svg: ['przeplyw', {
+      title: 'Zatrzymaj film w dobrej chwili',
+      alt: 'Odtwarzanie dziennika WAL.',
+      steps: [{ code: 'kopia', lines: ['20 000', 'zamówień'], tone: 'ok' }, { code: 'WAL', lines: ['kolejne', '3 000'], tone: 'ok' }, { code: 'STOP', lines: ['23 000,', 'tuż przed DROP'], tone: 'ok' }, { code: 'do końca', lines: ['DROP TABLE,', 'tabeli brak'], tone: 'no' }],
+      note: 'Najnowszy stan nie zawsze jest najlepszy.' }] },
+    { plik: 'suma', pytania: [10, 11, 12, 61, 62, 81], svg: ['warstwy', {
+      title: 'Skąd 23 000 wierszy?',
+      alt: 'Kopia i dziennik razem.',
+      rows: [{ name: 'pełna kopia', desc: 'stan z jej chwili', tag: '20 000', tone: 'net' }, { name: 'WAL', desc: 'zmiany po kopii', tag: '+ 3 000', tone: 'ok' }, { name: 'razem', desc: 'suma kwot 9 620 200', tag: '23 000', tone: 'ok' }],
+      note: 'Brak jednego pliku WAL zatrzyma odtwarzanie.' }] },
+    { plik: 'prawa', pytania: [13, 14, 15, 74], svg: ['warstwy', {
+      title: 'Plik jest, a odczytać się nie da',
+      alt: 'Pierwsza próba z labu.',
+      rows: [{ name: 'zwykłe kopiowanie', desc: 'zmienia właściciela pliku', tag: 'odmowa', tone: 'no' }, { name: 'cp -a', desc: 'zachowuje właściciela i prawa', tag: 'działa', tone: 'ok' }, { name: 'chmod 777', desc: 'czyta każdy, także oszust', tag: 'zły pomysł', tone: 'no' }],
+      note: 'Takie błędy wykrywa próba, a nie zielona ikona.' }] },
+    { plik: 'dysk', pytania: [16, 17, 18, 90], svg: ['przeplyw', {
+      title: 'Niewysłany WAL zapełnia dysk',
+      alt: 'Od błędu kopii do awarii sklepu.',
+      steps: [{ code: 'polecenie', lines: ['archiwizacji', 'zawodzi'], tone: 'no' }, { code: 'pg_wal', lines: ['pliki', 'zostają'], tone: 'host' }, { code: 'dysk', lines: ['zapełnia', 'się'], tone: 'host' }, { code: 'baza', lines: ['przestaje', 'działać'], tone: 'no' }],
+      note: 'Alarm ustaw, gdy jest jeszcze miejsce.' }] },
+    { plik: 'prawabazy', pytania: [19, 20, 21, 80, 87], svg: ['warstwy', {
+      title: 'Co wolno roli bazy?',
+      alt: 'Magazyn kopii.',
+      rows: [{ name: 'PutObject', desc: 'dodaje nową kopię', tag: 'tak', tone: 'ok' }, { name: 'DeleteObject', desc: 'usuwa plik', tag: 'nie', tone: 'no' }, { name: 'DeleteObjectVersion', desc: 'usuwa zachowaną wersję', tag: 'nie', tone: 'no' }, { name: 'skrócenie blokady', desc: 'omija ochronę', tag: 'nie', tone: 'no' }],
+      note: 'Przejęty serwer nie skasuje wtedy historii.' }] },
+    { plik: 'klucz', pytania: [22, 23, 24, 88], svg: ['warstwy', {
+      title: 'Sejf cały, klucz zgubiony',
+      alt: 'Kopia zaszyfrowana kluczem KMS.',
+      rows: [{ name: 'blokada obiektu', desc: 'nikt nie usunie pliku', tag: 'działa', tone: 'ok' }, { name: 'klucz KMS', desc: 'usunięty', tag: 'brak', tone: 'no' }, { name: 'kopia', desc: 'istnieje, ale nieczytelna', tag: 'bezużyteczna', tone: 'no' }],
+      note: 'Test musi odczytać dane, a nie policzyć pliki.' }] },
+    { plik: 'rozmiar', pytania: [25, 26, 27, 78], svg: ['warstwy', {
+      title: '4,5 sekundy to nie obietnica',
+      alt: 'Mały lab i duża firma.',
+      rows: [{ name: 'lab', desc: '23 000 wierszy, sam start bazy', tag: '4,5 s', tone: 'ok' }, { name: 'firma', desc: '5 TB do pobrania i wczytania', tag: 'zmierz', tone: 'host' }, { name: 'razem z tym', desc: 'decyzja, sekrety, testy', tag: 'dolicz', tone: 'host' }],
+      note: 'Podaj przedział i warunki próby.' }] },
+    { plik: 'rpo', pytania: [28, 29, 30, 67, 83, 84], svg: ['warstwy', {
+      title: 'Ile minut danych przepadnie?',
+      alt: 'Cel firmy: RPO 5 minut.',
+      rows: [{ name: 'WAL sprzed 2 minut', desc: '14:15, atak o 14:17', tag: 'spełnia', tone: 'ok' }, { name: 'WAL sprzed godziny', desc: 'alarm powinien już być', tag: 'nie spełnia', tone: 'no' }, { name: 'sama kopia z 1:00', desc: '13 h 17 min straty', tag: 'nie spełnia', tone: 'no' }],
+      note: 'Licz tylko WAL, który dotarł do magazynu.' }] },
+    { plik: 'rto', pytania: [31, 32, 33, 68, 85, 86], svg: ['warstwy', {
+      title: 'Baza to nie cały powrót',
+      alt: 'Cel: 180 minut.',
+      rows: [{ name: 'wykrycie i decyzja', desc: '12 + 8', tag: '20 min', tone: 'net' }, { name: 'kopia i baza', desc: '30 + 90', tag: '120 min', tone: 'host' }, { name: 'sekrety i testy', desc: '15 + 25', tag: '40 min', tone: 'net' }, { name: 'razem', desc: 'bez żadnego zapasu', tag: '180 min', tone: 'no' }],
+      note: 'Zegar zatrzymaj, gdy klient kupi.' }] },
+    { plik: 'dwiewarstwy', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Świeża i bezpieczna to dwie cechy',
+      alt: 'Dwie kopie o różnych zaletach.',
+      rows: [{ name: 'online', desc: 'sprzed kilku minut, w sieci', tag: 'świeża', tone: 'net' }, { name: 'offline', desc: 'sprzed 35 dni, odłączona', tag: 'bezpieczna', tone: 'ok' }, { name: 'obie razem', desc: 'awaria i atak', tag: 'komplet', tone: 'ok' }],
+      note: 'Częściej odświeżaj też kopię offline.' }] },
+    { plik: 'pusty', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Pusty plik i zielona ikona',
+      alt: 'O co pyta skrypt?',
+      rows: [{ name: 'czy plik istnieje?', desc: 'ma 0 bajtów', tag: 'tak', tone: 'no' }, { name: 'jaki ma rozmiar?', desc: '0 bajtów', tag: 'błąd', tone: 'ok' }, { name: 'co jest w środku?', desc: 'pg_restore --list', tag: 'błąd', tone: 'ok' }],
+      note: 'Pusta kopia ma wywołać alarm.' }] },
+    { plik: 'blokada', pytania: [40, 41, 42, 93, 94], svg: ['warstwy', {
+      title: 'Blokada na 10 lat',
+      alt: 'Dwa tryby Object Lock.',
+      rows: [{ name: 'governance', desc: 'osoba z prawem skróci blokadę', tag: 'elastyczny', tone: 'host' }, { name: 'compliance', desc: 'nie skróci jej nikt', tag: 'twardy', tone: 'no' }, { name: 'dane osobowe', desc: 'przepis: usuń po roku', tag: 'konflikt', tone: 'no' }],
+      note: 'Okres zatwierdź przed zapisem.' }] },
+    { plik: 'region', pytania: [43, 44, 45, 97], svg: ['warstwy', {
+      title: 'Daleko, ale pod tym samym kluczem',
+      alt: 'Druga kopia.',
+      rows: [{ name: 'ta sama szafa', desc: 'pożar i administrator', tag: 'oba groźne', tone: 'no' }, { name: 'drugi region', desc: 'pożar już nie, konto tak', tag: 'jedno zostaje', tone: 'host' }, { name: 'osobne konto daleko', desc: 'ani pożar, ani konto', tag: 'chroni', tone: 'ok' }],
+      note: 'Potem i tak sprawdź odtworzenie.' }] },
+    { plik: 'urlop', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Hasło na urlopie',
+      alt: 'Kto otworzy kopię?',
+      rows: [{ name: 'jedna osoba', desc: 'jest na urlopie', tag: 'nikt', tone: 'no' }, { name: 'wspólny plik z hasłem', desc: 'przeczyta go też oszust', tag: 'każdy', tone: 'no' }, { name: 'procedura i druga osoba', desc: 'dostęp zapisany w logu', tag: 'dyżurny', tone: 'ok' }],
+      note: 'Próbę zrób bez osoby, która zna hasło.' }] },
+    { plik: 'zegar', pytania: [49, 50, 51, 96], svg: ['warstwy', {
+      title: 'Zegar spóźniony o 12 minut',
+      alt: 'Jak wskazać punkt odtworzenia?',
+      rows: [{ name: 'sama godzina', desc: 'zależy od zegara serwera', tag: 'niepewna', tone: 'no' }, { name: 'numer transakcji', desc: 'jedno miejsce w dzienniku', tag: 'pewny', tone: 'ok' }, { name: 'dane po odtworzeniu', desc: 'dobre zamówienie jest, błędu brak', tag: 'dowód', tone: 'ok' }],
+      note: 'Godziny zapisuj w UTC.' }] },
+    { plik: 'entropia', pytania: [52, 53, 54, 95], svg: ['warstwy', {
+      title: 'Skan czysty, pliki zaszyfrowane',
+      alt: 'Czego szuka każdy test?',
+      rows: [{ name: 'skaner wirusów', desc: 'programu, a ten już zniknął', tag: 'czysto', tone: 'host' }, { name: 'porównanie z kopią', desc: 'wszystkie pliki się zmieniły', tag: 'atak', tone: 'no' }, { name: 'wersja sprzed zmian', desc: 'pliki się otwierają', tag: 'odtwórz', tone: 'ok' }],
+      note: 'Zajętą kopię zachowaj jako dowód.' }] },
+    { plik: 'rozszerzenie', pytania: [55, 56, 57, 100], svg: ['warstwy', {
+      title: 'Baza wstała, zapytanie nie',
+      alt: 'Brak rozszerzenia na serwerze.',
+      rows: [{ name: 'SELECT 1', desc: 'działa na każdej bazie', tag: 'przechodzi', tone: 'host' }, { name: 'zapytanie klienta', desc: 'potrzebuje rozszerzenia', tag: 'błąd', tone: 'no' }, { name: 'te same wersje', desc: 'jak w produkcji', tag: 'działa', tone: 'ok' }],
+      note: 'Ręczny krok zapisz jako zadanie do naprawy.' }] },
+    { plik: 'czterdziesci', pytania: [58, 59, 60, 76, 77, 98, 99], svg: ['warstwy', {
+      title: '40 kopii, zero prób',
+      alt: 'Co wpisać do raportu?',
+      rows: [{ name: 'status: ukończono', desc: 'plik zapisano', tag: 'nic nie mówi', tone: 'no' }, { name: 'dane', desc: '23 000 wierszy, suma zgodna', tag: 'zgodne', tone: 'ok' }, { name: 'czas', desc: '5 + 8 + 17 + 8', tag: '38 min', tone: 'ok' }, { name: 'data próby', desc: 'losowy punkt z tygodnia', tag: 'co tydzień', tone: 'net' }],
+      note: 'Ostatnia cyfra w 3-2-1-1-0 to zero błędów.' }] },
+    { plik: 'archiwizer', pytania: [71, 72, 73, 79, 89], svg: ['warstwy', {
+      title: 'Co znaczy archive_command?',
+      alt: 'test ! -f /archiwum/%f i cp %p /archiwum/%f',
+      rows: [{ name: '%p', desc: 'ścieżka pliku do skopiowania', tag: 'skąd', tone: 'net' }, { name: '%f', desc: 'sama nazwa pliku', tag: 'jak nazwać', tone: 'net' }, { name: 'test ! -f', desc: 'kopiuj, gdy pliku jeszcze nie ma', tag: 'nie nadpisuj', tone: 'ok' }],
+      note: 'Patrz, czy failed_count rośnie, a nie czy jest większy od zera.' }] },
+    { plik: 'duplikat', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Suma dobra, dane złe',
+      alt: 'Jedno zamówienie zniknęło, inne jest dwa razy.',
+      rows: [{ name: 'suma kwot', desc: 'kwoty były takie same', tag: 'zgodna', tone: 'host' }, { name: 'liczba wierszy', desc: 'minus jeden, plus jeden', tag: 'zgodna', tone: 'host' }, { name: 'różne numery', desc: 'jednego brakuje', tag: '22 999', tone: 'no' }],
+      note: 'Trzy sprawdzenia wykryją to, czego nie widzi jedno.' }] },
+  ],
 };
