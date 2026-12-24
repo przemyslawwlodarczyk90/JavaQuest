@@ -477,4 +477,131 @@ module.exports = {
       rows: [{ name: 'sprawdzono logi', desc: 'z całego okresu, czysto', tag: 'dobra wiadomość', tone: 'ok' }, { name: 'logów nie ma', desc: 'nie ma w co patrzeć', tag: 'nie wiadomo', tone: 'no' }, { name: 'klucze integracji', desc: 'mogły wyciec', tag: 'wymień', tone: 'host' }],
       note: 'Zapytaj, jakie logi i od kiedy.' }] },
   ],
+  '05': [
+    { plik: 'tlum', pytania: [1, 2, 3, 61, 62, 63, 100], svg: ['warstwy', {
+      title: 'Czy sąsiad wie, kto to?',
+      alt: '1200 osób bez nazwisk.',
+      rows: [{ name: 'kod, rok, płeć', desc: 'jedyni w swoim rodzaju', tag: '966', tone: 'no' }, { name: 'początek kodu, dekada', desc: 'jedyni w swoim rodzaju', tag: '4', tone: 'host' }, { name: 'cyfra kodu, 20 lat', desc: 'jedyni w swoim rodzaju', tag: '0', tone: 'ok' }],
+      note: 'Licz ludzi w grupie, a nie usunięte kolumny.' }] },
+    { plik: 'pesel', pytania: [4, 5, 6, 64], svg: ['przeplyw', {
+      title: 'Skrót PESEL w ułamku sekundy',
+      alt: 'Dzień urodzenia jest znany.',
+      steps: [{ code: 'data', lines: ['6 cyfr', 'już znasz'], tone: 'net' }, { code: '10 000', lines: ['tyle numerów', 'zostaje'], tone: 'host' }, { code: 'skrót', lines: ['policz', 'każdy'], tone: 'no' }, { code: 'trafienie', lines: ['po 7343', 'próbach'], tone: 'no' }],
+      note: 'Mocny skrót nie pomoże, gdy jest mało odpowiedzi.' }] },
+    { plik: 'klucz', pytania: [7, 8, 9, 65, 92], svg: ['warstwy', {
+      title: 'Gdzie leży klucz?',
+      alt: 'HMAC i analityka.',
+      rows: [{ name: 'obok danych', desc: 'analityk wraca do osoby', tag: 'nic nie daje', tone: 'no' }, { name: 'w innej usłudze', desc: 'analityk widzi tylko napis', tag: 'rozdzielone', tone: 'ok' }],
+      note: 'To nadal dane osobowe, bo klucz istnieje.' }] },
+    { plik: 'srednia', pytania: [10, 11, 12, 73], svg: ['warstwy', {
+      title: 'Dwie średnie, jeden wynik',
+      alt: 'Ala odeszła z grupy.',
+      rows: [{ name: '24 osoby', desc: '24 razy 57,92', tag: 'ok. 1390', tone: 'net' }, { name: '23 osoby', desc: '23 razy 58,61', tag: 'ok. 1348', tone: 'net' }, { name: 'różnica', desc: 'wynik Ali', tag: '42', tone: 'no' }],
+      note: 'Zaokrąglaj i publikuj rzadziej.' }] },
+    { plik: 'roznorodnosc', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Nie wiem kto, ale wiem co',
+      alt: 'Sześć osób w grupie, k wynosi 5.',
+      rows: [{ name: 'różne odpowiedzi', desc: '3 z trudnościami, 3 bez', tag: 'nic pewnego', tone: 'ok' }, { name: 'ta sama odpowiedź', desc: '6 z trudnościami', tag: 'wiadomo o każdym', tone: 'no' }],
+      note: 'Ukryj grupę albo połącz ją z inną.' }] },
+    { plik: 'usuniecie', pytania: [16, 17, 18], svg: ['przeplyw', {
+      title: 'Konto usunięte, mail przyszedł',
+      alt: 'Gdzie jeszcze jest adres?',
+      steps: [{ code: 'aplikacja', lines: ['adres', 'usunięty'], tone: 'ok' }, { code: 'hurtownia', lines: ['kto', 'sprawdził?'], tone: 'host' }, { code: 'newsletter', lines: ['adres', 'został'], tone: 'no' }, { code: 'potwierdzenie', lines: ['od każdego', 'systemu'], tone: 'ok' }],
+      note: 'Zacznij od listy wszystkich miejsc.' }] },
+    { plik: 'soft', pytania: [19, 20, 21, 75], svg: ['warstwy', {
+      title: 'usuniety=true',
+      alt: 'Co widać, a co leży w bazie?',
+      rows: [{ name: 'ekran aplikacji', desc: 'osoby nie widać', tag: 'pusto', tone: 'host' }, { name: 'tabela w bazie', desc: 'mail i nazwisko', tag: 'nadal są', tone: 'no' }, { name: 'po terminie', desc: 'zadanie usuwa wiersz', tag: 'naprawdę pusto', tone: 'ok' }],
+      note: 'Sprawdzaj w tabeli.' }] },
+    { plik: 'pole', pytania: [22, 23, 24, 74, 80], svg: ['przeplyw', {
+      title: 'Po co nam PESEL?',
+      alt: 'Kurs Javy.',
+      steps: [{ code: 'formularz', lines: ['pyta', 'o PESEL'], tone: 'host' }, { code: 'użycie', lines: ['nikt z niego', 'nie korzysta'], tone: 'no' }, { code: 'pole', lines: ['usuń', 'z formularza'], tone: 'net' }, { code: 'dane', lines: ['usuń też', 'z bazy'], tone: 'ok' }],
+      note: 'Może się przyda to nie cel.' }] },
+    { plik: 'zgoda', pytania: [25, 26, 27, 87], svg: ['warstwy', {
+      title: 'Kto naprawdę chce maila?',
+      alt: 'Kratka newslettera.',
+      rows: [{ name: 'zaznaczona z góry', desc: 'ktoś nie zauważył', tag: '90% to nie zgoda', tone: 'no' }, { name: 'pusta', desc: 'ktoś kliknął sam', tag: 'zgoda', tone: 'ok' }],
+      note: 'Odmowa ma być tak samo łatwa.' }] },
+    { plik: 'dowod', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Skan dowodu do usunięcia konta',
+      alt: 'Użytkownik jest zalogowany.',
+      rows: [{ name: 'logowanie', desc: 'wiesz, czyje to konto', tag: 'wystarcza', tone: 'ok' }, { name: 'skan dowodu', desc: 'nowy groźny plik u Ciebie', tag: 'za dużo', tone: 'no' }],
+      note: 'Pytaj o więcej tylko przy wątpliwości.' }] },
+    { plik: 'eksport', pytania: [31, 32, 33, 76], svg: ['warstwy', {
+      title: 'Eksport danych Ali',
+      alt: 'Rozmowa z nauczycielem.',
+      rows: [{ name: 'wyniki Ali', desc: 'to jej dane', tag: 'zostaje', tone: 'ok' }, { name: 'wypowiedź Ali', desc: 'to jej dane', tag: 'zostaje', tone: 'ok' }, { name: 'uwaga o Janie', desc: 'to dane Jana', tag: 'ukryj', tone: 'no' }],
+      note: 'Najczęściej mylą się wspólne rozmowy.' }] },
+    { plik: 'dpia', pytania: [34, 35, 36, 67, 81], svg: ['przeplyw', {
+      title: 'Kto porzuci kurs?',
+      alt: 'Pomysł z oceną uczniów.',
+      steps: [{ code: 'pomysł', lines: ['ocenia', 'także dzieci'], tone: 'no' }, { code: 'prościej', lines: ['przypomnienie', 'po 7 dniach?'], tone: 'ok' }, { code: 'DPIA', lines: ['ryzyko', 'i ochrona'], tone: 'net' }, { code: 'start', lines: ['dopiero', 'teraz'], tone: 'ok' }],
+      note: 'Przed startem można jeszcze zmienić pomysł.' }] },
+    { plik: 'oczy', pytania: [37, 38, 39, 68, 82], svg: ['warstwy', {
+      title: 'Czyje ryzyko?',
+      alt: 'Uczeń z etykietą: słaby.',
+      rows: [{ name: 'firma', desc: 'kara i koszty', tag: 'inny dokument', tone: 'net' }, { name: 'uczeń', desc: 'stres i wstyd', tag: 'DPIA', tone: 'no' }, { name: 'uczeń', desc: 'gorsze traktowanie', tag: 'DPIA', tone: 'no' }],
+      note: 'Wynik widzi opiekun i sama osoba.' }] },
+    { plik: 'rola', pytania: [40, 41, 42, 66, 93, 94], svg: ['warstwy', {
+      title: 'Kto decyduje, po co?',
+      alt: 'Firma M i nasze adresy.',
+      rows: [{ name: 'wysyła nasze maile', desc: 'na nasze polecenie', tag: 'przetwarza', tone: 'ok' }, { name: 'wysyła swoje reklamy', desc: 'sama wybrała cel', tag: 'administrator', tone: 'no' }],
+      note: 'Napis w umowie nie zmienia faktów.' }] },
+    { plik: 'cel', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Zapisali się na kurs',
+      alt: 'A dostali oferty pracy.',
+      steps: [{ code: 'zapis', lines: ['cel:', 'nauka'], tone: 'ok' }, { code: 'partner', lines: ['płaci', 'za listę'], tone: 'host' }, { code: 'nowy cel', lines: ['rekrutacja', 'bez podstawy'], tone: 'no' }, { code: 'decyzja', lines: ['lista', 'nie wychodzi'], tone: 'ok' }],
+      note: 'To, że dane masz, nie daje prawa do wszystkiego.' }] },
+    { plik: 'godziny', pytania: [46, 47, 48, 70, 71, 72, 99], svg: ['przeplyw', {
+      title: '72 godziny liczą też weekend',
+      alt: 'Naruszenie w piątek.',
+      steps: [{ code: 'piątek 9:00', lines: ['stwierdzone', 'naruszenie'], tone: 'no' }, { code: 'weekend', lines: ['zegar', 'idzie dalej'], tone: 'host' }, { code: 'pon. 9:00', lines: ['koniec', 'terminu'], tone: 'no' }, { code: 'potem', lines: ['dosyłasz', 'resztę'], tone: 'ok' }],
+      note: 'Najpierw zgłoś to, co wiesz.' }] },
+    { plik: 'testy', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Skąd test bierze ludzi?',
+      alt: 'Dostęp ma 30 osób.',
+      rows: [{ name: 'kopia produkcji', desc: 'prawdziwi klienci', tag: '30 par oczu', tone: 'no' }, { name: 'zmienione nazwiska', desc: 'kody i daty zostają', tag: 'da się poznać', tone: 'host' }, { name: 'generator', desc: 'ludzie zmyśleni', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Test nie potrzebuje prawdziwej osoby.' }] },
+    { plik: 'nazwisko', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Stare nazwisko w raporcie',
+      alt: 'Dokąd idzie poprawka?',
+      steps: [{ code: 'zapisz', lines: ['baza', 'ma nowe'], tone: 'ok' }, { code: 'hurtownia', lines: ['kopia', 'raz w roku'], tone: 'no' }, { code: 'raport', lines: ['pokazuje', 'stare'], tone: 'no' }, { code: 'co noc', lines: ['poprawka', 'dociera'], tone: 'ok' }],
+      note: 'Zapisano to tylko pierwsze miejsce.' }] },
+    { plik: 'mapa', pytania: [55, 56, 57, 79], svg: ['warstwy', {
+      title: 'Jedna kropka na wsi',
+      alt: 'Mapa kursantów.',
+      rows: [{ name: 'miasto', desc: 'setki osób w polu', tag: 'pokaż', tone: 'ok' }, { name: 'wieś', desc: 'jedna osoba w polu', tag: 'ukryj', tone: 'no' }, { name: 'próg', desc: 'mniej niż 5 osób', tag: 'puste pole', tone: 'net' }],
+      note: 'Mała grupa to prawie adres.' }] },
+    { plik: 'kopie', pytania: [58, 59, 60, 90], svg: ['przeplyw', {
+      title: 'Usunięta osoba wraca z kopii',
+      alt: 'Po co lista usunięć?',
+      steps: [{ code: 'kopia', lines: ['osoba', 'jeszcze jest'], tone: 'net' }, { code: 'maj', lines: ['osoba', 'usunięta'], tone: 'ok' }, { code: 'awaria', lines: ['kopia', 'przywraca ją'], tone: 'no' }, { code: 'lista', lines: ['usuwa', 'drugi raz'], tone: 'ok' }],
+      note: 'Kopie też mają mieć datę końca.' }] },
+    { plik: 'podstawa', pytania: [69, 89, 97], svg: ['warstwy', {
+      title: 'Jaka podstawa?',
+      alt: 'Nie wszystko jest zgodą.',
+      rows: [{ name: 'konto i kurs', desc: 'ktoś kupił dostęp', tag: 'umowa', tone: 'ok' }, { name: 'faktura', desc: 'przepisy podatkowe', tag: 'obowiązek', tone: 'net' }, { name: 'newsletter', desc: 'kurs działa bez niego', tag: 'zgoda', tone: 'host' }],
+      note: 'Dlatego faktura zostaje po usunięciu konta.' }] },
+    { plik: 'zaokraglenie', pytania: [83, 84], svg: ['przeplyw', {
+      title: 'Siedem osób, raport mówi pięć',
+      alt: 'Dzielenie bez reszty.',
+      steps: [{ code: '7 osób', lines: ['prawdziwa', 'liczba'], tone: 'net' }, { code: '7 / 5', lines: ['wynik', '1'], tone: 'host' }, { code: '1 razy 5', lines: ['raport', '5'], tone: 'ok' }, { code: '4 osoby', lines: ['ukryta', 'grupa'], tone: 'no' }],
+      note: 'Nie podawaj nazwy ukrytej grupy.' }] },
+    { plik: 'osiemdziesiat', pytania: [85, 86], svg: ['warstwy', {
+      title: 'Odejmij i masz',
+      alt: 'Średnia 71,0, potem 70,0.',
+      rows: [{ name: '10 osób', desc: '10 razy 71', tag: '710', tone: 'net' }, { name: '9 osób', desc: '9 razy 70', tag: '630', tone: 'net' }, { name: 'kto odszedł?', desc: '710 minus 630', tag: '80', tone: 'no' }],
+      note: 'Mniej dokładnie znaczy bezpieczniej.' }] },
+    { plik: 'okres', pytania: [91], svg: ['warstwy', {
+      title: 'Nowy kwartał, nowy numer',
+      alt: 'HMAC z okresem w środku.',
+      rows: [{ name: '1. kwartał', desc: 'ta sama Ala', tag: 'a81f', tone: 'net' }, { name: '2. kwartał', desc: 'ta sama Ala', tag: 'c07d', tone: 'ok' }, { name: 'bez okresu', desc: 'jeden numer przez lata', tag: 'cała historia', tone: 'no' }],
+      note: 'Numery są przykładowe.' }] },
+    { plik: 'urodziny', pytania: [95, 96], svg: ['warstwy', {
+      title: 'Ile trzeba do życzeń?',
+      alt: 'Data urodzenia.',
+      rows: [{ name: 'dzień i miesiąc', desc: 'wystarczy na życzenia', tag: 'dobrowolnie', tone: 'ok' }, { name: 'pełna data', desc: 'sześć cyfr PESEL', tag: 'za dużo', tone: 'no' }],
+      note: 'Wiek potwierdzi samo oświadczenie, jeśli przepisy na to pozwalają.' }] },
+  ],
 };
