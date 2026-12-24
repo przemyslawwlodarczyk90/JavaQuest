@@ -564,4 +564,111 @@ module.exports = {
       rows: [{ name: 'dane ulotne', desc: 'zapisane', tag: 'tak', tone: 'ok' }, { name: 'dowody', desc: 'sprawdziła je druga osoba', tag: 'tak', tone: 'ok' }, { name: 'dostępy', desc: 'odwołane, także wcześniej', tag: 'tak', tone: 'ok' }, { name: 'nowa usługa', desc: 'działa', tag: 'tak', tone: 'ok' }],
       note: 'Konto odwołuj od razu, bez czekania na kopie.' }] },
   ],
+  '06': [
+    { plik: 'wybor', pytania: [1, 2, 3, 61, 62, 63, 81], svg: ['warstwy', {
+      title: 'Która kopia jest czysta?',
+      alt: 'Pierwszy ślad: 11.12 o 2:40.',
+      rows: [{ name: '9.12', desc: 'czytelna, 2 administratorów', tag: 'starsza', tone: 'host' }, { name: '10.12', desc: 'zły skrót, nie otwiera się', tag: 'odpada', tone: 'no' }, { name: '11.12, 1:00', desc: 'czytelna, 2 administratorów', tag: 'ta', tone: 'ok' }, { name: '12.12 i nowsze', desc: '3 administratorów, obcy rachunek', tag: 'odpadają', tone: 'no' }],
+      note: 'Skrót zgadza się także w zajętych kopiach.' }] },
+    { plik: 'skrot', pytania: [4, 5, 6, 64, 69], svg: ['warstwy', {
+      title: 'Cztery pytania do kopii',
+      alt: 'Co sprawdza każdy test?',
+      rows: [{ name: 'skrót', desc: 'czy plik się zmienił?', tag: 'plik', tone: 'net' }, { name: 'otwarcie bazy', desc: 'czy da się go czytać?', tag: 'plik', tone: 'net' }, { name: 'konta i rachunek', desc: 'czy są obce zmiany?', tag: 'treść', tone: 'ok' }, { name: 'liczby i daty', desc: 'czy dane mają sens?', tag: 'treść', tone: 'ok' }],
+      note: 'Dwa pierwsze nie wykryją obcego administratora.' }] },
+    { plik: 'uzupelnij', pytania: [7, 8, 9, 65, 66, 68, 84], svg: ['warstwy', {
+      title: 'Skąd wziąć brakujące zamówienia?',
+      alt: 'Kopia i lista operatora.',
+      rows: [{ name: 'czysta kopia', desc: 'stan z 11.12', tag: '204', tone: 'ok' }, { name: 'operator płatności', desc: 'ma własny zapis', tag: '+ 226', tone: 'net' }, { name: 'razem', desc: 'suma kwot 194 579', tag: '430', tone: 'ok' }],
+      note: 'Porównaj numery operacji, a nie same liczby.' }] },
+    { plik: 'dwarazy', pytania: [10, 11, 12, 77, 83, 91, 92], svg: ['warstwy', {
+      title: 'Import uruchomiony drugi raz',
+      alt: 'Zamówienie o numerze 77.',
+      rows: [{ name: 'bez UNIQUE', desc: 'drugi taki sam wiersz', tag: 'podwójne', tone: 'no' }, { name: 'UNIQUE i DO NOTHING', desc: 'wiersz już jest, pomiń', tag: 'bez zmian', tone: 'ok' }, { name: '77, ale inna kwota', desc: 'któreś źródło się myli', tag: 'wyjaśnij', tone: 'host' }],
+      note: 'Drugi przebieg ma dodać zero wierszy.' }] },
+    { plik: 'przesuniety', pytania: [13, 14, 15, 82], svg: ['przeplyw', {
+      title: 'Atak zaczął się wcześniej',
+      alt: 'Nowy dowód z 10.12.',
+      steps: [{ code: '9.12', lines: ['czytelna', 'teraz ta'], tone: 'ok' }, { code: '10.12', lines: ['uszkodzona', 'odpada'], tone: 'no' }, { code: '10.12', lines: ['nowy', 'ślad ataku'], tone: 'no' }, { code: '11.12', lines: ['już po', 'ataku'], tone: 'no' }],
+      note: 'Po nowym dowodzie wybierz kopię od nowa.' }] },
+    { plik: 'schemat', pytania: [16, 17, 18, 75], svg: ['przeplyw', {
+      title: 'Stara baza, nowy program',
+      alt: 'Trzy wersje różnicy.',
+      steps: [{ code: 'kopia', lines: ['stary', 'schemat'], tone: 'host' }, { code: 'Flyway', lines: ['trzy', 'migracje'], tone: 'net' }, { code: 'izolacja', lines: ['test na', 'kopii'], tone: 'ok' }, { code: 'program', lines: ['pasuje do', 'bazy'], tone: 'ok' }],
+      note: 'Pierwszą próbę zrób na kopii, a nie w produkcji.' }] },
+    { plik: 'fale', pytania: [19, 20, 21, 71, 72, 85], svg: ['warstwy', {
+      title: 'Kto startuje przed kim?',
+      alt: 'Pięć fal z labu.',
+      rows: [{ name: 'fala 1', desc: 'tożsamość', tag: 'najpierw', tone: 'ok' }, { name: 'fala 2', desc: 'sekrety', tag: 'po niej', tone: 'ok' }, { name: 'fala 3', desc: 'baza i kolejka', tag: 'potem', tone: 'net' }, { name: 'fala 4', desc: 'zamówienia i raporty', tag: 'potem', tone: 'net' }, { name: 'fala 5', desc: 'płatności i strona', tag: 'na końcu', tone: 'host' }],
+      note: 'Następna rusza po teście poprzedniej.' }] },
+    { plik: 'sekrety', pytania: [22, 23, 24, 93], svg: ['warstwy', {
+      title: 'Sekret z migawki zna już oszust',
+      alt: 'Dwie próby po odtworzeniu.',
+      rows: [{ name: 'nowy klucz', desc: 'ma działać', tag: '200', tone: 'ok' }, { name: 'stary klucz', desc: 'ma dostać odmowę', tag: 'odmowa', tone: 'ok' }, { name: 'stary klucz działa', desc: 'oszust też może go użyć', tag: 'stop', tone: 'no' }],
+      note: 'Wymień wszystko, co istniało podczas włamania.' }] },
+    { plik: 'etapy', pytania: [25, 26, 27, 73, 87, 88], svg: ['warstwy', {
+      title: 'Dwa osobne światła',
+      alt: 'Etap 50% ruchu.',
+      rows: [{ name: 'błędy 1,4%', desc: 'w granicach normy', tag: 'zielone', tone: 'ok' }, { name: 'alarm bezpieczeństwa', desc: 'jeden wystarczy', tag: 'czerwone', tone: 'no' }, { name: 'decyzja', desc: 'powrót do 25%, potem znów 50%', tag: 'stop', tone: 'host' }],
+      note: 'Oba światła muszą być zielone.' }] },
+    { plik: 'wszyscy', pytania: [28, 29, 30, 74], svg: ['warstwy', {
+      title: 'Ilu klientów zobaczy błąd?',
+      alt: 'Ten sam błąd, inny początek.',
+      rows: [{ name: '100% od razu', desc: 'widzą go wszyscy', tag: 'cała firma', tone: 'no' }, { name: 'najpierw 5%', desc: 'widzi go co dwudziesty', tag: 'mała grupa', tone: 'ok' }],
+      note: 'Potem 25%, 50% i 100%.' }] },
+    { plik: 'obraz', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Właściwy obraz z luką',
+      alt: 'Co potwierdza każde sprawdzenie?',
+      rows: [{ name: 'skrót', desc: 'to ten sam obraz', tag: 'zgodny', tone: 'ok' }, { name: 'SBOM', desc: 'jakie ma biblioteki', tag: 'stara wersja', tone: 'host' }, { name: 'test luki', desc: 'czy da się wejść', tag: 'da się', tone: 'no' }],
+      note: 'Zgodny skrót potwierdza też starą lukę.' }] },
+    { plik: 'odbudowa', pytania: [34, 35, 36, 70, 89, 90], svg: ['warstwy', {
+      title: 'Czyścić czy budować od nowa?',
+      alt: 'Host z zajętym kontem administratora.',
+      rows: [{ name: 'usunięcie pliku', desc: 'reszta zmian nieznana', tag: 'ryzyko', tone: 'no' }, { name: 'stara migawka', desc: 'wraca luka i stare hasła', tag: 'ryzyko', tone: 'host' }, { name: 'nowy serwer', desc: 'zaufana konfiguracja, czyste dane', tag: 'pewniejsze', tone: 'ok' }],
+      note: 'Migawkę uruchamiaj najpierw w izolacji.' }] },
+    { plik: 'cache', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Dobra baza, zły rachunek',
+      alt: 'Dwa miejsca z tą samą wartością.',
+      rows: [{ name: 'baza', desc: 'PL-STARY-1111', tag: 'poprawna', tone: 'ok' }, { name: 'cache', desc: 'PL-OBCY-9999, stara kopia', tag: 'zła', tone: 'no' }, { name: 'klient', desc: 'dostaje wartość z cache', tag: 'płaci obcemu', tone: 'no' }],
+      note: 'Wyczyść cache przed pierwszym ruchem.' }] },
+    { plik: 'recovery', pytania: [40, 41, 42, 80, 100], svg: ['przeplyw', {
+      title: 'Konto „na chwilę”',
+      alt: 'Miesiąc później.',
+      steps: [{ code: 'odtworzenie', lines: ['konto', 'recovery'], tone: 'host' }, { code: 'termin', lines: ['nikt', 'nie wpisał'], tone: 'no' }, { code: 'miesiąc', lines: ['hasło nadal', 'działa'], tone: 'no' }, { code: 'wygaśnięcie', lines: ['samo znika', 'i alarmuje'], tone: 'ok' }],
+      note: 'Tymczasowe konto dostaje osobę i datę.' }] },
+    { plik: 'czesciowo', pytania: [43, 44, 45, 76, 86], svg: ['warstwy', {
+      title: 'Otworzyć bez raportów?',
+      alt: 'Czego brakuje?',
+      rows: [{ name: 'raporty', desc: 'zarząd poczeka do piątku', tag: 'otwórz', tone: 'ok' }, { name: 'płatności', desc: 'zamów teraz, zapłać później', tag: 'za zgodą', tone: 'host' }, { name: 'oszust ma dostęp', desc: 'może wszystko zniszczyć', tag: 'nie otwieraj', tone: 'no' }],
+      note: 'Napisz klientom, co jeszcze nie działa.' }] },
+    { plik: 'zdrowie', pytania: [46, 47, 48, 78, 94], svg: ['warstwy', {
+      title: '200 to za mało',
+      alt: 'Co sprawdza test?',
+      rows: [{ name: 'health check', desc: 'program odpowiada', tag: '200', tone: 'host' }, { name: 'droga klienta', desc: 'logowanie, koszyk, płatność', tag: 'działa?', tone: 'ok' }, { name: 'webhook', desc: 'podpis i zmiana stanu zamówienia', tag: 'działa?', tone: 'ok' }],
+      note: 'Powtarzaj całą drogę na każdym etapie.' }] },
+    { plik: 'gotowka', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Różnica, która jest prawidłowa',
+      alt: 'Baza 430, operator 428.',
+      rows: [{ name: 'karta', desc: 'jest w bazie i u operatora', tag: '428', tone: 'ok' }, { name: 'gotówka', desc: 'operator o niej nie wie', tag: '2', tone: 'host' }, { name: 'bez wyjaśnienia', desc: 'może to być kradzież', tag: '0', tone: 'no' }],
+      note: 'Każda różnica ma mieć powód.' }] },
+    { plik: 'obserwacja', pytania: [52, 53, 54, 79, 99], svg: ['warstwy', {
+      title: 'Cisza po trzech godzinach',
+      alt: 'Kiedy skończyć obserwację?',
+      rows: [{ name: 'minęło 72 godziny', desc: 'a nie trzy', tag: 'warunek 1', tone: 'ok' }, { name: 'brak nowych śladów', desc: 'konta, procesy, ruch', tag: 'warunek 2', tone: 'ok' }, { name: 'czujnik działa', desc: 'alarm testowy doszedł', tag: 'warunek 3', tone: 'ok' }],
+      note: 'Zepsuty czujnik też jest cichy.' }] },
+    { plik: 'klient', pytania: [55, 56, 57, 97, 98], svg: ['warstwy', {
+      title: 'Co widzi klient po powrocie?',
+      alt: 'Zamówienie cofnięte do starego stanu.',
+      rows: [{ name: 'bez wiadomości', desc: 'zapłaci drugi raz albo zadzwoni', tag: 'chaos', tone: 'no' }, { name: 'z wiadomością', desc: 'wie, co się stało i gdzie pomoc', tag: 'spokój', tone: 'ok' }],
+      note: 'Najpierw wypisz, co klient zobaczy inaczej.' }] },
+    { plik: 'druga', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Autor nie widzi swojej dziury',
+      alt: 'Kto sprawdza powrót?',
+      rows: [{ name: 'autor poprawki', desc: 'testuje to, o czym pomyślał', tag: 'za mało', tone: 'host' }, { name: 'druga osoba', desc: 'idzie po całej liście', tag: 'znajduje konto', tone: 'ok' }, { name: 'bezpieczeństwo', desc: 'podpisuje wynik testów', tag: 'zgoda', tone: 'ok' }],
+      note: 'Podpis bez obejrzenia wyników nic nie daje.' }] },
+    { plik: 'godziny', pytania: [67, 95, 96], svg: ['przeplyw', {
+      title: 'Trzy różne czasy',
+      alt: 'Kopia, atak, odcięcie.',
+      steps: [{ code: '11.12 1:00', lines: ['czysta', 'kopia'], tone: 'ok' }, { code: '+1 h 40 min', lines: ['pierwszy', 'ślad'], tone: 'no' }, { code: '+78 h 20 min', lines: ['odcięcie', 'usługi'], tone: 'host' }, { code: 'razem 80 h', lines: ['danych do', 'uzupełnienia'], tone: 'net' }],
+      note: 'Czas ataku i utrata danych to nie to samo.' }] },
+  ],
 };
