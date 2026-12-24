@@ -452,4 +452,116 @@ module.exports = {
       rows: [{ name: 'IKEv2', desc: 'najpierw klucze', tag: 'umowa', tone: 'net' }, { name: 'tryb tunelu', desc: 'stary nagłówek też ukryty', tag: 'cały pakiet', tone: 'ok' }, { name: 'tryb transportowy', desc: 'stare adresy widać', tag: 'tylko dane', tone: 'host' }],
       note: 'Szyfruje ESP, a nie IKE.' }] },
   ],
+  '05': [
+    { plik: 'hasla', pytania: [35, 76], svg: ['warstwy', {
+      title: 'Trzy sposoby na hasło',
+      alt: 'Kogo i ile razy?',
+      rows: [{ name: 'brute force', desc: '1 konto, wiele haseł', tag: 'blokada pomaga', tone: 'net' }, { name: 'spraying', desc: '300 kont, 1 hasło', tag: 'blokada milczy', tone: 'no' }, { name: 'stuffing', desc: 'para z cudzego wycieku', tag: 'bez zgadywania', tone: 'host' }],
+      note: 'MFA psuje wszystkie trzy.' }] },
+    { plik: 'kontrole', pytania: [4, 18, 48, 69], svg: ['warstwy', {
+      title: 'Co robi ta kontrola?',
+      alt: 'Dom i firma.',
+      rows: [{ name: 'zapobiega', desc: 'płot, zamek, IPS', tag: 'nie wejdzie', tone: 'ok' }, { name: 'wykrywa', desc: 'kamera, IDS', tag: 'widać', tone: 'host' }, { name: 'zastępuje', desc: 'reguła zamiast łatki', tag: 'na jakiś czas', tone: 'net' }],
+      note: 'Kamera nie trzyma za rękaw.' }] },
+    { plik: 'chmura', pytania: [2, 61, 82, 41], svg: ['warstwy', {
+      title: 'Kto łata system?',
+      alt: 'Trzy modele chmury.',
+      rows: [{ name: 'IaaS', desc: 'wynajęta maszyna', tag: 'Ty', tone: 'host' }, { name: 'PaaS', desc: 'dajesz tylko kod', tag: 'dostawca', tone: 'net' }, { name: 'SaaS', desc: 'otwierasz przeglądarkę', tag: 'dostawca', tone: 'ok' }, { name: 'Twoje dane i prawa', desc: 'w każdym modelu', tag: 'zawsze Ty', tone: 'no' }],
+      note: 'Publiczny magazyn to ustawienie klienta.' }] },
+    { plik: 'webowe', pytania: [10, 24, 45, 46], svg: ['warstwy', {
+      title: 'Kto się dał nabrać?',
+      alt: 'Cztery ataki na aplikację.',
+      rows: [{ name: 'SQL injection', desc: 'tekst staje się poleceniem', tag: 'baza', tone: 'no' }, { name: 'XSS', desc: 'obcy skrypt na stronie', tag: 'przeglądarka', tone: 'host' }, { name: 'CSRF', desc: 'cookie dokleja się samo', tag: 'sesja', tone: 'host' }, { name: 'SSRF', desc: 'pobiera zły adres', tag: 'serwer', tone: 'net' }],
+      note: 'Najpierw zapytaj: gdzie to działa?' }] },
+    { plik: 'socjo', pytania: [12, 32, 64, 91, 98], svg: ['warstwy', {
+      title: 'Którędy przyszli?',
+      alt: 'Oszukany jest człowiek.',
+      rows: [{ name: 'vishing', desc: 'głos w telefonie', tag: 'prośba o kod', tone: 'host' }, { name: 'whaling / BEC', desc: 'ktoś z kierownictwa', tag: 'przelew', tone: 'no' }, { name: 'evil twin', desc: 'ta sama nazwa Wi-Fi', tag: 'mocniejszy', tone: 'net' }, { name: 'tailgating', desc: 'wejście za plecami', tag: 'drzwi', tone: 'host' }],
+      note: 'Zadzwoń na numer, który już znasz.' }] },
+    { plik: 'ale', pytania: [85, 86], svg: ['warstwy', {
+      title: 'Ile kosztuje ryzyko?',
+      alt: 'Dwa rachunki.',
+      rows: [{ name: 'ALE', desc: '20 000 x 3 razy', tag: '60 000 zł', tone: 'host' }, { name: 'korzyść', desc: '70% z 60 000', tag: '42 000 zł', tone: 'ok' }, { name: 'netto', desc: '42 000 - 30 000', tag: '12 000 zł', tone: 'ok' }],
+      note: 'SLE razy ARO, a na końcu odejmij koszt.' }] },
+    { plik: 'sesja', pytania: [17, 99, 5], svg: ['przeplyw', {
+      title: 'Dlaczego zmiana hasła to za mało?',
+      alt: 'Skradzione cookie.',
+      steps: [{ code: 'logowanie', lines: ['hasło', 'i MFA'], tone: 'ok' }, { code: 'cookie', lines: ['już po', 'sprawdzeniu'], tone: 'net' }, { code: 'złodziej', lines: ['ma cookie,', 'bez pytań'], tone: 'no' }, { code: 'Ty', lines: ['zabijasz', 'sesję'], tone: 'ok' }],
+      note: 'Wyłączone konto może mieć żywą sesję.' }] },
+    { plik: 'alarm', pytania: [25, 89, 95], svg: ['przeplyw', {
+      title: 'Stacja szyfruje pliki',
+      alt: 'Pierwsze minuty.',
+      steps: [{ code: 'odłącz sieć', lines: ['nie', 'prąd'], tone: 'ok' }, { code: 'pamięć RAM', lines: ['zapisz', 'klucze'], tone: 'host' }, { code: 'zasięg', lines: ['kto', 'jeszcze?'], tone: 'net' }, { code: 'przyczyna', lines: ['usuń', 'i odtwórz'], tone: 'ok' }],
+      note: 'Po wyłączeniu prądu RAM znika.' }] },
+    { plik: 'klucze', pytania: [11, 40, 56, 59, 71], svg: ['warstwy', {
+      title: 'Ukryć, sprawdzić czy podpisać?',
+      alt: 'Cztery narzędzia.',
+      rows: [{ name: 'szyfrowanie TLS', desc: 'nikt nie przeczyta', tag: 'poufność', tone: 'ok' }, { name: 'skrót SHA-256', desc: 'widać zmianę', tag: 'integralność', tone: 'net' }, { name: 'podpis', desc: 'klucz prywatny autora', tag: 'to on', tone: 'host' }, { name: 'mTLS', desc: 'oba końce się pokazują', tag: 'dwa dowody', tone: 'ok' }],
+      note: 'Sam podpis nie ukrywa treści.' }] },
+    { plik: 'sol', pytania: [47, 96], svg: ['warstwy', {
+      title: 'Dwie osoby, to samo hasło',
+      alt: 'Hasło: kot.',
+      rows: [{ name: 'bez soli: Ala', desc: 'skrót a1f3', tag: 'taki sam', tone: 'no' }, { name: 'bez soli: Bartek', desc: 'skrót a1f3', tag: 'taki sam', tone: 'no' }, { name: 'z solą: Ala', desc: 'skrót 7c20', tag: 'inny', tone: 'ok' }, { name: 'z solą: Bartek', desc: 'skrót e94b', tag: 'inny', tone: 'ok' }],
+      note: 'Skróty przykładowe. Sól nie jest tajna.' }] },
+    { plik: 'kv', pytania: [90, 20, 52, 79, 83], svg: ['warstwy', {
+      title: 'Co łatać pierwsze?',
+      alt: 'Liczba CVSS to nie wszystko.',
+      rows: [{ name: 'CVSS 8,8 + KEV', desc: 'publiczny serwer', tag: 'pierwszy', tone: 'no' }, { name: 'CVSS 9,9', desc: 'komputer wyłączony', tag: 'poczeka', tone: 'net' }, { name: 'backport', desc: 'stary numer, nowa łatka', tag: 'pokaż dowód', tone: 'ok' }, { name: 'end-of-life', desc: 'łatki już nie będzie', tag: 'wymień', tone: 'host' }],
+      note: 'KEV znaczy: ktoś już tego używa.' }] },
+    { plik: 'sekret', pytania: [37, 42, 78], svg: ['przeplyw', {
+      title: 'Klucz trafił do repozytorium',
+      alt: 'Kolejność ma znaczenie.',
+      steps: [{ code: 'wymień', lines: ['nowy', 'klucz'], tone: 'ok' }, { code: 'sprawdź', lines: ['stary dostaje', 'odmowę'], tone: 'ok' }, { code: 'użycie', lines: ['kto go', 'miał?'], tone: 'net' }, { code: 'posprzątaj', lines: ['plik', 'i historia'], tone: 'host' }],
+      note: 'Usunięty commit nadal jest w kopiach.' }] },
+    { plik: 'kopie', pytania: [9, 44, 26, 92], svg: ['warstwy', {
+      title: 'Co przetrwa?',
+      alt: 'Trzy złe dni.',
+      rows: [{ name: 'padł dysk', desc: 'RAID wystarczy', tag: 'działa dalej', tone: 'ok' }, { name: 'spłonął budynek', desc: 'drugie miejsce', tag: 'działa dalej', tone: 'ok' }, { name: 'admin kasuje', desc: 'niezmienna kopia', tag: 'zostaje', tone: 'ok' }, { name: 'admin kasuje', desc: 'RAID', tag: 'znika też', tone: 'no' }],
+      note: 'Po powrocie sprawdź łatki i konta.' }] },
+    { plik: 'dane', pytania: [19, 60, 68, 87], svg: ['warstwy', {
+      title: 'Jak schować numer karty?',
+      alt: 'Trzy sposoby.',
+      rows: [{ name: 'szyfrowanie', desc: 'z kluczem wraca', tag: 'klucz', tone: 'net' }, { name: 'tokenizacja', desc: 'losowy znak, oryginał gdzie indziej', tag: 'drugi sejf', tone: 'ok' }, { name: 'maskowanie', desc: '***-***-45 na ekranie', tag: 'tylko widok', tone: 'host' }],
+      note: 'Etykieta danych mówi, którego użyć.' }] },
+    { plik: 'aaa', pytania: [54, 66, 22, 23], svg: ['warstwy', {
+      title: 'Kto, co i co zrobił',
+      alt: 'AAA i czynniki.',
+      rows: [{ name: 'authentication', desc: 'PIN, telefon, palec', tag: 'kim jesteś', tone: 'net' }, { name: 'authorization', desc: 'tylko odczyt raportów', tag: 'co wolno', tone: 'ok' }, { name: 'accounting', desc: 'polecenie i godzina', tag: 'co zrobiono', tone: 'host' }],
+      note: 'Just-in-time: prawa znikają po godzinie.' }] },
+    { plik: 'strefy', pytania: [1, 13, 29, 43], svg: ['warstwy', {
+      title: 'Włamanie do aplikacji. I co dalej?',
+      alt: 'Dwie sieci.',
+      rows: [{ name: 'jedna duża sieć', desc: 'aplikacja, baza, biuro', tag: 'całość', tone: 'no' }, { name: 'strefy', desc: 'baza wpuszcza jeden port', tag: 'jeden pokój', tone: 'ok' }, { name: 'osobne konta', desc: 'klucz do jednej bazy', tag: 'jedna szafka', tone: 'ok' }],
+      note: 'Miejsce w sieci nie jest przepustką.' }] },
+    { plik: 'ryzyko', pytania: [72, 77, 75], svg: ['warstwy', {
+      title: 'Cztery odpowiedzi na ryzyko',
+      alt: 'Decyzja właściciela.',
+      rows: [{ name: 'zmniejsz', desc: 'łatka, kontrola', tag: 'mniejsza szansa', tone: 'ok' }, { name: 'przenieś', desc: 'ubezpieczenie', tag: 'część rachunku', tone: 'net' }, { name: 'unikaj', desc: 'nie robimy tego', tag: 'zero', tone: 'host' }, { name: 'zaakceptuj', desc: 'podpis i data', tag: 'wiemy o tym', tone: 'no' }],
+      note: 'Brak decyzji to nie akceptacja.' }] },
+    { plik: 'dokumenty', pytania: [80, 94, 30], svg: ['warstwy', {
+      title: 'Co jest w którym papierze?',
+      alt: 'Klucz FIDO2.',
+      rows: [{ name: 'polityka', desc: 'chronimy konta adminów', tag: 'po co', tone: 'net' }, { name: 'standard', desc: 'administrator używa FIDO2', tag: 'co ma być', tone: 'ok' }, { name: 'procedura', desc: 'krok po kroku', tag: 'jak', tone: 'host' }, { name: 'umowa', desc: 'incydent do 24 godzin', tag: 'kto obiecał', tone: 'net' }],
+      note: 'Od ogółu do kroków.' }] },
+    { plik: 'ai', pytania: [8, 38, 50, 97], svg: ['warstwy', {
+      title: 'Cztery kłopoty z AI',
+      alt: 'Co się psuje?',
+      rows: [{ name: 'wklejone dane', desc: 'poszły poza firmę', tag: 'wyciek', tone: 'no' }, { name: 'prompt injection', desc: 'cudza strona rozkazuje', tag: 'polecenie', tone: 'host' }, { name: 'data poisoning', desc: 'złe przykłady w nauce', tag: 'wynik', tone: 'host' }, { name: '51% pewności', desc: 'prawie rzut monetą', tag: 'pytaj człowieka', tone: 'net' }],
+      note: 'Prawa ograniczaj poza modelem.' }] },
+    { plik: 'malware', pytania: [51, 53, 65, 70], svg: ['warstwy', {
+      title: 'Po czym go poznasz?',
+      alt: 'Cztery rodzaje.',
+      rows: [{ name: 'logic bomb', desc: 'czeka na datę', tag: 'spokój do dnia X', tone: 'host' }, { name: 'fileless', desc: 'działa w pamięci', tag: 'pusty dysk', tone: 'net' }, { name: 'polymorphic', desc: 'co chwilę inny plik', tag: 'to samo robi', tone: 'host' }, { name: 'double extortion', desc: 'szyfruje i kradnie', tag: 'kopia to mało', tone: 'no' }],
+      note: 'Patrz na zachowanie, nie tylko na plik.' }] },
+    { plik: 'siec', pytania: [63, 81, 100, 14], svg: ['warstwy', {
+      title: 'Co widać w ruchu?',
+      alt: 'Cztery obrazy.',
+      rows: [{ name: 'DDoS', desc: 'tysiące hostów naraz', tag: 'brak miejsca', tone: 'no' }, { name: 'on-path', desc: 'ktoś czyta po drodze', tag: 'zły certyfikat', tone: 'host' }, { name: 'replay', desc: 'ta sama wiadomość drugi raz', tag: 'jednorazowy nr', tone: 'net' }, { name: '200 różnych 404', desc: 'ktoś szarpie za klamki', tag: 'zwiad', tone: 'host' }],
+      note: '404 to jeszcze nie wyciek.' }] },
+    { plik: 'dowod', pytania: [7, 28, 16, 67], svg: ['warstwy', {
+      title: 'Dowód, któremu ktoś uwierzy',
+      alt: 'Od zapisu do audytu.',
+      rows: [{ name: 'kopia bit po bicie', desc: 'z pustymi miejscami', tag: 'praca na kopii', tone: 'ok' }, { name: 'skrót', desc: 'ten sam co pierwszego dnia', tag: 'bez zmian', tone: 'ok' }, { name: 'dziennik obok', desc: 'inne konto, inny magazyn', tag: 'nie skasuje', tone: 'net' }, { name: 'samo zdanie', desc: 'u nas wszyscy mają MFA', tag: 'to nie dowód', tone: 'no' }],
+      note: 'Pokaż próbę, która dostała odmowę.' }] },
+  ],
 };
