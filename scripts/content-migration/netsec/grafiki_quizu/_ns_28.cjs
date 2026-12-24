@@ -713,4 +713,106 @@ module.exports = {
       rows: [{ name: 'ile i dokąd', desc: 'numery, czas, długość', tag: 'przepływy', tone: 'net' }, { name: 'jakie rekordy', desc: 'treść zapytań', tag: 'audyt bazy', tone: 'ok' }, { name: 'kto zmienił reguły', desc: 'działania na koncie', tag: 'CloudTrail', tone: 'ok' }],
       note: 'Jedno źródło nie opowie całej historii.' }] },
   ],
+  '08': [
+    { plik: 'pudelko', pytania: [1, 2, 3, 64], svg: ['warstwy', {
+      title: 'Książka zważona z pudełkiem',
+      alt: 'Obiekt „wyslij” i arkusz.',
+      rows: [{ name: 'cały formularz', desc: 'pudełko, list i książka', tag: '60 325 B', tone: 'no' }, { name: 'sam arkusz', desc: 'po wyjęciu z pudełka', tag: '60 004 B', tone: 'ok' }],
+      note: '321 bajtów różnicy to nagłówki i granice części.' }] },
+    { plik: 'paczki', pytania: [4, 5, 6, 65], svg: ['warstwy', {
+      title: 'Książka w dwóch paczkach',
+      alt: 'Dwie odpowiedzi 206.',
+      rows: [{ name: 'bajty 0–49999', desc: 'pierwsza paczka', tag: '50 000', tone: 'net' }, { name: 'bajty 50000–89999', desc: 'druga paczka', tag: '40 000', tone: 'net' }, { name: 'razem', desc: 'po kolei i ze sprawdzonym skrótem', tag: '90 000', tone: 'ok' }],
+      note: 'Numery stron są w nagłówku Content-Range.' }] },
+    { plik: 'list', pytania: [7, 8, 9, 87], svg: ['przeplyw', {
+      title: 'Arkusz przepisany na litery',
+      alt: 'Załącznik w pliku .eml.',
+      steps: [{ code: 'list', lines: ['plik', '.eml'], tone: 'host' }, { code: 'część', lines: ['znajdź', 'załącznik'], tone: 'net' }, { code: 'base64', lines: ['litery', 'na bajty'], tone: 'net' }, { code: 'skrót', lines: ['zgadza się', 'z oryginałem'], tone: 'ok' }],
+      note: 'Zmiana końcówki na .xlsx tego nie zrobi.' }] },
+    { plik: 'kartki', pytania: [10, 11, 12, 63, 71], svg: ['warstwy', {
+      title: 'Dużo kartek, zero treści',
+      alt: 'Ten sam ruch zapisany trzy razy.',
+      rows: [{ name: 'pełny zapis', desc: '9 obiektów', tag: '4 dobre', tone: 'ok' }, { name: 'po 200 bajtów', desc: '46 obiektów', tag: '0 dobrych', tone: 'no' }, { name: 'bez 2 pakietów', desc: '7 obiektów', tag: '4 dobre', tone: 'host' }],
+      note: 'Liczba obiektów to nie wynik.' }] },
+    { plik: 'dziura', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Wyrwana kartka',
+      alt: 'Brak segmentu TCP.',
+      rows: [{ name: 'wpisać tam zera', desc: 'powstanie inny plik', tag: 'nie rób', tone: 'no' }, { name: 'opisać brak', desc: 'całość wziąć z serwera', tag: 'uczciwie', tone: 'ok' }],
+      note: 'Filtr lost_segment pokaże, gdzie brakuje kartki.' }] },
+    { plik: 'gzip', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Ta sama książka, inna waga',
+      alt: 'Treść gzip i plik CSV.',
+      rows: [{ name: 'skrót spakowanej', desc: 'to, co szło w ruchu', tag: 'inny', tone: 'host' }, { name: 'skrót po gzip -d', desc: 'to, co było na dysku', tag: 'zgodny', tone: 'ok' }],
+      note: 'Porównuj zawsze tę samą postać.' }] },
+    { plik: 'pocztowka', pytania: [19, 20, 21, 22, 23, 24, 67, 68, 79, 82, 93], svg: ['warstwy', {
+      title: 'Hasło na pocztówce',
+      alt: 'FTP i TFTP bez szyfrowania.',
+      rows: [{ name: 'FTP', desc: 'hasło konta kopie', tag: 'zmień', tone: 'no' }, { name: 'TFTP', desc: 'konfiguracja z sekretem', tag: 'zmień', tone: 'no' }, { name: 'SFTP, HTTPS', desc: 'zaklejona koperta', tag: 'tędy', tone: 'ok' }],
+      note: 'Nowe hasło bez koperty też ktoś przeczyta.' }] },
+    { plik: 'faktura', pytania: [25, 26, 27, 59, 78], svg: ['warstwy', {
+      title: 'Nazwał się fakturą',
+      alt: 'Plik faktura.jar.',
+      rows: [{ name: 'dwuklik', desc: 'uruchamia program', tag: 'za późno', tone: 'no' }, { name: 'spis i skrót', desc: 'oglądasz, nie uruchamiając', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Najpierw typ i skrót, potem maszyna za szybą.' }] },
+    { plik: 'kartoteka', pytania: [28, 29, 30, 70, 91], svg: ['warstwy', {
+      title: 'Nie ma go w kartotece',
+      alt: 'Skrót nieznany w VirusTotal.',
+      rows: [{ name: 'co to znaczy?', desc: 'jeszcze nikt go nie zgłosił', tag: 'nie wiem', tone: 'host' }, { name: 'czego nie znaczy?', desc: 'że jest dobry', tag: 'nie czysty', tone: 'no' }],
+      note: 'Zbadaj go u siebie, za szybą.' }] },
+    { plik: 'targ', pytania: [31, 32, 33, 69, 92], svg: ['warstwy', {
+      title: 'Teczka klientów na targu',
+      alt: 'Co wysłać do publicznego skanera?',
+      rows: [{ name: 'cały plik', desc: 'obcy mogą go pobrać', tag: 'wyciek', tone: 'no' }, { name: 'sam skrót', desc: 'wystarczy, żeby zapytać', tag: 'zwykle dobrze', tone: 'ok' }, { name: 'skrót umowy', desc: 'zdradza, że ją masz', tag: 'uważaj', tone: 'host' }],
+      note: 'Co raz wysłane, tego nie cofniesz.' }] },
+    { plik: 'nazwa', pytania: [34, 35, 36, 77, 85, 86], svg: ['warstwy', {
+      title: '„Proszę wstawić do sypialni”',
+      alt: 'Nazwa z cudzego nagłówka.',
+      rows: [{ name: '../../autostart', desc: 'zapis poza katalogiem', tag: 'ktoś obcy rządzi', tone: 'no' }, { name: '67a44898fde3…', desc: 'nazwę nadajesz Ty', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Oryginalną nazwę wpisz tylko do opisu.' }] },
+    { plik: 'kucharz', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Kucharz podał danie i zemdlał',
+      alt: 'Kod wyjścia 139.',
+      rows: [{ name: 'plik jest', desc: 'ale może być ucięty', tag: 'nie ufaj', tone: 'host' }, { name: 'drugie narzędzie', desc: 'ten sam skrót', tag: 'ufaj', tone: 'ok' }],
+      note: 'W raporcie napisz też, że program się wywrócił.' }] },
+    { plik: 'poczty', pytania: [40, 41, 42, 66, 81, 99], svg: ['warstwy', {
+      title: 'Jedna książka, dwie poczty',
+      alt: 'klienci.xlsx.',
+      rows: [{ name: 'WWW', desc: '203.0.113.45', tag: '67a44898…', tone: 'no' }, { name: 'e-mail', desc: 'przez 192.0.2.25', tag: '67a44898…', tone: 'no' }],
+      note: 'Skrót ten sam, więc plik ten sam. Kto wysłał, nie wiadomo.' }] },
+    { plik: 'koperta', pytania: [43, 44, 45, 80], svg: ['warstwy', {
+      title: 'Zaklejona koperta',
+      alt: 'Plik przesłany przez TLS.',
+      rows: [{ name: 'pcap', desc: 'kto, dokąd i kiedy', tag: 'bez treści', tone: 'host' }, { name: 'serwer lub host', desc: 'tam koperta jest otwarta', tag: 'weź stąd', tone: 'ok' }],
+      note: 'Nowsze narzędzie do eksportu nic tu nie zmieni.' }] },
+    { plik: 'plomba', pytania: [46, 47, 48, 76], svg: ['warstwy', {
+      title: 'Plomba na pudełku',
+      alt: 'Skrót pliku pcap.',
+      rows: [{ name: 'mówi', desc: 'nikt nic nie zmienił', tag: 'od policzenia', tone: 'ok' }, { name: 'nie mówi', desc: 'czy wszystko tam włożono', tag: 'inne pytanie', tone: 'no' }],
+      note: 'Zapisz, kto miał pudełko i kiedy.' }] },
+    { plik: 'ulotki', pytania: [49, 50, 51, 72, 73, 98], svg: ['warstwy', {
+      title: 'Zbierał każdą ulotkę',
+      alt: 'Magazyn plików Suricaty.',
+      rows: [{ name: 'wszystkie pliki', desc: 'dysk i dane osobowe', tag: 'rośnie', tone: 'no' }, { name: 'skróty wszystkich', desc: 'kilkadziesiąt bajtów', tag: 'lekko', tone: 'ok' }, { name: 'wybrane pliki', desc: 'programy i skrypty', tag: 'z terminem', tone: 'ok' }],
+      note: 'Większy dysk zapełni się tak samo.' }] },
+    { plik: 'klucz', pytania: [52, 53, 54, 100], svg: ['warstwy', {
+      title: 'Zdjęcie klucza w dwudziestu miejscach',
+      alt: 'Hasło w raporcie.',
+      rows: [{ name: 'zamazać hasło', desc: 'kopie nadal je mają', tag: 'za mało', tone: 'no' }, { name: 'zmienić hasło', desc: 'stary klucz nie pasuje', tag: 'działa', tone: 'ok' }],
+      note: 'W raporcie podaj numer dowodu, a nie sekret.' }] },
+    { plik: 'wpisy', pytania: [55, 56, 57, 74, 97], svg: ['warstwy', {
+      title: 'Trzy wpisy, jedna książka',
+      alt: 'aktualizacja.bin w Suricacie.',
+      rows: [{ name: '50 000', desc: 'pierwsza część', tag: 'nie porównuj', tone: 'host' }, { name: '40 000', desc: 'druga część', tag: 'nie porównuj', tone: 'host' }, { name: '90 000', desc: 'całość', tag: 'ten skrót', tone: 'ok' }],
+      note: 'To było jedno pobranie w dwóch żądaniach.' }] },
+    { plik: 'nakladka', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Dwie paczki z tymi samymi stronami',
+      alt: 'Plik 90 000 B w trzech częściach.',
+      rows: [{ name: '0–39999', desc: 'weź całą', tag: '40 000', tone: 'ok' }, { name: '40000–59999', desc: 'weź całą', tag: '20 000', tone: 'ok' }, { name: '50000–89999', desc: 'pierwsze 10 000 już masz', tag: '30 000', tone: 'host' }],
+      note: 'Wspólne strony się różnią? Sprawdź ETag.' }] },
+    { plik: 'czterysta', pytania: [95, 96], svg: ['przeplyw', {
+      title: 'Czterysta pudełek na stole',
+      alt: 'Od czego zacząć?',
+      steps: [{ code: '1', lines: ['skróty', 'i duplikaty'], tone: 'ok' }, { code: '2', lines: ['znane pliki', 'odłóż'], tone: 'ok' }, { code: '3', lines: ['typ inny', 'niż nazwa'], tone: 'no' }, { code: '4', lines: ['reszta', 'po kolei'], tone: 'host' }],
+      note: 'Obrazek, który jest programem, idzie na początek.' }] },
+  ],
 };
