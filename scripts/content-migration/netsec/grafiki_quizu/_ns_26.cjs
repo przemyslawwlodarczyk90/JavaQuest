@@ -449,4 +449,96 @@ module.exports = {
       rows: [{ name: 'pełne nagranie', desc: '60 Mb/s : 8 x 86 400 s', tag: '648 GB', tone: 'no' }, { name: 'logi Zeek', desc: 'same opisy połączeń', tag: 'ułamek', tone: 'ok' }],
       note: 'Nagranie zawiera też cudze hasła, więc trzymaj krótko.' }] },
   ],
+  '06': [
+    { plik: 'glos', pytania: [1, 2, 3, 83, 84, 98], svg: ['warstwy', {
+      title: 'Wizytówka i głos',
+      alt: 'User-Agent kontra JA4.',
+      rows: [{ name: 'User-Agent', desc: 'wpisuje się ręcznie', tag: 'Chrome 143', tone: 'no' }, { name: 'JA4', desc: 'pochodzi z biblioteki TLS', tag: 'Python', tone: 'ok' }, { name: 'ALPN 00', desc: 'Chrome zawsze podaje h2', tag: 'nie pasuje', tone: 'ok' }],
+      note: 'Sam User-Agent niczego nie dowodzi.' }] },
+    { plik: 'wsrodku', pytania: [4, 5, 6, 80, 81, 97], svg: ['warstwy', {
+      title: 'Jedna rozmowa, jedenaście prób',
+      alt: 'Ten sam przepływ z dwóch stron.',
+      rows: [{ name: 'sieć', desc: '1 połączenie TLS, 89 pakietów', tag: 'spokojnie', tone: 'host' }, { name: 'aplikacja', desc: '10 x 401, potem 200, konto ola', tag: 'włamanie', tone: 'no' }],
+      note: 'Limit połączeń na zaporze tego nie zauważy.' }] },
+    { plik: 'ilosc', pytania: [7, 8, 9, 65, 66, 89, 90], svg: ['warstwy', {
+      title: 'Zwykle 3,5 KB',
+      alt: 'Bajty wysłane do klienta.',
+      rows: [{ name: 'mediana', desc: 'zwykła odpowiedź', tag: '3 579 B', tone: 'ok' }, { name: 'eksport', desc: 'ta sama usługa, 18:58:06', tag: '2 242 107 B', tone: 'no' }],
+      note: '626,5 razy więcej, i to zaraz po serii złych haseł.' }] },
+    { plik: 'suma', pytania: [10, 11, 12, 63, 64, 91, 92], svg: ['przeplyw', {
+      title: 'Podsłuch przed pieczątką',
+      alt: 'Checksum offload.',
+      steps: [{ code: 'aplikacja', lines: ['wysyła', 'dane'], tone: 'net' }, { code: 'tcpdump', lines: ['suma jeszcze', 'niepoliczona'], tone: 'no' }, { code: 'karta', lines: ['dolicza', 'sumę'], tone: 'ok' }, { code: 'odbiorca', lines: ['suma', 'dobra'], tone: 'ok' }],
+      note: 'Stąd 798 alertów, a sieć była zdrowa.' }] },
+    { plik: 'bufor', pytania: [13, 14, 15, 77], svg: ['warstwy', {
+      title: 'Nagrywarka nie nadążyła',
+      alt: 'Ten sam eksport, dwa nagrania.',
+      rows: [{ name: 'domyślny bufor', desc: 'brakuje kawałka', tag: '1,98 MB', tone: 'no' }, { name: '-B 32768', desc: '0 zgubionych pakietów', tag: '2,24 MB', tone: 'ok' }],
+      note: 'tcpdump na końcu pisze, ile zgubił.' }] },
+    { plik: 'klucz', pytania: [16, 17, 18, 61, 70, 71, 72, 82, 87, 88, 96, 100], svg: ['przeplyw', {
+      title: 'Jeden numer dla obu stron',
+      alt: 'Community ID.',
+      steps: [{ code: 'log aplikacji', lines: ['adres i port', 'klienta'], tone: 'ok' }, { code: 'SHA-1', lines: ['mniejszy adres', 'idzie pierwszy'], tone: 'host' }, { code: '1:eoHq…', lines: ['wspólny', 'numer'], tone: 'ok' }, { code: 'Suricata', lines: ['ten sam', 'przepływ'], tone: 'ok' }],
+      note: 'Bez portu klienta numeru nie policzysz.' }] },
+    { plik: 'balancer', pytania: [19, 20, 21, 95], svg: ['przeplyw', {
+      title: 'To dwie rozmowy',
+      alt: 'Ruch przez load balancer.',
+      steps: [{ code: 'klient', lines: ['203.0.113.9', 'port 40452'], tone: 'net' }, { code: 'balancer', lines: ['kończy', 'rozmowę 1'], tone: 'host' }, { code: 'balancer', lines: ['zaczyna', 'rozmowę 2'], tone: 'host' }, { code: 'aplikacja', lines: ['widzi', '10.0.0.5'], tone: 'no' }],
+      note: 'Pierwszą rozmowę zna tylko balancer.' }] },
+    { plik: 'bilet', pytania: [22, 23, 24, 67, 85, 86], svg: ['warstwy', {
+      title: '„Już się znamy”',
+      alt: 'Usługa Java, dwa połączenia.',
+      rows: [{ name: 'pierwsze', desc: 't13d3112…', tag: '12 rozszerzeń', tone: 'ok' }, { name: 'wznowione', desc: 't13d3113…, dochodzi bilet', tag: '13 rozszerzeń', tone: 'host' }],
+      note: 'Zapisz oba odciski, bo to ta sama usługa.' }] },
+    { plik: 'karty', pytania: [25, 26, 27, 68, 69, 74, 75], svg: ['warstwy', {
+      title: 'Kto tasuje karty',
+      alt: 'Chrome i kolejność rozszerzeń.',
+      rows: [{ name: 'JA3', desc: 'liczy w kolejności przyjścia', tag: 'co chwilę inny', tone: 'no' }, { name: 'JA4', desc: 'najpierw układa po kolei', tag: 'stały', tone: 'ok' }],
+      note: 't13d = TCP, TLS 1.3, nazwa domeny.' }] },
+    { plik: 'koperta', pytania: [28, 29, 30, 40, 41, 42, 76], svg: ['warstwy', {
+      title: 'Co widać przez kopertę?',
+      alt: 'Ruch HTTPS.',
+      rows: [{ name: 'w sieci', desc: 'nazwa serwera, JA4, wielkość', tag: 'widać', tone: 'ok' }, { name: 'w sieci', desc: 'ścieżka, User-Agent, hasło', tag: 'nie widać', tone: 'no' }, { name: 'w aplikacji', desc: 'ścieżka, User-Agent, konto', tag: 'widać', tone: 'ok' }],
+      note: 'Reguła IDS na treść HTTPS milczy i nie zgłasza błędu.' }] },
+    { plik: 'godzina', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Równa godzina',
+      alt: 'Jedno zdarzenie, dwa zapisy.',
+      rows: [{ name: 'alert IDS', desc: '18:58:06 UTC', tag: '+0', tone: 'ok' }, { name: 'log aplikacji', desc: '19:58:06 czasu z zegara', tag: '+1 h', tone: 'no' }],
+      note: 'Rozjechany zegar rzadko myli się o równą godzinę.' }] },
+    { plik: 'retencja', pytania: [34, 35, 36, 73, 93, 94], svg: ['warstwy', {
+      title: 'Małe długo, duże krótko',
+      alt: 'Łącze 1 Gb/s zajęte w 15%.',
+      rows: [{ name: 'pcap, 7 dni', desc: 'treść, jeśli bez szyfrowania', tag: '11,3 TB', tone: 'no' }, { name: 'przepływy, 90 dni', desc: 'kto, kiedy, ile', tag: '1,1 TB', tone: 'ok' }],
+      note: 'Włamanie wykryte po 2 tygodniach zobaczysz tylko w przepływach.' }] },
+    { plik: 'hasla', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Hasła w nagraniu',
+      alt: 'Pcap z ruchu wewnętrznego.',
+      rows: [{ name: 'HTTP', desc: 'hasło zapisane wprost', tag: 'wyciek', tone: 'no' }, { name: 'HTTPS', desc: 'same zaszyfrowane bajty', tag: 'bezpieczniej', tone: 'ok' }],
+      note: 'Dostęp do nagrań to dostęp do haseł.' }] },
+    { plik: 'paczka', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Paczka i kawałki',
+      alt: 'GSO/TSO.',
+      steps: [{ code: 'system', lines: ['1 paczka', '64 KB'], tone: 'net' }, { code: 'tcpdump', lines: ['liczy', '1'], tone: 'host' }, { code: 'karta', lines: ['tnie na', 'ok. 45'], tone: 'ok' }, { code: 'przełącznik', lines: ['liczy', '45'], tone: 'host' }],
+      note: 'Bajty się zgadzają, więc nic nie zginęło.' }] },
+    { plik: 'ech', pytania: [46, 47, 48, 79], svg: ['warstwy', {
+      title: 'Zniknęła nazwa serwera',
+      alt: 'Encrypted Client Hello.',
+      rows: [{ name: 'nazwa serwera', desc: 'zaszyfrowana', tag: 'nie widać', tone: 'no' }, { name: 'adres IP', desc: 'musi zostać jawny', tag: 'widać', tone: 'ok' }, { name: 'komputer', desc: 'agent zna nazwę wcześniej', tag: 'widać', tone: 'ok' }],
+      note: 'Gdy sieć milknie, pytaj komputer.' }] },
+    { plik: 'nowy', pytania: [49, 50, 51, 52, 53, 54], svg: ['warstwy', {
+      title: 'Nieznany głos na zapleczu',
+      alt: 'JA4 na API wewnętrznym.',
+      rows: [{ name: 'curl', desc: 'monitoring', tag: 'na liście', tone: 'ok' }, { name: 'Java, 2 odciski', desc: 'zamówienia', tag: 'na liście', tone: 'ok' }, { name: 't13d1711…', desc: 'nikt go nie zna', tag: 'sprawdź', tone: 'no' }],
+      note: 'To odcisk biblioteki, a nie osoby.' }] },
+    { plik: 'probka', pytania: [55, 56, 57, 78], svg: ['warstwy', {
+      title: 'Co tysięczny pakiet',
+      alt: 'NetFlow 1:1000.',
+      rows: [{ name: 'pobieranie filmu', desc: 'milion pakietów', tag: 'widać', tone: 'ok' }, { name: 'beacon', desc: '12 pakietów', tag: 'prawie nigdy', tone: 'no' }],
+      note: 'Próbki wystarczą do rachunków, a nie do śledztwa.' }] },
+    { plik: 'pivot', pytania: [58, 59, 60, 62, 99], svg: ['przeplyw', {
+      title: 'Od pukania do odpowiedzi',
+      alt: 'Cztery kroki po alercie.',
+      steps: [{ code: 'alert', lines: ['/etc/passwd', '18:57:58'], tone: 'no' }, { code: 'przepływ', lines: ['508 B, czyli', 'odmowa'], tone: 'ok' }, { code: 'adres', lines: ['co jeszcze', 'robił?'], tone: 'host' }, { code: 'aplikacja', lines: ['401 x 10,', 'eksport'], tone: 'no' }],
+      note: 'Sam alert nie powie, czy drzwi się otworzyły.' }] },
+  ],
 };
