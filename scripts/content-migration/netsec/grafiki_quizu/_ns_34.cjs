@@ -345,4 +345,111 @@ module.exports = {
       rows: [{ name: 'NA PEWNO!', desc: 'ten sam jeden ślad', tag: 'bez zmian', tone: 'no' }, { name: 'Prefetch i BAM', desc: 'dwa niezależne zapisy', tag: 'mocniejszy', tone: 'ok' }],
       note: 'Próg dwóch źródeł to zasada tego kursu.' }] },
   ],
+  '04': [
+    { plik: 'zip', pytania: [1, 2, 3, 62, 63, 81], svg: ['przeplyw', {
+      title: '99 sekund życia archiwum',
+      alt: 'Secret.zip w dzienniku USN.',
+      steps: [{ code: '03:32:39', lines: ['archiwum', 'powstaje'], tone: 'host' }, { code: '99 sekund', lines: ['co zrobiono?', 'nie wiadomo'], tone: 'no' }, { code: '03:34:18', lines: ['archiwum', 'skasowane'], tone: 'host' }, { code: 'dziś', lines: ['w USN', 'jest ślad'], tone: 'ok' }],
+      note: 'Treści ani wysłania dziennik nie pokaże.' }] },
+    { plik: 'kosz', pytania: [4, 5, 6, 65], svg: ['warstwy', {
+      title: 'Dwa pliki w Koszu',
+      alt: 'SECRET_beth.txt po usunięciu.',
+      rows: [{ name: '$RU2L112.txt', desc: 'treść pliku', tag: '$R', tone: 'net' }, { name: '$IU2L112.txt', desc: 'stara ścieżka i czas usunięcia', tag: '$I', tone: 'ok' }],
+      note: 'Oba mają te same znaki po pierwszej literze.' }] },
+    { plik: 'daty', pytania: [7, 8, 9, 66, 69, 83, 84], svg: ['warstwy', {
+      title: 'Dwa zegary jednego pliku',
+      alt: 'Beth_Secret.txt, utworzenie.',
+      rows: [{ name: '$SI', desc: '18 września, 23:33:54.000', tag: 'podejrzane', tone: 'no' }, { name: '$FN', desc: '19 września, 03:34:56.970', tag: 'zgodne', tone: 'ok' }, { name: 'dziennik USN', desc: '19 września, 03:34:56', tag: 'zgodne', tone: 'ok' }, { name: 'dziennik USN', desc: 'zmiana dat lub atrybutów', tag: '03:38:20', tone: 'host' }],
+      note: 'Windows w folderze pokazuje właśnie $SI.' }] },
+    { plik: 'zdjecia', pytania: [10, 11, 12, 67, 87, 88], svg: ['warstwy', {
+      title: '34 podejrzenia, zero oszustów',
+      alt: 'Rovinj.jpg i inne pliki.',
+      rows: [{ name: '$SI', desc: '2011-05-29, data ze źródła', tag: 'starsza', tone: 'net' }, { name: '$FN', desc: '2011-06-04, dzień kopiowania', tag: 'nowsza', tone: 'ok' }, { name: 'wspólne $FN', desc: 'wiele plików tego samego dnia', tag: 'kopiowanie', tone: 'ok' }],
+      note: 'Jedna cecha to za mało na zarzut.' }] },
+    { plik: 'nazwa', pytania: [13, 14, 15, 64, 89, 90], svg: ['przeplyw', {
+      title: 'Nazwa się zmienia, numer nie',
+      alt: 'Rekord 87102.',
+      steps: [{ code: 'BZa04044', lines: ['plik', 'powstaje'], tone: 'net' }, { code: 'ten sam nr', lines: ['nowa', 'nazwa'], tone: 'ok' }, { code: 'Secret.zip', lines: ['archiwum', 'gotowe'], tone: 'host' }, { code: 'skasowany', lines: ['ten sam', 'numer'], tone: 'host' }],
+      note: 'Szukaj po numerze, a nie po nazwie.' }] },
+    { plik: 'sekwencja', pytania: [16, 17, 18, 70], svg: ['warstwy', {
+      title: 'Jeden numer, dwóch właścicieli',
+      alt: 'Rekord 87102, 9 sekund różnicy.',
+      rows: [{ name: '87102, sekwencja 2', desc: 'Secret.zip', tag: '03:34:18', tone: 'host' }, { name: '87102, sekwencja 3', desc: '$IU2L112.txt', tag: '03:34:27', tone: 'net' }],
+      note: 'Dopiero para liczb wskazuje jeden plik.' }] },
+    { plik: 'ads', pytania: [19, 20, 21, 71, 72], svg: ['warstwy', {
+      title: 'Pusty plik, który nie jest pusty',
+      alt: 'test.txt',
+      rows: [{ name: 'test.txt', desc: 'to pokazuje folder', tag: '0 bajtów', tone: 'host' }, { name: 'test.txt:WellHidden', desc: 'ukryty strumień', tag: 'dane', tone: 'no' }, { name: 'dir /r', desc: 'pokazuje oba', tag: 'sprawdź', tone: 'ok' }],
+      note: 'Strumień ma własną treść i własny skrót.' }] },
+    { plik: 'zone', pytania: [22, 23, 24, 95, 96], svg: ['warstwy', {
+      title: 'Metka: z internetu',
+      alt: 'faktura.pdf:Zone.Identifier',
+      rows: [{ name: 'ZoneId=3', desc: 'strefa Internet', tag: 'pobrany', tone: 'ok' }, { name: 'HostUrl', desc: 'adres źródła', tag: 'sprawdź w proxy', tone: 'net' }, { name: 'otwarcie pliku', desc: 'metka o tym nie wie', tag: 'brak dowodu', tone: 'no' }],
+      note: 'Metkę można usunąć albo zmienić.' }] },
+    { plik: 'usb', pytania: [25, 26, 27, 28, 29, 30, 73, 74], svg: ['warstwy', {
+      title: 'Włożony nie znaczy: skopiowano',
+      alt: 'Co mówi rejestr o USB?',
+      rows: [{ name: 'USBSTOR', desc: 'urządzenie i czas podłączenia', tag: 'wiadomo', tone: 'ok' }, { name: 'odłączenie', desc: 'czasem brak zapisu', tag: 'nie zgaduj', tone: 'host' }, { name: 'LNK, shellbags', desc: 'pliki i foldery z nośnika', tag: 'sprawdź', tone: 'net' }, { name: 'kopiowanie', desc: 'rejestr go nie zapisuje', tag: 'brak dowodu', tone: 'no' }],
+      note: 'Podłączenie i kopiowanie to dwa osobne wnioski.' }] },
+    { plik: 'numer', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Kto nadał ten numer?',
+      alt: 'Numer urządzenia USB.',
+      rows: [{ name: '1234ABCD', desc: 'podał go sam nośnik', tag: 'producent', tone: 'ok' }, { name: 'z ampersandem', desc: 'nośnik nie podał numeru', tag: 'Windows', tone: 'host' }],
+      note: 'Numer od Windows może być inny na innym komputerze.' }] },
+    { plik: 'limit', pytania: [34, 35, 36, 80, 91, 92], svg: ['warstwy', {
+      title: 'Dziennik pamięta tylko trochę',
+      alt: 'Pytanie o 15 września.',
+      rows: [{ name: '15 września', desc: 'dziennik już tego nie ma', tag: 'nie wiadomo', tone: 'no' }, { name: '17 września, 15:51', desc: 'pierwszy zachowany wpis', tag: 'początek', tone: 'host' }, { name: 'kopia woluminu', desc: 'może mieć starszy dziennik', tag: 'sprawdź', tone: 'ok' }],
+      note: 'Podaj w raporcie, od kiedy są dane.' }] },
+    { plik: 'deljournal', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Dlaczego nie ma dziennika?',
+      alt: 'Dwie różne przyczyny.',
+      rows: [{ name: 'zapełnił się', desc: 'znikają tylko stare wpisy', tag: 'normalne', tone: 'ok' }, { name: 'deletejournal', desc: 'znika całość naraz', tag: 'kto i po co?', tone: 'no' }],
+      note: 'Polecenie i konto znajdziesz w logu procesów.' }] },
+    { plik: 'shellbag', pytania: [40, 41, 42, 75, 85, 86], svg: ['warstwy', {
+      title: 'Widział folder, nie pliki',
+      alt: 'E:/Projekty/Tajne',
+      rows: [{ name: 'folder', desc: 'pokazał go Eksplorator', tag: 'wiadomo', tone: 'ok' }, { name: 'pliki w środku', desc: 'shellbag o nich nie wie', tag: 'nie wiadomo', tone: 'no' }, { name: 'litera E', desc: 'mogła należeć do innych dysków', tag: 'numer woluminu', tone: 'host' }],
+      note: 'Otwarcia pliku szukaj w LNK.' }] },
+    { plik: 'dostep', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Data dostępu się spóźnia',
+      alt: 'Plik otwarty dzisiaj.',
+      rows: [{ name: 'log aplikacji', desc: 'odczyt zapisany od razu', tag: 'dzisiaj', tone: 'ok' }, { name: 'data dostępu', desc: 'Windows zmienia ją rzadko', tag: 'dawniej', tone: 'host' }],
+      note: 'Ustawienie: NtfsDisableLastAccessUpdate.' }] },
+    { plik: 'rekord', pytania: [46, 47, 48, 61, 76, 77], svg: ['warstwy', {
+      title: 'Mały plik mieszka w rekordzie',
+      alt: 'Rekord $MFT ma 1024 bajty.',
+      rows: [{ name: 'nazwa i daty', desc: 'opis pliku', tag: 'zostaje', tone: 'ok' }, { name: '530 bajtów treści', desc: 'mieszczą się w środku', tag: 'zostaje', tone: 'ok' }, { name: 'znacznik', desc: 'rekord jest wolny', tag: 'skasowany', tone: 'no' }],
+      note: 'Treść przetrwa, aż rekord dostanie inny plik.' }] },
+    { plik: 'kopiowanie', pytania: [49, 50, 51, 68, 93, 94], svg: ['warstwy', {
+      title: 'Zmieniony, zanim powstał?',
+      alt: 'M to zmiana treści, B to utworzenie.',
+      rows: [{ name: 'kopia', desc: 'M stare, B dzisiejsze', tag: 'nowy rekord', tone: 'ok' }, { name: 'ten sam wolumin', desc: 'przeniesienie zmienia folder', tag: 'ten sam rekord', tone: 'net' }, { name: 'inny dysk', desc: 'kopia i skasowanie źródła', tag: 'nowy rekord', tone: 'host' }],
+      note: 'M starsze niż B to zwykła kopia.' }] },
+    { plik: 'select', pytania: [52, 53, 54, 79], svg: ['przeplyw', {
+      title: 'Który zestaw ustawień?',
+      alt: 'Kopia gałęzi SYSTEM.',
+      steps: [{ code: 'kopia', lines: ['brak klucza', 'CurrentControlSet'], tone: 'host' }, { code: 'Select', lines: ['wartość', 'Current'], tone: 'net' }, { code: '1', lines: ['numer', 'zestawu'], tone: 'net' }, { code: 'ControlSet001', lines: ['ten', 'czytaj'], tone: 'ok' }],
+      note: 'CurrentControlSet istnieje tylko w działającym Windows.' }] },
+    { plik: 'atomic', pytania: [55, 56, 57, 97, 98], svg: ['przeplyw', {
+      title: 'Tak wygląda zwykły zapis',
+      alt: 'Usługa Java co kilka minut.',
+      steps: [{ code: 'raport.tmp', lines: ['nowy', 'plik'], tone: 'net' }, { code: 'zapis', lines: ['pełne', 'dane'], tone: 'net' }, { code: 'ATOMIC_MOVE', lines: ['zmiana', 'nazwy'], tone: 'ok' }, { code: 'raport.csv', lines: ['zawsze', 'cały'], tone: 'ok' }],
+      note: 'Opisz ten wzór, zanim ktoś uzna go za ukrywanie.' }] },
+    { plik: 'mikro', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: '29 mikrosekund to nie oszustwo',
+      alt: 'Różnica między $SI i $FN.',
+      rows: [{ name: '29 mikrosekund', desc: 'system zapisuje po kolei', tag: 'pomiń', tone: 'ok' }, { name: 'ponad 2 sekundy', desc: 'przykładowy próg', tag: 'sprawdź', tone: 'host' }, { name: 'poprzedni dzień', desc: 'i pełna sekunda', tag: 'badaj dokładnie', tone: 'no' }],
+      note: 'Próg zawsze zapisz w raporcie.' }] },
+    { plik: 'java', pytania: [78], svg: ['warstwy', {
+      title: 'Datę pliku ustawi każdy program',
+      alt: 'Files.setLastModifiedTime()',
+      rows: [{ name: 'kopia zapasowa', desc: 'przywraca dawne daty', tag: 'normalne', tone: 'ok' }, { name: 'oszust', desc: 'wpisuje wygodną datę', tag: 'fałszerstwo', tone: 'no' }, { name: 'data w pliku', desc: 'wygląda tak samo', tag: 'nie rozróżnisz', tone: 'host' }],
+      note: 'Data pliku nie jest podpisem.' }] },
+    { plik: 'sam', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Co zebrać i czego pilnować?',
+      alt: 'Gałęzie rejestru.',
+      rows: [{ name: 'SYSTEM i logi', desc: 'LOG1 i LOG2 mają nowe zmiany', tag: 'razem', tone: 'ok' }, { name: 'NTUSER.DAT', desc: 'osobny dla każdego konta', tag: 'też z logami', tone: 'ok' }, { name: 'SAM', desc: 'skróty haseł', tag: 'ogranicz dostęp', tone: 'no' }],
+      note: 'Zwykłe copy nie odczyta zablokowanych plików.' }] },
+  ],
 };
