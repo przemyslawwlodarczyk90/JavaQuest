@@ -574,4 +574,111 @@ module.exports = {
       rows: [{ name: 'test w PR', desc: 'env, błąd, 413, strona 200', tag: 'aplikacja', tone: 'ok' }, { name: 'skan obrazu', desc: 'UID, powłoka, pakiety', tag: 'obraz', tone: 'net' }, { name: 'wyjątki', desc: 'właściciel i data', tag: 'repozytorium', tone: 'host' }],
       note: 'Bez „strona 200” wygra wyłączona aplikacja.' }] },
   ],
+  '06': [
+    { plik: 'backport', pytania: [1, 2, 3, 61, 62, 81], svg: ['warstwy', {
+      title: 'Czy ten OpenSSH jest dziurawy?',
+      alt: 'regreSSHion.',
+      rows: [{ name: 'baner', desc: '9.2p1, taki był podatny', tag: 'wygląda źle', tone: 'no' }, { name: 'pakiet', desc: 'zainstalowano deb12u10', tag: 'nowszy', tone: 'net' }, { name: 'tracker', desc: 'naprawiono w deb12u3', tag: 'załatane', tone: 'ok' }],
+      note: 'Debian włożył łatkę do starej wersji. 8 trafień, 0 prawdziwych.' }] },
+    { plik: 'baner', pytania: [4, 5, 6, 64, 93, 94], svg: ['warstwy', {
+      title: 'Co zmienia ukrycie banera?',
+      alt: 'server_tokens off.',
+      rows: [{ name: 'raport', desc: '8 trafień, a potem 5', tag: 'ładniejszy', tone: 'host' }, { name: 'serwer', desc: '469 wpisów, a potem 469', tag: 'ten sam', tone: 'no' }],
+      note: 'Zdjęto identyfikator, a pacjent się nie zmienił.' }] },
+    { plik: 'changelog', pytania: [7, 8, 9, 63], svg: ['warstwy', {
+      title: 'Gdzie szukać łatki?',
+      alt: 'CVE-2024-6387.',
+      rows: [{ name: 'changelog', desc: 'opis funkcji, bez numeru', tag: 'myli', tone: 'no' }, { name: 'tracker Debiana', desc: 'od której wersji jest dobrze', tag: 'pewne', tone: 'ok' }],
+      note: 'Porównuj wersje, a nie słowa.' }] },
+    { plik: 'drzewo', pytania: [10, 11, 12, 67, 68, 85, 86], svg: ['warstwy', {
+      title: 'Co widzi skaner Javy?',
+      alt: 'pom.xml z pięcioma wpisami.',
+      rows: [{ name: 'Grype, katalog', desc: '5 zapisanych w pliku', tag: '34 CVE', tone: 'host' }, { name: 'Trivy, z ~/.m2', desc: '16 z całego drzewa', tag: '39 CVE', tone: 'ok' }, { name: 'różnica', desc: '1 + 3 + 1', tag: '5 CVE', tone: 'no' }],
+      note: 'Daj obu SBOM z budowy i zobaczą to samo.' }] },
+    { plik: 'limit', pytania: [13, 14, 15, 74, 95, 96], svg: ['przeplyw', {
+      title: 'Skąd 429?',
+      alt: 'Trivy i Maven Central.',
+      steps: [{ code: 'pusty ~/.m2', lines: ['nic', 'nie leży obok'], tone: 'host' }, { code: 'Trivy', lines: ['setki pytań', 'na minutę'], tone: 'net' }, { code: 'Central', lines: ['„dość”,', '429'], tone: 'no' }, { code: 'naprawa', lines: ['najpierw', 'mvn resolve'], tone: 'ok' }],
+      note: 'W firmie pomoże jeszcze własne proxy repozytorium.' }] },
+    { plik: 'laptopy', pytania: [16, 17, 18, 97], svg: ['warstwy', {
+      title: 'Kto zbada laptop w hotelu?',
+      alt: 'Handlowcy.',
+      rows: [{ name: 'skan z biura', desc: 'laptopa tam nie ma', tag: 'nie zbada', tone: 'no' }, { name: 'agent', desc: 'zgłasza się z każdego miejsca', tag: 'zbada', tone: 'ok' }],
+      note: 'Porównaj spis laptopów z wynikami skanu.' }] },
+    { plik: 'drukarka', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Dlaczego drukarka się zawiesza?',
+      alt: 'Skan w południe.',
+      rows: [{ name: 'pełny, szybki, w dzień', desc: 'za dużo pytań naraz', tag: 'pada', tone: 'no' }, { name: 'wolny, wieczorem', desc: 'te same pytania po kolei', tag: 'działa', tone: 'ok' }],
+      note: 'Pominięcie zostawi ją bez kontroli.' }] },
+    { plik: 'konto', pytania: [22, 23, 24, 77, 90], svg: ['warstwy', {
+      title: 'Co może konto skanera?',
+      alt: 'Po przejęciu skanera.',
+      rows: [{ name: 'administrator domeny', desc: 'cała firma', tag: 'za dużo', tone: 'no' }, { name: 'tylko odczyt', desc: 'spis pakietów', tag: 'wystarczy', tone: 'ok' }],
+      note: 'Osobne dla Linuksa i Windows, z alarmem.' }] },
+    { plik: 'statusy', pytania: [25, 26, 27, 49, 50, 51, 65, 66, 70, 83, 84, 92], svg: ['warstwy', {
+      title: 'Co zrobić z 469 wpisami?',
+      alt: 'Statusy Debiana.',
+      rows: [{ name: 'fixed', desc: 'poprawka czeka, przebuduj obraz', tag: '51', tone: 'ok' }, { name: 'fix_deferred', desc: 'będzie kiedyś', tag: '122', tone: 'host' }, { name: 'affected', desc: 'jeszcze jej nie ma', tag: '282', tone: 'host' }, { name: 'will_not_fix', desc: 'usuń pakiet albo VEX', tag: '14', tone: 'no' }],
+      note: '„fixed” nie znaczy, że już ją masz.' }] },
+    { plik: 'log4j', pytania: [28, 29, 30, 75], svg: ['warstwy', {
+      title: 'Który Log4j jest groźny?',
+      alt: 'Log4Shell.',
+      rows: [{ name: 'log4j-api', desc: 'tylko przekazuje', tag: 'nie', tone: 'ok' }, { name: 'log4j-core', desc: 'wykonuje, tu był błąd', tag: 'tak', tone: 'no' }],
+      note: 'Bez core zapisz w VEX: nie dotyczy, bo…' }] },
+    { plik: 'wlasnosc', pytania: [31, 32, 33, 80], svg: ['warstwy', {
+      title: 'Czy wolno skanować ten adres?',
+      alt: 'Trzy przypadki.',
+      rows: [{ name: 'nasz, z właścicielem', desc: 'potwierdzony dziś', tag: 'wolno', tone: 'ok' }, { name: 'cudzy ze zgodą', desc: 'na piśmie', tag: 'wolno', tone: 'ok' }, { name: '„chyba nasz”', desc: 'z dawnego projektu', tag: 'nie wolno', tone: 'no' }],
+      note: 'Otwarty port to nie zaproszenie.' }] },
+    { plik: 'dowod', pytania: [34, 35, 36, 79, 100], svg: ['przeplyw', {
+      title: 'Kiedy zamknąć zgłoszenie?',
+      alt: 'Naprawa i dowód.',
+      steps: [{ code: 'skan 1', lines: ['jest', 'błąd'], tone: 'no' }, { code: 'naprawa', lines: ['właściciel', '„zrobione”'], tone: 'host' }, { code: 'skan 2', lines: ['nie ma', 'błędu'], tone: 'net' }, { code: 'zamknij', lines: ['dołącz', 'skan 2'], tone: 'ok' }],
+      note: '„Zrobione” to obietnica, a nie dowód.' }] },
+    { plik: 'nvd', pytania: [37, 38, 39, 76], svg: ['warstwy', {
+      title: 'Dlaczego skan trwa godzinami?',
+      alt: 'Dependency-Check.',
+      rows: [{ name: 'bez klucza', desc: 'dane po łyżeczce', tag: 'godziny', tone: 'no' }, { name: 'z kluczem i cache', desc: 'klucz jest darmowy', tag: 'minuty', tone: 'ok' }],
+      note: 'Klucz trzymaj w sejfie CI, a nie w pom.xml.' }] },
+    { plik: 'duplikaty', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: '300 zgłoszeń czy jedno?',
+      alt: 'Ta sama biblioteka.',
+      rows: [{ name: 'po wpisach', desc: 'jedno na obraz', tag: '300 zadań', tone: 'no' }, { name: 'po bibliotece i wersji', desc: 'a pod spodem lista obrazów', tag: '1 zadanie', tone: 'ok' }],
+      note: 'Listy nie wyrzucaj, bo tam trzeba naprawić.' }] },
+    { plik: 'shade', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Dlaczego skaner jej nie poznaje?',
+      alt: 'JAR po shade.',
+      steps: [{ code: 'budowa', lines: ['tu wiadomo,', 'co wkładasz'], tone: 'ok' }, { code: 'shade', lines: ['zmienia', 'nazwisko'], tone: 'host' }, { code: 'skaner', lines: ['nie zna', 'tej nazwy'], tone: 'no' }, { code: 'SBOM', lines: ['lista', 'z budowy'], tone: 'ok' }],
+      note: 'Zapisz listę, zanim nazwy się zmienią.' }] },
+    { plik: 'shadow', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Czego nie ma w spisie?',
+      alt: 'Skan z internetu.',
+      rows: [{ name: 'w obu', desc: 'znane', tag: 'w porządku', tone: 'ok' }, { name: 'tylko w spisie', desc: 'może wyłączone', tag: 'sprawdź', tone: 'host' }, { name: 'tylko w skanie', desc: 'nikt się nie przyznał', tag: 'to jest to', tone: 'no' }],
+      note: 'Dostaje właściciela albo znika.' }] },
+    { plik: 'scope', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Co jedzie na produkcję?',
+      alt: 'Maven, scope.',
+      rows: [{ name: 'compile, runtime', desc: 'w gotowym JAR', tag: 'jedzie', tone: 'net' }, { name: 'test', desc: 'zostaje u programisty', tag: 'nie jedzie', tone: 'ok' }],
+      note: 'Skanuj danie, a nie przepis.' }] },
+    { plik: 'zero', pytania: [55, 56, 57, 72, 89, 99], svg: ['warstwy', {
+      title: 'Zero podatności. Naprawdę?',
+      alt: 'Skan Windows.',
+      rows: [{ name: '0, logowanie udane', desc: 'zajrzał do środka', tag: 'dobrze', tone: 'ok' }, { name: '0, logowanie nieudane', desc: 'stał za drzwiami', tag: 'nic nie wiemy', tone: 'no' }],
+      note: 'Pierwsza liczba do sprawdzenia: ile razy wszedł.' }] },
+    { plik: 'nowe', pytania: [58, 59, 60, 78, 98], svg: ['przeplyw', {
+      title: 'Skąd nowe CVE w starym obrazie?',
+      alt: 'Nikt nic nie zmieniał.',
+      steps: [{ code: 'styczeń', lines: ['obraz', 'zbudowany'], tone: 'net' }, { code: 'skan', lines: ['wtedy', 'czysto'], tone: 'ok' }, { code: 'marzec', lines: ['ktoś odkrył', 'błąd'], tone: 'no' }, { code: 'codziennie', lines: ['skanuj', 'rejestr'], tone: 'ok' }],
+      note: 'Zmieniła się wiedza, a nie obraz.' }] },
+    { plik: 'pomylki', pytania: [71, 73, 69, 82], svg: ['warstwy', {
+      title: 'Dwa sposoby, by się pomylić',
+      alt: 'Alarm i pożar.',
+      rows: [{ name: 'fałszywy pozytyw', desc: 'alarm, a pożaru nie ma', tag: 'tracisz czas', tone: 'host' }, { name: 'fałszywy negatyw', desc: 'pożar, a alarm milczy', tag: 'groźniejszy', tone: 'no' }, { name: 'skan od środka', desc: 'czyta spis pakietów', tag: 'pewniejszy', tone: 'ok' }],
+      note: 'Pierwszy zamknij z dowodem albo wpisem VEX.' }] },
+    { plik: 'major', pytania: [87, 88, 91], svg: ['warstwy', {
+      title: 'Która aktualizacja boli?',
+      alt: 'Moduł raporty.',
+      rows: [{ name: 'commons-text', desc: '1.9 → 1.10', tag: 'łagodna', tone: 'ok' }, { name: 'jackson', desc: 'przez BOM, wszystkie części', tag: 'razem', tone: 'net' }, { name: 'snakeyaml', desc: '1.x → 2.x', tag: 'zmiana w kodzie', tone: 'no' }],
+      note: 'Pierwsza cyfra w górę: wolno było coś zepsuć.' }] },
+  ],
 };
