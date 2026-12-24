@@ -621,4 +621,111 @@ module.exports = {
       rows: [{ name: 'sprawdzone', desc: 'link exe odczytany', tag: 'wiemy', tone: 'ok' }, { name: 'zakończone w trakcie', desc: 'proces już wyszedł', tag: 'pomiń', tone: 'net' }, { name: 'brak uprawnień', desc: 'link niedostępny', tag: 'policz i podaj', tone: 'host' }],
       note: 'Bez tej liczby wynik uspokaja za bardzo.' }] },
   ],
+  '07': [
+    { plik: 'zamek', pytania: [1, 2, 3, 65, 66, 100], svg: ['przeplyw', {
+      title: 'Zamek, klucz i hasło LAB1',
+      alt: 'Skąd wziął się adres?',
+      steps: [{ code: '64 bajty', lines: ['zamknięte', 'na szyfr'], tone: 'host' }, { code: 'pętla XOR', lines: ['zdejmuje', 'szyfr'], tone: 'net' }, { code: 'LAB1', lines: ['zamek', 'puścił'], tone: 'ok' }, { code: 'serwer', lines: ['adres', 'i port'], tone: 'ok' }],
+      note: 'Znacznik mówi, że wynik nie jest przypadkiem.' }] },
+    { plik: 'skorowidz', pytania: [4, 5, 6, 62, 64, 81, 82], svg: ['przeplyw', {
+      title: 'Od znanego słowa do sedna',
+      alt: 'Droga przez 37 funkcji.',
+      steps: [{ code: 'TEST', lines: ['widać go', 'w pliku'], tone: 'ok' }, { code: '001012c8', lines: ['funkcja', 'główna'], tone: 'net' }, { code: '00101290', lines: ['czyta', 'dane'], tone: 'host' }, { code: '00101200', lines: ['zdejmuje', 'szyfr'], tone: 'no' }],
+      note: 'Pozostałe 33 funkcje możesz pominąć.' }] },
+    { plik: 'ptrace', pytania: [7, 8, 9, 89, 90], svg: ['przeplyw', {
+      title: '„Czy ktoś mnie śledzi?”',
+      alt: 'Sprawdzenie debuggera.',
+      steps: [{ code: 'ptrace', lines: ['zajmij', 'miejsce'], tone: 'net' }, { code: 'wynik 0', lines: ['nikt nie', 'patrzy'], tone: 'ok' }, { code: 'wynik -1', lines: ['ktoś już', 'patrzy'], tone: 'no' }, { code: 'kod 3', lines: ['program', 'wychodzi'], tone: 'no' }],
+      note: 'Obserwuj z zewnątrz, bez debuggera.' }] },
+    { plik: 'haslo', pytania: [10, 11, 12, 46, 47, 48], svg: ['przeplyw', {
+      title: 'Najpierw hasło, potem rozmowa',
+      alt: 'Sprawdzenie danych.',
+      steps: [{ code: 'blok', lines: ['64', 'bajty'], tone: 'net' }, { code: 'LAB1?', lines: ['cztery', 'bajty'], tone: 'host' }, { code: 'port?', lines: ['czy jest', 'możliwy'], tone: 'host' }, { code: 'błąd', lines: ['gdy coś', 'nie pasuje'], tone: 'ok' }],
+      note: 'Bez tego bełkot zamieni się w „adres”.' }] },
+    { plik: 'znak', pytania: [13, 14, 15, 77], svg: ['warstwy', {
+      title: 'Ta sama liczba, dwa odczyty',
+      alt: 'Bajty ff ff ff ff.',
+      rows: [{ name: 'jako int', desc: 'JG i JL', tag: '-1', tone: 'no' }, { name: 'jako uint', desc: 'JA i JB', tag: '4 294 967 295', tone: 'ok' }],
+      note: 'Skok w asemblerze zdradza prawdziwy typ.' }] },
+    { plik: 'strzalki', pytania: [16, 17, 18, 73], svg: ['warstwy', {
+      title: 'Dwie strzałki czy trzy?',
+      alt: 'Przesunięcie liczby ujemnej.',
+      rows: [{ name: '80 00 00 00 >> 24', desc: 'z lewej jedynki', tag: 'ff ff ff 80', tone: 'no' }, { name: '80 00 00 00 >>> 24', desc: 'z lewej zera', tag: '00 00 00 80', tone: 'ok' }],
+      note: 'SHR w asemblerze to >>> w Javie.' }] },
+    { plik: 'stale', pytania: [19, 20, 21, 37, 38, 39, 74, 79, 80], svg: ['warstwy', {
+      title: 'Liczby, które zdradzają algorytm',
+      alt: 'Stałe w kodzie.',
+      rows: [{ name: '0x67452301, 64 rundy', desc: 'ta sama stała', tag: 'MD5', tone: 'net' }, { name: '0x67452301, 80 rund', desc: 'ta sama stała', tag: 'SHA-1', tone: 'net' }, { name: '0x6a09e667', desc: 'inna stała', tag: 'SHA-256', tone: 'net' }, { name: '63 7c 77 7b', desc: 'początek tablicy', tag: 'AES', tone: 'net' }],
+      note: 'Potem i tak zrób test na znanych danych.' }] },
+    { plik: 'szukacz', pytania: [22, 23, 24, 75], svg: ['przeplyw', {
+      title: 'Numer zamiast nazwy',
+      alt: 'Funkcje szukane po starcie.',
+      steps: [{ code: 'importy', lines: ['lista', 'milczy'], tone: 'host' }, { code: 'dlopen', lines: ['otwiera', 'bibliotekę'], tone: 'net' }, { code: 'skrót', lines: ['numer', 'funkcji'], tone: 'no' }, { code: 'connect', lines: ['po', 'rozwiązaniu'], tone: 'ok' }],
+      note: 'Policz ten sam skrót dla znanych nazw.' }] },
+    { plik: 'paczka', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Zdjęcie w dobrej chwili',
+      alt: 'Program rozpakowuje się sam.',
+      steps: [{ code: 'szyfr', lines: ['kod', 'nieczytelny'], tone: 'host' }, { code: 'rozpakowanie', lines: ['kod', 'w pamięci'], tone: 'net' }, { code: 'mprotect', lines: ['wolno', 'uruchamiać'], tone: 'no' }, { code: 'zrzut', lines: ['teraz', 'zapisz'], tone: 'ok' }],
+      note: 'Badaj zawartość, a nie opakowanie.' }] },
+    { plik: 'numery', pytania: [28, 29, 30, 93, 94], svg: ['warstwy', {
+      title: 'Trzy numery w zapasie',
+      alt: 'Lista serwerów w kodzie.',
+      rows: [{ name: 'serwer 1', desc: 'odebrał w sandboxie', tag: 'widać', tone: 'host' }, { name: 'serwery 2, 3 i 4', desc: 'czekają, aż pierwszy zamilknie', tag: 'tylko w kodzie', tone: 'no' }],
+      note: 'Najpierw blokuj znane, potem szukaj reszty.' }] },
+    { plik: 'podpis', pytania: [31, 32, 33, 63], svg: ['warstwy', {
+      title: 'Funkcja bez podpisu',
+      alt: 'Nadawanie nazw.',
+      rows: [{ name: 'FUN_00401000', desc: 'sam adres', tag: 'nic nie mówi', tone: 'host' }, { name: 'woła send', desc: 'ma gniazdo i bufor', tag: 'wysyła', tone: 'net' }, { name: 'wyslij_dane', desc: 'prawie pewne', tag: 'czytelne', tone: 'ok' }],
+      note: 'Dopisz, na ile jesteś pewien.' }] },
+    { plik: 'schowek', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Ctrl+V to też wysyłka',
+      alt: 'Kod wklejony do modelu.',
+      rows: [{ name: 'obcy serwis', desc: 'dane klienta w środku', tag: 'wyciek', tone: 'no' }, { name: 'narzędzie firmowe', desc: 'zasady są ustalone', tag: 'wolno', tone: 'ok' }],
+      note: 'Zajrzyj do fragmentu, zanim go wkleisz.' }] },
+    { plik: 'odtylu', pytania: [40, 41, 42, 67, 68, 78, 87, 88], svg: ['warstwy', {
+      title: 'Czytaj od tyłu',
+      alt: 'Bajty po znaczniku LAB1.',
+      rows: [{ name: 'fb 20', desc: '0x20fb', tag: 'port 8443', tone: 'ok' }, { name: '2c 01', desc: '0x012c', tag: '300 sekund', tone: 'ok' }, { name: 'fb 20 po kolei', desc: '0xfb20', tag: '64288', tone: 'no' }],
+      note: 'Najmniejszy bajt stoi pierwszy.' }] },
+    { plik: 'strona', pytania: [43, 44, 45, 95, 96], svg: ['warstwy', {
+      title: 'Numer strony w nowym wydaniu',
+      alt: 'Na czym oprzeć regułę?',
+      rows: [{ name: 'adres funkcji', desc: 'zmieni się po kompilacji', tag: 'nie', tone: 'no' }, { name: 'stałe algorytmu', desc: 'zostają', tag: 'tak', tone: 'ok' }, { name: 'kolejność kroków', desc: 'mnożenie, dodawanie, XOR', tag: 'tak', tone: 'ok' }],
+      note: 'Sprawdź regułę na uczciwych plikach.' }] },
+    { plik: 'klucz', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Klucz leży u użytkownika',
+      alt: 'Sekret w pliku .so.',
+      rows: [{ name: 'klucz w aplikacji', desc: 'każdy ma ten plik', tag: 'do wyjęcia', tone: 'no' }, { name: 'decyzja na serwerze', desc: 'klucz nic nie otwiera', tag: 'bezpieczniej', tone: 'ok' }],
+      note: 'Brak nazw tylko spowolni szukanie.' }] },
+    { plik: 'kartka', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Kartka zamazana po przeczytaniu',
+      alt: 'Życie adresu w pamięci.',
+      steps: [{ code: 'szyfr', lines: ['leży', 'w pliku'], tone: 'host' }, { code: 'tekst', lines: ['przez', 'chwilę'], tone: 'ok' }, { code: 'zera', lines: ['zamazany', 'od razu'], tone: 'no' }, { code: 'zrzut', lines: ['zrobiony', 'za późno'], tone: 'no' }],
+      note: 'Odszyfruj dane z pliku własnym kodem.' }] },
+    { plik: 'naklejka', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Straszna naklejka',
+      alt: 'Plik nazwany ransomware.',
+      rows: [{ name: 'nazwa pliku', desc: 'wpisał ją ktoś', tag: 'nic nie znaczy', tone: 'host' }, { name: 'otwiera pliki?', desc: 'sprawdź w kodzie', tag: 'nie', tone: 'ok' }, { name: 'szyfruje?', desc: 'sprawdź w kodzie', tag: 'nie', tone: 'ok' }],
+      note: 'Opisz to, co program naprawdę umie.' }] },
+    { plik: 'pudelko', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Kawałki w pudełku z numerkami',
+      alt: 'Spłaszczony kod.',
+      steps: [{ code: 'stan = 7', lines: ['kawałek', '7'], tone: 'host' }, { code: 'stan = 2', lines: ['kawałek', '2'], tone: 'host' }, { code: 'stan = 9', lines: ['kawałek', '9'], tone: 'host' }, { code: 'koniec', lines: ['prawdziwa', 'kolejność'], tone: 'ok' }],
+      note: 'Śledź numerek, a nie linie z góry na dół.' }] },
+    { plik: 'rejestry', pytania: [69, 70, 83, 84], svg: ['warstwy', {
+      title: 'Kto co niesie?',
+      alt: 'Linux na x64.',
+      rows: [{ name: 'RDI', desc: 'dokąd zapisać', tag: '1. argument', tone: 'net' }, { name: 'RSI', desc: 'skąd czytać', tag: '2. argument', tone: 'net' }, { name: 'RDX', desc: 'ile bajtów', tag: '3. argument', tone: 'net' }, { name: 'RAX', desc: 'co wyszło', tag: 'wynik', tone: 'ok' }],
+      note: 'W Windows pierwszy jest RCX.' }] },
+    { plik: 'xor', pytania: [71, 72, 85, 86, 91, 92], svg: ['przeplyw', {
+      title: 'XOR działa w obie strony',
+      alt: 'Pierwszy bajt konfiguracji.',
+      steps: [{ code: '0f', lines: ['bajt', 'w pliku'], tone: 'host' }, { code: '4c', lines: ['litera', 'L'], tone: 'ok' }, { code: '43', lines: ['0f XOR 4c', 'to klucz'], tone: 'net' }, { code: '0f', lines: ['43 XOR 4c', 'z powrotem'], tone: 'host' }],
+      note: 'Liczba XOR ona sama daje zero.' }] },
+    { plik: 'sasiad', pytania: [97, 98], svg: ['warstwy', {
+      title: 'Pod 1024 mieszka ktoś inny',
+      alt: 'Bufor na 1024 bajty.',
+      rows: [{ name: 'indeks 0', desc: 'pierwszy', tag: 'dobry', tone: 'ok' }, { name: 'indeks 1023', desc: 'ostatni', tag: 'dobry', tone: 'ok' }, { name: 'indeks 1024', desc: 'za końcem', tag: 'cudze miejsce', tone: 'no' }],
+      note: 'Czytaj najwyżej 1023 bajty.' }] },
+  ],
 };
