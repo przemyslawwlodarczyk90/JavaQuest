@@ -91,4 +91,91 @@ module.exports = {
       rows: [{ name: 'czwartek', desc: '40 000 wpisów', tag: 'jak zwykle', tone: 'ok' }, { name: 'piątek', desc: '0 wpisów', tag: 'nikt nie widzi', tone: 'no' }, { name: 'alert na ciszę', desc: 'po kwadransie', tag: 'ktoś patrzy', tone: 'ok' }],
       note: 'Zwykłe reguły szukają zdarzeń, a nie ich braku.' }] },
   ],
+  '02': [
+    { plik: 'trzy', pytania: [1, 2, 3, 31, 32, 33, 64, 65, 66, 81, 85, 86], svg: ['warstwy', {
+      title: 'Jeden adres, trzy dzienniki',
+      alt: '203.0.113.50 w labie.',
+      rows: [{ name: 'nginx', desc: 'skan /wp-login.php i innych', tag: '30', tone: 'no' }, { name: 'sshd', desc: 'oracle, ubuntu, admin…', tag: '27', tone: 'no' }, { name: 'sklep', desc: 'nieudane logowania', tag: '8', tone: 'no' }, { name: 'source.ip', desc: 'jedno pytanie do wszystkich', tag: '65', tone: 'ok' }],
+      note: 'Każdy dziennik z osobna wyglądał na drobiazg.' }] },
+    { plik: 'awaria', pytania: [4, 5, 6, 61, 62, 63, 68, 69, 83, 84, 99], svg: ['przeplyw', {
+      title: '50 wpisów czekało',
+      alt: 'Awaria Elasticsearch.',
+      steps: [{ code: 'przed', lines: ['224', 'wpisy w SIEM'], tone: 'ok' }, { code: 'SIEM leży', lines: ['50 czeka', 'na dysku'], tone: 'host' }, { code: 'SIEM wstał', lines: ['agent', 'wysyła'], tone: 'ok' }, { code: 'po', lines: ['274', 'nic nie zginęło'], tone: 'ok' }],
+      note: 'Z buforem w pamięci restart agenta by je skasował.' }] },
+    { plik: 'adres', pytania: [7, 8, 9, 58, 59, 60, 67, 87, 88], svg: ['warstwy', {
+      title: 'Co nginx zapisał?',
+      alt: 'Dane w adresie.',
+      rows: [{ name: '/login?pesel=…', desc: 'parametr w adresie', tag: 'w logu', tone: 'no' }, { name: 'treść POST', desc: 'domyślnie nie trafia do logu', tag: 'poza logiem', tone: 'ok' }, { name: 'Authorization', desc: 'to hasło albo token', tag: 'nie zapisuj', tone: 'no' }, { name: 'maska w potoku', desc: '[PESEL]', tag: 'druga szansa', tone: 'ok' }],
+      note: 'Aplikacja nie ma wpływu na log serwera WWW.' }] },
+    { plik: 'klient', pytania: [10, 11, 12, 13, 14, 15, 82], svg: ['warstwy', {
+      title: 'Kto dzwonił?',
+      alt: 'Adres klienta w nginx.',
+      rows: [{ name: 'bez nagłówka', desc: 'widać load balancer', tag: 'zły adres', tone: 'no' }, { name: 'z nagłówkiem', desc: 'X-Forwarded-For od swojego proxy', tag: 'klient', tone: 'ok' }, { name: 'kod 400', desc: 'odrzucone przed nagłówkami', tag: 'zły adres', tone: 'host' }],
+      note: 'Przy kodzie 400 zajrzyj do logu load balancera.' }] },
+    { plik: 'typ', pytania: [16, 17, 18, 71], svg: ['warstwy', {
+      title: 'Napis czy adres?',
+      alt: '203.0.113.0/24 w zapytaniu.',
+      rows: [{ name: 'keyword', desc: 'porównuje cały napis', tag: '0 wyników', tone: 'no' }, { name: 'ip', desc: 'rozumie podsieć', tag: 'są wyniki', tone: 'ok' }],
+      note: 'Po zmianie typu trzeba jeszcze przeładować dane.' }] },
+    { plik: 'stos', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Jeden wyjątek, 40 wpisów',
+      alt: 'Stos wywołań Javy.',
+      rows: [{ name: 'tekst', desc: 'każda linia osobno', tag: '40 wpisów', tone: 'no' }, { name: 'JSON', desc: 'error.stack_trace', tag: '1 wpis', tone: 'ok' }],
+      note: 'Trzydziesta linia nie wie, jaki był wyjątek.' }] },
+    { plik: 'rok', pytania: [22, 23, 24, 78], svg: ['warstwy', {
+      title: 'Który to rok?',
+      alt: 'Dwa formaty syslog.',
+      rows: [{ name: 'RFC 3164', desc: 'Dec 31 23:59:58', tag: 'zgadnij rok', tone: 'no' }, { name: 'RFC 5424', desc: '2026-12-31T23:59:58Z', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Zgadywanie myli się akurat w noc sylwestrową.' }] },
+    { plik: 'zakladka', pytania: [25, 26, 27, 70], svg: ['warstwy', {
+      title: 'Gdzie skończyłem czytać?',
+      alt: 'Parametr db.',
+      rows: [{ name: 'bez db', desc: 'po restarcie od początku', tag: 'dwa razy to samo', tone: 'no' }, { name: 'z db', desc: 'zakładka na dysku', tag: 'czyta dalej', tone: 'ok' }],
+      note: 'Podwojone logowania wyglądają jak atak.' }] },
+    { plik: 'spoznienie', pytania: [28, 29, 30, 72, 73, 100], svg: ['przeplyw', {
+      title: 'Stare wiadomości',
+      alt: 'Opóźnienie potoku.',
+      steps: [{ code: '12:00', lines: ['włamanie', '@timestamp'], tone: 'no' }, { code: 'potok', lines: ['korek', '60 minut'], tone: 'host' }, { code: '13:00', lines: ['SIEM', 'ingested'], tone: 'host' }, { code: '13:01', lines: ['alert', 'za późno'], tone: 'no' }],
+      note: 'Opóźnienie to ingested minus @timestamp.' }] },
+    { plik: 'czyj', pytania: [34, 35, 36, 55, 56, 57], svg: ['warstwy', {
+      title: 'Czego potok nie może zgubić?',
+      alt: 'Kontekst i dziwne linie.',
+      rows: [{ name: 'web-01', desc: 'właściciel z CMDB: zespol-sklep', tag: 'do kogo dzwonić', tone: 'ok' }, { name: 'dziwna linia', desc: 'wyrzucona po cichu', tag: 'stracona', tone: 'no' }, { name: 'dziwna linia', desc: 'osobny indeks i licznik', tag: 'do obejrzenia', tone: 'ok' }],
+      note: 'Dziwne linie bywają akurat te od atakującego.' }] },
+    { plik: 'rachunek', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Nie wszystko do sejfu',
+      alt: 'Dokąd kierować logi?',
+      rows: [{ name: 'bezpieczeństwo', desc: 'logowania, odmowy, zmiany', tag: 'SIEM', tone: 'ok' }, { name: 'diagnostyka', desc: 'INFO z aplikacji', tag: 'tani magazyn', tone: 'host' }, { name: 'szum', desc: 'sprawdzanie zdrowia co 5 s', tag: 'odrzuć', tone: 'net' }],
+      note: 'Równe próbkowanie zgubi też to, co ważne.' }] },
+    { plik: 'kompletnosc', pytania: [40, 41, 42, 43, 44, 45, 95, 96], svg: ['warstwy', {
+      title: 'Dwie ciche awarie',
+      alt: 'Kontrola źródeł.',
+      rows: [{ name: 'zmieniony format', desc: 'wpisów tyle samo', tag: 'pola znikają', tone: 'no' }, { name: 'padł agent', desc: 'wpisów zero', tag: 'cisza', tone: 'no' }, { name: 'dwa alarmy', desc: 'kompletność pól i brak wpisów', tag: 'widać obie', tone: 'ok' }],
+      note: 'Licz osobno dla każdego źródła, bo suma je ukryje.' }] },
+    { plik: 'kolejka', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Sklep czeka na SIEM',
+      alt: 'Kto wysyła logi?',
+      steps: [{ code: 'aplikacja', lines: ['wysyła', 'sama'], tone: 'host' }, { code: 'SIEM stoi', lines: ['wątki', 'czekają'], tone: 'no' }, { code: 'sklep', lines: ['stoi', 'razem z nim'], tone: 'no' }, { code: 'agent', lines: ['aplikacja', 'pisze i idzie'], tone: 'ok' }],
+      note: 'Wypisz na stdout, a wysyłanie zostaw agentowi.' }] },
+    { plik: 'fala', pytania: [52, 53, 54, 77, 93, 94], svg: ['przeplyw', {
+      title: 'Wszyscy naraz',
+      alt: 'Kolejka przed SIEM.',
+      steps: [{ code: 'incydent', lines: ['10 razy', 'więcej logów'], tone: 'no' }, { code: 'Kafka', lines: ['przyjmuje', 'falę'], tone: 'ok' }, { code: 'SIEM', lines: ['czyta', 'po swojemu'], tone: 'ok' }, { code: 'powtórka', lines: ['po naprawie', 'parsera'], tone: 'ok' }],
+      note: 'Bufor na hoście liczy się w godzinach, kolejka w dniach.' }] },
+    { plik: 'slad', pytania: [49, 50, 51, 75, 76], svg: ['warstwy', {
+      title: 'Log i ślad pod jednym numerem',
+      alt: 'trace_id.',
+      rows: [{ name: 'log bez numeru', desc: '„błąd autoryzacji”', tag: 'przy czym?', tone: 'no' }, { name: 'log z numerem', desc: 'trace_id a1b2', tag: 'ten ślad', tone: 'ok' }, { name: 'OTLP', desc: 'logi, ślady i metryki', tag: 'jeden protokół', tone: 'net' }],
+      note: 'Micrometer albo OTel dopisze numer sam.' }] },
+    { plik: 'narzedzia', pytania: [79, 91, 92, 97, 98], svg: ['warstwy', {
+      title: 'Czym to zebrać?',
+      alt: 'Cztery narzędzia.',
+      rows: [{ name: 'Fluent Bit', desc: 'C, lekki, filtr Lua i kubernetes', tag: 'na każdy węzeł', tone: 'ok' }, { name: 'OTel Collector', desc: 'Go, trzy rodzaje danych', tag: 'jeden potok', tone: 'ok' }, { name: 'Vector', desc: 'Rust, własny język zmian', tag: 'przekierowania', tone: 'ok' }, { name: 'Logstash', desc: 'JVM, dużo wtyczek', tag: 'centralnie', tone: 'host' }],
+      note: 'DaemonSet stawia agenta na każdym węźle.' }] },
+    { plik: 'ssh', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Co z tej linii zostaje?',
+      alt: 'Accepted publickey for deploy.',
+      rows: [{ name: 'Accepted', desc: 'event.outcome', tag: 'success', tone: 'ok' }, { name: 'for deploy', desc: 'user.name', tag: 'deploy', tone: 'ok' }, { name: 'sshd[…]', desc: 'process.name', tag: 'sshd', tone: 'ok' }],
+      note: 'Failed dałoby w tym samym polu failure.' }] },
+  ],
 };
