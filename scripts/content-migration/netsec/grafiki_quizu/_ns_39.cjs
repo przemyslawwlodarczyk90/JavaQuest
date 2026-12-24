@@ -233,4 +233,116 @@ module.exports = {
       rows: [{ name: 'stała maszyna', desc: 'wczorajszy plik nadal jest', tag: 'zostaje', tone: 'no' }, { name: 'świeży runner', desc: 'zaczyna od zera', tag: 'znika', tone: 'ok' }, { name: 'token OIDC', desc: 'na jedno zadanie', tag: 'wygasa', tone: 'ok' }],
       note: 'Stały klucz działa do wykrycia wycieku.' }] },
   ],
+  '03': [
+    { plik: 'dwiedrogi', pytania: [1, 2, 3, 67, 70], svg: ['warstwy', {
+      title: 'Łatka zamyka jedną drogę',
+      alt: 'Zajęte z 400 komputerów.',
+      rows: [{ name: 'bez łatki, sama luka', desc: 'robak używa luki', tag: '162', tone: 'host' }, { name: 'łatka, sama luka', desc: 'nie ma drogi', tag: '1', tone: 'ok' }, { name: 'łatka, luka i hasła', desc: 'wchodzi hasłem', tag: '400', tone: 'no' }],
+      note: 'Druga droga to wspólne hasło.' }] },
+    { plik: 'admin', pytania: [4, 5, 6], svg: ['przeplyw', {
+      title: 'Hasło zostaje w pamięci',
+      alt: 'Administrator domeny na laptopie.',
+      steps: [{ code: 'naprawa', lines: ['admin', 'się loguje'], tone: 'host' }, { code: 'pamięć', lines: ['zostaje', 'ślad hasła'], tone: 'no' }, { code: 'robak', lines: ['zabiera go', 'z laptopa'], tone: 'no' }, { code: 'dalej', lines: ['otwiera', 'całą domenę'], tone: 'no' }],
+      note: 'To konto ma działać tylko z osobnych stacji.' }] },
+    { plik: 'obie', pytania: [7, 8, 9, 71, 72, 93], svg: ['warstwy', {
+      title: 'Jedna ochrona haseł to za mało',
+      alt: 'Model luki i haseł, z 400.',
+      rows: [{ name: 'różne hasła lokalne', desc: 'zostaje admin domeny', tag: '400', tone: 'no' }, { name: 'admin poza stacjami', desc: 'zostaje hasło lokalne', tag: '400', tone: 'no' }, { name: 'obie razem', desc: 'zostaje sama luka', tag: '162', tone: 'host' }, { name: 'obie i łatka wszędzie', desc: 'nie ma żadnej drogi', tag: '1', tone: 'ok' }],
+      note: 'Zamknij wszystkie drogi naraz.' }] },
+    { plik: 'sciany', pytania: [10, 11, 12, 73, 81], svg: ['warstwy', {
+      title: 'Ile daje ściana?',
+      alt: 'Model luki i haseł, z 400.',
+      rows: [{ name: 'płaska sieć', desc: 'każdy widzi każdego', tag: '400', tone: 'no' }, { name: '10 podsieci', desc: 'stoi jedna po 40 maszyn', tag: '40', tone: 'ok' }],
+      note: 'W tym jednym pokoju nadal się pali.' }] },
+    { plik: 'kopia', pytania: [13, 14, 15, 52, 53, 54, 74, 82, 88], svg: ['warstwy', {
+      title: 'Która kopia przeżyje?',
+      alt: 'Robak ma prawa serwera.',
+      rows: [{ name: 'stale podłączona', desc: 'to samo konto może kasować', tag: 'zniszczona', tone: 'no' }, { name: 'offline', desc: 'nie ma do niej drogi', tag: 'zostaje', tone: 'ok' }, { name: 'nieprzećwiczona', desc: 'zielone kółko od roku', tag: 'nie wiadomo', tone: 'host' }],
+      note: 'Serwer kopii sam przychodzi po dane.' }] },
+    { plik: 'tozsamosc', pytania: [16, 17, 18, 76, 78, 89], svg: ['przeplyw', {
+      title: 'Pliki są, a nikt nie wejdzie',
+      alt: 'Kolejność powrotu.',
+      steps: [{ code: 'sieć', lines: ['drogi', 'i DNS'], tone: 'net' }, { code: 'czas', lines: ['bez niego', 'brak logowania'], tone: 'net' }, { code: 'domena', lines: ['kto może', 'wejść?'], tone: 'host' }, { code: 'usługi', lines: ['sklep', 'i pliki'], tone: 'ok' }],
+      note: 'Ćwicz powrót bez głównej domeny.' }] },
+    { plik: 'wylacznik', pytania: [19, 20, 21, 65, 77], svg: ['warstwy', {
+      title: 'Domena, która pomaga',
+      alt: 'WannaCry pyta przed startem.',
+      rows: [{ name: 'domena odpowiada', desc: 'robak kończy pracę', tag: 'stop', tone: 'ok' }, { name: 'domena zablokowana', desc: 'robak rusza dalej', tag: 'szkoda', tone: 'no' }, { name: 'nowa wersja', desc: 'może wcale nie pytać', tag: 'brak hamulca', tone: 'host' }],
+      note: 'Przeczytaj analizę, zanim zablokujesz.' }] },
+    { plik: 'wiper', pytania: [22, 23, 24, 68, 99, 100], svg: ['warstwy', {
+      title: 'Okup czy maska?',
+      alt: 'Czy klucz w ogóle istnieje?',
+      rows: [{ name: 'ransomware', desc: 'klucz bywa u napastnika', tag: 'może oddać', tone: 'host' }, { name: 'wiper', desc: 'klucza nie da się użyć', tag: 'dane przepadły', tone: 'no' }, { name: 'kopia offline', desc: 'nie pyta o klucz', tag: 'wracasz', tone: 'ok' }],
+      note: 'Najpierw: czy to możliwe? Potem: czy płacić?' }] },
+    { plik: 'rtg', pytania: [25, 26, 27, 91, 92], svg: ['warstwy', {
+      title: 'Aparat bez łatki',
+      alt: '12 starych urządzeń.',
+      rows: [{ name: 'zwykła podsieć', desc: 'widzi go całe biuro', tag: 'luka czeka', tone: 'no' }, { name: 'własna strefa', desc: 'widzi go jeden serwer', tag: 'trudno dojść', tone: 'ok' }, { name: 'ściana między nimi', desc: 'jeden nie zajmie reszty', tag: '1 z 12', tone: 'ok' }],
+      note: 'Planuj razem z personelem medycznym.' }] },
+    { plik: 'powrot', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'Czysta maszyna w chorej sieci',
+      alt: '20 stacji zajętych drugi raz.',
+      steps: [{ code: 'odtworzona', lines: ['czysta', 'stacja'], tone: 'ok' }, { code: 'stara sieć', lines: ['ta sama', 'droga'], tone: 'no' }, { code: 'najpierw', lines: ['łatka, hasło', 'segment'], tone: 'net' }, { code: 'doba', lines: ['bez', 'zakażenia'], tone: 'ok' }],
+      note: 'Sprawdź jedną, zanim zrobisz dwieście.' }] },
+    { plik: 'internet', pytania: [31, 32, 33, 75], svg: ['warstwy', {
+      title: 'Odcięli Internet, a robak idzie',
+      alt: 'SMB, port 445.',
+      rows: [{ name: 'firma do świata', desc: 'kabel odłączony', tag: 'stop', tone: 'ok' }, { name: 'stacja do stacji', desc: '445 nadal otwarty', tag: 'idzie dalej', tone: 'no' }],
+      note: 'Zamknij przełączniki i firewall na stacjach.' }] },
+    { plik: 'medoc', pytania: [34, 35, 36, 66], svg: ['przeplyw', {
+      title: 'Jak wszedł NotPetya?',
+      alt: 'Program do podatków.',
+      steps: [{ code: 'dostawca', lines: ['przejęty', 'serwer'], tone: 'no' }, { code: 'aktualizacja', lines: ['zatruta', 'wersja'], tone: 'no' }, { code: 'program', lines: ['wysokie', 'prawa'], tone: 'host' }, { code: 'sieć', lines: ['cała', 'firma'], tone: 'no' }],
+      note: 'Osobna maszyna zatrzymałaby szkodę na sobie.' }] },
+    { plik: 'drukarka', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Jedna drukarka, stara droga',
+      alt: 'SMBv1 w firmie.',
+      rows: [{ name: 'SMBv1 dla wszystkich', desc: 'z powodu jednej drukarki', tag: 'luka wszędzie', tone: 'no' }, { name: 'drukarka za ścianą', desc: 'widzi ją serwer wydruku', tag: 'luka obok', tone: 'host' }, { name: 'nowa drukarka', desc: 'SMBv1 niepotrzebne', tag: 'luki nie ma', tone: 'ok' }],
+      note: 'Wyjątek też ma mieć datę końca.' }] },
+    { plik: 'bazy', pytania: [40, 41, 42, 79], svg: ['warstwy', {
+      title: 'Ten sam błąd w Javie',
+      alt: 'Dziesięć usług, jedna przejęta.',
+      rows: [{ name: 'wspólne hasło', desc: 'otwiera wszystkie bazy', tag: '10 baz', tone: 'no' }, { name: 'osobne hasła', desc: 'otwiera swoją bazę', tag: '1 baza', tone: 'ok' }],
+      note: 'Jeden token do wszystkiego to klucz do hotelu.' }] },
+    { plik: 'kontakty', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Gdzie jest numer telefonu?',
+      alt: 'Robak wyłączył Teams.',
+      rows: [{ name: 'w Teams', desc: 'program nie działa', tag: 'brak', tone: 'no' }, { name: 'w poczcie', desc: 'może zaraz zniknąć', tag: 'niepewne', tone: 'host' }, { name: 'na papierze', desc: 'działa bez prądu', tag: 'jest', tone: 'ok' }],
+      note: 'Ćwicz zbiórkę: 15 minut bez poczty.' }] },
+    { plik: 'spis', pytania: [46, 47, 48, 97], svg: ['przeplyw', {
+      title: 'Komputer, którego nie ma',
+      alt: 'Stary serwer wrócił.',
+      steps: [{ code: 'spis', lines: ['nie zna', 'tej maszyny'], tone: 'no' }, { code: 'DHCP', lines: ['dał jej', 'adres'], tone: 'host' }, { code: 'porównanie', lines: ['jest obca', 'maszyna'], tone: 'net' }, { code: 'osobna sieć', lines: ['czeka', 'na łatkę'], tone: 'ok' }],
+      note: 'Procent łatek nie widzi maszyn spoza spisu.' }] },
+    { plik: 'kierunek', pytania: [49, 50, 51, 87], svg: ['warstwy', {
+      title: 'Kto do kogo może przez SMB?',
+      alt: 'Praca i robak.',
+      rows: [{ name: 'stacja do serwera', desc: 'ludzie otwierają pliki', tag: 'wolno', tone: 'ok' }, { name: 'stacja do stacji', desc: 'prawie nikt nie potrzebuje', tag: 'stop', tone: 'no' }, { name: 'serwer do stacji', desc: 'niepotrzebne', tag: 'stop', tone: 'no' }],
+      note: 'Zabierz robakowi drogę, a ludziom zostaw pliki.' }] },
+    { plik: 'model', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: '13 to nie obietnica',
+      alt: 'Średnia z 40 prób.',
+      rows: [{ name: 'model', desc: '400 maszyn, znane drogi', tag: 'średnio 13', tone: 'net' }, { name: 'Twoja firma', desc: 'wyjątki i drogi spoza spisu', tag: 'nie wiadomo', tone: 'host' }],
+      note: 'Raport mówi też, czego nie policzono.' }] },
+    { plik: 'osiem', pytania: [58, 59, 60, 64, 98], svg: ['przeplyw', {
+      title: 'Osiem tygodni na łatkę',
+      alt: 'Wiosna 2017.',
+      steps: [{ code: '14 marca', lines: ['łatka', 'MS17-010'], tone: 'ok' }, { code: '14 kwietnia', lines: ['EternalBlue', 'w sieci'], tone: 'no' }, { code: '12 maja', lines: ['atak', 'WannaCry'], tone: 'no' }, { code: '27 czerwca', lines: ['atak', 'NotPetya'], tone: 'no' }],
+      note: 'Kiedyś to nie jest data.' }] },
+    { plik: 'jeden', pytania: [61, 80, 85], svg: ['warstwy', {
+      title: 'Dlaczego minuty są ważne?',
+      alt: '30 stacji w 12 minut.',
+      rows: [{ name: 'zwykły program', desc: 'czeka na kliknięcie', tag: 'jedna maszyna', tone: 'host' }, { name: 'robak', desc: 'sam szuka następnej', tag: 'cała sieć', tone: 'no' }, { name: 'najpierw odetnij', desc: 'analiza potem', tag: 'mniejsza szkoda', tone: 'ok' }],
+      note: 'Promień szkody: ile zajmie od jednej?' }] },
+    { plik: 'zasieg', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Dokąd dojdzie z A?',
+      alt: 'Metoda zasieg(), biuro do biura.',
+      rows: [{ name: 'B, biuro', desc: 'to samo hasło co A', tag: 'zajęta', tone: 'no' }, { name: 'C, produkcja', desc: 'hasło pasuje, nie ma drogi', tag: 'bezpieczna', tone: 'ok' }],
+      note: 'Potrzebne są dwie rzeczy: droga i wejście.' }] },
+    { plik: 'budzet', pytania: [94, 96], svg: ['warstwy', {
+      title: 'Po co ściana, gdy wynik to 1?',
+      alt: 'Łatka i obie ochrony haseł.',
+      rows: [{ name: 'wszystko zrobione', desc: 'tak zakłada model', tag: '1', tone: 'ok' }, { name: 'pominięta maszyna', desc: 'stare hasło lub brak łatki', tag: 'znów więcej', tone: 'no' }, { name: 'ściana obok', desc: 'szkoda zostaje w strefie', tag: 'zapas', tone: 'ok' }],
+      note: 'Ochronę potwierdza odrzucona próba.' }] },
+  ],
 };
