@@ -897,4 +897,106 @@ module.exports = {
       rows: [{ name: 'wszystkie odczyty', desc: '50 000 × 30', tag: '1 500 000', tone: 'no' }, { name: 'tylko cudze', desc: 'zwykły klient nie ma ich', tag: 'garstka', tone: 'ok' }],
       note: 'Reguła ma mało pracy, gdy dostaje tylko cudze.' }] },
   ],
+  '10': [
+    { plik: 'slusarz', pytania: [1, 2, 3, 63, 64, 81, 82], svg: ['warstwy', {
+      title: 'Klucz pasuje do swojego zamka',
+      alt: 'Trzy zbiory nagrań, wersja v2.',
+      rows: [{ name: 'do pisania', desc: 'na nich powstały reguły', tag: '6 z 6', tone: 'host' }, { name: 'odłożone', desc: 'poprawiano po nich', tag: '11 z 14', tone: 'host' }, { name: 'końcowe', desc: 'nikt pod nie nie poprawiał', tag: '2 z 3', tone: 'ok' }],
+      note: 'Trzy nagrania to mało. Nie licz z nich procentów.' }] },
+    { plik: 'zdalnie', pytania: [4, 5, 6, 68, 69, 70, 87, 88], svg: ['przeplyw', {
+      title: 'Czy zrobiono to z daleka?',
+      alt: 'Korelacja usługi.',
+      steps: [{ code: '5145', lines: ['ktoś sięga', 'do svcctl'], tone: 'host' }, { code: '7045', lines: ['przybyła', 'usługa'], tone: 'host' }, { code: 'ten sam host', lines: ['w ciągu', 'minuty'], tone: 'net' }, { code: 'alert', lines: ['bez względu', 'na narzędzie'], tone: 'ok' }],
+      note: 'Każde z osobna bywa niewinne.' }] },
+    { plik: 'sasiad', pytania: [7, 8, 9, 61, 72, 89, 90], svg: ['warstwy', {
+      title: 'Złodzieja zatrzymał pies sąsiada',
+      alt: 'Właściwa reguła czy inna?',
+      rows: [{ name: 'Twój alarm', desc: 'reguła tej techniki', tag: '2 z 4', tone: 'ok' }, { name: 'pies sąsiada', desc: 'przypadkowe trafienie', tag: '1 z 4', tone: 'host' }, { name: 'nic', desc: 'nikt nie zauważył', tag: '1 z 4', tone: 'no' }],
+      note: 'Sąsiad może się wyprowadzić. Licz go osobno.' }] },
+    { plik: 'celnik', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Celnik pyta tylko o pistolety',
+      alt: 'Plik zapisany przez C$.',
+      rows: [{ name: 'exe, dll', desc: 'są na liście', tag: 'zatrzymany', tone: 'ok' }, { name: 'xml', desc: 'MSBuild umie go uruchomić', tag: 'przejechał', tone: 'no' }],
+      note: 'Na liście ma być wszystko, co da się uruchomić.' }] },
+    { plik: 'gosc', pytania: [13, 14, 15, 66, 93], svg: ['warstwy', {
+      title: 'Gość bez torby',
+      alt: 'Polecenie w sesji WinRM.',
+      rows: [{ name: 'proces potomny', desc: 'nie powstał', tag: 'reguła czeka', tone: 'no' }, { name: 'start wsmprovhost', desc: 'widać samo wejście', tag: 'jest ślad', tone: 'ok' }, { name: 'logi PowerShell', desc: 'co robił w środku', tag: 'treść', tone: 'net' }],
+      note: 'Na laptop prawie nikt nie wchodzi zdalnie.' }] },
+    { plik: 'inkasent', pytania: [16, 17, 18, 67, 85, 86], svg: ['warstwy', {
+      title: 'Inkasent chodzi od drzwi do drzwi',
+      alt: 'Procesy z WMI przez miesiąc.',
+      rows: [{ name: 'bez wyjątku', desc: 'dzwoni przy każdej wizycie', tag: '1809', tone: 'no' }, { name: 'wyjątek dla agenta', desc: 'jego teczka i konto', tag: '9', tone: 'ok' }],
+      note: 'Teczki nie może podmienić zwykły użytkownik.' }] },
+    { plik: 'kluczyki', pytania: [19, 20, 21, 75], svg: ['warstwy', {
+      title: 'Kluczyki kuriera, inny samochód',
+      alt: 'Konto svc-deploy.',
+      rows: [{ name: 'konto i 10.0.5.10', desc: 'zwykła dostawa', tag: 'cisza', tone: 'ok' }, { name: 'konto z innego adresu', desc: 'ktoś ma jego kluczyki', tag: 'alarm', tone: 'no' }],
+      note: 'Wyjątek na samo konto milczałby w obu przypadkach.' }] },
+    { plik: 'okna', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Jedno zamknięte okno z czterech',
+      alt: 'Mapa technik.',
+      rows: [{ name: 'zielone pole', desc: '„dom zamknięty”', tag: 'ukrywa trzy okna', tone: 'no' }, { name: '1/4', desc: 'wiadomo, co zostało', tag: 'uczciwie', tone: 'ok' }],
+      note: 'Kolor nie mówi, czego brakuje.' }] },
+    { plik: 'tylne', pytania: [25, 26, 27, 30, 78, 80, 84], svg: ['warstwy', {
+      title: 'Tylne drzwi obok sejfu',
+      alt: 'Zerologon.',
+      rows: [{ name: 'hasło kontrolera', desc: 'zmienia je sobie sam', tag: 'zwykle', tone: 'ok' }, { name: '4742 od ANONYMOUS', desc: 'zmienił je ktoś anonimowy', tag: 'alarm', tone: 'no' }, { name: 'aktualizacja', desc: 'zamyka te drzwi', tag: 'najpierw to', tone: 'ok' }],
+      note: 'Rzadkie, ale skutkiem jest cała domena.' }] },
+    { plik: 'dosiadl', pytania: [28, 29, 71, 77], svg: ['warstwy', {
+      title: 'Dosiadł się do stolika',
+      alt: 'Skradziony bilet Kerberosa.',
+      rows: [{ name: 'nowa sesja', desc: 'jest logowanie typu 9', tag: 'reguła widzi', tone: 'ok' }, { name: 'bieżąca sesja', desc: 'nie ma żadnego logowania', tag: 'reguła milczy', tone: 'no' }],
+      note: 'Szukaj, kto poza lsass.exe łączy się z portem 88.' }] },
+    { plik: 'zasilanie', pytania: [31, 32, 33, 83], svg: ['warstwy', {
+      title: 'Kamera bez zasilania',
+      alt: 'Audyt udziałów, zdarzenie 5145.',
+      rows: [{ name: 'laptopy', desc: 'audyt włączony', tag: 'reguła działa', tone: 'ok' }, { name: 'serwery', desc: 'audyt wyłączony, zero zdarzeń', tag: 'reguła ślepa', tone: 'no' }],
+      note: 'Licz zdarzenia na host, a zauważysz ciszę.' }] },
+    { plik: 'szyba', pytania: [34, 35, 36, 73], svg: ['warstwy', {
+      title: 'Zajrzał przez szybę i poszedł',
+      alt: 'Test ujemny: sc query.',
+      rows: [{ name: 'jest svcctl, brak 7045', desc: 'tylko patrzył', tag: 'cisza słuszna', tone: 'ok' }, { name: 'nie ma żadnych danych', desc: 'nikt nie nagrywał', tag: 'test nieważny', tone: 'no' }],
+      note: 'Najpierw sprawdź, czy zajrzenie się zapisało.' }] },
+    { plik: 'odpowiedzi', pytania: [37, 38, 39, 76, 100], svg: ['przeplyw', {
+      title: 'Zna już odpowiedzi',
+      alt: 'Zużyty zbiór.',
+      steps: [{ code: 'wynik', lines: ['odłożone', '7 z 14'], tone: 'host' }, { code: 'poprawki', lines: ['po obejrzeniu', 'odpowiedzi'], tone: 'no' }, { code: 'ten sam test', lines: ['11 z 14', 'już nie dowodzi'], tone: 'no' }, { code: 'nowy zbiór', lines: ['nietknięty', '2 z 3'], tone: 'ok' }],
+      note: 'Kolejność widać w historii repozytorium.' }] },
+    { plik: 'raport', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Raport co rano',
+      alt: 'Excel na FIN-07.',
+      rows: [{ name: 'FIN-07', desc: 'właściciel to potwierdził', tag: 'wyjątek', tone: 'ok' }, { name: 'inny host', desc: 'to samo konto', tag: 'alarm', tone: 'no' }],
+      note: 'Zgoda dotyczy miejsca, a nie tylko konta.' }] },
+    { plik: 'psy', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Trzydzieści psów i nikt ich nie karmi',
+      alt: 'Skopiowane reguły.',
+      rows: [{ name: '30 obcych', desc: 'bez właściciela i testu', tag: 'szczekają', tone: 'no' }, { name: '6 swoich', desc: 'właściciel, test, koszt', tag: 'pilnują', tone: 'ok' }],
+      note: 'Reszta poczeka, aż ktoś się nią zajmie.' }] },
+    { plik: 'zdanie', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Zdanie o kimś, kto nie istnieje',
+      alt: 'Konwersja do ES|QL.',
+      rows: [{ name: 'składnia', desc: 'bez błędów', tag: 'przeszła', tone: 'host' }, { name: 'pole w indeksie', desc: 'ParentImage tu nie ma', tag: 'zero wyników', tone: 'no' }, { name: 'test na danych', desc: 'trafia w próbny atak', tag: 'wdrażaj', tone: 'ok' }],
+      note: 'Poprawne zapytanie może zawsze zwracać nic.' }] },
+    { plik: 'dcom', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Kilkoro drzwi, jedna kamera',
+      alt: 'Warianty DCOM.',
+      rows: [{ name: 'aplikacje Office', desc: 'reguła na nie patrzy', tag: 'widać', tone: 'ok' }, { name: 'ShellWindows', desc: 'rusza z Eksploratora', tag: 'nie widać', tone: 'no' }],
+      note: 'Dołóż logowanie sieciowe z tej samej minuty.' }] },
+    { plik: 'dzwonek', pytania: [55, 56, 57, 58, 59, 60, 99], svg: ['warstwy', {
+      title: 'Dobry dzwonek to nie drzwi',
+      alt: 'Czy jesteśmy chronieni?',
+      rows: [{ name: 'detekcja', desc: 'dzwoni, gdy ktoś wejdzie', tag: '17 z 20', tone: 'host' }, { name: 'instrukcja', desc: 'co zrobić po dzwonku', tag: '3 kroki', tone: 'net' }, { name: 'zapora i uprawnienia', desc: 'nie wpuszczają', tag: 'ochrona', tone: 'ok' }],
+      note: 'Zarządowi powiedz o wszystkich trzech.' }] },
+    { plik: 'koszt', pytania: [62, 74, 79], svg: ['warstwy', {
+      title: 'Ile zyskaliśmy i ile to kosztuje',
+      alt: 'Sprint w liczbach.',
+      rows: [{ name: 'przed', desc: 'właściwa reguła', tag: '1 z 20', tone: 'no' }, { name: 'po', desc: 'właściwa reguła', tag: '17 z 20', tone: 'ok' }, { name: 'cena', desc: 'alerty na miesiąc', tag: '43', tone: 'host' }],
+      note: 'Bez wyjątków byłoby ich 3327.' }] },
+    { plik: 'cisza', pytania: [95, 96], svg: ['warstwy', {
+      title: 'Cisza, która niepokoi',
+      alt: 'Reguła 08 milczy.',
+      rows: [{ name: 'zwykle', desc: '14 alertów na miesiąc', tag: 'to norma', tone: 'ok' }, { name: 'dwa tygodnie zera', desc: 'nazwy hostów? brak danych?', tag: 'sprawdź', tone: 'no' }],
+      note: 'Najpewniejszy jest próbny atak przez całą drogę.' }] },
+  ],
 };
