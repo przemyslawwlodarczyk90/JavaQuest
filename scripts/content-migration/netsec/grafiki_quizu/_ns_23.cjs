@@ -320,4 +320,111 @@ module.exports = {
       rows: [{ name: 'CWE-89', desc: 'SQL', tag: 'A05', tone: 'net' }, { name: 'CWE-78', desc: 'polecenia systemu', tag: 'A05', tone: 'net' }, { name: 'CWE-90', desc: 'LDAP', tag: 'A05', tone: 'net' }, { name: 'CWE-79', desc: 'XSS', tag: 'A05', tone: 'net' }],
       note: 'W wydaniu 2021 było to A03.' }] },
   ],
+  '04': [
+    { plik: 'odbity', pytania: [1, 2, 3], svg: ['przeplyw', {
+      title: 'Link, który wraca jako kod',
+      alt: 'Odbity XSS.',
+      steps: [{ code: 'link', lines: ['q = <script>', 'wysłany mailem'], tone: 'no' }, { code: 'serwer', lines: ['powtarza', 'bez zmian'], tone: 'no' }, { code: 'przeglądarka', lines: ['myśli:', 'to kod strony'], tone: 'no' }, { code: 'th:text', lines: ['pokazuje', '&lt;script&gt;'], tone: 'ok' }],
+      note: 'Ładunek nie jest nigdzie zapisany.' }] },
+    { plik: 'zapisany', pytania: [4, 5, 6, 58, 59, 60, 95], svg: ['przeplyw', {
+      title: 'Pisze klient, czyta admin',
+      alt: 'Zapisany XSS.',
+      steps: [{ code: 'opinia', lines: ['klient wpisuje', 'skrypt'], tone: 'no' }, { code: 'baza', lines: ['leży', 'i czeka'], tone: 'host' }, { code: 'panel', lines: ['admin', 'tylko otwiera'], tone: 'no' }, { code: 'skrypt', lines: ['klika', 'jako admin'], tone: 'no' }],
+      note: 'HttpOnly nie pomoże, bo skrypt już jest w sesji.' }] },
+    { plik: 'dom', pytania: [7, 8, 9, 55, 56, 57, 72, 71, 89], svg: ['warstwy', {
+      title: 'Kto widzi to, co po #?',
+      alt: 'sklep.example/#<img onerror…>',
+      rows: [{ name: 'serwer', desc: 'dostaje adres bez #', tag: 'nie widzi', tone: 'no' }, { name: 'skaner serwera', desc: 'pyta tylko serwer', tag: 'nie widzi', tone: 'no' }, { name: 'skrypt strony', desc: 'innerHTML zrobi z tego kod', tag: 'uruchamia', tone: 'no' }, { name: 'textContent', desc: 'wstawi tekst', tag: 'bezpieczny', tone: 'ok' }],
+      note: 'Test potrzebuje prawdziwej przeglądarki.' }] },
+    { plik: 'etapy', pytania: [10, 11, 12, 61, 62, 63, 64], svg: ['warstwy', {
+      title: 'Trzy ataki, cztery etapy',
+      alt: 'Wyniki labu.',
+      rows: [{ name: 'A, bez ochrony', desc: 'przeszły 3', tag: '0 raportów', tone: 'no' }, { name: 'B, report-only', desc: 'przeszły 3', tag: '12 raportów', tone: 'no' }, { name: 'D, CSP z nonce', desc: 'przeszło 0', tag: '8 raportów', tone: 'ok' }, { name: 'E, kodowanie', desc: 'przeszło 0', tag: '0 raportów', tone: 'ok' }],
+      note: 'Report-only zapisuje, ale wpuszcza.' }] },
+    { plik: 'wdrozenie', pytania: [13, 14, 15, 81], svg: ['przeplyw', {
+      title: 'Jak nie zepsuć koszyka?',
+      alt: 'Wdrożenie CSP.',
+      steps: [{ code: 'próba', lines: ['report-only', '2 tygodnie'], tone: 'net' }, { code: 'raporty', lines: ['to nasz', 'skrypt koszyka'], tone: 'host' }, { code: 'poprawka', lines: ['nonce', 'albo plik'], tone: 'ok' }, { code: 'blokada', lines: ['koszyk działa,', 'atak nie'], tone: 'ok' }],
+      note: 'Kto pominie próbę, dowie się od klientów.' }] },
+    { plik: 'unsafe', pytania: [16, 17, 18, 99], svg: ['warstwy', {
+      title: 'Nagłówek jest. Czy chroni?',
+      alt: 'Dwie polityki.',
+      rows: [{ name: '’unsafe-inline’', desc: 'wpuszczaj każdego', tag: 'nie chroni', tone: 'no' }, { name: '’nonce-…’', desc: 'wpuszczaj z przepustką', tag: 'chroni', tone: 'ok' }],
+      note: 'Audytor ma przeczytać nagłówek, a nie go policzyć.' }] },
+    { plik: 'nonce', pytania: [19, 20, 21, 67, 87, 88], svg: ['warstwy', {
+      title: 'Jak długo ważna jest przepustka?',
+      alt: 'Nonce.',
+      rows: [{ name: 'stała', desc: 'obcy ją przepisze', tag: 'bez sensu', tone: 'no' }, { name: 'raz dziennie', desc: 'obcy ma cały dzień', tag: 'bez sensu', tone: 'no' }, { name: 'ta sama z CDN', desc: 'wszyscy mają jedną', tag: 'bez sensu', tone: 'no' }, { name: 'na każdą odpowiedź', desc: '16 losowych bajtów', tag: 'dobrze', tone: 'ok' }],
+      note: 'Pobierz stronę dwa razy i porównaj.' }] },
+    { plik: 'szum', pytania: [22, 23, 24, 97], svg: ['warstwy', {
+      title: '5000 raportów dziennie',
+      alt: 'Skąd się biorą.',
+      rows: [{ name: 'chrome-extension://', desc: 'dodatki klientów, 92%', tag: '4600', tone: 'host' }, { name: 'reszta', desc: 'to warto czytać', tag: '400', tone: 'ok' }],
+      note: 'Odrzuć dodatki, a raportów nie wyłączaj.' }] },
+    { plik: 'wzrost', pytania: [25, 26, 27, 82, 86, 98], svg: ['warstwy', {
+      title: 'Czyj to skrypt?',
+      alt: 'Próbka z raportu.',
+      rows: [{ name: 'jest w repozytorium', desc: 'zapomniany skrypt strony', tag: 'dodaj nonce', tone: 'host' }, { name: 'nie ma go tam', desc: 'ktoś go wpisał w profil', tag: 'atak', tone: 'no' }],
+      note: 'CSP zatrzymała skrypt, ale w bazie on dalej leży.' }] },
+    { plik: 'utext', pytania: [28, 29, 30, 70, 43, 44, 45, 79], svg: ['warstwy', {
+      title: 'Co z <b> i co ze <script>?',
+      alt: 'Trzy sposoby.',
+      rows: [{ name: 'th:text', desc: 'widać oba jako tekst', tag: 'bezpiecznie', tone: 'ok' }, { name: 'sanitizer', desc: 'pogrubi, a skrypt wyrzuci', tag: 'bezpiecznie', tone: 'ok' }, { name: 'th:utext', desc: 'pogrubi i uruchomi', tag: 'groźnie', tone: 'no' }],
+      note: 'HTML od klienta? Tylko przez sanitizer.' }] },
+    { plik: 'schemat', pytania: [31, 32, 33, 84], svg: ['warstwy', {
+      title: 'Czy ten adres to strona?',
+      alt: 'Pole „strona WWW”.',
+      rows: [{ name: 'https://jan.example', desc: 'strona', tag: 'wolno', tone: 'ok' }, { name: 'javascript:alert(1)', desc: 'polecenie', tag: 'nie wolno', tone: 'no' }],
+      note: 'Nie ma tu znaków < ani >, więc kodowanie nic nie zmieni.' }] },
+    { plik: 'kontekst', pytania: [34, 35, 36, 69, 83], svg: ['warstwy', {
+      title: 'Gdzie wpadają dane?',
+      alt: 'Każde miejsce ma swój język.',
+      rows: [{ name: 'treść strony', desc: '&lt; &gt; &amp;', tag: 'th:text', tone: 'ok' }, { name: 'atrybut', desc: 'także cudzysłów', tag: 'data-*', tone: 'ok' }, { name: 'adres', desc: 'sprawdź http i https', tag: 'lista', tone: 'host' }, { name: 'środek skryptu', desc: 'nie wstawiaj', tag: 'data-*, JSON', tone: 'no' }],
+      note: 'Dobry tłumacz, ale nie z tego języka, nie pomoże.' }] },
+    { plik: 'etykieta', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Ta sama treść, dwie etykiety',
+      alt: 'Content-Type.',
+      rows: [{ name: 'text/html', desc: 'przeglądarka rysuje', tag: 'wykona', tone: 'no' }, { name: 'application/json', desc: 'przeglądarka pokazuje dane', tag: 'nie wykona', tone: 'ok' }],
+      note: 'nosniff zabrania zgadywać, ale złej etykiety nie poprawi.' }] },
+    { plik: 'ciastko', pytania: [40, 41, 42, 78], svg: ['warstwy', {
+      title: 'Przed kim chroni oznaczenie?',
+      alt: 'Ciasteczko sesji.',
+      rows: [{ name: 'HttpOnly', desc: 'przed skryptem', tag: 'nie odczyta', tone: 'ok' }, { name: 'Secure', desc: 'przed drogą bez HTTPS', tag: 'nie wyśle', tone: 'ok' }, { name: 'SameSite', desc: 'przed obcą stroną', tag: 'nie dołączy', tone: 'ok' }, { name: 'XSS', desc: 'skrypt klika za Ciebie', tag: 'nadal działa', tone: 'no' }],
+      note: 'To ogranicza szkody, a nie usuwa błędu.' }] },
+    { plik: 'react', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Jedno miejsce, w którym React nie koduje',
+      alt: 'Dane z CMS.',
+      rows: [{ name: '{opis}', desc: 'tekst', tag: 'koduje', tone: 'ok' }, { name: 'dangerously…', desc: 'HTML tak, jak przyszedł', tag: 'nie koduje', tone: 'no' }, { name: 'DOMPurify', desc: 'czyści tuż przed', tag: 'pomaga', tone: 'ok' }],
+      note: '„Z naszego CMS” też ktoś wpisał.' }] },
+    { plik: 'hosty', pytania: [49, 50, 51, 68], svg: ['warstwy', {
+      title: 'Komu ufa polityka?',
+      alt: 'Lista hostów i nonce.',
+      rows: [{ name: 'cały CDN', desc: 'tysiące bibliotek, także JSONP', tag: 'ktoś wybierze', tone: 'no' }, { name: 'nonce', desc: 'tylko skrypt z przepustką', tag: 'pewne', tone: 'ok' }, { name: 'strict-dynamic', desc: 'i kogo on przyprowadzi', tag: 'wygodne', tone: 'ok' }],
+      note: 'Krótsza lista hostów to dalej lista hostów.' }] },
+    { plik: 'raport', pytania: [52, 53, 54, 85], svg: ['przeplyw', {
+      title: 'Dlaczego jest cicho?',
+      alt: 'Droga raportu.',
+      steps: [{ code: 'naruszenie', lines: ['przeglądarka', 'pisze raport'], tone: 'net' }, { code: 'obcy host', lines: ['potrzebna', 'zgoda, CORS'], tone: 'no' }, { code: 'swój host', lines: ['raport', 'dochodzi'], tone: 'ok' }, { code: 'limity', lines: ['ilość', 'i rozmiar'], tone: 'host' }],
+      note: 'Hasła nie wymagaj, bo przeglądarka go nie zna.' }] },
+    { plik: 'dyrektywy', pytania: [66, 73, 74, 75, 96], svg: ['warstwy', {
+      title: 'Która dyrektywa od czego?',
+      alt: 'CSP.',
+      rows: [{ name: 'script-src-attr', desc: 'onerror, onclick', tag: 'atrybuty', tone: 'net' }, { name: 'script-src-elem', desc: '<script>', tag: 'znaczniki', tone: 'net' }, { name: 'frame-ancestors', desc: 'kto pokaże nas w ramce', tag: 'ramki', tone: 'net' }, { name: 'connect-src', desc: 'z kim rozmawia skrypt', tag: 'fetch', tone: 'net' }],
+      note: '’report-sample’ dopisze początek zatrzymanego kodu.' }] },
+    { plik: 'tt', pytania: [65, 90], svg: ['warstwy', {
+      title: 'Jedne drzwi dla HTML',
+      alt: 'Trusted Types.',
+      rows: [{ name: 'innerHTML = tekst', desc: 'przeglądarka odmawia', tag: 'błąd', tone: 'no' }, { name: 'innerHTML = z polityki', desc: 'tekst przeszedł czyszczenie', tag: 'wolno', tone: 'ok' }],
+      note: 'W labie znalazły się trzy miejsca do poprawy.' }] },
+    { plik: 'dwie', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Czy wystarczy jedno?',
+      alt: 'Kodowanie i CSP.',
+      rows: [{ name: 'przeoczony skrypt', desc: 'kodowania zabrakło', tag: 'CSP zatrzyma', tone: 'ok' }, { name: 'fałszywy formularz', desc: 'to nie skrypt', tag: 'CSP przepuści', tone: 'no' }],
+      note: 'Kodowanie usuwa przyczynę, CSP łapie resztę.' }] },
+    { plik: 'testy', pytania: [93, 94, 100, 80], svg: ['warstwy', {
+      title: 'Który test co zobaczy?',
+      alt: 'MockMvc i przeglądarka.',
+      rows: [{ name: 'MockMvc', desc: 'odpowiedź i nagłówki', tag: 'odbity', tone: 'ok' }, { name: 'MockMvc', desc: 'co zrobi skrypt strony', tag: 'nie zobaczy', tone: 'no' }, { name: 'Playwright', desc: 'czy skrypt ruszył', tag: 'wszystkie trzy', tone: 'ok' }],
+      note: 'curl też nie uruchamia skryptów.' }] },
+  ],
 };
