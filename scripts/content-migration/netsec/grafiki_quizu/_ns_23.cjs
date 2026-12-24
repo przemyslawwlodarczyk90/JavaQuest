@@ -106,4 +106,106 @@ module.exports = {
       steps: [{ code: 'znalezisko', lines: ['ma', 'CWE'], tone: 'net' }, { code: 'tabela', lines: ['CWE daje', 'kategorię'], tone: 'ok' }, { code: 'kwartał', lines: ['gdzie jest', 'ich najwięcej'], tone: 'host' }, { code: 'szkolenie', lines: ['zacznij', 'od A01'], tone: 'ok' }],
       note: 'Potem sprawdź, czy tych błędów jest mniej.' }] },
   ],
+  '02': [
+    { plik: 'wyscig', pytania: [1, 2, 3, 61, 62, 65, 81, 89, 90, 99], svg: ['przeplyw', {
+      title: 'Jeden kupon, trzydzieści rabatów',
+      alt: '30 żądań naraz.',
+      steps: [{ code: 'sprawdź', lines: ['wszystkie:', '„wolny”'], tone: 'net' }, { code: '5 ms', lines: ['baza', 'odpowiada'], tone: 'host' }, { code: 'zapisz', lines: ['wszystkie:', '„mój”'], tone: 'no' }, { code: 'jeden krok', lines: ['zajmij,', 'jeśli wolny'], tone: 'ok' }],
+      note: 'Naiwnie 30 z 30, a w jednym kroku 1 z 30.' }] },
+    { plik: 'update', pytania: [34, 35, 36, 71, 83, 84], svg: ['warstwy', {
+      title: 'Kto pilnuje przy trzech replikach?',
+      alt: 'synchronized i baza.',
+      rows: [{ name: 'synchronized', desc: 'każda replika pilnuje siebie', tag: '3 rabaty', tone: 'no' }, { name: 'UPDATE … IS NULL', desc: 'pierwsza', tag: '1 wiersz', tone: 'ok' }, { name: 'ten sam UPDATE', desc: 'każda następna', tag: '0 wierszy', tone: 'host' }],
+      note: 'Pilnuj tam, gdzie wszystkie się spotykają.' }] },
+    { plik: 'znak', pytania: [4, 5, 6, 43, 44, 45], svg: ['warstwy', {
+      title: 'Liczba może mieć minus',
+      alt: 'Ilość i napiwek.',
+      rows: [{ name: 'ilość -3', desc: 'suma spada', tag: 'zwrot na kartę', tone: 'no' }, { name: 'napiwek -10', desc: 'to już rabat', tag: 'strata', tone: 'no' }, { name: 'zakres od–do', desc: 'reszta dostaje 400', tag: 'dobrze', tone: 'ok' }],
+      note: 'Formularz tego nie wyśle, ale API przyjmie.' }] },
+    { plik: 'cena', pytania: [7, 8, 9], svg: ['warstwy', {
+      title: 'Kto ustala cenę?',
+      alt: 'Koszulka za grosz.',
+      rows: [{ name: 'klient, pole price', desc: '1 grosz', tag: 'kasa wierzy', tone: 'no' }, { name: 'serwer, katalog', desc: '7900 groszy', tag: 'kasa wie', tone: 'ok' }],
+      note: 'Czego nie ma w DTO, tego nie da się podmienić.' }] },
+    { plik: 'stany', pytania: [10, 11, 12, 82, 87, 88, 100, 77], svg: ['przeplyw', {
+      title: 'Czy da się przeskoczyć kasę?',
+      alt: 'Maszyna stanów.',
+      steps: [{ code: 'NEW', lines: ['koszyk', 'i kupon'], tone: 'net' }, { code: 'PAID', lines: ['mówi to', 'bramka'], tone: 'ok' }, { code: 'CONFIRMED', lines: ['tylko', 'z PAID'], tone: 'ok' }, { code: 'skrót', lines: ['z NEW', 'od razu: 409'], tone: 'no' }],
+      note: '„Zmień, jeśli poprzedni stan to…” w jednym zdaniu.' }] },
+    { plik: 'kupony', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Trzy kupony naraz',
+      alt: 'Regulamin.',
+      rows: [{ name: 'nic nie napisano', desc: 'program pozwala', tag: 'cena: 0', tone: 'no' }, { name: 'jeden na zamówienie', desc: 'pilnuje program i baza', tag: 'cena: 6900', tone: 'ok' }],
+      note: 'Program robi to, co napisano, a nie to, co myślano.' }] },
+    { plik: 'licznik', pytania: [16, 17, 18, 69, 70, 85, 86], svg: ['warstwy', {
+      title: 'Licznik, który zaczyna od minusa',
+      alt: '300 000 sztuk × 7900 gr.',
+      rows: [{ name: 'prawdziwy wynik', desc: '2 370 000 000', tag: 'za dużo', tone: 'host' }, { name: 'int', desc: 'koniec: 2 147 483 647', tag: '-1 924 967 296', tone: 'no' }, { name: 'multiplyExact', desc: 'rzuca wyjątek', tag: 'wiadomo', tone: 'ok' }],
+      note: '2 370 000 000 - 4 294 967 296 = -1 924 967 296' }] },
+    { plik: 'reset', pytania: [19, 20, 21, 95, 96], svg: ['warstwy', {
+      title: 'Klucz z maila',
+      alt: 'Token resetu hasła.',
+      rows: [{ name: 'raz', desc: 'drugie użycie: odmowa', tag: 'jednorazowy', tone: 'ok' }, { name: 'przez kwadrans', desc: 'w teście przesuń zegar', tag: 'z terminem', tone: 'ok' }, { name: 'w bazie jako skrót', desc: 'złodziej bazy nie wejdzie', tag: 'bez kopii', tone: 'ok' }],
+      note: 'Bez tego stary mail otwiera konto.' }] },
+    { plik: 'kody', pytania: [22, 23, 24, 74, 75, 91, 92], svg: ['warstwy', {
+      title: 'Jak trudno zgadnąć kod?',
+      alt: 'LATO-0137.',
+      rows: [{ name: 'po kolei', desc: '0001, 0002, 0003…', tag: '138 prób', tone: 'no' }, { name: 'limit pięciu prób', desc: 'szósta: odmowa', tag: 'nie trafił', tone: 'ok' }, { name: '12 losowych znaków', desc: '12 × 5 bitów', tag: '60 bitów', tone: 'ok' }],
+      note: 'Potrzebne są oba: losowość i limit.' }] },
+    { plik: 'boty', pytania: [25, 26, 27, 49, 50, 51, 67], svg: ['warstwy', {
+      title: 'Człowiek czy maszyna?',
+      alt: 'Każde żądanie poprawne.',
+      rows: [{ name: 'czas między krokami', desc: '40 ms na wpisanie adresu', tag: 'maszyna', tone: 'no' }, { name: 'podobne dane', desc: 'jan1, jan2, jan3', tag: 'maszyna', tone: 'no' }, { name: 'limit i kolejka', desc: 'po sztuce na osobę', tag: 'pomaga', tone: 'ok' }],
+      note: 'Mocniejszy serwer obsłuży boty jeszcze szybciej.' }] },
+    { plik: 'idempotencja', pytania: [28, 29, 30, 72], svg: ['przeplyw', {
+      title: 'Dwa kliknięcia, jedna zapłata',
+      alt: 'Idempotency-Key.',
+      steps: [{ code: 'klik 1', lines: ['klucz', 'abc'], tone: 'net' }, { code: 'serwer', lines: ['płaci,', 'zapisuje abc'], tone: 'ok' }, { code: 'klik 2', lines: ['znowu', 'abc'], tone: 'host' }, { code: 'serwer', lines: ['oddaje', 'tę samą odpowiedź'], tone: 'ok' }],
+      note: 'Wyszarzony przycisk nie pomoże, gdy zerwie się sieć.' }] },
+    { plik: 'polecenie', pytania: [31, 32, 33, 93, 94], svg: ['warstwy', {
+      title: 'Klient poleca sam siebie',
+      alt: '100 kont.',
+      rows: [{ name: 'nagroda za konto', desc: 'konto nic nie kosztuje', tag: 'zarobi', tone: 'no' }, { name: 'nagroda po zakupie', desc: 'kupi, odbierze i zwróci', tag: 'zarobi', tone: 'no' }, { name: 'po okresie zwrotu', desc: 'i jedna karta na osobę', tag: 'nie zarobi', tone: 'ok' }],
+      note: 'Zapytaj zawczasu: a jak to oszukać?' }] },
+    { plik: 'zwrot', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Zwrot towaru z kuponem',
+      alt: 'Cena 100, kupon 20.',
+      steps: [{ code: 'zakup', lines: ['klient', 'płaci 80'], tone: 'net' }, { code: 'zwrot', lines: ['oddaj', '100?'], tone: 'no' }, { code: 'zwrot', lines: ['oddaj', '80'], tone: 'ok' }, { code: 'kupon', lines: ['zostaje', 'zużyty'], tone: 'ok' }],
+      note: 'Każdy krok osobno wyglądał dobrze.' }] },
+    { plik: 'adres', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Co zamarza po płatności?',
+      alt: 'Zamówienie.',
+      rows: [{ name: 'NEW', desc: 'adres, towary, kupon', tag: 'zmieniaj', tone: 'ok' }, { name: 'PAID', desc: 'adres tylko przez obsługę', tag: 'zamrożone', tone: 'host' }, { name: 'SHIPPED', desc: 'paczka już jedzie', tag: 'nic', tone: 'no' }],
+      note: 'Bez tej tabelki wolno wszystko i zawsze.' }] },
+    { plik: 'historyjka', pytania: [46, 47, 48, 73, 79, 80, 97, 98], svg: ['warstwy', {
+      title: 'Kiedy pytać „jak to oszukać?”',
+      alt: 'Koszt poprawki.',
+      rows: [{ name: 'przy historyjce', desc: 'dopisujesz zdanie i test', tag: 'minuty', tone: 'ok' }, { name: 'po wdrożeniu', desc: 'zmieniasz kod i bazę', tag: 'tydzień', tone: 'host' }, { name: 'po oszustwie', desc: 'płacisz za kupony', tag: 'pieniądze', tone: 'no' }],
+      note: 'Zaproś kogoś, kto zna wymówki klientów.' }] },
+    { plik: 'promocja', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Rabat 150%',
+      alt: 'Wpisał to pracownik.',
+      rows: [{ name: 'bez sprawdzania', desc: 'sklep dopłaca klientowi', tag: '150%', tone: 'no' }, { name: 'zakres do 90%', desc: 'panel odmawia', tag: 'błąd', tone: 'ok' }, { name: 'druga osoba', desc: 'zauważy też 90 zamiast 9', tag: 'zgoda', tone: 'ok' }],
+      note: 'Dane od swoich też trzeba sprawdzać.' }] },
+    { plik: 'token', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Zapłacono raz. Za co?',
+      alt: 'Token płatności.',
+      rows: [{ name: 'token bez numeru', desc: 'pasuje do obu zamówień', tag: 'dwie paczki', tone: 'no' }, { name: 'token z numerem', desc: 'pasuje do jednego, raz', tag: 'jedna paczka', tone: 'ok' }],
+      note: 'Bramka wie, ile razy pobrała pieniądze.' }] },
+    { plik: 'przycisk', pytania: [58, 59, 60, 76], svg: ['warstwy', {
+      title: 'Kogo zatrzyma wyszarzony przycisk?',
+      alt: 'CWE-602.',
+      rows: [{ name: 'klient', desc: 'klika na stronie', tag: 'zatrzyma', tone: 'ok' }, { name: 'curl', desc: 'nie widzi strony', tag: 'nie zatrzyma', tone: 'no' }, { name: 'serwer sprawdza', desc: 'każdego tak samo', tag: 'zatrzyma', tone: 'ok' }],
+      note: 'Front jest dla wygody, serwer dla ochrony.' }] },
+    { plik: 'zielone', pytania: [63, 64, 66, 68], svg: ['warstwy', {
+      title: 'Zielone testy, osiem dziur',
+      alt: 'Dwie wersje sklepu.',
+      rows: [{ name: 'naiwna', desc: 'zwykłe zakupy działają', tag: '8 z 8 oszustw', tone: 'no' }, { name: 'bezpieczna', desc: 'zwykłe zakupy działają', tag: '0 z 8 oszustw', tone: 'ok' }],
+      note: 'A06: kod był dobry, a plan zły.' }] },
+    { plik: 'version', pytania: [78], svg: ['warstwy', {
+      title: 'Dwie osoby zmieniają zamówienie',
+      alt: '@Version w JPA.',
+      rows: [{ name: 'Ania', desc: 'czyta wersję 5, zapisuje 6', tag: 'udane', tone: 'ok' }, { name: 'Bartek', desc: 'też czytał 5, a jest 6', tag: 'odmowa', tone: 'no' }],
+      note: 'Bez @Version zmiana Ani by przepadła.' }] },
+  ],
 };
