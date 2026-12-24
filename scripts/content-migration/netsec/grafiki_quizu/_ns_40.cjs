@@ -1032,4 +1032,111 @@ module.exports = {
       rows: [{ name: 'SBOM', desc: 'co jest w środku?', tag: 'lista', tone: 'net' }, { name: 'skan', desc: 'co ma dziurę?', tag: 'wynik', tone: 'host' }, { name: 'użycie', desc: 'czy Twój kod jej dotyka?', tag: 'pośpiech', tone: 'no' }, { name: 'koniec', desc: 'nowa wersja albo opis', tag: 'gotowe', tone: 'ok' }],
       note: 'Milczenie wygląda jak niewiedza.' }] },
   ],
+  '10': [
+    { plik: 'luki', pytania: [61, 62, 63, 64], svg: ['warstwy', {
+      title: 'Ile godzin do przesiadki?',
+      alt: 'Java, 5 lat. Poziom = 35 godzin.',
+      rows: [{ name: 'AppSec', desc: '4 poziomy x 35', tag: '140 h', tone: 'ok' }, { name: 'DevSecOps, SOC L1', desc: '7 poziomów x 35', tag: '245 h', tone: 'net' }, { name: 'Detection', desc: '8 poziomów x 35', tag: '280 h', tone: 'host' }, { name: 'Architekt', desc: '12 poziomów x 35', tag: '420 h', tone: 'no' }],
+      note: 'Po kursie: AppSec 35 h, SOC L1 0 h.' }] },
+    { plik: 'dzien', pytania: [1, 2, 3, 52, 53, 54], svg: ['warstwy', {
+      title: 'Dwa zwykłe wtorki',
+      alt: 'Czego tabela nie wie?',
+      rows: [{ name: 'AppSec, 9:00', desc: 'przegląd zmiany logowania', tag: 'kod', tone: 'ok' }, { name: 'AppSec, noc', desc: 'sen', tag: 'bez zmian', tone: 'ok' }, { name: 'SOC, 8:15', desc: 'kolejka alarmów', tag: 'logi', tone: 'net' }, { name: 'SOC, noc', desc: 'co jakiś czas dyżur', tag: 'zapytaj', tone: 'host' }],
+      note: 'Zero luki mówi: możesz, a nie: polubisz.' }] },
+    { plik: 'cv', pytania: [7, 8, 9, 75, 80], svg: ['warstwy', {
+      title: 'Nazwa czy dowód?',
+      alt: 'Wiersz w CV.',
+      rows: [{ name: 'znam Spring', desc: 'każdy tak pisze', tag: 'nic', tone: 'no' }, { name: '34 narzędzia', desc: 'lista zakupów', tag: 'nic', tone: 'no' }, { name: '24 testy', desc: 'odrzucają cudze dane', tag: 'dowód', tone: 'ok' }],
+      note: 'Czego nie umiesz opisać, tego nie wpisuj.' }] },
+    { plik: 'oferty', pytania: [10, 11, 12, 68, 85, 86], svg: ['warstwy', {
+      title: 'Co się powtarza w ofertach?',
+      alt: '20 ogłoszeń z lekcji.',
+      rows: [{ name: 'Java', desc: '14 z 20', tag: '70%', tone: 'ok' }, { name: 'OWASP', desc: '11 z 20', tag: '55%', tone: 'ok' }, { name: 'chmura', desc: '7 z 20', tag: '35%', tone: 'net' }, { name: 'Security+', desc: '5 z 20', tag: '25%', tone: 'host' }],
+      note: 'To Twoja próba, a nie cały rynek.' }] },
+    { plik: 'umowy', pytania: [25, 26, 27, 71, 72], svg: ['warstwy', {
+      title: 'Jabłko i pudełko jabłek',
+      alt: 'Dwie oferty.',
+      rows: [{ name: '27 000 B2B', desc: 'sam płacisz składki i urlop', tag: 'faktura', tone: 'host' }, { name: '23 000 brutto UoP', desc: 'urlop i część składek w środku', tag: 'umowa', tone: 'net' }, { name: 'średnia z obu', desc: 'nikt tego nie dostał', tag: 'bez sensu', tone: 'no' }],
+      note: 'Porównuj pełny rok i te same założenia.' }] },
+    { plik: 'dyzur', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Ile kosztuje noc z telefonem?',
+      alt: 'Dyżur co trzeci tydzień.',
+      rows: [{ name: 'czas reakcji', desc: '15 minut czy 2 godziny?', tag: 'zapytaj', tone: 'net' }, { name: 'zapłata', desc: 'za czekanie czy za telefon?', tag: 'zapytaj', tone: 'net' }, { name: 'odpoczynek', desc: 'kiedy się potem śpi?', tag: 'zapytaj', tone: 'no' }],
+      note: 'Odpowiedź ma być w umowie.' }] },
+    { plik: 'dwie_firmy', pytania: [16, 17, 18, 82, 87, 89, 90], svg: ['przeplyw', {
+      title: 'Zmień jedną cyfrę',
+      alt: 'Najczęstszy błąd na rozmowie AppSec.',
+      steps: [{ code: 'Ala', lines: ['zamówienie', '1001'], tone: 'ok' }, { code: 'Ala', lines: ['wpisuje', '1002'], tone: 'host' }, { code: 'findById', lines: ['nie pyta,', 'czyje'], tone: 'no' }, { code: 'poprawka', lines: ['id oraz', 'firma'], tone: 'ok' }],
+      note: 'Test potrzebuje dwóch osób i dwóch firm.' }] },
+    { plik: 'niewiem', pytania: [19, 20, 21, 48, 74], svg: ['przeplyw', {
+      title: 'Nie wiem. I co dalej?',
+      alt: 'Rozmowa SOC.',
+      steps: [{ code: 'fakt', lines: ['to', 'widzę'], tone: 'ok' }, { code: 'hipoteza', lines: ['tak', 'myślę'], tone: 'host' }, { code: 'krok', lines: ['to', 'sprawdzę'], tone: 'net' }, { code: 'wynik', lines: ['wtedy', 'powiem'], tone: 'ok' }],
+      note: 'Zgadywanie wygląda jak kłamstwo.' }] },
+    { plik: 'champion', pytania: [22, 23, 24, 67], svg: ['warstwy', {
+      title: 'Tytuł bez czasu',
+      alt: 'Security champion.',
+      rows: [{ name: 'gdy będzie chwila', desc: 'nigdy jej nie ma', tag: 'wieczory', tone: 'no' }, { name: '4 godziny', desc: 'wpisane w kalendarz', tag: 'tydzień', tone: 'ok' }, { name: 'kierownik', desc: 'zgodził się na zakres', tag: 'podpora', tone: 'net' }],
+      note: 'Dodatkowa praca bez czasu to nie awans.' }] },
+    { plik: 'dwadziescia', pytania: [28, 29, 30, 70], svg: ['przeplyw', {
+      title: 'Cisza po 20 aplikacjach',
+      alt: 'Zmień jedną rzecz.',
+      steps: [{ code: '20 wysłanych', lines: ['zero', 'rozmów'], tone: 'host' }, { code: 'sprawdź', lines: ['oferty', 'i górę CV'], tone: 'net' }, { code: 'zmień', lines: ['jeden', 'element'], tone: 'ok' }, { code: '10 nowych', lines: ['porównaj', 'wynik'], tone: 'ok' }],
+      note: 'Pięć zmian naraz niczego nie wyjaśni.' }] },
+    { plik: 'ja_zespol', pytania: [31, 32, 33, 34, 35, 36, 88], svg: ['warstwy', {
+      title: 'Co wolno opowiedzieć?',
+      alt: 'Projekt z pracy.',
+      rows: [{ name: 'nazwa klienta, kod', desc: 'nie są Twoje', tag: 'zostaw', tone: 'no' }, { name: 'sam naprawiłem', desc: 'było was pięcioro', tag: 'nieprawda', tone: 'no' }, { name: 'ja napisałem regułę', desc: 'Ola zatrzymała serwer', tag: 'dobrze', tone: 'ok' }, { name: 'własna próbka', desc: 'zrobiona od nowa', tag: 'pokaż', tone: 'ok' }],
+      note: 'Rekruter patrzy też, jak trzymasz tajemnice.' }] },
+    { plik: 'reguly', pytania: [37, 38, 39, 66], svg: ['warstwy', {
+      title: '400 czujników i nikt nie słucha',
+      alt: 'Praca detection engineera.',
+      rows: [{ name: '400 reguł', desc: 'ile razy bez powodu?', tag: 'nie wiadomo', tone: 'no' }, { name: '40 reguł', desc: 'właściciel, test, liczba', tag: 'działa', tone: 'ok' }],
+      note: 'Reguła bez opieki psuje się razem z logami.' }] },
+    { plik: 'prog', pytania: [40, 41, 42, 79], svg: ['warstwy', {
+      title: 'Wszystkie światła czerwone',
+      alt: 'Skaner w CI.',
+      rows: [{ name: 'blokuj wszystko', desc: 'CI stoi dwa dni', tag: 'omijają', tone: 'no' }, { name: 'groźne', desc: 'zatrzymaj od razu', tag: 'stop', tone: 'host' }, { name: 'reszta', desc: 'właściciel i termin', tag: 'jedzie dalej', tone: 'ok' }],
+      note: 'Zablokowani ludzie znajdą objazd.' }] },
+    { plik: 'stary_dom', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Piękny dom na innej działce',
+      alt: 'Aplikacja ma 12 lat.',
+      rows: [{ name: 'idealny rysunek', desc: 'burzymy wszystko', tag: 'nie w piątek', tone: 'no' }, { name: 'obecny ruch', desc: 'kto z czego korzysta?', tag: 'najpierw', tone: 'net' }, { name: 'jeden krok', desc: 'działa u nich', tag: 'zacznij tu', tone: 'ok' }],
+      note: 'Po małym kroku łatwiej o zgodę na drugi.' }] },
+    { plik: 'dni90', pytania: [49, 50, 51, 78, 97, 98], svg: ['warstwy', {
+      title: 'Skąd będzie wiadomo, że dobrze?',
+      alt: 'Pierwsze 90 dni.',
+      rows: [{ name: 'rozwijać bezpieczeństwo', desc: 'nie da się skończyć', tag: 'mgła', tone: 'no' }, { name: 'dwa zadania', desc: 'da się odhaczyć', tag: 'cel', tone: 'ok' }, { name: 'opiekun', desc: 'ile ma godzin?', tag: 'pomoc', tone: 'net' }],
+      note: 'Opiekun bez czasu to nazwisko na kartce.' }] },
+    { plik: 'spraying', pytania: [91, 92, 46, 47], svg: ['warstwy', {
+      title: 'Dwanaście kont po jednym razie',
+      alt: 'Log na rozmowie.',
+      rows: [{ name: '4625 x 12', desc: 'dwanaście różnych kont', tag: 'szeroko', tone: 'host' }, { name: '4624', desc: 'jedno się udało', tag: 'wszedł?', tone: 'no' }, { name: '4720', desc: 'nowe konto', tag: 'zostaje', tone: 'no' }, { name: 'czego brakuje?', desc: 'jeden adres i jedna chwila?', tag: 'sprawdź', tone: 'net' }],
+      note: 'Bez źródła to może być poniedziałek.' }] },
+    { plik: 'tygodnie', pytania: [76, 81, 69], svg: ['warstwy', {
+      title: '140 godzin czy 180 dni?',
+      alt: 'Dwie łatwe do pomylenia liczby.',
+      rows: [{ name: '140 godzin', desc: '4 poziomy po 35', tag: 'nauka', tone: 'net' }, { name: '140 : 7', desc: '7 godzin tygodniowo', tag: '20 tygodni', tone: 'ok' }, { name: '180 dni', desc: 'około 26 tygodni', tag: 'cały plan', tone: 'host' }, { name: 'zapas', desc: 'choroba i święta', tag: '6 tygodni', tone: 'ok' }],
+      note: 'Jedna rola, a nie trzy naraz.' }] },
+    { plik: 'metoda', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Dlaczego to jest na liście?',
+      alt: 'Wynik metody luki.',
+      rows: [{ name: 'logi', desc: 'wymagane 3, jest 1', tag: 'brak 2', tone: 'no' }, { name: 'sieci', desc: 'wymagane 2, jest 0', tag: 'brak 2', tone: 'no' }, { name: 'kod', desc: 'wymagane 4, jest 5, bez dowodu', tag: 'brak 0', tone: 'host' }],
+      note: 'Dowód jest potrzebny od poziomu 3.' }] },
+    { plik: 'pensja', pytania: [55, 56, 57, 95, 96], svg: ['warstwy', {
+      title: 'Mniej na papierze, a w roku?',
+      alt: 'Podstawa niższa o 10%.',
+      rows: [{ name: 'podstawa', desc: 'pierwsza liczba', tag: 'mniej', tone: 'host' }, { name: 'płatne godziny', desc: 'czy chcesz je brać?', tag: 'więcej', tone: 'net' }, { name: 'opiekun i nauka', desc: 'co będzie za dwa lata?', tag: 'więcej', tone: 'ok' }, { name: 'obietnica', desc: 'za pół roku ją pamiętasz?', tag: 'zapisz', tone: 'no' }],
+      note: 'Licz cały rok, a nie jeden miesiąc.' }] },
+    { plik: 'rozmowa', pytania: [93, 94, 73], svg: ['warstwy', {
+      title: 'Poproś o dwadzieścia minut',
+      alt: 'Pierwsza wiadomość.',
+      rows: [{ name: 'daj mi pracę', desc: 'trudno się zgodzić', tag: 'cisza', tone: 'no' }, { name: 'trzy pytania', desc: '20 minut, możesz odmówić', tag: 'często tak', tone: 'ok' }, { name: 'po rozmowie', desc: 'dziękuję i sprawdzam w ofertach', tag: 'fakty', tone: 'net' }],
+      note: 'Jedna osoba zna jedną firmę.' }] },
+    { plik: 'uwaga', pytania: [99, 100, 58, 59], svg: ['warstwy', {
+      title: 'Pięć osób mówi to samo',
+      alt: 'Co poprawić?',
+      rows: [{ name: 'cały kurs od nowa', desc: 'za dużo', tag: 'miesiące', tone: 'no' }, { name: 'jedna luka', desc: 'trzy własne błędy na głos', tag: '14 dni', tone: 'ok' }, { name: 'literówka', desc: 'ktoś drugi przeczyta', tag: 'minuta', tone: 'ok' }],
+      note: 'Pękł guzik, a nie cały płaszcz.' }] },
+  ],
 };
