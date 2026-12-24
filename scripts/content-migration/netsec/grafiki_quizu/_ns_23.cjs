@@ -1482,4 +1482,116 @@ module.exports = {
       rows: [{ name: 'UNAUTHENTICATED', desc: 'nie wiem, kim jesteś', tag: 'brak tokenu', tone: 'host' }, { name: 'PERMISSION_DENIED', desc: 'znam Cię, nie wolno', tag: 'seria: atak', tone: 'no' }, { name: 'RESOURCE_EXHAUSTED', desc: 'za dużo', tag: 'seria: atak', tone: 'no' }, { name: 'UNAVAILABLE', desc: 'nie ma połączenia', tag: 'raczej awaria', tone: 'net' }],
       note: 'Kto pyta, powie certyfikat, a nie treść wiadomości.' }] },
   ],
+  '15': [
+    { plik: 'zolte', pytania: [1, 2, 3], svg: ['warstwy', {
+      title: 'Kto zatrzyma scalenie?',
+      alt: 'Trzy ustawienia skanera.',
+      rows: [{ name: '|| true', desc: '30 błędów, wynik: dobrze', tag: 'przejdzie', tone: 'no' }, { name: 'exit-code 0', desc: '30 błędów, wynik: dobrze', tag: 'przejdzie', tone: 'no' }, { name: 'exit-code 1', desc: '30 błędów, wynik: źle', tag: 'stop', tone: 'ok' }],
+      note: 'Skaner krzyczał cały czas, tylko nikogo nie zatrzymał.' }] },
+    { plik: 'dlug', pytania: [4, 5, 6, 85], svg: ['warstwy', {
+      title: 'Rachunek za pięć lat',
+      alt: '300 alertów w pierwszym PR.',
+      rows: [{ name: 'blokuj wszystko', desc: '300 starych i 2 nowe', tag: 'bunt', tone: 'no' }, { name: 'blokuj nowe', desc: '2 nowe', tag: 'da się naprawić', tone: 'ok' }, { name: 'stare', desc: 'plan z terminem', tag: 'po kawałku', tone: 'net' }],
+      note: 'Klucze i sekrety blokuj od pierwszego dnia.' }] },
+    { plik: 'historia', pytania: [7, 8, 9, 63, 64, 78, 83, 84], svg: ['przeplyw', {
+      title: 'Plik zniknął, klucz został',
+      alt: 'Sekret w historii gita.',
+      steps: [{ code: 'commit 1', lines: ['klucz AWS', 'dodany'], tone: 'no' }, { code: 'commit 2', lines: ['plik', 'skasowany'], tone: 'host' }, { code: 'dziś', lines: ['0 w plikach,', '4 w historii'], tone: 'no' }, { code: 'naprawa', lines: ['unieważnij', 'klucz'], tone: 'ok' }],
+      note: 'Przepisana historia nie dotrze do cudzych klonów.' }] },
+    { plik: 'klon', pytania: [10, 11, 12, 74, 81], svg: ['warstwy', {
+      title: 'Ile kartek pobrało CI?',
+      alt: 'fetch-depth.',
+      rows: [{ name: '1 (domyślnie)', desc: 'ostatnia kartka', tag: 'nic nie znajdzie', tone: 'no' }, { name: '50', desc: 'pięćdziesiąt ostatnich', tag: 'może starszy', tone: 'host' }, { name: '0', desc: 'cały zeszyt', tag: 'znajdzie', tone: 'ok' }],
+      note: 'Zero znaczy tu „wszystko”.' }] },
+    { plik: 'wyjatek', pytania: [13, 14, 15, 43, 44, 45, 70, 79, 91, 92, 100], svg: ['przeplyw', {
+      title: 'Wyjątek jak przepustka',
+      alt: 'Data ważności.',
+      steps: [{ code: 'powód', lines: ['„nie', 'używamy”'], tone: 'host' }, { code: 'kto', lines: ['nazwisko', 'i zgoda w PR'], tone: 'ok' }, { code: 'do kiedy', lines: ['31', 'października'], tone: 'ok' }, { code: '10 grudnia', lines: ['nieważny:', 'blokada'], tone: 'no' }],
+      note: 'Bez daty przepustka żyje dłużej niż jej autor.' }] },
+    { plik: 'boot', pytania: [16, 17, 18, 65, 66, 68, 86, 93, 94], svg: ['warstwy', {
+      title: 'Setki dziur, jedna przyczyna',
+      alt: 'Trivy na trzech wersjach.',
+      rows: [{ name: 'Boot 3.4.4', desc: 'stary, 41 blokuje', tag: '90', tone: 'no' }, { name: 'Boot 3.5.16', desc: 'koniec wsparcia', tag: 'kilka zostaje', tone: 'host' }, { name: 'Boot 4.0.9', desc: 'wspierany', tag: '0', tone: 'ok' }],
+      note: 'Jedna zmiana numeru załatwia resztę.' }] },
+    { plik: 'pajak', pytania: [19, 20, 21, 71, 89, 96], svg: ['warstwy', {
+      title: 'Pająk chodzi po linkach',
+      alt: 'ZAP baseline.',
+      rows: [{ name: '/api/products', desc: 'podany na starcie', tag: 'odwiedził', tone: 'ok' }, { name: '/actuator/env', desc: 'nikt nie dał linku', tag: 'nie był', tone: 'no' }, { name: '/h2-console', desc: 'nikt nie dał linku', tag: 'nie był', tone: 'no' }],
+      note: 'Zero alertów może znaczyć „nie byłem”.' }] },
+    { plik: 'aktywny', pytania: [22, 23, 24, 95], svg: ['warstwy', {
+      title: 'Skaner, który klika wszystko',
+      alt: 'Pełny skan.',
+      rows: [{ name: 'produkcja', desc: 'prawdziwe zamówienia', tag: 'nigdy', tone: 'no' }, { name: 'wspólny test', desc: 'praca kolegów', tag: 'nie', tone: 'no' }, { name: 'własne, na godzinę', desc: 'zmyślone dane, potem kasuj', tag: 'tak', tone: 'ok' }],
+      note: 'Naprawdę wciśnie też „usuń”.' }] },
+    { plik: 'endpoint', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Zarzut czy spis?',
+      alt: 'FindSecBugs.',
+      rows: [{ name: 'SQL_INJECTION_JDBC', desc: 'tu jest błąd', tag: 'blokuj', tone: 'no' }, { name: 'SPRING_ENDPOINT', desc: 'tu są drzwi', tag: 'zapisz w spisie', tone: 'ok' }],
+      note: 'Drzwi mają być, tylko dobrze wiedzieć gdzie.' }] },
+    { plik: 'reguly', pytania: [28, 29, 30, 67, 87, 88], svg: ['warstwy', {
+      title: 'Kto zna Twój błąd?',
+      alt: 'Semgrep.',
+      rows: [{ name: 'p/java', desc: 'MD5, SQLi, komendy', tag: 'błędy wszystkich', tone: 'ok' }, { name: 'własne reguły', desc: 'createInterpolator, CORS', tag: 'Twoje błędy', tone: 'ok' }],
+      note: 'Reguła też ma testy: ruleid tu trafia, ok tu milczy.' }] },
+    { plik: 'sha', pytania: [31, 32, 33, 34, 35, 36, 76, 99], svg: ['warstwy', {
+      title: 'Co wolno pożyczonej akcji?',
+      alt: 'uses: i permissions:',
+      rows: [{ name: '@v1, write-all', desc: 'można podmienić, może pisać', tag: 'groźne', tone: 'no' }, { name: '@v1, read', desc: 'można podmienić, tylko czyta', tag: 'lepiej', tone: 'host' }, { name: '@pełne SHA, read', desc: 'nie zmieni się, tylko czyta', tag: 'dobrze', tone: 'ok' }],
+      note: 'Tag to karteczka, którą można przekleić.' }] },
+    { plik: 'cron', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Kod się nie zmienił, świat tak',
+      alt: 'Nowe CVE.',
+      steps: [{ code: '1 marca', lines: ['build:', '0 dziur'], tone: 'ok' }, { code: '9 marca', lines: ['ktoś odkrywa', 'dziurę'], tone: 'no' }, { code: 'bez crona', lines: ['wciąż widać', 'zielone'], tone: 'host' }, { code: 'z cronem', lines: ['10 marca', 'alarm'], tone: 'ok' }],
+      note: 'Stary zielony wynik mówi o starym dniu.' }] },
+    { plik: 'redact', pytania: [40, 41, 42, 75], svg: ['warstwy', {
+      title: 'Skaner czyta na głos',
+      alt: 'Log z CI.',
+      rows: [{ name: 'bez --redact', desc: 'AKIAIOSF… w całości', tag: 'każdy widzi', tone: 'no' }, { name: 'z --redact', desc: 'REDACTED, plik i linia', tag: 'wystarczy', tone: 'ok' }],
+      note: 'Klucz, który już był w logu, wymień.' }] },
+    { plik: 'dziala', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Bardzo bezpieczny, bo nie działa',
+      alt: 'Dwa zestawy testów.',
+      rows: [{ name: 'skany', desc: 'czy są dziury?', tag: 'zielone', tone: 'ok' }, { name: 'testy funkcji', desc: 'czy sklep sprzedaje?', tag: 'czerwone', tone: 'no' }],
+      note: 'Zepsuty endpoint nie ma podatności.' }] },
+    { plik: 'gdzie', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Gdzie programista to zobaczy?',
+      alt: 'Wynik skanu.',
+      rows: [{ name: 'plik do pobrania', desc: 'trzeba wejść i rozpakować', tag: 'nikt', tone: 'no' }, { name: 'e-mail', desc: 'trafi do folderu', tag: 'mało kto', tone: 'host' }, { name: 'SARIF w PR', desc: 'uwaga przy tej linijce', tag: 'autor', tone: 'ok' }],
+      note: 'Uwaga działa tam, gdzie ktoś akurat patrzy.' }] },
+    { plik: 'czas', pytania: [52, 53, 54, 98], svg: ['warstwy', {
+      title: 'Kto stoi w której kolejce?',
+      alt: 'Czas skanu.',
+      rows: [{ name: 'sekrety', desc: 'sekundy', tag: 'w PR', tone: 'ok' }, { name: 'SAST', desc: 'kilka minut', tag: 'w PR', tone: 'ok' }, { name: 'SCA', desc: 'minuta', tag: 'PR i codziennie', tone: 'ok' }, { name: 'DAST', desc: 'pół godziny', tag: 'po wdrożeniu', tone: 'net' }],
+      note: 'Na literówkę nikt nie poczeka 40 minut.' }] },
+    { plik: 'przepis', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Jeden przepis czy pięć kopii?',
+      alt: 'Pipeline w wielu modułach.',
+      rows: [{ name: 'kopie', desc: 'nowa reguła trafia do jednej', tag: 'cztery stare', tone: 'no' }, { name: 'wspólny workflow', desc: 'nowa reguła jest wszędzie', tag: 'od razu', tone: 'ok' }],
+      note: 'Kopia sprzed roku nie zna wczorajszej reguły.' }] },
+    { plik: 'chwila', pytania: [58, 59, 60, 82], svg: ['przeplyw', {
+      title: '„Na chwilę”',
+      alt: 'Wyłączona bramka.',
+      steps: [{ code: 'piątek', lines: ['wydanie,', 'bramka przeszkadza'], tone: 'host' }, { code: 'wyłącz', lines: ['„na chwilę”', 'bez zgody'], tone: 'no' }, { code: 'pół roku', lines: ['wszyscy myślą,', 'że pilnuje'], tone: 'no' }, { code: 'CODEOWNERS', lines: ['druga osoba', 'musi się zgodzić'], tone: 'ok' }],
+      note: 'Historia pliku powie, kto i kiedy.' }] },
+    { plik: 'suma', pytania: [61, 62], svg: ['warstwy', {
+      title: 'Skąd 58?',
+      alt: 'Bramka „przed”.',
+      rows: [{ name: 'SpotBugs', desc: 'błędy w kodzie', tag: '5', tone: 'no' }, { name: 'Semgrep', desc: 'błędy w kodzie', tag: '8', tone: 'no' }, { name: 'Trivy', desc: 'stare biblioteki', tag: '41', tone: 'no' }, { name: 'gitleaks', desc: 'klucze w historii', tag: '4', tone: 'no' }],
+      note: '5 + 8 + 41 + 4 = 58, a po poprawkach 0.' }] },
+    { plik: 'cocyta', pytania: [72, 73, 77, 80, 90], svg: ['warstwy', {
+      title: 'Kto co czyta?',
+      alt: 'Cztery skany i test.',
+      rows: [{ name: 'Semgrep, SpotBugs', desc: 'źródła, skompilowane klasy', tag: 'kod', tone: 'net' }, { name: 'Trivy', desc: 'BOOT-INF/lib', tag: 'biblioteki', tone: 'net' }, { name: 'ZAP', desc: 'odpowiedzi HTTP', tag: 'żywa aplikacja', tone: 'net' }, { name: 'Twój test', desc: 'Alice pyta o Boba', tag: 'czyje to?', tone: 'ok' }],
+      note: 'Czyje jest zamówienie, nie wie żaden skaner.' }] },
+    { plik: 'alarmy', pytania: [97], svg: ['warstwy', {
+      title: 'Komu wierzyć?',
+      alt: 'Alarmy jednej reguły.',
+      rows: [{ name: 'reguła A', desc: '10 alarmów, 9 prawdziwych', tag: 'wierzą', tone: 'ok' }, { name: 'reguła B', desc: '10 alarmów, 2 prawdziwe', tag: 'klikają „pomiń”', tone: 'no' }],
+      note: 'Popraw regułę B, zanim ktoś pominie też te dwa.' }] },
+    { plik: 'shell', pytania: [69], svg: ['warstwy', {
+      title: 'Dwie dziury o podobnej nazwie',
+      alt: 'Shell na końcu.',
+      rows: [{ name: 'Log4Shell', desc: 'Log4j, CVE-2021-44228', tag: '${jndi:…}', tone: 'no' }, { name: 'Text4Shell', desc: 'commons-text, CVE-2022-42889', tag: '${script:…}', tone: 'no' }],
+      note: 'Obie wykonały tekst, który miał być tylko tekstem.' }] },
+  ],
 };
