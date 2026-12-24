@@ -4,7 +4,7 @@ Czysty Python, bez konta AWS. Ewaluator polityk z lekcji 25/02 + dziedziczenie S
 dokumentacją: na KAŻDYM poziomie ścieżki root → OU → konto musi istnieć Allow (domyślnie FullAWSAccess), jawne Deny na
 dowolnym poziomie wygrywa; konto zarządzające nie podlega SCP. Do tego RCP (polityki kontroli zasobów) ograniczające dostęp
 do zasobów organizacji. Każda SCP ma uzasadnienie i przypadki testowe (pozytywne i negatywne) w różnych kontach;
-sprawdzane są też limity AWS: rozmiar polityki (5120 znaków bez białych znaków) i maks. 5 SCP na cel.
+sprawdzane są też limity AWS: rozmiar polityki (10 240 znaków bez białych znaków) i maks. 10 SCP na cel.
 Uruchom: python -I ns25_09_lz_lab.py [--json]
 """
 import importlib.util
@@ -196,8 +196,8 @@ def main():
         "konta": sum(len(a) for a in OU.values()) + 1,
         "dolaczenia": ATTACH,
         "scp": {n: {"uzasadnienie": u, "znaki": rozmiary[n], "polityka": p} for n, (p, u) in SCP.items()},
-        "limity": {"max_znaki": max(rozmiary.values()), "limit_znakow": 5120, "max_scp_na_cel": max(per_cel.values()), "limit_scp_na_cel": 5,
-                   "przekroczenia": [n for n, s in rozmiary.items() if s > 5120] + [c for c, n in per_cel.items() if n > 5]},
+        "limity": {"max_znaki": max(rozmiary.values()), "limit_znakow": 10240, "max_scp_na_cel": max(per_cel.values()), "limit_scp_na_cel": 10,
+                   "przekroczenia": [n for n, s in rozmiary.items() if s > 10240] + [c for c, n in per_cel.items() if n > 10]},
         "testy": wyniki,
         "testy_zgodne": sum(w["zgodne"] for w in wyniki),
         "rcp": rcp,

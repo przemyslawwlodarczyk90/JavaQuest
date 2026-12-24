@@ -755,4 +755,96 @@ module.exports = {
       rows: [{ name: 'T1136.003', desc: 'nowe konto w chmurze', tag: 'trwałość', tone: 'net' }, { name: 'T1098.001', desc: 'dodatkowy klucz', tag: 'trwałość', tone: 'net' }, { name: 'T1496', desc: 'kopanie', tag: 'cudze zasoby', tone: 'net' }, { name: 'T1530', desc: 'odczyt z bucketu', tag: 'dane', tone: 'net' }],
       note: 'Jedna historia, a kilka różnych numerów.' }] },
   ],
+  '09': [
+    { plik: 'kamera', pytania: [1, 2, 3, 63, 85, 86], svg: ['warstwy', {
+      title: 'Kto może wyłączyć kamerę?',
+      alt: 'SCP-02.',
+      rows: [{ name: 'bez SCP', desc: 'deweloper ma prawo w swoim koncie', tag: 'wyłączy', tone: 'no' }, { name: 'SCP bez wyjątku', desc: 'nikt nie naprawi dziennika', tag: 'zablokowane', tone: 'host' }, { name: 'SCP-02', desc: 'wyjątek dla zespołu bezpieczeństwa', tag: 'jak trzeba', tone: 'ok' }],
+      note: 'Sprawdzaj oba kierunki: 14 odmów i 14 zgód.' }] },
+    { plik: 'regiony', pytania: [4, 5, 6, 7, 8, 9, 72, 95], svg: ['warstwy', {
+      title: 'Tylko Unia, ale nie wszystko',
+      alt: 'SCP-03.',
+      rows: [{ name: 'EC2 w sa-east-1', desc: 'region obcy', tag: 'odmowa', tone: 'no' }, { name: 'EC2 w eu-central-1', desc: 'region firmy', tag: 'działa', tone: 'ok' }, { name: 'IAM, Route 53', desc: 'odpowiadają z us-east-1', tag: 'NotAction', tone: 'host' }],
+      note: 'Bez NotAction zakaz odcina także logowanie.' }] },
+    { plik: 'root', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Czego słucha root?',
+      alt: 'Konto członkowskie.',
+      rows: [{ name: 'polityka w koncie', desc: 'root ją omija', tag: 'nie działa', tone: 'no' }, { name: 'MFA', desc: 'klucza roota nie unieważnia', tag: 'za mało', tone: 'host' }, { name: 'SCP-04', desc: 'zakaz z organizacji', tag: 'działa', tone: 'ok' }],
+      note: 'Wyciekły klucz nadal istnieje, tylko nic nim nie zrobisz.' }] },
+    { plik: 'logowanie', pytania: [13, 14, 15, 87, 88, 98], svg: ['warstwy', {
+      title: 'Skąd się loguje kto?',
+      alt: 'Bez stałych kluczy.',
+      rows: [{ name: 'ludzie', desc: 'Identity Center i firmowe konto', tag: 'na chwilę', tone: 'ok' }, { name: 'CI i aplikacje', desc: 'OIDC i role', tag: 'na chwilę', tone: 'ok' }, { name: 'konto awaryjne', desc: 'klucz sprzętowy w sejfie', tag: 'wyjątek', tone: 'host' }, { name: 'użytkownik IAM', desc: 'klucz bez daty końca', tag: 'SCP-05: nie', tone: 'no' }],
+      note: 'Sam zakaz bez SSO kończy się prośbami o wyjątki.' }] },
+    { plik: 'imds', pytania: [16, 17, 18, 92], svg: ['warstwy', {
+      title: 'Dwa zamki na metadane',
+      alt: 'SCP-06.',
+      rows: [{ name: 'MetadataHttpTokens', desc: 'maszyna bez IMDSv2 nie ruszy', tag: 'przy starcie', tone: 'ok' }, { name: 'RoleDelivery', desc: 'klucze pobrane po staremu', tag: 'przy użyciu', tone: 'ok' }, { name: 'MetadataNoToken', desc: 'kto jeszcze pyta po staremu?', tag: 'najpierw to', tone: 'host' }],
+      note: 'Zakaz włącz dopiero, gdy licznik pokaże zero.' }] },
+    { plik: 'trzyrodzaje', pytania: [19, 20, 21, 77, 78, 89], svg: ['warstwy', {
+      title: 'Przed, w trakcie, po',
+      alt: 'Trzy rodzaje guardrails.',
+      rows: [{ name: 'proaktywne', desc: 'czyta szablon w PR', tag: 'przed', tone: 'ok' }, { name: 'prewencyjne', desc: 'SCP odrzuca żądanie', tag: 'w trakcie', tone: 'ok' }, { name: 'wykrywające', desc: 'Config zgłasza', tag: 'po fakcie', tone: 'host' }],
+      note: 'Każdy łapie coś, co przepuszczą pozostałe dwa.' }] },
+    { plik: 'furtka', pytania: [22, 23, 24], svg: ['przeplyw', {
+      title: 'Wyjątek jako furtka',
+      alt: 'SCP-08.',
+      steps: [{ code: 'złodziej', lines: ['zmienia', 'zaufanie roli'], tone: 'no' }, { code: 'OrgSecurity', lines: ['wchodzi', 'jako ochrona'], tone: 'no' }, { code: 'wyjątki', lines: ['omija', 'zakazy'], tone: 'no' }, { code: 'SCP-08', lines: ['zmiana roli', 'odrzucona'], tone: 'ok' }],
+      note: 'Rola, którą wszystko przepuszcza, sama wymaga ochrony.' }] },
+    { plik: 'piaskownica', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Ta sama maszyna w dwóch miejscach',
+      alt: 'SCP-09.',
+      rows: [{ name: 'sandbox, GPU', desc: '24 dolary za godzinę', tag: 'odmowa', tone: 'no' }, { name: 'sandbox, mała', desc: 'do nauki wystarczy', tag: 'działa', tone: 'ok' }, { name: 'dev, duża', desc: 'bywa potrzebna do testów', tag: 'działa', tone: 'ok' }],
+      note: 'Alert budżetowy odezwie się, gdy pieniądze już wydano.' }] },
+    { plik: 'zamykanie', pytania: [28, 29, 30, 100], svg: ['przeplyw', {
+      title: 'Jak zamknąć konto?',
+      alt: 'OU Suspended.',
+      steps: [{ code: 'zespół', lines: ['odszedł,', 'konto działa'], tone: 'no' }, { code: 'Suspended', lines: ['SCP-10,', 'cisza'], tone: 'host' }, { code: 'archiwum', lines: ['logi', 'i dane'], tone: 'ok' }, { code: 'koniec', lines: ['zamknięcie', 'konta'], tone: 'ok' }],
+      note: 'Zamknięte od razu zabiera logi ze sobą.' }] },
+    { plik: 'zarzadca', pytania: [31, 32, 33, 61, 64, 74, 75, 99], svg: ['warstwy', {
+      title: 'Zarządca bez regulaminu',
+      alt: 'Konto zarządzające.',
+      rows: [{ name: 'konto zarządzające', desc: 'SCP nie działa', tag: 'zostaje puste', tone: 'no' }, { name: 'log-archive', desc: 'logi z całej firmy', tag: 'SCP działa', tone: 'ok' }, { name: 'security-tooling', desc: 'GuardDuty, Security Hub', tag: 'SCP działa', tone: 'ok' }, { name: 'konta zespołów', desc: 'aplikacje', tag: 'SCP działa', tone: 'ok' }],
+      note: 'StopLogging w koncie zarządzającym: dozwolone.' }] },
+    { plik: 'sito', pytania: [34, 35, 36, 65, 66, 83, 84], svg: ['przeplyw', {
+      title: 'Sito na każdym piętrze',
+      alt: 'Dziedziczenie SCP.',
+      steps: [{ code: 'Root', lines: ['FullAWSAccess', 'przepuszcza'], tone: 'ok' }, { code: 'Workloads', lines: ['FullAWSAccess', 'przepuszcza'], tone: 'ok' }, { code: 'Prod', lines: ['FullAWSAccess', 'przepuszcza'], tone: 'ok' }, { code: 'konto', lines: ['samo SCP-06,', 'stop'], tone: 'no' }],
+      note: 'Brak zakazu to jeszcze nie zgoda.' }] },
+    { plik: 'obcy', pytania: [37, 38, 39, 40, 41, 42, 70, 71, 90, 96], svg: ['warstwy', {
+      title: 'Kto pyta: swój czy obcy?',
+      alt: 'SCP i RCP.',
+      rows: [{ name: 'swój, SCP', desc: 'co wolno moim ludziom', tag: 'widzi', tone: 'ok' }, { name: 'obcy, SCP', desc: 'to nie moja organizacja', tag: 'nie widzi', tone: 'no' }, { name: 'obcy, RCP', desc: 'stoi przy zasobie', tag: 'odmowa', tone: 'ok' }],
+      note: 'Odmowa pada, choć bucket lub rola zaprasza.' }] },
+    { plik: 'usluga', pytania: [43, 44, 45, 73], svg: ['warstwy', {
+      title: 'CloudTrail to nie obcy',
+      alt: 'Wyjątek w RCP.',
+      rows: [{ name: 'nasza rola', desc: 'PrincipalOrgID się zgadza', tag: 'wchodzi', tone: 'ok' }, { name: 'CloudTrail', desc: 'PrincipalIsAWSService = true', tag: 'wchodzi', tone: 'ok' }, { name: 'obce konto', desc: 'ani jedno, ani drugie', tag: 'odmowa', tone: 'no' }],
+      note: 'Bez drugiego warunku logi przestają się zapisywać.' }] },
+    { plik: 'komunikat', pytania: [46, 47, 48, 97], svg: ['warstwy', {
+      title: 'Powód jest w drugiej połowie',
+      alt: 'AccessDenied.',
+      rows: [{ name: 'w logu aplikacji', desc: 'AccessDenied', tag: 'godziny szukania', tone: 'no' }, { name: 'cały komunikat', desc: '… in a service control policy', tag: 'szukaj w SCP', tone: 'ok' }],
+      note: 'Dokładanie uprawnień w IAM nie pomoże na zakaz z góry.' }] },
+    { plik: 'proba', pytania: [49, 50, 51, 91], svg: ['przeplyw', {
+      title: 'Próba przed premierą',
+      alt: 'Zmiana SCP.',
+      steps: [{ code: 'PR', lines: ['ktoś drugi', 'czyta'], tone: 'ok' }, { code: 'CloudTrail', lines: ['co by', 'odpadło?'], tone: 'ok' }, { code: 'OU testowe', lines: ['ma przejść,', 'ma odmówić'], tone: 'ok' }, { code: 'produkcja', lines: ['po jednym', 'OU'], tone: 'ok' }],
+      note: 'Zakaz przy korzeniu trafia od razu do wszystkich.' }] },
+    { plik: 'limit', pytania: [52, 53, 54, 67, 68, 69, 93, 94], svg: ['warstwy', {
+      title: 'Ile się zmieści?',
+      alt: 'Limity SCP od maja 2026.',
+      rows: [{ name: 'liczba na celu', desc: 'root w labie ma 5', tag: 'limit 10', tone: 'ok' }, { name: 'długość', desc: 'najdłuższa w labie 674', tag: 'limit 10 240', tone: 'ok' }, { name: 'starsze materiały', desc: '5 polityk po 5120 znaków', tag: 'nieaktualne', tone: 'host' }],
+      note: 'FullAWSAccess też zajmuje jedno miejsce.' }] },
+    { plik: 'logi', pytania: [55, 56, 57, 76], svg: ['warstwy', {
+      title: 'Kto pilnuje plików?',
+      alt: 'log-archive.',
+      rows: [{ name: 'SCP', desc: 'usunięcie obiektu przeszło', tag: 'nie chroni', tone: 'no' }, { name: 'polityka bucketu', desc: 'można ją zmienić', tag: 'trochę', tone: 'host' }, { name: 'Object Lock', desc: 'compliance: nawet root nie skasuje', tag: 'chroni', tone: 'ok' }],
+      note: 'Zabezpieczenie musi stać przy samym pliku.' }] },
+    { plik: 'wspolne', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Jeden błąd, ile zespołów?',
+      alt: 'Podział na konta.',
+      rows: [{ name: 'jedno konto', desc: 'sklep, płatności, magazyn', tag: 'trzy zespoły', tone: 'no' }, { name: 'konto na zespół', desc: 'test i produkcja razem', tag: 'jeden zespół', tone: 'host' }, { name: 'zespół i środowisko', desc: 'test osobno', tag: 'jeden test', tone: 'ok' }],
+      note: 'Granica konta działa nawet przy źle napisanej polityce.' }] },
+  ],
 };
