@@ -840,4 +840,106 @@ module.exports = {
       rows: [{ name: 'jdk.Deserialization', desc: 'klasy i decyzja filtra', tag: 'trzeba włączyć', tone: 'net' }, { name: 'log filtra', desc: 'odrzucone klasy', tag: 'poziom DEBUG', tone: 'net' }],
       note: 'CWE-502 leży w A08.' }] },
   ],
+  '09': [
+    { plik: 'wklej', pytania: [1, 2, 3, 61, 73], svg: ['przeplyw', {
+      title: '„Wklej tu treść tego pliku”',
+      alt: 'XXE.',
+      steps: [{ code: 'dokument', lines: ['&e; to', 'plik z hasłem'], tone: 'no' }, { code: 'parser', lines: ['czyta', 'plik z dysku'], tone: 'no' }, { code: 'pole uwagi', lines: ['hasło', 'zamiast tekstu'], tone: 'host' }, { code: 'bez DOCTYPE', lines: ['odmowa', 'na wstępie'], tone: 'ok' }],
+      note: 'Domyślnie zrobiły to cztery parsery z czterech.' }] },
+    { plik: 'dzwoni', pytania: [4, 5, 6, 62, 81, 92, 100], svg: ['przeplyw', {
+      title: 'Parser, który dzwoni',
+      alt: 'XXE jako SSRF.',
+      steps: [{ code: 'dokument', lines: ['&e; to', 'http://…'], tone: 'no' }, { code: 'parser', lines: ['łączy się', 'z serwera'], tone: 'no' }, { code: 'nasłuch', lines: ['licznik:', '1'], tone: 'host' }, { code: 'po poprawce', lines: ['licznik:', '0'], tone: 'ok' }],
+      note: 'Sam wyjątek nie dowodzi, że nie zadzwonił.' }] },
+    { plik: 'miliard', pytania: [7, 8, 9, 63, 64, 74, 83], svg: ['warstwy', {
+      title: 'Dziesięć razy dziesięć razy dziesięć…',
+      alt: 'Billion laughs.',
+      rows: [{ name: 'po 1 poziomie', desc: '10', tag: 'drobiazg', tone: 'ok' }, { name: 'po 3 poziomach', desc: '1 000', tag: 'jeszcze nic', tone: 'ok' }, { name: 'po 9 poziomach', desc: '1 000 000 000', tag: 'koniec pamięci', tone: 'no' }, { name: 'limit JDK 24+', desc: 'stop po 2500 podstawieniach', tag: 'przerwane', tone: 'ok' }],
+      note: 'Sam plik jest cały czas malutki.' }] },
+    { plik: 'fabryki', pytania: [10, 11, 12, 65, 66, 67], svg: ['warstwy', {
+      title: 'Cztery fabryki, cztery ustawienia',
+      alt: 'XML w JDK.',
+      rows: [{ name: 'DOM', desc: 'disallow-doctype-decl', tag: 'osobno', tone: 'ok' }, { name: 'SAX', desc: 'disallow-doctype-decl', tag: 'osobno', tone: 'ok' }, { name: 'StAX', desc: 'SUPPORT_DTD=false', tag: 'osobno', tone: 'ok' }, { name: 'Transformer', desc: 'ACCESS_EXTERNAL_DTD pusty', tag: 'osobno', tone: 'ok' }],
+      note: 'Utwardzony DOM nie pomaga pozostałym trzem.' }] },
+    { plik: 'wciecia', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Miały być tylko ładne wcięcia',
+      alt: 'Transformer.',
+      rows: [{ name: 'najpierw czyta', desc: 'razem z DOCTYPE', tag: 'groźne', tone: 'no' }, { name: 'potem układa', desc: 'wcięcia w logu', tag: 'niewinne', tone: 'ok' }, { name: 'pusty napis', desc: 'nie wolno sięgać nigdzie', tag: 'zamknięte', tone: 'ok' }],
+      note: 'Domyślnie jest tam „all”, czyli zewsząd.' }] },
+    { plik: 'jezyk', pytania: [16, 17, 18, 85, 86], svg: ['warstwy', {
+      title: 'Kto wybiera język rozmowy?',
+      alt: 'Content-Type.',
+      rows: [{ name: 'biblioteka XML jest', desc: 'klient wysyła XML', tag: '200', tone: 'no' }, { name: 'consumes = JSON', desc: 'klient wysyła XML', tag: '415', tone: 'ok' }, { name: 'biblioteki nie ma', desc: 'klient wysyła XML', tag: '415', tone: 'ok' }],
+      note: '415 znaczy: tego formatu nie przyjmuję.' }] },
+    { plik: 'saml', pytania: [19, 20, 21, 97], svg: ['przeplyw', {
+      title: 'Ktoś przeczytał drugi raz',
+      alt: 'Asercja SAML.',
+      steps: [{ code: 'asercja', lines: ['przychodzi', 'z zewnątrz'], tone: 'net' }, { code: 'biblioteka', lines: ['czyta', 'bezpiecznie'], tone: 'ok' }, { code: 'własny kod', lines: ['czyta ją', 'po swojemu'], tone: 'no' }, { code: 'naprawa', lines: ['weź dane', 'z biblioteki'], tone: 'ok' }],
+      note: 'Parser rusza, zanim ktoś sprawdzi podpis.' }] },
+    { plik: 'srodku', pytania: [22, 23, 24, 25, 26, 27, 78, 98], svg: ['warstwy', {
+      title: 'W czym siedzi XML?',
+      alt: 'Pliki od klienta.',
+      rows: [{ name: 'DOCX, XLSX', desc: 'ZIP pełen plików XML', tag: 'tak', tone: 'no' }, { name: 'SVG', desc: 'sam jest XML-em i ma adresy', tag: 'tak', tone: 'no' }, { name: 'PDF, PNG', desc: 'inna budowa', tag: 'nie', tone: 'ok' }],
+      note: 'Otwieraj je w pudełku bez sieci.' }] },
+    { plik: 'yaml', pytania: [28, 29, 30, 69, 79, 89], svg: ['warstwy', {
+      title: '!!pl.sklep.Marker',
+      alt: 'Tag w YAML.',
+      rows: [{ name: 'jak 1.x', desc: 'utworzył obiekt', tag: 'groźne', tone: 'no' }, { name: 'SnakeYAML 2.7', desc: 'odmówił', tag: 'dobrze', tone: 'ok' }, { name: 'SafeConstructor', desc: 'odmówił', tag: 'dobrze', tone: 'ok' }],
+      note: 'Klient ma podawać dane, a nie klasy.' }] },
+    { plik: 'aliasy', pytania: [31, 32, 33, 70, 95, 96], svg: ['warstwy', {
+      title: 'Kiedy wybucha ta bomba?',
+      alt: 'Aliasy YAML.',
+      rows: [{ name: 'w pamięci', desc: 'kilka list, wspólne odwołania', tag: '2 ms', tone: 'ok' }, { name: 'przy wypisywaniu', desc: '387 mln elementów', tag: 'wybuch', tone: 'no' }, { name: 'limit 50', desc: 'odmowa już przy wczytaniu', tag: 'spokój', tone: 'ok' }],
+      note: 'Szybkie wczytanie niczego nie dowodzi.' }] },
+    { plik: 'nawiasy', pytania: [34, 35, 36, 71, 72], svg: ['warstwy', {
+      title: 'Jak głęboko wolno?',
+      alt: 'JSON.',
+      rows: [{ name: 'zwykłe API', desc: 'kilka poziomów', tag: '5', tone: 'ok' }, { name: 'limit w labie', desc: 'zapas dla API', tag: '64', tone: 'ok' }, { name: 'Jackson 2.23', desc: 'domyślnie', tag: '1000', tone: 'host' }, { name: 'atak', desc: 'same nawiasy', tag: '5000', tone: 'no' }],
+      note: 'Napis ma swój limit: 20 mln znaków.' }] },
+    { plik: 'bramka', pytania: [37, 38, 39, 90], svg: ['warstwy', {
+      title: 'Duży plik nie przeszedł',
+      alt: 'Co zrobić z limitem?',
+      rows: [{ name: 'bez limitu', desc: 'granicą jest awaria', tag: 'źle', tone: 'no' }, { name: 'wyższy limit', desc: 'wiadomo, gdzie jest koniec', tag: 'dobrze', tone: 'ok' }, { name: 'po kawałku', desc: 'plik nie leży cały w pamięci', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Wielkość żądania zatrzymaj jeszcze przed parserem.' }] },
+    { plik: 'cudze', pytania: [40, 41, 42, 52, 53, 54], svg: ['warstwy', {
+      title: 'Kto wybrał ten parser?',
+      alt: 'Biblioteki z własną fabryką.',
+      rows: [{ name: 'dom4j', desc: 'sam, po swojemu', tag: 'w SAXReader', tone: 'host' }, { name: 'JAXB, strumień', desc: 'sam, domyślny', tag: 'nieznany', tone: 'no' }, { name: 'JAXB, czytnik', desc: 'Ty, utwardzony', tag: 'znany', tone: 'ok' }],
+      note: 'Twoje ustawienia DOM do nich nie docierają.' }] },
+    { plik: 'fsp', pytania: [43, 44, 45, 68], svg: ['warstwy', {
+      title: '„Bezpieczne przetwarzanie” ma dwa stany',
+      alt: 'FEATURE_SECURE_PROCESSING w JDK.',
+      rows: [{ name: 'włączone domyślnie', desc: 'tylko limity', tag: 'czyta plik', tone: 'no' }, { name: 'ustawione przez Ciebie', desc: 'limity i brak adresów', tag: 'odmowa', tone: 'ok' }, { name: 'zakaz DOCTYPE', desc: 'w każdym parserze', tag: 'najpewniej', tone: 'ok' }],
+      note: 'getFeature w obu stanach zwraca true.' }] },
+    { plik: 'klamka', pytania: [46, 47, 48, 91], svg: ['warstwy', {
+      title: 'Ktoś szarpie za klamkę',
+      alt: 'DOCTYPE is disallowed.',
+      rows: [{ name: 'jeden wyjątek', desc: 'może partner ze starym programem', tag: 'sprawdź kto', tone: 'host' }, { name: 'seria z jednego IP', desc: 'ktoś próbuje dalej', tag: 'alarm', tone: 'no' }],
+      note: 'Drzwi trzymają, ale warto wiedzieć, kto za nimi stoi.' }] },
+    { plik: 'oob', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Dane wyjeżdżają w adresie',
+      alt: 'Out-of-band XXE.',
+      steps: [{ code: 'dokument', lines: ['każe pobrać', 'obce DTD'], tone: 'no' }, { code: 'parser', lines: ['czyta', 'plik'], tone: 'no' }, { code: 'adres', lines: ['obcy.test/?d=', 'treść pliku'], tone: 'no' }, { code: 'odpowiedź', lines: ['nic', 'nie widać'], tone: 'host' }],
+      note: 'Szukaj śladu w DNS i ruchu wychodzącym.' }] },
+    { plik: 'siatka', pytania: [55, 56, 57, 76, 77, 84, 88], svg: ['warstwy', {
+      title: 'Trzy warstwy pod parserem',
+      alt: 'Skąd bierze się ochrona?',
+      rows: [{ name: 'Twój kod', desc: 'SecureXml', tag: 'ustawiasz sam', tone: 'ok' }, { name: 'cudza biblioteka', desc: 'tu nic nie zmienisz', tag: 'brak wpływu', tone: 'host' }, { name: 'cała Java', desc: 'kopia szablonu jaxp-strict', tag: 'łapie resztę', tone: 'ok' }],
+      note: 'Skopiuj szablon i wskaż go w java.xml.config.file.' }] },
+    { plik: 'testy', pytania: [58, 59, 60, 80, 82], svg: ['warstwy', {
+      title: 'Który test zauważy brak ochrony?',
+      alt: 'Cztery przypadki.',
+      rows: [{ name: 'dobre zamówienie', desc: 'przechodzi zawsze', tag: 'nie zauważy', tone: 'host' }, { name: 'plik, HTTP, bomba', desc: 'mają zostać odrzucone', tag: 'zauważy', tone: 'ok' }],
+      note: 'Dobry też jest potrzebny: odrzucać wszystko umie każdy.' }] },
+    { plik: 'regula', pytania: [87, 99], svg: ['przeplyw', {
+      title: 'Nowy parser bez zgody',
+      alt: 'ArchUnit w CI.',
+      steps: [{ code: 'ktoś pisze', lines: ['newInstance()', 'w serwisie'], tone: 'no' }, { code: 'CI', lines: ['reguła:', 'tylko SecureXml'], tone: 'net' }, { code: 'błąd', lines: ['zmiana', 'nie wejdzie'], tone: 'host' }, { code: 'poprawka', lines: ['SecureXml', '.xmlReader()'], tone: 'ok' }],
+      note: 'Szkolenie ktoś zapomni, a CI nie.' }] },
+    { plik: 'partner', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Partner naprawdę potrzebuje DTD',
+      alt: 'Które encje zostawić?',
+      rows: [{ name: 'wewnętrzne', desc: 'skróty tekstu w dokumencie', tag: 'zostaw', tone: 'ok' }, { name: 'zewnętrzne', desc: 'pliki i adresy', tag: 'wyłącz', tone: 'no' }, { name: 'DTD z sieci', desc: 'weź własną kopię', tag: 'XML Catalog', tone: 'ok' }],
+      note: 'Limity obowiązują także tutaj.' }] },
+  ],
 };
