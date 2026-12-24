@@ -1012,4 +1012,111 @@ module.exports = {
       rows: [{ name: 'dla zespołu', desc: 'adres tunelu i godzina', tag: 'szczegóły', tone: 'net' }, { name: 'dla klientów', desc: 'co wiemy i kiedy następna', tag: 'krótko', tone: 'ok' }, { name: 'adres w Internecie', desc: 'napastnik zmieni drogę', tag: 'jeszcze nie', tone: 'no' }],
       note: 'Sprawdź też, dokąd router prowadził.' }] },
   ],
+  '10': [
+    { plik: 'godziny', pytania: [1, 2, 3, 63, 64, 65, 81, 93, 94], svg: ['warstwy', {
+      title: 'Kiedy zniknęła zła wersja?',
+      alt: 'axios 1.14.1, od 00:21 UTC.',
+      rows: [{ name: 'opiekun', desc: '03:15', tag: '174 minuty', tone: 'ok' }, { name: 'GTIG', desc: '03:20', tag: '179 minut', tone: 'net' }, { name: 'Datadog', desc: '03:40', tag: '199 minut', tone: 'host' }],
+      note: 'Zapisz zakres, sprawdzaj dłuższe okno.' }] },
+    { plik: 'sto', pytania: [4, 5, 6, 69], svg: ['warstwy', {
+      title: '100 milionów czego?',
+      alt: 'Jedna liczba, dwa zdania.',
+      rows: [{ name: 'w źródle', desc: 'pobrania w tygodniu', tag: '100 mln', tone: 'ok' }, { name: 'w szkicu', desc: 'ofiary ataku', tag: 'zmyślone', tone: 'no' }],
+      note: 'Jedna osoba pobiera paczkę wiele razy.' }] },
+    { plik: 'portale', pytania: [7, 8, 9, 79, 83], svg: ['przeplyw', {
+      title: 'Dwa portale, jeden świadek',
+      alt: 'Ile masz dowodów?',
+      steps: [{ code: 'raport A', lines: ['pierwszy', 'tekst'], tone: 'ok' }, { code: 'portal 1', lines: ['powtarza', 'raport A'], tone: 'host' }, { code: 'portal 2', lines: ['powtarza', 'raport A'], tone: 'host' }, { code: 'razem', lines: ['jedno', 'źródło'], tone: 'no' }],
+      note: 'Szukaj śladu, który nie zna pierwszego.' }] },
+    { plik: 'technika', pytania: [10, 11, 12, 52, 53, 54, 74, 86], svg: ['warstwy', {
+      title: 'Czy ktoś to opisał?',
+      alt: 'Tabela technik.',
+      rows: [{ name: 'zatruta biblioteka', desc: 'opisana w trzech raportach', tag: 'wpisz', tone: 'ok' }, { name: 'phishing', desc: 'bo często się zdarza', tag: 'zgadywanie', tone: 'no' }, { name: 'drogi wejścia brak', desc: 'czeka na dowód', tag: 'nieznane', tone: 'net' }],
+      note: 'Pięć z dowodem jest lepsze niż czterdzieści.' }] },
+    { plik: 'zegar', pytania: [13, 14, 15, 61, 72, 73], svg: ['warstwy', {
+      title: 'Ta sama chwila',
+      alt: '31 marca 2026.',
+      rows: [{ name: 'UTC', desc: 'jeden zegar dla wszystkich', tag: '00:21', tone: 'ok' }, { name: 'Warszawa', desc: 'czas letni, +2', tag: '02:21', tone: 'host' }, { name: 'pomieszane', desc: 'skutek przed przyczyną', tag: 'zła kolejność', tone: 'no' }],
+      note: 'Przelicz wszystko, zanim ułożysz kolejność.' }] },
+    { plik: 'pomeczu', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Po meczu każdy wie',
+      alt: 'Jak pisać o zespole?',
+      rows: [{ name: 'powinni byli wiedzieć', desc: 'znasz już wynik', tag: 'niesprawiedliwe', tone: 'no' }, { name: 'co widzieli o 00:30', desc: 'tylko tyle mieli', tag: 'uczciwe', tone: 'ok' }, { name: 'jakiego sygnału brakło', desc: 'da się go dodać', tag: 'przydatne', tone: 'ok' }],
+      note: 'Szukaj brakującej lampki, a nie winnego.' }] },
+    { plik: 'skaner', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Czy skaner by zdążył?',
+      alt: 'Pobranie po 20 minutach.',
+      steps: [{ code: '00:21', lines: ['zła wersja', 'wydana'], tone: 'no' }, { code: '00:41', lines: ['Twoje CI', 'pobiera'], tone: 'no' }, { code: 'później', lines: ['skaner', 'poznaje ślad'], tone: 'host' }, { code: '7 dni', lines: ['CI jeszcze', 'nie bierze'], tone: 'ok' }],
+      note: 'Każdy pomysł połóż na osi czasu.' }] },
+    { plik: 'daszek', pytania: [22, 23, 24, 66, 67], svg: ['warstwy', {
+      title: 'Mały znak, duża różnica',
+      alt: '1000 budowań w ciągu doby.',
+      rows: [{ name: '^ bez pliku blokady', desc: 'weź nowsze, jeśli jest', tag: '119 złych', tone: 'no' }, { name: 'npm ci, plik blokady', desc: 'bierze tylko znaną wersję', tag: '0 złych', tone: 'ok' }, { name: 'wiek 7 dni', desc: 'nowe musi poczekać', tag: '0 złych', tone: 'ok' }],
+      note: 'Zmiana bez pliku blokady ma zatrzymać CI.' }] },
+    { plik: 'unasczysto', pytania: [25, 26, 27, 43, 44, 45, 88], svg: ['warstwy', {
+      title: 'U nas czysto? Skąd wiesz?',
+      alt: 'Gdzie mogła być zła wersja?',
+      rows: [{ name: 'plik blokady', desc: 'brak złej wersji', tag: 'nie', tone: 'ok' }, { name: 'budowania z tej nocy', desc: 'trzeba przejrzeć', tag: 'sprawdź', tone: 'host' }, { name: 'brak dziennika', desc: 'nikt tego nie zobaczy', tag: 'nieznane', tone: 'no' }],
+      note: 'Każda usługa: tak, nie albo nieznane.' }] },
+    { plik: 'skrypt', pytania: [28, 29, 30, 68, 89], svg: ['warstwy', {
+      title: 'Skrypt nie ruszył',
+      alt: 'Opcja ignore-scripts.',
+      rows: [{ name: 'skrypt instalacji', desc: 'zatrzymany', tag: 'nie ruszył', tone: 'ok' }, { name: 'zły pakiet', desc: 'nadal leży w projekcie', tag: 'jest', tone: 'no' }, { name: 'nowe budowanie', desc: 'bez złego pakietu', tag: 'czysto', tone: 'ok' }],
+      note: 'Liczba pobrań się nie zmienia: 119.' }] },
+    { plik: 'megafon', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Podpalacz z megafonem',
+      alt: 'Przejęte konto opiekuna.',
+      steps: [{ code: 'ludzie', lines: ['zgłaszają', 'problem'], tone: 'ok' }, { code: 'konto', lines: ['usuwa', 'zgłoszenia'], tone: 'no' }, { code: 'drugi', lines: ['opiekun', 'widzi to'], tone: 'net' }, { code: '01:38', lines: ['pisze', 'do npm'], tone: 'ok' }],
+      note: 'Miej drogę bez głównego konta.' }] },
+    { plik: 'droga', pytania: [34, 35, 36, 62, 78], svg: ['warstwy', {
+      title: 'Inna droga wydania',
+      alt: 'Kto wydał tę wersję?',
+      rows: [{ name: '1.14.0', desc: 'automat, jak zawsze', tag: 'ostatnia dobra', tone: 'ok' }, { name: '1.14.1', desc: 'człowiek z konta', tag: 'zatruta', tone: 'no' }],
+      note: 'Ostrzegaj, gdy zmienia się sposób wydania.' }] },
+    { plik: 'kto', pytania: [37, 38, 39, 70, 82, 84], svg: ['warstwy', {
+      title: 'Fakt czy ocena?',
+      alt: 'Jak pewne jest to zdanie?',
+      rows: [{ name: 'wydano 1.14.1', desc: 'widać w rejestrze', tag: 'fakt', tone: 'ok' }, { name: 'zrobiła to UNC1069', desc: 'tak uważa zespół GTIG', tag: 'ocena', tone: 'host' }, { name: 'ile było ofiar', desc: 'nikt nie policzył', tag: 'nie wiemy', tone: 'net' }],
+      note: 'Przy ocenie zawsze podaj, czyja jest.' }] },
+    { plik: 'klik', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Raport, który gryzie',
+      alt: 'Adres napastnika w tekście.',
+      rows: [{ name: 'zwykły link', desc: 'jedno kliknięcie', tag: 'niebezpieczne', tone: 'no' }, { name: 'zla[.]example', desc: 'przeczytasz, nie klikniesz', tag: 'bezpieczne', tone: 'ok' }, { name: 'zrzut ekranu', desc: 'też może pokazać adres', tag: 'sprawdź', tone: 'host' }],
+      note: 'Raport ma uczyć, a nie robić ofiary.' }] },
+    { plik: 'niezgodny', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Raport, który nie pasuje',
+      alt: 'Co z nim zrobić?',
+      rows: [{ name: 'pominąć', desc: 'ktoś go kiedyś znajdzie', tag: 'brak zaufania', tone: 'no' }, { name: 'mały przypis', desc: 'mało kto przeczyta', tag: 'za mało', tone: 'host' }, { name: 'osobny akapit', desc: 'czy zmienia wniosek?', tag: 'uczciwie', tone: 'ok' }],
+      note: 'Zapytaj, dlaczego widzieli co innego.' }] },
+    { plik: 'link', pytania: [49, 50, 51, 71], svg: ['warstwy', {
+      title: 'Link umarł',
+      alt: 'Co zostaje z dowodu?',
+      rows: [{ name: 'sam link', desc: 'strona zniknęła', tag: 'nic', tone: 'no' }, { name: 'tytuł, autor, data', desc: 'można poszukać', tag: 'coś', tone: 'host' }, { name: 'kopia i skrót pliku', desc: 'widać też podmianę', tag: 'wszystko', tone: 'ok' }],
+      note: 'Zapisz także dzień, w którym czytałeś.' }] },
+    { plik: 'nazwisko', pytania: [55, 56, 57, 80], svg: ['warstwy', {
+      title: 'Nazwisko to za mało',
+      alt: 'Log klienta w portfolio.',
+      rows: [{ name: 'nazwisko', desc: 'zamienione', tag: 'ukryte', tone: 'ok' }, { name: 'adres i numer klienta', desc: 'koledzy go poznają', tag: 'zostały', tone: 'no' }, { name: 'dane wymyślone', desc: 'ten sam wniosek', tag: 'bezpieczne', tone: 'ok' }],
+      note: 'Nie pokazuj też złośliwych plików.' }] },
+    { plik: 'czujnosc', pytania: [58, 59, 60, 77, 99], svg: ['warstwy', {
+      title: 'Zwiększyć czujność?',
+      alt: 'Jak zapisać zadanie?',
+      rows: [{ name: 'zwiększyć czujność', desc: 'kto, kiedy, jak?', tag: 'życzenie', tone: 'no' }, { name: '7 dni opóźnienia', desc: 'Bartek, do piątku', tag: 'zadanie', tone: 'host' }, { name: 'i próba', desc: 'świeża wersja odrzucona', tag: 'sprawdzone', tone: 'ok' }],
+      note: 'Osoba, termin i próba.' }] },
+    { plik: 'trzyszanse', pytania: [76, 85, 90], svg: ['przeplyw', {
+      title: 'Trzy szanse',
+      alt: 'Kiedy można było to zauważyć?',
+      steps: [{ code: 'przed', lines: ['nowy sposób', 'wydania'], tone: 'net' }, { code: 'w trakcie', lines: ['skrypt', 'łączy się'], tone: 'host' }, { code: 'po', lines: ['zła wersja', 'w historii'], tone: 'no' }, { code: 'mniej kluczy', lines: ['mniejsza', 'szkoda'], tone: 'ok' }],
+      note: 'Opisz wszystkie trzy, a nie tylko ostatnią.' }] },
+    { plik: 'kontrola', pytania: [97, 98], svg: ['warstwy', {
+      title: 'Skąd wiesz, że test działa?',
+      alt: 'Skrypt tworzy zwykły plik.',
+      rows: [{ name: 'bez ochrony', desc: 'skrypt działa', tag: 'plik jest', tone: 'host' }, { name: 'z ochroną', desc: 'skrypt zatrzymany', tag: 'pliku nie ma', tone: 'ok' }, { name: 'tylko druga próba', desc: 'może skrypt był zepsuty', tag: 'nic nie wiesz', tone: 'no' }],
+      note: 'Najpierw pokaż, że plik umie powstać.' }] },
+    { plik: 'punkty', pytania: [95, 96, 100], svg: ['warstwy', {
+      title: '16 punktów i nadal nie',
+      alt: 'Próg: 15 i po 2 w każdej części.',
+      rows: [{ name: 'cztery części', desc: 'ładne, po 3 lub 4', tag: '15', tone: 'ok' }, { name: 'źródła', desc: 'prawie ich nie ma', tag: '1', tone: 'no' }, { name: 'razem', desc: 'suma jest, podstawy brak', tag: '16, popraw', tone: 'host' }],
+      note: 'Recenzent: jedna pochwała, dwie poprawki.' }] },
+  ],
 };
