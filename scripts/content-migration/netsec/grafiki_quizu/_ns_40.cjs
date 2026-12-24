@@ -798,4 +798,126 @@ module.exports = {
       rows: [{ name: 'używaj mądrze', desc: 'każdy rozumie inaczej', tag: 'za mało', tone: 'no' }, { name: 'narzędzie A', desc: 'publiczne dane', tag: 'wolno', tone: 'ok' }, { name: 'narzędzie B', desc: 'umowy', tag: 'wolno', tone: 'ok' }, { name: 'prywatny czat', desc: 'shadow AI', tag: 'nie wolno', tone: 'no' }],
       note: 'Zacznij od spisu, czego już używacie.' }] },
   ],
+  '08': [
+    { plik: 'wstecz', pytania: [1, 2, 5, 75], svg: ['przeplyw', {
+      title: 'Idź pod prąd',
+      alt: 'Od skutku do wejścia.',
+      steps: [{ code: '48,3 MB', lines: ['kto', 'wysłał?'], tone: 'no' }, { code: 'svc-kopia', lines: ['skąd', 'przyszło?'], tone: 'host' }, { code: 'PC-14', lines: ['co tam', 'działało?'], tone: 'net' }, { code: 'winword', lines: ['jaki', 'list?'], tone: 'ok' }],
+      note: 'Każda odpowiedź podaje następne pytanie.' }] },
+    { plik: 'os', pytania: [7, 8, 9, 64], svg: ['przeplyw', {
+      title: 'List, dokument, proces',
+      alt: 'UTC, 14 stycznia 2027.',
+      steps: [{ code: '08:41:07', lines: ['przychodzi', 'list'], tone: 'net' }, { code: '08:57:12', lines: ['dokument', 'otwarty'], tone: 'host' }, { code: '08:57:31', lines: ['PowerShell', 'rusza'], tone: 'no' }, { code: '10:31:15', lines: ['svc-kopia', 'z PC-14'], tone: 'no' }],
+      note: 'Osobno zwykłe rzeczy, razem historia.' }] },
+    { plik: 'konto', pytania: [4, 6, 89, 66], svg: ['warstwy', {
+      title: 'To samo hasło, inne drzwi',
+      alt: 'Konto svc-kopia.',
+      rows: [{ name: 'SRV-KOPIA', desc: 'codziennie stąd', tag: 'zwykle', tone: 'ok' }, { name: 'PC-14, 10:31:15', desc: 'laptop po otwarciu listu', tag: 'obca ręka?', tone: 'no' }],
+      note: 'W raporcie pokaż oba wiersze.' }] },
+    { plik: 'beacon', pytania: [10, 11, 12, 65], svg: ['warstwy', {
+      title: 'Człowiek czy zegar?',
+      alt: 'Ruch z PC-14.',
+      rows: [{ name: 'program', desc: 'co 60 s, po 412 bajtów', tag: 'równo', tone: 'no' }, { name: 'człowiek', desc: 'raz szybko, raz przerwa', tag: 'nierówno', tone: 'ok' }, { name: 'mediana', desc: 'jedna przerwa jej nie zepsuje', tag: '60 s', tone: 'net' }],
+      note: 'Sprawdź jeszcze, który to program.' }] },
+    { plik: 'utc', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Dobra godzina, zła strefa',
+      alt: 'Styczeń.',
+      rows: [{ name: 'UTC', desc: '08:57:31', tag: 'przyjęte', tone: 'ok' }, { name: 'Warszawa', desc: '09:57:31', tag: 'odrzucone', tone: 'no' }],
+      note: 'Zimą różnica to jedna godzina.' }] },
+    { plik: 'zasieg', pytania: [16, 17, 18, 62, 83, 100], svg: ['warstwy', {
+      title: 'Trzy coraz mniejsze kręgi',
+      alt: 'Kogo to dotyczy?',
+      rows: [{ name: 'dostali list', desc: 'poczta.csv', tag: '5 osób', tone: 'net' }, { name: 'otworzyli', desc: 'procesy.csv', tag: '1 osoba', tone: 'host' }, { name: 'jeszcze niesprawdzeni', desc: 'cztery komputery', tag: 'nie zamykaj', tone: 'no' }],
+      note: 'Otrzymać to nie znaczy uruchomić.' }] },
+    { plik: 'stop25', pytania: [19, 20, 21, 76], svg: ['przeplyw', {
+      title: 'Budzik po 25 minutach',
+      alt: 'Trudne pytanie.',
+      steps: [{ code: 'pytanie 8', lines: ['25 minut', 'i nic'], tone: 'no' }, { code: 'zapisz', lines: ['co już', 'sprawdzone'], tone: 'net' }, { code: 'pytanie 9', lines: ['nowy', 'adres'], tone: 'ok' }, { code: 'pytanie 8', lines: ['z nową', 'wskazówką'], tone: 'ok' }],
+      note: 'Każde pytanie jest warte tyle samo.' }] },
+    { plik: 'notatka', pytania: [22, 23, 24, 80], svg: ['warstwy', {
+      title: 'Notatka, którą da się powtórzyć',
+      alt: 'Ten sam dowód.',
+      rows: [{ name: 'zły hash!!!', desc: 'którego pliku?', tag: 'po co to?', tone: 'no' }, { name: 'D-05', desc: 'procesy.csv, host PC-14', tag: 'gdzie', tone: 'ok' }, { name: 'filtr', desc: 'rodzic = winword.exe', tag: 'jak', tone: 'ok' }, { name: 'wynik', desc: '08:57:31 UTC', tag: 'co', tone: 'ok' }],
+      note: 'Próba: kolega znajduje wiersz w minutę.' }] },
+    { plik: 'slowa', pytania: [25, 26, 27, 90], svg: ['warstwy', {
+      title: 'Fakt czy domysł?',
+      alt: 'Zdania z raportu.',
+      rows: [{ name: 'Marek zaatakował', desc: 'tego log nie wie', tag: 'skreśl', tone: 'no' }, { name: 'konto marek', desc: 'uruchomiło dokument', tag: 'fakt', tone: 'ok' }, { name: 'hasło z lsass', desc: 'najpewniej, brak zapisu', tag: 'hipoteza', tone: 'host' }],
+      note: 'Widać konto, a nie palce.' }] },
+    { plik: 'archiwum', pytania: [28, 29, 30, 70], svg: ['warstwy', {
+      title: 'Pudełka nie ma, co zostało?',
+      alt: 'Plik k.7z.',
+      rows: [{ name: 'nazwa i rozmiar', desc: 'wpis o utworzeniu', tag: 'wiemy', tone: 'ok' }, { name: '312 odczytów', desc: 'tuż przed spakowaniem', tag: 'wiemy', tone: 'ok' }, { name: 'treść', desc: 'plik usunięty', tag: 'nie wiemy', tone: 'no' }],
+      note: 'Usunięcie też zostawia wpis.' }] },
+    { plik: 'suma', pytania: [3, 68], svg: ['warstwy', {
+      title: 'Dwa pliki mówią to samo',
+      alt: 'Ile wyjechało?',
+      rows: [{ name: 'proxy.csv', desc: 'sześć wysyłek razem', tag: '48,3 MB', tone: 'ok' }, { name: 'pliki.csv', desc: 'rozmiar archiwum', tag: 'pasuje', tone: 'ok' }],
+      note: 'MB, a nie GB: sprawdź jednostkę.' }] },
+    { plik: 'dwie20', pytania: [31, 32, 34, 35, 77, 81], svg: ['warstwy', {
+      title: 'Dwie różne dwudziestki',
+      alt: 'Pytania i raport.',
+      rows: [{ name: 'pytania', desc: '14 z 20 zalicza', tag: '70%', tone: 'ok' }, { name: '13 pytań', desc: 'ładny raport nie pomoże', tag: 'za mało', tone: 'no' }, { name: 'raport 6 z 20', desc: 'fakty są, brak części', tag: 'popraw', tone: 'host' }],
+      note: 'Podziel błędy na rodzaje.' }] },
+    { plik: 'mapa', pytania: [37, 38, 39, 93], svg: ['warstwy', {
+      title: 'Najpierw mapa, potem pliki',
+      alt: 'Pytanie i pudełko.',
+      rows: [{ name: 'kto wysłał list?', desc: 'poczta.csv', tag: 'SPF', tone: 'net' }, { name: 'co uruchomiono?', desc: 'procesy.csv', tag: 'rodzic', tone: 'net' }, { name: 'jakie konto?', desc: 'logowania.csv', tag: 'źródło', tone: 'net' }, { name: 'ile wyjechało?', desc: 'proxy.csv', tag: 'bajty', tone: 'net' }],
+      note: 'Pół godziny, które się zwraca.' }] },
+    { plik: 'trzynogi', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Na ilu nogach stoi wniosek?',
+      alt: 'Adres, który bije jak zegar.',
+      rows: [{ name: 'DNS', desc: 'ktoś spytał o nazwę', tag: 'pierwsza', tone: 'net' }, { name: 'proxy', desc: 'naprawdę dzwoni co minutę', tag: 'druga', tone: 'ok' }, { name: 'host', desc: 'zadanie systemowe', tag: 'trzecia', tone: 'ok' }],
+      note: 'Na jednej nodze stoi domysł.' }] },
+    { plik: 'arkusz', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Arkusz zjadł hash',
+      alt: 'Kolumna ze skrótem.',
+      rows: [{ name: 'surowy CSV', desc: 'tekst, 64 znaki', tag: 'dobrze', tone: 'ok' }, { name: 'kolumna liczbowa', desc: '7,83E+11', tag: 'zniszczone', tone: 'no' }, { name: 'naprawa', desc: 'typ tekst i wczytaj od nowa', tag: 'da się', tone: 'net' }],
+      note: 'Policz znaki: SHA-256 ma ich 64.' }] },
+    { plik: 'cisza', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Godzina, w której nic nie było?',
+      alt: '09:10-10:12.',
+      rows: [{ name: 'oś czasu', desc: 'pusto', tag: 'spokój?', tone: 'host' }, { name: 'proxy', desc: 'dalej co 60 sekund', tag: 'wcale nie', tone: 'no' }, { name: 'raport', desc: 'wypełnij albo opisz brak', tag: 'uczciwie', tone: 'ok' }],
+      note: 'Pustka to pytanie o filtr.' }] },
+    { plik: 'sen', pytania: [49, 50, 51, 79, 87], svg: ['warstwy', {
+      title: 'Plan z poduszką',
+      alt: '24 godziny.',
+      rows: [{ name: '0:00-8:30', desc: 'śledztwo i przerwa', tag: 'praca', tone: 'net' }, { name: '8:30-16:30', desc: 'sen', tag: 'praca też', tone: 'ok' }, { name: '16:30-20:00', desc: 'raport i kontrola liczb', tag: 'praca', tone: 'net' }, { name: '20:00-24:00', desc: 'zapas', tag: 'na awarię', tone: 'host' }],
+      note: 'Po 20 godzinach 10:31 staje się 10:13.' }] },
+    { plik: 'wiersze', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Program zgubił wiersz',
+      alt: '1506 wierszy procesów.',
+      rows: [{ name: 'po cichu', desc: '1505 i ani słowa', tag: 'groźne', tone: 'no' }, { name: 'z raportem', desc: '1505 + 1 odrzucony', tag: '1506', tone: 'ok' }, { name: 'odrzucony', desc: 'numer i powód', tag: 'obejrzyj', tone: 'host' }],
+      note: 'Krzywy wiersz mógł być tym ważnym.' }] },
+    { plik: 'licz312', pytania: [67, 91, 92, 94], svg: ['warstwy', {
+      title: 'Dlaczego nie 312?',
+      alt: 'Filtr dla umów.',
+      rows: [{ name: 'wszystkie działania', desc: 'razem z archiwum', tag: 'za dużo', tone: 'no' }, { name: 'okno 10 minut', desc: 'czytał dłużej', tag: 'za mało', tone: 'no' }, { name: 'unikalne odczyty', desc: 'konto, folder, całe okno', tag: '312', tone: 'ok' }, { name: 'zero wyników', desc: 'literówka albo strefa', tag: 'sprawdź', tone: 'host' }],
+      note: 'Błędny filtr też oddaje ładną liczbę.' }] },
+    { plik: 'luka70', pytania: [85, 86], svg: ['przeplyw', {
+      title: 'Gdzie jest 70 minut?',
+      alt: 'Test metody zbuduj.',
+      steps: [{ code: '0 s', lines: ['Word', 'procesy'], tone: 'ok' }, { code: '60 s', lines: ['połączenie', 'proxy'], tone: 'ok' }, { code: 'cisza', lines: ['4200 s', '= 70 min'], tone: 'no' }, { code: '4260 s', lines: ['svc-kopia', 'logowania'], tone: 'host' }],
+      note: 'distinct usuwa tylko identyczny wpis.' }] },
+    { plik: 'czas131', pytania: [69], svg: ['warstwy', {
+      title: 'Tyle było czasu, żeby zdążyć',
+      alt: 'Od wejścia do wysyłki.',
+      rows: [{ name: '08:57', desc: 'dokument otwarty', tag: 'start', tone: 'host' }, { name: '11:09', desc: 'pierwsza wysyłka', tag: '131 minut', tone: 'no' }, { name: '11:40', desc: 'alarm', tag: 'za późno', tone: 'no' }],
+      note: 'Wcześniejszy alarm zmieniłby wszystko.' }] },
+    { plik: 'egzaminy', pytania: [58, 59, 71, 72, 73, 74], svg: ['warstwy', {
+      title: 'Trzy różne egzaminy',
+      alt: 'Jak wygląda praca?',
+      rows: [{ name: 'BTL1', desc: '20 zadań, próg 70%', tag: '24 godziny', tone: 'net' }, { name: 'CCDL2', desc: 'lab, potem ręczna ocena', tag: '48 godzin', tone: 'host' }, { name: 'SC-200', desc: 'pytania i dużo KQL', tag: 'ok. 100 minut', tone: 'ok' }],
+      note: 'Ćwicz to, co będziesz robić.' }] },
+    { plik: 'naprawiono', pytania: [99, 36, 78, 84], svg: ['warstwy', {
+      title: 'Naprawiono. Na pewno?',
+      alt: 'Zdanie końcowe.',
+      rows: [{ name: 'wyłączyliśmy konto', desc: 'to zamiar', tag: 'za mało', tone: 'host' }, { name: 'stare hasło, 11:55', desc: 'próba odrzucona', tag: 'dowód', tone: 'ok' }, { name: '4 odbiorców', desc: 'jeszcze niesprawdzeni', tag: 'napisz to', tone: 'no' }],
+      note: 'Rubryka nie sprawdza prawdy, tylko budowę.' }] },
+    { plik: 'awaria', pytania: [95, 96], svg: ['przeplyw', {
+      title: 'Maszyna zniknęła w 9. godzinie',
+      alt: 'Co zostało?',
+      steps: [{ code: 'kopia', lines: ['sprzed', 'godziny'], tone: 'ok' }, { code: 'pomoc', lines: ['zgłoś', 'awarię'], tone: 'net' }, { code: 'hash', lines: ['ten sam', 'co wcześniej'], tone: 'ok' }, { code: 'dalej', lines: ['następne', 'pytanie'], tone: 'net' }],
+      note: 'Kopia tylko tam, gdzie wolno.' }] },
+  ],
 };
