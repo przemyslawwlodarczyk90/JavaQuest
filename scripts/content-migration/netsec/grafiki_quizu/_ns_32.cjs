@@ -407,4 +407,106 @@ module.exports = {
       rows: [{ name: 'olevba', desc: 'makra Office', tag: 'Python', tone: 'net' }, { name: 'Apache POI', desc: 'makra Office', tag: 'Java', tone: 'ok' }, { name: 'PDFBox', desc: 'akcje i skrypty PDF', tag: 'Java', tone: 'ok' }],
       note: 'Żadne z nich nie uruchamia makra.' }] },
   ],
+  '05': [
+    { plik: 'naklejka', pytania: [1, 2, 3, 61, 62, 63], svg: ['warstwy', {
+      title: 'Naklejka się zgadza',
+      alt: 'Oryginał i podmieniony JAR.',
+      rows: [{ name: 'nazwa i wersja', desc: 'commons-lang3-3.20.0', tag: 'takie same', tone: 'host' }, { name: 'MANIFEST.MF', desc: 'identyczny', tag: 'taki sam', tone: 'host' }, { name: 'rozmiar', desc: '713 862 i 709 252', tag: 'mniejszy', tone: 'host' }, { name: 'SHA-1', desc: 'porównany z Maven Central', tag: 'inny', tone: 'no' }],
+      note: 'Tylko skrót powiedział prawdę.' }] },
+    { plik: 'dzwoni', pytania: [4, 5, 6, 66, 82, 85], svg: ['przeplyw', {
+      title: 'Biblioteka od tekstu, która dzwoni',
+      alt: 'Droga do dodanej klasy.',
+      steps: [{ code: 'jdeps', lines: ['stary', 'bez sieci'], tone: 'ok' }, { code: 'jdeps', lines: ['nowy:', 'java.net'], tone: 'no' }, { code: 'lista klas', lines: ['jedna', 'dodana'], tone: 'host' }, { code: 'PoolMonitor', lines: ['to ona', 'dzwoni'], tone: 'no' }],
+      note: 'Do sprawdzenia litery nie trzeba internetu.' }] },
+    { plik: 'clinit', pytania: [7, 8, 9, 64, 81, 99], svg: ['przeplyw', {
+      title: 'Wystarczy raz dotknąć klasy',
+      alt: 'Kto uruchamia PoolMonitor?',
+      steps: [{ code: 'aplikacja', lines: ['isAsciiAlpha', '(x)'], tone: 'ok' }, { code: 'CharUtils', lines: ['budzi się', 'klasa'], tone: 'host' }, { code: 'static { }', lines: ['woła', 'PoolMonitor'], tone: 'no' }, { code: 'wątek', lines: ['dzwoni', 'do serwera'], tone: 'no' }],
+      note: 'W metodach publicznych nic się nie zmieniło.' }] },
+    { plik: 'junit', pytania: [10, 11, 12, 67, 86], svg: ['warstwy', {
+      title: 'Grzeczna, gdy widzi junit',
+      alt: 'Trzy uruchomienia.',
+      rows: [{ name: 'oryginał', desc: 'wynik true', tag: 'cisza', tone: 'ok' }, { name: 'podmieniony i junit', desc: 'wynik true', tag: 'cisza', tone: 'host' }, { name: 'podmieniony', desc: 'wynik true', tag: 'dzwoni', tone: 'no' }],
+      note: 'Wynik metody za każdym razem był dobry.' }] },
+    { plik: 'pudelko', pytania: [13, 14, 15, 68, 69], svg: ['warstwy', {
+      title: 'YARA oglądała pudełko',
+      alt: 'Ta sama reguła, dwa miejsca.',
+      rows: [{ name: 'cały JAR', desc: 'klasy skompresowane, PK', tag: '0 trafień', tone: 'no' }, { name: 'rozpakowane klasy', desc: 'CAFEBABE', tag: 'trafienie', tone: 'ok' }],
+      note: 'Ogranicz rozmiar po rozpakowaniu.' }] },
+    { plik: 'reguly', pytania: [16, 17, 18, 70, 87, 88], svg: ['warstwy', {
+      title: 'Jedna cecha czy zestaw?',
+      alt: 'Test na 716 uczciwych JAR-ach.',
+      rows: [{ name: 'samo HTTP', desc: 'co trzynasta biblioteka', tag: '53 pomyłki', tone: 'no' }, { name: 'XOR, HTTP, wątek', desc: 'wszystkie razem', tag: '0 pomyłek', tone: 'ok' }],
+      note: '0 na tym zbiorze to nie 0 na świecie.' }] },
+    { plik: 'literki', pytania: [19, 20, 21, 71], svg: ['warstwy', {
+      title: 'Trzy litery różnicy',
+      alt: 'Grupa Maven.',
+      rows: [{ name: 'com.fasterxml', desc: 'z dokumentacji', tag: 'prawdziwa', tone: 'ok' }, { name: 'org.fasterxml', desc: 'grudzień 2025', tag: 'fałszywa', tone: 'no' }],
+      note: 'Lista dozwolonych grup nie przeoczy.' }] },
+    { plik: 'agent', pytania: [22, 23, 24, 72, 89, 90], svg: ['przeplyw', {
+      title: 'Kto wstaje pierwszy?',
+      alt: 'Kolejność startu JVM.',
+      steps: [{ code: 'agent', lines: ['może zmieniać', 'inne klasy'], tone: 'no' }, { code: 'static', lines: ['klasy', 'głównej'], tone: 'host' }, { code: 'main', lines: ['Twój', 'program'], tone: 'ok' }, { code: 'hook', lines: ['przy', 'zamykaniu'], tone: 'net' }],
+      note: 'JAVA_TOOL_OPTIONS może dopisać agenta po cichu.' }] },
+    { plik: 'wtyczka', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Wtyczka z kluczami pod ręką',
+      alt: 'Budowa w CI.',
+      steps: [{ code: 'gradle build', lines: ['czyta', 'ustawienia'], tone: 'net' }, { code: 'wtyczka', lines: ['bierze', 'token'], tone: 'no' }, { code: 'kompilacja', lines: ['jeszcze', 'nie ruszyła'], tone: 'net' }, { code: 'gotowy JAR', lines: ['jest', 'dobry'], tone: 'ok' }],
+      note: 'Szukaj w ruchu budowy, a nie w JAR-ze.' }] },
+    { plik: 'dekoder', pytania: [28, 29, 30, 77, 83, 84], svg: ['warstwy', {
+      title: 'Nie proś oszusta o pomoc',
+      alt: 'Jak odczytać ukryty napis?',
+      rows: [{ name: 'metoda z próbki', desc: 'najpierw rusza static { }', tag: 'uruchomiona', tone: 'no' }, { name: 'Class.forName', desc: 'też rusza static { }', tag: 'uruchomiona', tone: 'no' }, { name: 'własny kod', desc: '67 XOR 43 = 104, czyli h', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Skopiuj same liczby.' }] },
+    { plik: 'tlumacz', pytania: [31, 32, 33, 65, 80], svg: ['warstwy', {
+      title: 'Tłumacz może się pomylić',
+      alt: 'Pusta metoda?',
+      rows: [{ name: 'dekompilator', desc: 'pokazuje pustą metodę', tag: 'tłumaczenie', tone: 'host' }, { name: 'javap -c', desc: 'dużo instrukcji', tag: 'oryginał', tone: 'ok' }],
+      note: 'JVM wykona bajtkod, a nie tłumaczenie.' }] },
+    { plik: 'suma', pytania: [34, 35, 36, 74, 75], svg: ['warstwy', {
+      title: 'Złodziej podał sumę',
+      alt: 'Skąd wziąć skrót?',
+      rows: [{ name: 'ten sam serwer', desc: 'da zły plik i jego sumę', tag: 'zgadza się', tone: 'no' }, { name: 'Maven Central', desc: 'inne źródło', tag: 'nie zgadza się', tone: 'ok' }, { name: 'podpis autora', desc: 'klucz znany wcześniej', tag: 'nie zgadza się', tone: 'ok' }],
+      note: 'Gradle zapisze dobre skróty w swoim pliku.' }] },
+    { plik: 'klucze', pytania: [37, 38, 39, 78, 95, 96], svg: ['warstwy', {
+      title: 'Gość miał klucze przez miesiąc',
+      alt: 'Po usunięciu biblioteki.',
+      rows: [{ name: 'usunięty JAR', desc: 'nie zadziała więcej', tag: 'za mało', tone: 'host' }, { name: 'ruch', desc: 'dokąd dzwoniła?', tag: 'sprawdź', tone: 'net' }, { name: 'klucze i hasła', desc: 'mogły wyjść', tag: 'wymień', tone: 'no' }, { name: 'budowa', desc: 'czysta maszyna i cache', tag: 'od zera', tone: 'ok' }],
+      note: 'Nie pisz „wyciekły”, gdy tylko mogły wyciec.' }] },
+    { plik: 'kurier', pytania: [40, 41, 42, 97, 98], svg: ['warstwy', {
+      title: 'Kurier z pizzą w sejfie',
+      alt: 'User-Agent Apache-Maven/3.9.',
+      rows: [{ name: 'serwer CI', desc: 'buduje, pobiera przez GET', tag: 'zwyczajne', tone: 'ok' }, { name: 'produkcja', desc: 'nic nie buduje, a wysyła', tag: 'alarm', tone: 'no' }],
+      note: 'Podpis zmieni łatwo, cel spoza listy zostanie.' }] },
+    { plik: 'jndi', pytania: [43, 44, 45, 76], svg: ['przeplyw', {
+      title: 'Zapytał, a czy ktoś wszedł?',
+      alt: 'Log4Shell krok po kroku.',
+      steps: [{ code: 'zapytanie', lines: ['LDAP', 'jest w logu'], tone: 'ok' }, { code: 'odpowiedź', lines: ['przyszła?', 'sprawdź'], tone: 'host' }, { code: 'klasa', lines: ['pobrana?', 'sprawdź'], tone: 'host' }, { code: 'proces', lines: ['ruszył?', 'sprawdź'], tone: 'no' }],
+      note: 'Każdy krok potrzebuje własnego dowodu.' }] },
+    { plik: 'usluga', pytania: [46, 47, 48, 73], svg: ['przeplyw', {
+      title: 'Nikt nie wołał, a działa',
+      alt: 'ServiceLoader.',
+      steps: [{ code: 'META-INF', lines: ['services:', 'lista klas'], tone: 'net' }, { code: 'nowa linia', lines: ['dopisana', 'klasa'], tone: 'no' }, { code: 'ServiceLoader', lines: ['czyta', 'listę'], tone: 'host' }, { code: 'klasa', lines: ['tworzona', 'sama'], tone: 'no' }],
+      note: 'Porównaj te listy w obu wersjach.' }] },
+    { plik: 'matrioszka', pytania: [49, 50, 51, 91, 92], svg: ['warstwy', {
+      title: 'Pudełko w pudełku',
+      alt: 'Co jest w JAR-ze?',
+      rows: [{ name: 'klasy', desc: 'skaner je widzi', tag: 'sprawdzone', tone: 'ok' }, { name: 'drugi JAR', desc: 'skaner pominął', tag: 'otwórz', tone: 'no' }, { name: 'biblioteka DLL', desc: 'skaner pominął', tag: 'sprawdź skrót', tone: 'no' }, { name: 'dwa takie same wpisy', desc: 'który się uruchomi?', tag: 'podejrzane', tone: 'host' }],
+      note: 'Ustal, jak głęboko i ile bajtów.' }] },
+    { plik: 'wzor', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Nie ma z czym porównać',
+      alt: 'Stary artefakt firmy.',
+      rows: [{ name: 'Maven Central', desc: 'nigdy tam nie był', tag: 'brak', tone: 'host' }, { name: 'kod i tag', desc: 'zbuduj jeszcze raz', tag: 'wzór', tone: 'ok' }],
+      note: 'Na przyszłość zapisz pochodzenie i podpis.' }] },
+    { plik: 'autor', pytania: [55, 56, 57, 93, 94], svg: ['warstwy', {
+      title: 'Kto trzymał klucz autora?',
+      alt: 'Dwa sygnały ostrzegawcze.',
+      rows: [{ name: 'podpis jest dobry', desc: 'a w kodzie obca klasa', tag: 'zapytaj autora', tone: 'host' }, { name: 'ta sama wersja', desc: 'a plik ma inny skrót', tag: 'zatrzymaj', tone: 'no' }, { name: 'nowa wersja', desc: 'i nowy skrót', tag: 'zwyczajne', tone: 'ok' }],
+      note: 'Zmianę skrótu czyta człowiek, a nie automat.' }] },
+    { plik: 'linia', pytania: [58, 59, 60, 79, 100], svg: ['przeplyw', {
+      title: 'Zadzwoniła, ale linia odcięta',
+      alt: 'Ruch wychodzący.',
+      steps: [{ code: 'PoolMonitor', lines: ['chce', 'zadzwonić'], tone: 'no' }, { code: 'firewall', lines: ['zna bazę', 'i płatności'], tone: 'net' }, { code: 'odmowa', lines: ['nie ma', 'na liście'], tone: 'ok' }, { code: 'alarm', lines: ['proces', 'java'], tone: 'ok' }],
+      note: 'Kod nadal siedzi w środku: usuń go.' }] },
+  ],
 };
