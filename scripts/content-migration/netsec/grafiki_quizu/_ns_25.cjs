@@ -653,4 +653,106 @@ module.exports = {
       rows: [{ name: 'T1610, T1611', desc: 'pod i wyjście na węzeł', tag: 'krok 1', tone: 'net' }, { name: 'T1609', desc: 'exec', tag: 'krok 2', tone: 'net' }, { name: 'T1528', desc: 'kradzież tokenu', tag: 'krok 3', tone: 'net' }, { name: 'T1552.007', desc: 'sekrety przez API', tag: 'krok 4', tone: 'net' }, { name: 'T1098', desc: 'wiązanie cluster-admin', tag: 'krok 5', tone: 'net' }],
       note: 'Pięć zapytań do logu znalazło pięć kroków.' }] },
   ],
+  '08': [
+    { plik: 'dwiesieci', pytania: [1, 2, 3, 61, 62, 63], svg: ['warstwy', {
+      title: 'Robot się nie przeprowadził',
+      alt: 'Jeden klucz, dwa adresy.',
+      rows: [{ name: '10.24.0.15', desc: 'CI, jak co dzień', tag: '33 zdarzenia', tone: 'ok' }, { name: '203.0.113.66', desc: 'zaczyna od „kim jestem?”', tag: '30 zdarzeń', tone: 'no' }, { name: 'co teraz?', desc: 'wyłącz klucz, potem zakres', tag: 'oba kroki', tone: 'host' }],
+      note: 'Lista użytkowników powie tylko, że klucz istnieje.' }] },
+    { plik: 'drugi', pytania: [4, 5, 6, 64, 65], svg: ['przeplyw', {
+      title: 'Złodziej dorabia klucz',
+      alt: 'Drugi klucz.',
+      steps: [{ code: 'ci-legacy', lines: ['klucz', 'skradziony'], tone: 'no' }, { code: 'CreateUser', lines: ['aws-', 'support-svc'], tone: 'no' }, { code: 'jego klucz', lines: ['działa', 'osobno'], tone: 'no' }, { code: 'zamknij oba', lines: ['w jednej', 'chwili'], tone: 'ok' }],
+      note: 'Wyłączenie tylko pierwszego niczego nie kończy.' }] },
+    { plik: 'rola', pytania: [7, 8, 9, 66, 81, 89, 90], svg: ['warstwy', {
+      title: 'Drzwi bez klucza',
+      alt: 'Rola z obcym zaufaniem.',
+      rows: [{ name: 'klucz ci-legacy', desc: 'wymieniony', tag: 'zamknięte', tone: 'ok' }, { name: 'klucz aws-support-svc', desc: 'usunięty', tag: 'zamknięte', tone: 'ok' }, { name: 'rola „…-backup”', desc: 'ufa kontu 999988887777', tag: 'otwarte', tone: 'no' }],
+      note: 'Wymiana kluczy jej nie dotknie, trzeba ją usunąć.' }] },
+    { plik: 'regiony', pytania: [10, 11, 12, 43, 44, 45, 67, 68, 96], svg: ['warstwy', {
+      title: 'Szukaj tam, gdzie Cię nie ma',
+      alt: 'Cztery regiony.',
+      rows: [{ name: 'eu-central-1', desc: 'region firmy', tag: '0 maszyn', tone: 'ok' }, { name: 'us-east-1', desc: 'firma tu nie pracuje', tag: 'GPU', tone: 'no' }, { name: 'ap-southeast-1', desc: 'firma tu nie pracuje', tag: 'GPU', tone: 'no' }, { name: 'sa-east-1', desc: 'firma tu nie pracuje', tag: 'GPU', tone: 'no' }],
+      note: 'Trail wieloregionowy widzi też puste regiony, a SCP je zamyka.' }] },
+    { plik: 'wejscia', pytania: [13, 14, 15, 55, 56, 57], svg: ['warstwy', {
+      title: 'Wejścia na zapas',
+      alt: 'Co zostawił po sobie.',
+      rows: [{ name: 'SSH z 0.0.0.0/0', desc: 'reguła w grupie', tag: 'cofnij regułę', tone: 'no' }, { name: 'ImportKeyPair', desc: 'jego klucz w authorized_keys', tag: 'sprawdź maszyny', tone: 'no' }, { name: 'klucz AWS', desc: 'już wyłączony', tag: 'za mało', tone: 'host' }],
+      note: 'Skasowanie pary w AWS nie rusza działających maszyn.' }] },
+    { plik: 'ile', pytania: [16, 17, 18, 69, 99, 100], svg: ['warstwy', {
+      title: '„Wszystko” czy trzynaście?',
+      alt: 'Data events S3.',
+      rows: [{ name: 'bez zapisu odczytów', desc: 'trzeba założyć wszystko', tag: '25 plików', tone: 'no' }, { name: 'z data events', desc: 'wiadomo dokładnie', tag: '13 plików', tone: 'ok' }],
+      note: 'Jeśli są w nich dane osobowe, liczą się 72 godziny.' }] },
+    { plik: 'bledy', pytania: [19, 20, 21, 71], svg: ['warstwy', {
+      title: 'Nieudane też się liczy',
+      alt: 'DeleteUser.',
+      rows: [{ name: 'filtr: tylko sukcesy', desc: 'wpisu nie widać', tag: 'cisza', tone: 'no' }, { name: 'filtr: wszystko', desc: 'DeleteConflict', tag: 'chciał zatrzeć', tone: 'ok' }],
+      note: 'AWS odmówił, bo użytkownik miał jeszcze klucze.' }] },
+    { plik: 'kolejnosc', pytania: [22, 23, 24, 82, 93, 94], svg: ['przeplyw', {
+      title: 'Kopia, potem sprzątanie',
+      alt: 'Dowody z maszyny.',
+      steps: [{ code: 'odłącz od ASG', lines: ['żeby jej', 'nie skasował'], tone: 'ok' }, { code: 'kopia', lines: ['pamięć', 'i dysk'], tone: 'ok' }, { code: 'forensic', lines: ['nikt nie', 'skasuje'], tone: 'ok' }, { code: 'terminate', lines: ['rachunek', 'staje'], tone: 'ok' }],
+      note: 'Odwrotna kolejność zostawia czysty pokój i zero odpowiedzi.' }] },
+    { plik: 'bilety', pytania: [25, 26, 27, 77, 78, 91, 92], svg: ['przeplyw', {
+      title: 'Klucz martwy, bilety żywe',
+      alt: 'Sesje ról.',
+      steps: [{ code: 'klucz', lines: ['wydał bilet', 'na 12 h'], tone: 'no' }, { code: 'klucz wyłączony', lines: ['bilet', 'działa dalej'], tone: 'no' }, { code: 'Revoke', lines: ['zakaz dla', 'starszych'], tone: 'ok' }, { code: 'aplikacja', lines: ['bierze', 'nowy bilet'], tone: 'ok' }],
+      note: 'Granicą jest czas wydania, aws:TokenIssueTime.' }] },
+    { plik: 'kontener', pytania: [28, 29, 30, 73, 74, 75, 76, 80, 87], svg: ['przeplyw', {
+      title: 'Zatrzymaj w kadrze',
+      alt: 'Przejęty kontener.',
+      steps: [{ code: 'pause', lines: ['procesy stoją,', 'pamięć jest'], tone: 'ok' }, { code: 'inspect, top', lines: ['co działa', 'i skąd'], tone: 'ok' }, { code: 'diff', lines: ['A dodane,', 'C zmienione'], tone: 'ok' }, { code: 'export', lines: ['plik tar', 'i SHA-256'], tone: 'ok' }],
+      note: 'Restart zaczyna film od nowa.' }] },
+    { plik: 'kworkerd', pytania: [31, 32, 33, 34, 35, 36, 88], svg: ['warstwy', {
+      title: 'Udaje kogoś z jądra',
+      alt: 'docker diff.',
+      rows: [{ name: '/tmp/.x/kworkerd', desc: 'ukryty katalog, nazwa jak z jądra', tag: 'skrypt', tone: 'no' }, { name: '/etc/crontabs/root', desc: 'co minutę uruchamia go znowu', tag: 'cron', tone: 'no' }, { name: '/etc/passwd', desc: 'dopisane konto', tag: 'backdoor', tone: 'no' }, { name: 'skan obrazu', desc: 'w obrazie tego nie było', tag: 'czysto', tone: 'host' }],
+      note: 'Samo zabicie procesu pomoże na minutę.' }] },
+    { plik: 'kwarantanna', pytania: [37, 38, 39, 79], svg: ['przeplyw', {
+      title: 'Hamulec to nie naprawa',
+      alt: 'Klucz na GitHubie.',
+      steps: [{ code: '10:00', lines: ['klucz', 'w repozytorium'], tone: 'no' }, { code: '10:02', lines: ['AWS dokłada', 'kwarantannę'], tone: 'ok' }, { code: '10:00–10:02', lines: ['co zdążył', 'zrobić?'], tone: 'host' }, { code: 'playbook', lines: ['zakres', 'i wymiana'], tone: 'ok' }],
+      note: 'Skasowanie pliku z repozytorium nic nie cofnie.' }] },
+    { plik: 'kanal', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Kto jeszcze to czyta?',
+      alt: 'Kanał podczas incydentu.',
+      rows: [{ name: 'firmowy czat', desc: 'logowanie przez przejęte SSO', tag: 'czyta złodziej', tone: 'no' }, { name: 'nowe hasło', desc: 'to samo SSO', tag: 'czyta złodziej', tone: 'no' }, { name: 'drugi kanał', desc: 'inna domena, ustalony wcześniej', tag: 'czyta zespół', tone: 'ok' }],
+      note: 'W trakcie pożaru nikt nie poda sobie numerów.' }] },
+    { plik: 'robot', pytania: [46, 47, 48, 95], svg: ['warstwy', {
+      title: 'Co mógł, a co robił',
+      alt: 'Klucz CI.',
+      rows: [{ name: 'używał', desc: 'wdrożenie jednej aplikacji', tag: 'mało', tone: 'ok' }, { name: 'mógł', desc: 'AdministratorAccess', tag: 'wszystko', tone: 'no' }, { name: 'po zmianie', desc: 'OIDC: bilet na godzinę, mała rola', tag: 'mało', tone: 'ok' }],
+      note: 'Nowy klucz z tymi samymi prawami to ta sama historia.' }] },
+    { plik: 'snapshot', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Kopia dysku w obcych rękach',
+      alt: 'ModifySnapshotAttribute.',
+      rows: [{ name: 'Data events S3', desc: 'to nie bucket', tag: 'nic nie widać', tone: 'no' }, { name: 'dziennik EC2', desc: 'komu udostępniono', tag: 'widać', tone: 'ok' }, { name: 'cofnięcie', desc: 'kopii obcego konta nie usunie', tag: 'za mało', tone: 'host' }],
+      note: 'Załóż, że zdążyli skopiować.' }] },
+    { plik: 'zrzut', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Co jest w heap dumpie?',
+      alt: 'Zrzut pamięci JVM.',
+      rows: [{ name: 'stały klucz', desc: 'ważny latami', tag: 'groźny', tone: 'no' }, { name: 'bilet roli', desc: 'po kilku godzinach nieważny', tag: 'mniej groźny', tone: 'host' }, { name: 'dane klientów', desc: 'też były w pamięci', tag: 'zaszyfruj', tone: 'no' }],
+      note: 'Skaner repozytorium nie zagląda do bucketów.' }] },
+    { plik: 'wymiana', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Które hasła wymienić?',
+      alt: 'Atakujący był adminem.',
+      rows: [{ name: 'na pewno czytane', desc: 'lista bywa niepełna', tag: 'za mało', tone: 'no' }, { name: 'w jego zasięgu', desc: 'przy adminie: wszystkie', tag: 'tyle trzeba', tone: 'ok' }],
+      note: 'Nudne, ale tańsze od drugiego incydentu.' }] },
+    { plik: 'koszt', pytania: [70, 72, 85, 86], svg: ['warstwy', {
+      title: 'Ile kosztuje noc?',
+      alt: '12 maszyn po 24,48 USD za godzinę.',
+      rows: [{ name: '1 godzina', desc: '12 × 24,48', tag: '293,76 USD', tone: 'host' }, { name: '12 godzin', desc: 'jedna noc', tag: '3525,12 USD', tone: 'no' }, { name: '3 dni', desc: 'długi weekend', tag: '21 150,72 USD', tone: 'no' }],
+      note: 'Skrypt odciął dostęp w 0,08 s.' }] },
+    { plik: 'pod', pytania: [97, 98], svg: ['warstwy', {
+      title: 'Wyjmij pod z grupy',
+      alt: 'Kubernetes.',
+      rows: [{ name: 'kubectl delete', desc: 'znika razem z dowodami', tag: 'stracone', tone: 'no' }, { name: 'zdejmij etykietę', desc: 'Deployment stawia nowy obok', tag: 'zostaje', tone: 'ok' }, { name: '/checkpoint', desc: 'kubelet zapisuje pamięć', tag: 'dowód', tone: 'ok' }],
+      note: 'Sklep działa, a Ty masz co badać.' }] },
+    { plik: 'techniki', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Numer kroku',
+      alt: 'ATT&CK.',
+      rows: [{ name: 'T1136.003', desc: 'nowe konto w chmurze', tag: 'trwałość', tone: 'net' }, { name: 'T1098.001', desc: 'dodatkowy klucz', tag: 'trwałość', tone: 'net' }, { name: 'T1496', desc: 'kopanie', tag: 'cudze zasoby', tone: 'net' }, { name: 'T1530', desc: 'odczyt z bucketu', tag: 'dane', tone: 'net' }],
+      note: 'Jedna historia, a kilka różnych numerów.' }] },
+  ],
 };
