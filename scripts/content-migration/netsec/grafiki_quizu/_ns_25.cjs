@@ -484,4 +484,86 @@ module.exports = {
       steps: [{ code: 'odkrycie', lines: ['zegar', 'rusza'], tone: 'no' }, { code: 'ocena', lines: ['ile osób,', 'jakie dane'], tone: 'host' }, { code: 'do 72 h', lines: ['zgłoszenie', 'do UODO'], tone: 'ok' }, { code: 'duże ryzyko', lines: ['wiadomość', 'do ludzi'], tone: 'ok' }],
       note: 'Skasowanie pliku nie kasuje obowiązku.' }] },
   ],
+  '06': [
+    { plik: 'gosc', pytania: [1, 2, 3, 61, 64, 83], svg: ['przeplyw', {
+      title: 'Gość na cudze nazwisko',
+      alt: 'Eskalacja przez pod.',
+      steps: [{ code: 'dev-anna', lines: ['może tworzyć', 'pody'], tone: 'ok' }, { code: 'nowy pod', lines: ['z kontem', 'stary-operator'], tone: 'no' }, { code: 'exec', lines: ['bierze', 'jego token'], tone: 'no' }, { code: 'klaster', lines: ['can-i * *', '„yes”'], tone: 'no' }],
+      note: 'Żadnej dziury nie użyto, wszystko było dozwolone.' }] },
+    { plik: 'admin', pytania: [4, 5, 6, 58, 59, 60, 62, 63, 87], svg: ['warstwy', {
+      title: '„Tymczasowy” cluster-admin',
+      alt: 'Trafienia z 12 pytań, przed i po.',
+      rows: [{ name: 'stary-operator', desc: 'cluster-admin od lat', tag: '12, potem 0', tone: 'no' }, { name: 'monitoring', desc: 'sekrety całego klastra', tag: '3, potem 0', tone: 'no' }, { name: 'dev-anna', desc: 'pody i exec', tag: '2, potem 0', tone: 'host' }, { name: 'ci-deployer', desc: 'wdraża Deploymenty', tag: '1 i zostaje', tone: 'ok' }],
+      note: 'Razem 18 trafień przed i 1 po.' }] },
+    { plik: 'odczyt', pytania: [7, 8, 9], svg: ['warstwy', {
+      title: '„Tylko odczyt”',
+      alt: 'Rola monitoringu.',
+      rows: [{ name: 'pods, nodes, services', desc: 'do wykresów potrzebne', tag: 'zostaw', tone: 'ok' }, { name: 'secrets', desc: 'przeczytać hasło to je mieć', tag: 'wykreśl', tone: 'no' }],
+      note: 'Szyfrowanie w etcd nie pomoże, bo API oddaje je otwarte.' }] },
+    { plik: 'karty', pytania: [10, 11, 12, 13, 14, 15, 65, 66, 67, 68, 79, 85, 86], svg: ['warstwy', {
+      title: 'Trzy karty do pokoju',
+      alt: 'Tokeny kont usług.',
+      rows: [{ name: 'stary, z Secretu', desc: 'bez daty i bez związku z podem', tag: 'działa zawsze', tone: 'no' }, { name: 'z poda', desc: 'znika razem z podem', tag: 'do 365 dni', tone: 'ok' }, { name: 'kubectl create token', desc: 'dla jednego odbiorcy', tag: '600 s', tone: 'ok' }],
+      note: 'Unieważniasz: usuń Secret albo usuń pod.' }] },
+    { plik: 'pytanie', pytania: [16, 17, 18, 71, 80], svg: ['warstwy', {
+      title: 'O co naprawdę pytasz?',
+      alt: 'kubectl auth can-i.',
+      rows: [{ name: 'create pods/exec', desc: 'pod o nazwie „exec”', tag: 'złe pytanie', tone: 'no' }, { name: '--subresource=exec', desc: 'wejście do poda', tag: 'dobre pytanie', tone: 'ok' }, { name: 'rbac-tool who-can', desc: 'kto w ogóle może?', tag: 'lista osób', tone: 'ok' }],
+      note: 'Odpowiedź „yes” była prawdziwa, tylko na coś innego.' }] },
+    { plik: 'portier', pytania: [19, 20, 21, 22, 23, 24, 69, 70, 81], svg: ['warstwy', {
+      title: 'Portier i jego trzy tryby',
+      alt: 'Pod Security Admission w labie.',
+      rows: [{ name: 'privileged', desc: 'enforce=baseline', tag: 'nie wpuszcza', tone: 'no' }, { name: 'bez securityContext', desc: 'warn=restricted', tag: 'wpuszcza i mówi', tone: 'host' }, { name: 'runAsNonRoot, drop ALL', desc: 'spełnia restricted', tag: 'wpuszcza', tone: 'ok' }],
+      note: 'Najpierw popraw manifesty, potem włącz enforce=restricted.' }] },
+    { plik: 'dwochstraznikow', pytania: [25, 26, 27, 49, 50, 51, 72, 82, 97, 98], svg: ['warstwy', {
+      title: 'Kto co sprawdza?',
+      alt: 'Pod restricted z kontem dyrektora.',
+      rows: [{ name: 'PSA', desc: 'czy ma łom?', tag: 'przepuszcza', tone: 'no' }, { name: 'VAP', desc: 'na czyje konto?', tag: 'zatrzymuje', tone: 'ok' }, { name: 'Kyverno', desc: 'czy obraz ma podpis?', tag: 'osobna sprawa', tone: 'net' }],
+      note: 'Ostrzejszy profil PSA nadal nic nie wie o kontach.' }] },
+    { plik: 'zbedny', pytania: [28, 29, 30, 52, 53, 54, 77, 78, 95, 96], svg: ['warstwy', {
+      title: 'Karta, której nikt nie używa',
+      alt: 'automountServiceAccountToken.',
+      rows: [{ name: 'brak pola', desc: 'znaczy true, token jest w podzie', tag: 'prezent', tone: 'no' }, { name: 'false', desc: 'sklep działa tak samo', tag: 'pusto', tone: 'ok' }, { name: 'Spring Cloud K8s', desc: 'czyta ConfigMapy ze swojej przestrzeni', tag: 'włącz świadomie', tone: 'host' }],
+      note: 'Kto włamie się do aplikacji, bierze to, co leży w środku.' }] },
+    { plik: 'trzyslowa', pytania: [31, 32, 33, 34, 35, 36, 76], svg: ['warstwy', {
+      title: 'Trzy groźne słowa',
+      alt: 'Czasowniki RBAC.',
+      rows: [{ name: 'escalate', desc: 'pisze rolę mocniejszą niż własna', tag: 'może wszystko', tone: 'no' }, { name: 'bind', desc: 'przypina sobie cudzą mocną rolę', tag: 'może wszystko', tone: 'no' }, { name: 'impersonate', desc: 'przedstawia się jako admin', tag: 'może wszystko', tone: 'no' }],
+      note: 'Reszta uprawnień jest wtedy bez znaczenia.' }] },
+    { plik: 'kubelet', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Boczne wejście na węzeł',
+      alt: 'nodes/proxy.',
+      rows: [{ name: 'nodes/proxy, samo get', desc: 'też polecenia w cudzych podach', tag: 'groźne', tone: 'no' }, { name: 'nodes/metrics', desc: 'liczby do wykresów', tag: 'w sam raz', tone: 'ok' }, { name: 'nodes/log', desc: 'logi węzła', tag: 'w sam raz', tone: 'ok' }],
+      note: 'Pytanie o pods/exec tej drogi nie pokaże.' }] },
+    { plik: 'wszyscy', pytania: [40, 41, 42, 99], svg: ['warstwy', {
+      title: '„Każdy zalogowany”',
+      alt: 'system:authenticated.',
+      rows: [{ name: 'ludzie', desc: 'cała firma', tag: 'ma dostęp', tone: 'host' }, { name: 'roboty CI', desc: 'też się logują', tag: 'ma dostęp', tone: 'no' }, { name: 'każdy pod z tokenem', desc: 'też jest zalogowany', tag: 'ma dostęp', tone: 'no' }],
+      note: 'Wpisz konkretne grupy i konta.' }] },
+    { plik: 'role', pytania: [43, 44, 45, 74, 75], svg: ['warstwy', {
+      title: 'Nazwa roli to nie jej treść',
+      alt: 'Role wbudowane.',
+      rows: [{ name: 'view', desc: 'podgląd, sekretów nie widzi', tag: 'prawie dobra', tone: 'ok' }, { name: 'edit', desc: 'sekrety i tworzenie podów', tag: 'za dużo', tone: 'no' }, { name: 'własna', desc: 'pody i logi, sam podgląd', tag: 'w sam raz', tone: 'ok' }],
+      note: 'RBAC nie ma „oprócz”, wypisz to, co wolno.' }] },
+    { plik: 'szyba', pytania: [46, 47, 48, 91], svg: ['przeplyw', {
+      title: 'Zbij szybę w razie awarii',
+      alt: 'Break-glass.',
+      steps: [{ code: 'awaria', lines: ['prośba', 'o exec'], tone: 'host' }, { code: 'zgoda', lines: ['drugiej', 'osoby'], tone: 'ok' }, { code: '2 godziny', lines: ['czasowe', 'wiązanie'], tone: 'ok' }, { code: 'koniec', lines: ['samo', 'wygasa'], tone: 'ok' }],
+      note: 'Bez takiej drogi ktoś w nocy pożyczy konto admina.' }] },
+    { plik: 'slad', pytania: [55, 56, 57, 93, 94], svg: ['warstwy', {
+      title: 'Kto tu był?',
+      alt: 'Audyt i exec.',
+      rows: [{ name: 'log poda', desc: 'pisze aplikacja', tag: 'nic o gościu', tone: 'no' }, { name: 'audyt: pods/exec', desc: 'kto, kiedy, do którego poda', tag: 'jest ślad', tone: 'ok' }, { name: 'adres spoza poda', desc: 'token już wyniesiono', tag: 'alarm', tone: 'host' }],
+      note: 'Bez polityki audytu tych wpisów nie będzie.' }] },
+    { plik: 'okrezna', pytania: [84, 88, 92], svg: ['przeplyw', {
+      title: 'Droga okrężna',
+      alt: 'Kto wdraża Deployment.',
+      steps: [{ code: 'CI', lines: ['tworzy', 'Deployment'], tone: 'ok' }, { code: 'manifest', lines: ['konto:', 'stary-operator'], tone: 'no' }, { code: 'ReplicaSet', lines: ['tworzy', 'pod'], tone: 'net' }, { code: 'VAP', lines: ['sprawdza', 'i ten pod'], tone: 'ok' }],
+      note: 'Mocne konta trzymaj w osobnych przestrzeniach.' }] },
+    { plik: 'gdzie', pytania: [73, 89, 90, 100], svg: ['warstwy', {
+      title: 'Dwa pliki polityki',
+      alt: 'ValidatingAdmissionPolicy.',
+      rows: [{ name: 'Policy', desc: 'co sprawdzać, w języku CEL', tag: 'warunek', tone: 'net' }, { name: 'Binding', desc: 'gdzie i co zrobić, gdy źle', tag: 'bez kube-system', tone: 'net' }],
+      note: 'Działa od wersji 1.30 bez doinstalowania czegokolwiek.' }] },
+  ],
 };
