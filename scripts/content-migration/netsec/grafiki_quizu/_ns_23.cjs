@@ -733,4 +733,111 @@ module.exports = {
       rows: [{ name: 'Top 10:2021', desc: 'osobna kategoria', tag: 'A10', tone: 'host' }, { name: 'Top 10:2025', desc: 'kontrola dostępu', tag: 'A01', tone: 'ok' }, { name: 'API Top 10', desc: 'osobna kategoria', tag: 'API7', tone: 'net' }],
       note: 'Numer CWE jest wszędzie ten sam: 918.' }] },
   ],
+  '08': [
+    { plik: 'paczka', pytania: [1, 2, 3, 61, 62, 90], svg: ['przeplyw', {
+      title: 'Kiedy rusza cudzy kod?',
+      alt: 'readObject.',
+      steps: [{ code: 'strumień', lines: ['nazwa', 'klasy'], tone: 'no' }, { code: 'Java', lines: ['tworzy', 'obiekt'], tone: 'host' }, { code: 'readObject', lines: ['kod już', 'działa'], tone: 'no' }, { code: '(Order)', lines: ['rzutowanie', 'za późno'], tone: 'host' }],
+      note: 'Filtr sprawdza nazwę przed drugim krokiem.' }] },
+    { plik: 'bomba', pytania: [4, 5, 6, 63, 64, 65, 67, 81, 83, 84], svg: ['warstwy', {
+      title: 'Dwa razy dłużej na każdy poziom',
+      alt: 'Bomba z HashSet.',
+      rows: [{ name: 'poziom 16', desc: '954 bajty', tag: '18 ms', tone: 'ok' }, { name: 'poziom 20', desc: '1182 bajty', tag: '105 ms', tone: 'host' }, { name: 'poziom 23', desc: '1353 bajty', tag: '799 ms', tone: 'host' }, { name: 'poziom 26', desc: '1524 bajty', tag: '5348 ms', tone: 'no' }],
+      note: 'Pomaga maxdepth, bo sama paczka jest maleńka.' }] },
+    { plik: 'jackson', pytania: [7, 8, 9, 70, 71], svg: ['warstwy', {
+      title: 'Kto wybiera klasę?',
+      alt: 'JSON z typem.',
+      rows: [{ name: 'DefaultTyping', desc: 'klient, każdą', tag: 'groźne', tone: 'no' }, { name: 'lista typów', desc: 'klient, z Twojej listy', tag: 'lepiej', tone: 'ok' }, { name: 'Order.class', desc: 'Ty', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Przy Order.class nazwa klasy w danych nic nie znaczy.' }] },
+    { plik: 'activemq', pytania: [10, 11, 12, 52, 53, 54, 80], svg: ['warstwy', {
+      title: 'Komu ufa kolejka?',
+      alt: 'ActiveMQ.',
+      rows: [{ name: 'stary broker', desc: '61616 otwarty dla sieci', tag: 'aktualizuj', tone: 'no' }, { name: 'trustAll(true)', desc: 'każda klasa', tag: 'zła zgoda', tone: 'no' }, { name: 'trustedPackages', desc: 'pl.sklep.events', tag: 'tylko swoje', tone: 'ok' }],
+      note: 'Broker i klient to dwa osobne miejsca do naprawy.' }] },
+    { plik: 'redis', pytania: [13, 14, 15, 85, 86], svg: ['przeplyw', {
+      title: '„To nasz Redis”',
+      alt: 'Cache z typem w danych.',
+      steps: [{ code: 'obcy', lines: ['pisze', 'do Redisa'], tone: 'no' }, { code: 'Redis', lines: ['trzyma nazwę', 'klasy'], tone: 'host' }, { code: 'aplikacja', lines: ['czyta', 'i tworzy'], tone: 'no' }, { code: 'jeden typ', lines: ['klasa z kodu,', 'nie z danych'], tone: 'ok' }],
+      note: 'Potrzebne są oba: format i zamknięty Redis.' }] },
+    { plik: 'nazwa', pytania: [16, 17, 18, 72, 74], svg: ['warstwy', {
+      title: 'Droga ukryta w nazwie',
+      alt: '../../config/application.properties',
+      rows: [{ name: 'nazwa klienta', desc: 'dwa razy w górę', tag: 'konfiguracja', tone: 'no' }, { name: 'a7f3-….png', desc: 'nie ma w niej drogi', tag: 'data/uploads', tone: 'ok' }],
+      note: 'Oryginalną nazwę zapisz w bazie jako tekst.' }] },
+    { plik: 'polka', pytania: [19, 20, 21, 82, 97], svg: ['warstwy', {
+      title: 'Na której półce leży shell.jsp?',
+      alt: 'Katalog uploadu.',
+      rows: [{ name: 'static/uploads', desc: 'serwer wykona', tag: 'program', tone: 'no' }, { name: 'data/uploads', desc: 'serwer nic stąd nie podaje', tag: 'tekst', tone: 'ok' }, { name: 'lista końcówek', desc: 'png, jpg, pdf', tag: 'nie wejdzie', tone: 'ok' }],
+      note: 'Zakaz .jsp pominie .jspx, więc lista ma być dozwolonych.' }] },
+    { plik: 'srodek', pytania: [22, 23, 24, 73], svg: ['warstwy', {
+      title: 'Co jest w środku foto.png?',
+      alt: 'Pierwsze bajty.',
+      rows: [{ name: 'nazwa', desc: 'foto.png', tag: 'klient tak mówi', tone: 'host' }, { name: 'Content-Type', desc: 'image/png', tag: 'klient tak mówi', tone: 'host' }, { name: 'pierwsze bajty', desc: '<html>', tag: 'to strona', tone: 'no' }],
+      note: 'Prawdziwy PNG zaczyna się od 89 50 4E 47.' }] },
+    { plik: 'zipbomba', pytania: [25, 26, 27, 75, 76, 78, 87], svg: ['warstwy', {
+      title: 'Małe pudełko, 200 MB w środku',
+      alt: 'Bomba ZIP.',
+      rows: [{ name: 'przy wysyłaniu', desc: '194 kB', tag: 'przejdzie', tone: 'host' }, { name: 'rozmiar z archiwum', desc: 'wpisał go autor', tag: 'nie ufaj', tone: 'no' }, { name: 'licznik w trakcie', desc: 'stop przy 20 MB', tag: 'przerwie', tone: 'ok' }],
+      note: 'Policz też pliki, bo milion pustych też szkodzi.' }] },
+    { plik: 'zipslip', pytania: [28, 29, 30, 98], svg: ['przeplyw', {
+      title: 'Wpis, który wychodzi z katalogu',
+      alt: 'Zip slip.',
+      steps: [{ code: 'wpis', lines: ['../../app/', 'index.html'], tone: 'no' }, { code: 'resolve', lines: ['imp/../../app', 'zaczyna się od imp'], tone: 'host' }, { code: 'normalize', lines: ['app/', 'index.html'], tone: 'net' }, { code: 'startsWith', lines: ['to nie imp,', 'odmowa'], tone: 'ok' }],
+      note: 'Bez normalize() kropki oszukają sprawdzenie.' }] },
+    { plik: 'filtr', pytania: [31, 32, 33, 66, 68, 69, 89], svg: ['warstwy', {
+      title: '„Nie wolno tych” czy „wolno te”?',
+      alt: 'Filtr klas.',
+      rows: [{ name: '!zła1;!zła2', desc: 'nowa klasa przejdzie', tag: 'dziurawy', tone: 'no' }, { name: 'Order;String;!*', desc: 'nowa klasa odpadnie', tag: 'szczelny', tone: 'ok' }, { name: 'jdk.serialFilter', desc: 'także cudze biblioteki', tag: 'cała Java', tone: 'ok' }],
+      note: '!* na końcu znaczy: reszta nie.' }] },
+    { plik: 'yaml', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Dwa wykrzykniki w YAML',
+      alt: '!!javax.script…',
+      rows: [{ name: 'new Yaml(), < 2.0', desc: 'utworzy tę klasę', tag: 'groźne', tone: 'no' }, { name: 'SafeConstructor', desc: 'mapy, listy, napisy', tag: 'bezpieczne', tone: 'ok' }, { name: 'SnakeYAML 2.x', desc: 'odmówi', tag: 'bezpieczne', tone: 'ok' }],
+      note: 'To miał być plik z ustawieniami.' }] },
+    { plik: 'limit', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Kiedy zatrzymać 2 GB?',
+      alt: 'spring.servlet.multipart',
+      rows: [{ name: 'nic nie ustawiono', desc: '1 MB na plik, 10 MB razem', tag: 'chroni', tone: 'ok' }, { name: '-1', desc: 'ile chcesz', tag: 'nie chroni', tone: 'no' }, { name: 'kontroler', desc: 'plik już przyszedł', tag: 'za późno', tone: 'host' }],
+      note: 'Ustaw oba, bo dziesięć małych plików to też dużo.' }] },
+    { plik: 'koncowka', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'avatar.png.jsp',
+      alt: 'Która końcówka się liczy?',
+      rows: [{ name: 'zawiera .png?', desc: 'tak', tag: 'wpuszczony', tone: 'no' }, { name: 'po ostatniej kropce?', desc: '.jsp', tag: 'odrzucony', tone: 'ok' }],
+      note: 'Potem i tak nadaj własną nazwę.' }] },
+    { plik: 'exif', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Co widać, a co jest w zdjęciu?',
+      alt: 'EXIF.',
+      rows: [{ name: 'na ekranie', desc: 'kot na kanapie', tag: 'widać', tone: 'ok' }, { name: 'w pliku', desc: 'GPS mieszkania', tag: 'nie widać', tone: 'no' }, { name: 'narysowane od nowa', desc: 'tylko kot', tag: 'czyste', tone: 'ok' }],
+      note: 'Przy okazji znika też doklejony kod.' }] },
+    { plik: 'ciastko', pytania: [46, 47, 48, 95], svg: ['warstwy', {
+      title: 'Paczka, która była u klienta',
+      alt: 'rO0AB…',
+      rows: [{ name: 'obiekt Javy', desc: 'klient odsyła własny', tag: 'groźne', tone: 'no' }, { name: 'JSON z podpisem', desc: 'zmiana psuje podpis', tag: 'bezpieczne', tone: 'ok' }, { name: 'stan na serwerze', desc: 'klient ma tylko numer', tag: 'bezpieczne', tone: 'ok' }],
+      note: 'Base64 to inny zapis, a nie zamek.' }] },
+    { plik: 'jmx', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Kto może zacząć rozmowę?',
+      alt: 'JMX na porcie 9010.',
+      rows: [{ name: 'cała sieć', desc: 'składa obiekty od każdego', tag: 'groźne', tone: 'no' }, { name: 'ta maszyna', desc: 'tylko administrator', tag: 'dobrze', tone: 'ok' }, { name: 'hasło i TLS', desc: 'gdy musi być zdalnie', tag: 'dobrze', tone: 'ok' }],
+      note: 'Inny numer portu znajdzie pierwszy skan.' }] },
+    { plik: 'bok', pytania: [55, 56, 57, 88, 100], svg: ['przeplyw', {
+      title: 'Rozpakuj na boku',
+      alt: 'Katalog tymczasowy.',
+      steps: [{ code: 'tmp', lines: ['rozpakuj', 'i licz'], tone: 'net' }, { code: 'błąd', lines: ['skasuj', 'całe tmp'], tone: 'host' }, { code: 'sukces', lines: ['przenieś', 'jednym ruchem'], tone: 'ok' }, { code: 'cel', lines: ['cały', 'albo nietknięty'], tone: 'ok' }],
+      note: 'W webroot goście zobaczyliby pół strony.' }] },
+    { plik: 'pdf', pytania: [58, 59, 60, 91, 92], svg: ['warstwy', {
+      title: 'Kto otworzy ten plik?',
+      alt: 'Trzy osoby, trzy ryzyka.',
+      rows: [{ name: 'serwer', desc: 'przechowuje bajty', tag: 'spokojnie', tone: 'ok' }, { name: 'pracownik', desc: 'otwiera na swoim komputerze', tag: 'skan, sandbox', tone: 'no' }, { name: 'inny klient', desc: 'SVG działa jak strona', tag: 'osobna domena', tone: 'no' }],
+      note: 'Osobna domena nie widzi ciasteczek sklepu.' }] },
+    { plik: 'name', pytania: [93, 94, 99], svg: ['warstwy', {
+      title: '„blik” czy pl.sklep.Blik?',
+      alt: 'Typ w JSON-ie.',
+      rows: [{ name: 'Id.NAME', desc: 'karta, blik, przelew', tag: 'Twoja lista', tone: 'ok' }, { name: 'Id.CLASS', desc: 'dowolna klasa', tag: 'wybór klienta', tone: 'no' }, { name: '„czek”', desc: 'nie ma na liście', tag: '400', tone: 'host' }],
+      note: 'Nieznana metoda to pomyłka klienta, a nie awaria.' }] },
+    { plik: 'jfr', pytania: [96, 77, 79], svg: ['warstwy', {
+      title: 'Skąd się o tym dowiesz?',
+      alt: 'Ślady deserializacji.',
+      rows: [{ name: 'jdk.Deserialization', desc: 'klasy i decyzja filtra', tag: 'trzeba włączyć', tone: 'net' }, { name: 'log filtra', desc: 'odrzucone klasy', tag: 'poziom DEBUG', tone: 'net' }],
+      note: 'CWE-502 leży w A08.' }] },
+  ],
 };
