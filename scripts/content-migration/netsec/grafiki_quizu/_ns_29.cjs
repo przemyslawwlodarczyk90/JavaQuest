@@ -611,4 +611,106 @@ module.exports = {
       rows: [{ name: '„to grupa Z”', desc: 'wynik z pierwszego miejsca', tag: 'zgadywanie', tone: 'no' }, { name: '„przejęto konto B”', desc: 'z logu, z godziną', tag: 'fakt', tone: 'ok' }, { name: '„brakuje logu VPN”', desc: 'kto go przyniesie?', tag: 'następny krok', tone: 'net' }],
       note: 'Broń konta i hosta, a nie nagłówka w gazecie.' }] },
   ],
+  '07': [
+    { plik: 'pilot', pytania: [1, 2, 3, 61], svg: ['warstwy', {
+      title: 'Najpierw „lądujemy w Poznaniu”',
+      alt: 'Kolejność w raporcie.',
+      rows: [{ name: '1. wniosek', desc: 'co się dzieje i co robić', tag: 'minuta', tone: 'ok' }, { name: '2. fakty i ocena', desc: 'skąd to wiemy', tag: 'dla ciekawych', tone: 'net' }, { name: '3. historia', desc: 'jak działa silnik', tag: 'na koniec', tone: 'host' }],
+      note: 'Po trzech zdaniach czytelnik ma znać decyzję.' }] },
+    { plik: 'schody', pytania: [4, 5, 6, 68, 69, 91, 92], svg: ['warstwy', {
+      title: 'Zdjęcie od połowy schodów',
+      alt: 'Nowe domeny z nazwą Allegro na tydzień.',
+      rows: [{ name: 'wcześniej', desc: 'średnia z 20 tygodni', tag: '389', tone: 'net' }, { name: 'szczyt w czerwcu', desc: 'pominięty w nagłówku', tag: '855', tone: 'no' }, { name: 'ostatnie 6 tygodni', desc: 'średnia', tag: '684', tone: 'host' }],
+      note: 'Wzrost jest prawdziwy, a rekord nie.' }] },
+    { plik: 'jednostka', pytania: [7, 8, 9], svg: ['warstwy', {
+      title: 'Sklepy to nie klienci',
+      alt: 'Co znaczy 11 893?',
+      rows: [{ name: 'domeny', desc: 'tyle jest wierszy na liście', tag: 'fakt', tone: 'ok' }, { name: 'oszukani ludzie', desc: 'jeden sklep: stu albo nikt', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Najpierw zapytaj, co stoi w jednym wierszu.' }] },
+    { plik: 'nauczyciel', pytania: [10, 11, 12, 71], svg: ['warstwy', {
+      title: 'Sam pytał i sam odpowiadał',
+      alt: 'Skąd wzięło się 100%?',
+      rows: [{ name: 'reguła wybrała grupę', desc: 'i ta sama ją sprawdza', tag: 'zawsze 100%', tone: 'no' }, { name: 'nowsze domeny', desc: 'których wcześniej nie widziała', tag: 'sprawdzian', tone: 'ok' }],
+      note: 'Napisz, czym jest to 100%.' }] },
+    { plik: 'brat', pytania: [13, 14, 15, 72, 73, 89, 90], svg: ['warstwy', {
+      title: 'Brat właściciela pod drzwiami',
+      alt: 'Siedem pomyłek R1.',
+      rows: [{ name: 'vinted.co.uk', desc: 'prawdziwy, ale nie ma go na liście', tag: 'wpuść', tone: 'ok' }, { name: 'w teście', desc: '100 tysięcy popularnych witryn', tag: '7 pomyłek', tone: 'host' }, { name: 'w firmie', desc: '20 000 domen dziennie × 0,00007', tag: '1,4 dziennie', tone: 'host' }],
+      note: 'Najpierw alert, a blokada po uzupełnieniu listy.' }] },
+    { plik: 'mgla', pytania: [16, 17, 18, 63, 64, 65, 83, 84], svg: ['warstwy', {
+      title: '„Chyba być może kiedyś”',
+      alt: 'Słowo i liczba.',
+      rows: [{ name: 'prawdopodobne', desc: 'częściej tak niż nie', tag: '55–80%', tone: 'net' }, { name: 'bardzo prawdopodobne', desc: 'rzadko się nie zdarzy', tag: '80–95%', tone: 'net' }, { name: 'niemal pewne', desc: 'prawie zawsze', tag: '95–99%', tone: 'net' }],
+      note: 'Dodaj, co ma się stać i do kiedy.' }] },
+    { plik: 'grunt', pytania: [19, 20, 21, 66, 67, 82], svg: ['warstwy', {
+      title: 'Szansa i grunt pod nogami',
+      alt: 'Dwie różne miary.',
+      rows: [{ name: 'szansa', desc: 'jak często to się zdarzy', tag: '80–95%', tone: 'net' }, { name: 'pewność', desc: 'na ilu nogach stoi ocena', tag: 'jedno źródło', tone: 'host' }],
+      note: 'Pisz je w dwóch osobnych zdaniach.' }] },
+    { plik: 'klamka', pytania: [22, 23, 24, 96], svg: ['warstwy', {
+      title: 'Drzwi bez klamki',
+      alt: 'Adresy w raporcie.',
+      rows: [{ name: 'hxxp i [.]', desc: 'widać, ale nie da się wejść', tag: 'zły adres', tone: 'ok' }, { name: 'zwykły link', desc: 'jedno kliknięcie', tag: 'tylko źródła', tone: 'host' }],
+      note: 'Sprawdź też załączniki i przypisy.' }] },
+    { plik: 'mechanik', pytania: [25, 26, 27, 79], svg: ['warstwy', {
+      title: 'Pasażer i mechanik',
+      alt: 'Dwa raporty z tych samych faktów.',
+      rows: [{ name: 'zarząd', desc: 'ile, jak długo, jaka zgoda', tag: 'pół strony', tone: 'net' }, { name: 'SOC', desc: 'reguła, test, jak cofnąć', tag: 'strona', tone: 'net' }, { name: 'obsługa klienta', desc: 'co powiedzieć dzwoniącemu', tag: '5 zdań', tone: 'net' }],
+      note: 'Jeden raport dla wszystkich nie pomoże nikomu.' }] },
+    { plik: 'uwazajcie', pytania: [28, 29, 30, 74], svg: ['warstwy', {
+      title: '„Uważajcie” znaczy nikt',
+      alt: 'Zalecenie w raporcie.',
+      rows: [{ name: 'wzmocnić czujność', desc: 'kto? co? do kiedy?', tag: 'nie do zrobienia', tone: 'no' }, { name: 'SOC włączy R1', desc: 'do 18 grudnia', tag: 'odhaczysz', tone: 'ok' }],
+      note: 'Jeśli nie da się odhaczyć, to nie jest zadanie.' }] },
+    { plik: 'grzyby', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Więcej grzybów czy grzybiarzy?',
+      alt: 'Dlaczego przybyło domen?',
+      rows: [{ name: 'więcej oszustów', desc: 'groźniej', tag: 'może', tone: 'host' }, { name: 'lepsze wykrywanie', desc: 'tak samo, tylko widać', tag: 'może', tone: 'host' }],
+      note: 'Napisz o obu i obniż pewność.' }] },
+    { plik: 'strona', pytania: [34, 35, 36, 77], svg: ['warstwy', {
+      title: 'Wyrwana strona',
+      alt: 'Błąd w raporcie.',
+      rows: [{ name: 'usunięty po cichu', desc: 'ktoś ma kopię w folderze', tag: 'brak zaufania', tone: 'no' }, { name: 'korekta', desc: 'było, jest i dlaczego', tag: 'nauka', tone: 'ok' }],
+      note: 'Stara wersja zostaje, tylko z dopiskiem.' }] },
+    { plik: 'plotka', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Pięciu plotkarzy, jeden świadek',
+      alt: 'Źródła, które cytują to samo.',
+      steps: [{ code: 'blog', lines: ['jeden', 'wpis'], tone: 'net' }, { code: '5 stron', lines: ['cytuje', 'ten wpis'], tone: 'host' }, { code: 'raport', lines: ['„pięć', 'źródeł”'], tone: 'no' }, { code: 'prawda', lines: ['jest', 'jedno'], tone: 'ok' }],
+      note: 'Idź po nitce do pierwszego wpisu.' }] },
+    { plik: 'model', pytania: [40, 41, 42, 95], svg: ['warstwy', {
+      title: 'Ładnie napisane i zmyślone',
+      alt: 'Numer CVE od modelu.',
+      rows: [{ name: 'automat', desc: 'jest data, TLP i termin', tag: 'sprawdzi formę', tone: 'ok' }, { name: 'człowiek', desc: 'czy ten numer jest w źródle', tag: 'sprawdzi prawdę', tone: 'ok' }, { name: '„czy na pewno?”', desc: 'pytanie do modelu', tag: 'nic nie sprawdzi', tone: 'no' }],
+      note: 'Czego nie ma w źródle, tego nie ma w raporcie.' }] },
+    { plik: 'bochenki', pytania: [43, 44, 45, 78, 97, 98], svg: ['warstwy', {
+      title: 'Kto zjadł te bochenki?',
+      alt: 'Kwartał zespołu CTI.',
+      rows: [{ name: 'raporty', desc: 'ile upieczono', tag: '12', tone: 'host' }, { name: 'wykonane działania', desc: '24 z 30', tag: '80%', tone: 'ok' }, { name: 'detekcje z trafieniem', desc: '3 z 9, reszta jeszcze czeka', tag: '33%', tone: 'net' }],
+      note: 'Gdy liczysz bochenki, robią się mniejsze.' }] },
+    { plik: 'sita', pytania: [46, 47, 48, 70], svg: ['warstwy', {
+      title: 'Duże i małe sito',
+      alt: 'Reguły R1 i R3.',
+      rows: [{ name: 'R1', desc: 'marka jako cała etykieta', tag: '98,5%, błędów 7', tone: 'ok' }, { name: 'R3', desc: '„pl-” i cyfry', tag: '24,8%, 0 błędów', tone: 'host' }],
+      note: 'Małe sito warto trzymać tylko za dużym.' }] },
+    { plik: 'adnotacja', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Komu wolno to pokazać?',
+      alt: 'Raport bez TLP.',
+      rows: [{ name: 'brak oznaczenia', desc: 'partner zgaduje', tag: 'ryzyko', tone: 'no' }, { name: 'tylko w nazwie pliku', desc: 'zostaje w folderze', tag: 'ginie', tone: 'host' }, { name: 'na każdej stronie', desc: 'także na wyrwanej', tag: 'widać', tone: 'ok' }],
+      note: 'O oznaczeniu decyduje autor.' }] },
+    { plik: 'kaluza', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Kałuża zmierzona co do milimetra',
+      alt: '73,42% z dwóch przypadków.',
+      rows: [{ name: '73,42%', desc: 'kalkulator lubi cyfry', tag: 'udawane', tone: 'no' }, { name: '55–80%', desc: 'i pewność niska', tag: 'uczciwie', tone: 'ok' }],
+      note: 'Dwa stare przypadki nie dają setnych części.' }] },
+    { plik: 'parasol', pytania: [55, 56, 57, 58, 59, 60, 80], svg: ['warstwy', {
+      title: '60% na deszcz',
+      alt: 'Decyzja bez pewności.',
+      rows: [{ name: 'parasol', desc: 'tani i można go odłożyć', tag: 'weź', tone: 'ok' }, { name: 'przemoczony garnitur', desc: 'drogi i już się stało', tag: 'unikaj', tone: 'no' }],
+      note: 'Podaj też godzinę prognozy, bo szybko się starzeje.' }] },
+    { plik: 'brier', pytania: [75, 76, 85, 86, 87, 88, 99, 100], svg: ['warstwy', {
+      title: 'Punkty karne za prognozy',
+      alt: 'Wynik Briera.',
+      rows: [{ name: '80% i zaszło', desc: '0,2 × 0,2', tag: '0,04', tone: 'ok' }, { name: '60% i nie zaszło', desc: '0,6 × 0,6', tag: '0,36', tone: 'no' }, { name: '10% i nie zaszło', desc: '0,1 × 0,1', tag: '0,01', tone: 'ok' }, { name: 'średnia', desc: '0,41 / 3', tag: '0,137', tone: 'net' }],
+      note: 'Jedna albo dziesięć prognoz to jeszcze za mało.' }] },
+  ],
 };
