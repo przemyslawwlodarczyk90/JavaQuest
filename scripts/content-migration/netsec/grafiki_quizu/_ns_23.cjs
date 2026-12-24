@@ -1258,4 +1258,121 @@ module.exports = {
       rows: [{ name: 'diagnostyczne', desc: 'szukanie błędów', tag: '14–30 dni', tone: 'ok' }, { name: 'bezpieczeństwa', desc: 'śledztwa, PCI DSS', tag: '12 miesięcy', tone: 'ok' }, { name: '„na wszelki wypadek”', desc: 'nie ma celu', tag: '5 lat', tone: 'no' }],
       note: 'Adres IP zwykle prowadzi do człowieka.' }] },
   ],
+  '13': [
+    { plik: 'gwiazdka', pytania: [1, 2, 3, 61, 62, 83, 84], svg: ['warstwy', {
+      title: 'Co zmieści się w gwiazdce?',
+      alt: 'https://*sklep.test*',
+      rows: [{ name: 'panel.sklep.test', desc: 'nasza poddomena', tag: 'przejdzie', tone: 'ok' }, { name: 'evilsklep.test', desc: 'obca domena', tag: 'przejdzie', tone: 'no' }, { name: 'sklep.test.evil.example', desc: 'obca domena', tag: 'przejdzie', tone: 'no' }, { name: 'po zmianie na listę', desc: 'tylko wypisane w całości', tag: 'nasze', tone: 'ok' }],
+      note: 'Z kropką, https://*.sklep.test, obce już nie przejdą.' }] },
+    { plik: 'nul', pytania: [4, 5, 6, 73, 99], svg: ['przeplyw', {
+      title: '„null” to nie „nikt”',
+      alt: 'Origin: null.',
+      steps: [{ code: 'strona obcego', lines: ['ramka', 'z sandbox'], tone: 'no' }, { code: 'przeglądarka', lines: ['Origin:', 'null'], tone: 'host' }, { code: 'serwer', lines: ['null na liście:', 'zgoda'], tone: 'no' }, { code: 'po poprawce', lines: ['nie ma go,', 'brak zgody'], tone: 'ok' }],
+      note: 'Plik otwarty z dysku też przedstawia się jako null.' }] },
+    { plik: 'preflight', pytania: [7, 8, 9, 72], svg: ['przeplyw', {
+      title: '„Czy ta strona może usuwać?”',
+      alt: 'Preflight.',
+      steps: [{ code: 'strona', lines: ['chce', 'DELETE'], tone: 'net' }, { code: 'przeglądarka', lines: ['OPTIONS:', 'czy wolno?'], tone: 'net' }, { code: 'serwer', lines: ['GET i POST,', 'DELETE nie'], tone: 'ok' }, { code: 'DELETE', lines: ['w ogóle', 'nie wyjdzie'], tone: 'ok' }],
+      note: 'Zwykły GET idzie bez pytania.' }] },
+    { plik: 'kto', pytania: [10, 11, 12, 63, 70, 71, 87, 88], svg: ['warstwy', {
+      title: 'Kogo zatrzyma CORS?',
+      alt: 'Obcy i Twoje API.',
+      rows: [{ name: 'strona w przeglądarce', desc: 'nie przeczyta odpowiedzi', tag: 'zatrzyma', tone: 'ok' }, { name: 'formularz na stronie', desc: 'żądanie dojdzie i zadziała', tag: 'nie zatrzyma', tone: 'no' }, { name: 'curl, inny serwer', desc: 'dostanie dane', tag: 'nie zatrzyma', tone: 'no' }],
+      note: 'Od tego są logowanie, uprawnienia i token CSRF.' }] },
+    { plik: 'kubelek', pytania: [13, 14, 15, 64, 74, 81], svg: ['przeplyw', {
+      title: 'Kubełek z żetonami',
+      alt: '5 prób na minutę.',
+      steps: [{ code: 'start', lines: ['5 żetonów', 'w kubełku'], tone: 'ok' }, { code: 'próby 1–5', lines: ['każda bierze', 'jeden'], tone: 'ok' }, { code: 'próba 6', lines: ['pusto:', '429'], tone: 'no' }, { code: 'po minucie', lines: ['znowu', '5 żetonów'], tone: 'net' }],
+      note: 'Kubełek jest osobny dla pary adres i login.' }] },
+    { plik: 'api', pytania: [16, 17, 18, 66, 100], svg: ['warstwy', {
+      title: '80 żądań w jednej chwili',
+      alt: 'Limit 60 na minutę.',
+      rows: [{ name: 'pierwsze 60', desc: 'kubełek był pełny', tag: '200', tone: 'ok' }, { name: 'następne 20', desc: 'kubełek pusty', tag: '429', tone: 'no' }],
+      note: '413 to za dużo naraz, a 429 za często.' }] },
+    { plik: 'strona', pytania: [19, 20, 21, 67, 98], svg: ['warstwy', {
+      title: '„Poproszę sto tysięcy”',
+      alt: 'size=100000',
+      rows: [{ name: 'bez maksimum', desc: '100 000 pozycji', tag: '3591 KB', tone: 'no' }, { name: 'maksimum 100', desc: '100 pozycji', tag: '3 KB', tone: 'ok' }],
+      note: 'Domyślne 20 działa tylko wtedy, gdy klient milczy.' }] },
+    { plik: 'tresc', pytania: [22, 23, 24, 68], svg: ['warstwy', {
+      title: 'Skąd wiadomo, że 5 MB?',
+      alt: 'Rozmiar treści.',
+      rows: [{ name: 'Content-Length', desc: 'zapowiada 5 MB', tag: 'odmów od razu', tone: 'ok' }, { name: 'chunked', desc: 'niczego nie zapowiada', tag: 'licz bajty', tone: 'host' }, { name: 'brak limitu', desc: 'wszystko do pamięci', tag: 'awaria', tone: 'no' }],
+      note: 'Proxy policzy oba rodzaje za Ciebie.' }] },
+    { plik: 'zombie', pytania: [25, 26, 27, 69, 82], svg: ['przeplyw', {
+      title: 'Stara wersja nadal stoi',
+      alt: 'Zombie API.',
+      steps: [{ code: 'v2', lines: ['nowa,', 'bezpieczna'], tone: 'ok' }, { code: 'v1', lines: ['e-maile', 'bez pytania'], tone: 'no' }, { code: 'spis i ruch', lines: ['ktoś woła', 'v1'], tone: 'net' }, { code: '410', lines: ['„już nie ma”', 'i bez kodu'], tone: 'ok' }],
+      note: '404 kazałoby szukać literówki.' }] },
+    { plik: 'xff', pytania: [28, 29, 30, 91], svg: ['przeplyw', {
+      title: '„Przyszedłem z 9.9.9.9”',
+      alt: 'X-Forwarded-For.',
+      steps: [{ code: 'klient', lines: ['wpisuje', '9.9.9.9'], tone: 'no' }, { code: 'Twoje proxy', lines: ['dopisuje', '203.0.113.50'], tone: 'ok' }, { code: 'zły filtr', lines: ['wierzy', 'w 9.9.9.9'], tone: 'no' }, { code: 'dobry', lines: ['bierze to,', 'co dopisało proxy'], tone: 'ok' }],
+      note: 'Klient może co chwilę zmieniać swoją opowieść.' }] },
+    { plik: 'klucz', pytania: [31, 32, 33, 52, 53, 54, 92, 95], svg: ['warstwy', {
+      title: 'Jeden adres to nie jeden człowiek',
+      alt: 'Po czym liczyć?',
+      rows: [{ name: 'biuro', desc: '200 osób, 1 adres', tag: 'cierpią inni', tone: 'no' }, { name: 'botnet', desc: '1 osoba, 1000 adresów', tag: 'nie zauważy', tone: 'no' }, { name: 'adres i login', desc: 'pomyłka szkodzi jednemu', tag: 'dobrze', tone: 'ok' }, { name: 'sam login', desc: 'tysiąc prób na Boba', tag: 'widać botnet', tone: 'ok' }],
+      note: 'Zalogowanych licz po użytkowniku.' }] },
+    { plik: 'repliki', pytania: [34, 35, 36, 75], svg: ['warstwy', {
+      title: 'Trzy zeszyty, każdy liczy osobno',
+      alt: 'Limit 60 na minutę.',
+      rows: [{ name: 'w pamięci, 3 repliki', desc: '60 + 60 + 60', tag: '180', tone: 'no' }, { name: 'wspólny Redis', desc: 'jeden zeszyt', tag: '60', tone: 'ok' }],
+      note: 'Dzielenie przez trzy popsuje się przy czwartej replice.' }] },
+    { plik: 'shadow', pytania: [37, 38, 39, 93, 94], svg: ['warstwy', {
+      title: 'Czego nie ma w spisie?',
+      alt: 'Aplikacja i OpenAPI.',
+      rows: [{ name: '/api/v2/orders', desc: 'jest i tu, i tu', tag: 'dobrze', tone: 'ok' }, { name: '/api/test/reset', desc: 'tylko w aplikacji', tag: 'shadow API', tone: 'no' }, { name: '/api/v2/stare', desc: 'tylko w spisie', tag: 'spis nieaktualny', tone: 'host' }],
+      note: 'Aplikacja sama zna wszystkie swoje adresy.' }] },
+    { plik: 'retry', pytania: [40, 41, 42, 65], svg: ['warstwy', {
+      title: 'Kiedy wrócić?',
+      alt: 'Odpowiedź 429.',
+      rows: [{ name: 'samo 429', desc: 'klient próbuje co sekundę', tag: 'większy tłok', tone: 'no' }, { name: 'Retry-After: 59', desc: 'klient czeka minutę', tag: 'spokój', tone: 'ok' }],
+      note: '„Spróbuj później” przeczyta człowiek, ale nie program.' }] },
+    { plik: 'odbicie', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Serwer jak lustro',
+      alt: 'Odbijanie Origin.',
+      rows: [{ name: 'evil.example pyta', desc: '„zgoda dla evil.example”', tag: 'wpuszczony', tone: 'no' }, { name: 'sklep.test pyta', desc: '„zgoda dla sklep.test”', tag: 'wpuszczony', tone: 'ok' }],
+      note: 'Zgodę dostaje każdy, i to razem z ciasteczkami.' }] },
+    { plik: 'koszt', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Dwa żądania, inny wysiłek',
+      alt: 'Koszt zapytania.',
+      rows: [{ name: 'produkt nr 7', desc: '1 wiersz z indeksu', tag: '1 ms', tone: 'ok' }, { name: 'nazwa LIKE %a%', desc: 'cała tabela', tag: 'kilka sekund', tone: 'no' }],
+      note: 'Limit żądań liczy sztuki, a nie wysiłek.' }] },
+    { plik: 'sunset', pytania: [49, 50, 51, 80, 89, 90], svg: ['przeplyw', {
+      title: 'Jak pożegnać v1?',
+      alt: 'Trzy miesiące.',
+      steps: [{ code: 'dziś', lines: ['Sunset', 'z datą'], tone: 'ok' }, { code: 'co tydzień', lines: ['kto jeszcze', 'woła v1?'], tone: 'net' }, { code: 'przed końcem', lines: ['wyłącz', 'na godzinę'], tone: 'host' }, { code: 'termin', lines: ['410', 'i koniec'], tone: 'ok' }],
+      note: 'Kto zadzwoni w czasie próby, ten jeszcze zdąży.' }] },
+    { plik: 'multipart', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Plik poszedł innymi drzwiami',
+      alt: 'Dwa limity.',
+      rows: [{ name: 'JSON', desc: 'filtr 64 KB', tag: 'pilnowane', tone: 'ok' }, { name: 'plik', desc: 'max-file-size', tag: 'osobno', tone: 'host' }],
+      note: 'Zmiana jednego limitu nie rusza drugiego.' }] },
+    { plik: 'swagger', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Plan budynku na ulicy',
+      alt: 'Wewnętrzne API.',
+      rows: [{ name: 'strona Swaggera', desc: 'ładny widok', tag: 'wyłączona', tone: 'ok' }, { name: '/v3/api-docs', desc: 'ten sam plan w JSON-ie', tag: 'nadal otwarte', tone: 'no' }],
+      note: 'Wyłącz oba albo daj oba za hasło.' }] },
+    { plik: 'limity', pytania: [85, 86], svg: ['warstwy', {
+      title: 'Każdemu inny limit',
+      alt: 'Pięć operacji.',
+      rows: [{ name: 'logowanie', desc: 'adres i login', tag: '5 na minutę', tone: 'ok' }, { name: 'wyszukiwarka', desc: 'użytkownik', tag: '30 na minutę', tone: 'ok' }, { name: 'eksport', desc: 'użytkownik, w tle', tag: '5 dziennie', tone: 'ok' }, { name: 'partner', desc: 'client_id', tag: 'według umowy', tone: 'ok' }],
+      note: 'Partner zmienia adresy, ale nie zmienia client_id.' }] },
+    { plik: 'numery', pytania: [76, 77, 78, 79], svg: ['warstwy', {
+      title: 'Cztery numery',
+      alt: 'CORS i limity.',
+      rows: [{ name: 'CWE-942', desc: 'zgoda dla obcych stron', tag: 'CORS', tone: 'no' }, { name: 'CWE-307', desc: 'próby bez końca', tag: 'logowanie', tone: 'no' }, { name: 'API4', desc: 'zużywanie bez umiaru', tag: 'limity', tone: 'no' }, { name: 'API9', desc: 'zapomniane wersje', tag: 'spis', tone: 'no' }],
+      note: '429 i 413 leczą API4, a 410 leczy API9.' }] },
+    { plik: 'keyset', pytania: [97], svg: ['przeplyw', {
+      title: 'Pomiń 5000 czy zacznij od 5000?',
+      alt: 'Stronicowanie.',
+      steps: [{ code: 'OFFSET 5000', lines: ['czyta 5020', 'wierszy'], tone: 'no' }, { code: 'wyrzuca', lines: ['5000', 'z nich'], tone: 'host' }, { code: 'id > 5000', lines: ['skacze', 'w indeksie'], tone: 'ok' }, { code: 'czyta', lines: ['20', 'wierszy'], tone: 'ok' }],
+      note: 'Im dalsza strona, tym większa różnica.' }] },
+    { plik: '413', pytania: [96], svg: ['warstwy', {
+      title: 'Kto przysyła 5 MB opinii?',
+      alt: 'Wzrost 413.',
+      rows: [{ name: 'zwykły klient', desc: 'kilka zdań', tag: '1 KB', tone: 'ok' }, { name: 'ktoś, kto sprawdza', desc: 'coraz większe', tag: '1, 5, 50 MB', tone: 'no' }],
+      note: 'Rosnące rozmiary z jednego adresu to szukanie granicy.' }] },
+  ],
 };
