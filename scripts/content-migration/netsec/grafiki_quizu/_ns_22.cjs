@@ -1236,4 +1236,111 @@ module.exports = {
       rows: [{ name: 'NIS2', desc: 'zarząd nadzoruje i odpowiada', tag: 'tak', tone: 'ok' }, { name: 'RODO', desc: 'dane osobowe', tag: 'co innego', tone: 'host' }, { name: 'PSD2', desc: 'płatności', tag: 'co innego', tone: 'host' }],
       note: 'Raport dla zarządu jest dowodem nadzoru.' }] },
   ],
+  '12': [
+    { plik: 'polka', pytania: [1, 2, 3, 100], svg: ['przeplyw', {
+      title: 'Droga od raportu do naprawy',
+      alt: '8 znalezisk.',
+      steps: [{ code: 'raport', lines: ['8', 'znalezisk'], tone: 'net' }, { code: 'zgłoszenie', lines: ['nazwisko', 'i data'], tone: 'host' }, { code: 'naprawa', lines: ['test', 'zostaje'], tone: 'ok' }, { code: 'retest', lines: ['sprawdza', 'ktoś inny'], tone: 'ok' }],
+      note: 'Bez drugiego kroku PDF leży na półce.' }] },
+    { plik: 'idor', pytania: [4, 5, 6, 69, 78, 87, 88], svg: ['warstwy', {
+      title: 'Co naprawia IDOR?',
+      alt: 'Klient A prosi o zamówienie B.',
+      rows: [{ name: 'reguła WAF', desc: 'blokuje numer z raportu', tag: '1 okno', tone: 'no' }, { name: 'UUID', desc: 'trudniej zgadnąć', tag: 'utrudnia', tone: 'host' }, { name: 'zapytanie po kliencie', desc: 'zamówienie 7 tego klienta', tag: 'naprawia', tone: 'ok' }],
+      note: 'A dostaje 403 albo 404.' }] },
+    { plik: 'limit', pytania: [7, 8, 9, 70, 81], svg: ['warstwy', {
+      title: 'Dlaczego limit na adres nie wystarczy?',
+      alt: 'Logowanie.',
+      rows: [{ name: '1 adres, 1000 prób', desc: 'limit na adres', tag: 'łapie', tone: 'ok' }, { name: '1000 adresów po 1', desc: 'na jedno konto', tag: 'przechodzi', tone: 'no' }, { name: 'limit na adres i konto', desc: 'liczy z obu stron', tag: 'łapie', tone: 'ok' }],
+      note: 'Każdy próbuje raz i nikt się nie wyróżnia.' }] },
+    { plik: 'niczyj', pytania: [10, 11, 12, 82], svg: ['warstwy', {
+      title: 'Znalezisko bez właściciela',
+      alt: 'PT-06, staging.',
+      rows: [{ name: 'najpierw', desc: 'kto wdrażał, kto płaci', tag: 'nazwisko', tone: 'net' }, { name: 'zaraz potem', desc: 'zamknij dostęp', tag: 'drzwi', tone: 'no' }, { name: 'na koniec', desc: 'wpis w CMDB', tag: 'spis', tone: 'ok' }],
+      note: 'Bez wpisu za miesiąc znów będzie niczyj.' }] },
+    { plik: 'kto', pytania: [13, 14, 15, 68, 95, 96], svg: ['warstwy', {
+      title: 'Kto co znajduje?',
+      alt: '8 znalezisk z labu.',
+      rows: [{ name: 'automat wcześniej', desc: 'Jenkins, staging, CNAME, cert', tag: '4', tone: 'net' }, { name: 'dopiero człowiek', desc: 'IDOR, limit i dwa inne', tag: '4', tone: 'ok' }],
+      note: 'Napraw to z automatu, zanim przyjdzie tester.' }] },
+    { plik: 'badacz', pytania: [16, 17, 18, 93, 94], svg: ['przeplyw', {
+      title: 'Ktoś zgłasza dziurę',
+      alt: 'Zgłoszenie od badacza.',
+      steps: [{ code: '3 dni', lines: ['„mamy,', 'sprawdzamy”'], tone: 'ok' }, { code: '10 dni', lines: ['ocena', 'lub „znane”'], tone: 'net' }, { code: 'naprawa', lines: ['wieści co', '2–4 tygodnie'], tone: 'host' }, { code: 'ok. 90 dni', lines: ['publikacja', 'razem'], tone: 'ok' }],
+      note: 'Cisza kończy się wpisem na blogu.' }] },
+    { plik: 'harbor', pytania: [19, 20, 21, 74], svg: ['warstwy', {
+      title: 'Co usłyszy badacz?',
+      alt: 'Otwarte okno.',
+      rows: [{ name: '„dziękujemy”', desc: 'następny też powie', tag: 'wiesz pierwszy', tone: 'ok' }, { name: '„pozwiemy”', desc: 'następny sprzeda', tag: 'wiesz ostatni', tone: 'no' }],
+      note: 'Safe harbor to obietnica na piśmie.' }] },
+    { plik: 'expires', pytania: [22, 23, 24, 25, 26, 27, 63, 99, 62], svg: ['warstwy', {
+      title: 'Na ile ustawić Expires?',
+      alt: 'security.txt.',
+      rows: [{ name: 'wygasł', desc: 'ktoś tam jeszcze jest?', tag: 'źle', tone: 'no' }, { name: 'za 10 lat', desc: 'nikt nie zajrzy przez 10 lat', tag: 'źle', tone: 'no' }, { name: 'poniżej roku', desc: 'alarm 30 dni przed końcem', tag: 'dobrze', tone: 'ok' }],
+      note: 'Przy odnawianiu wyślij list na ten adres.' }] },
+    { plik: 'plik', pytania: [28, 29, 30, 61, 80, 83, 84], svg: ['warstwy', {
+      title: 'Co wpisać do security.txt?',
+      alt: 'RFC 9116.',
+      rows: [{ name: 'Contact', desc: 'mailto: albo https:', tag: 'wymagane', tone: 'no' }, { name: 'Expires', desc: 'jedna data', tag: 'wymagane', tone: 'no' }, { name: 'Policy', desc: 'co wolno badać', tag: 'warto', tone: 'net' }, { name: 'Canonical, podpis', desc: 'to prawdziwy plik', tag: 'warto', tone: 'net' }],
+      note: 'Sam adres bez mailto: to błąd.' }] },
+    { plik: 'podmiana', pytania: [58, 59, 60, 64], svg: ['przeplyw', {
+      title: 'Dlaczego koniecznie https?',
+      alt: 'security.txt po http.',
+      steps: [{ code: 'badacz', lines: ['pobiera', 'po http'], tone: 'net' }, { code: 'ktoś w drodze', lines: ['zmienia', 'Contact'], tone: 'no' }, { code: 'badacz', lines: ['wysyła', 'opis dziury'], tone: 'host' }, { code: 'obcy', lines: ['wie', 'pierwszy'], tone: 'no' }],
+      note: 'Miejsce: /.well-known/security.txt.' }] },
+    { plik: 'red', pytania: [31, 32, 33, 72], svg: ['warstwy', {
+      title: 'Dwie osie czasu',
+      alt: 'Red team i SOC.',
+      rows: [{ name: 'tydzień 1', desc: 'wszedł do sieci', tag: 'cisza', tone: 'no' }, { name: 'tydzień 2', desc: 'przejął konto', tag: 'cisza', tone: 'no' }, { name: 'tydzień 3', desc: 'ma dane', tag: 'cisza', tone: 'no' }, { name: 'potem', desc: 'alarm na każdy krok', tag: 'razem', tone: 'ok' }],
+      note: 'Puste miejsca po stronie SOC to lista zadań.' }] },
+    { plik: 'waga', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Czy ten XSS jest krytyczny?',
+      alt: 'Panel moderatora.',
+      rows: [{ name: 'raport', desc: 'ocenia sam błąd', tag: 'krytyczny', tone: 'no' }, { name: 'u Was', desc: 'pięć osób z biura', tag: 'P3', tone: 'host' }],
+      note: 'Obniż, ale zapisz dlaczego.' }] },
+    { plik: 'roe', pytania: [37, 38, 39, 89, 90], svg: ['warstwy', {
+      title: 'Co ustalić przed testem?',
+      alt: 'Zasady zaangażowania.',
+      rows: [{ name: 'zakres', desc: 'co wolno badać', tag: 'adresy', tone: 'net' }, { name: 'zakazy', desc: 'DoS, trwałe zmiany danych', tag: 'lista', tone: 'no' }, { name: 'telefon', desc: 'ktoś odbierze w nocy', tag: 'kontakt', tone: 'host' }, { name: 'dane klientów', desc: 'umowa powierzenia', tag: 'przed startem', tone: 'ok' }],
+      note: 'Krytyczne zgłasza się od razu, a nie w raporcie.' }] },
+    { plik: 'cra', pytania: [40, 41, 42, 75, 76, 91, 92], svg: ['przeplyw', {
+      title: 'Zegar CRA',
+      alt: 'Dziura w produkcie jest atakowana.',
+      steps: [{ code: 'wiesz', lines: ['zegar', 'rusza'], tone: 'no' }, { code: '24 h', lines: ['pierwszy', 'sygnał'], tone: 'no' }, { code: '72 h', lines: ['pełniejsze', 'zgłoszenie'], tone: 'host' }, { code: 'po łatce', lines: ['raport', 'końcowy'], tone: 'ok' }],
+      note: 'Od 11 IX 2026. Pozostałe obowiązki od 11 XII 2027.' }] },
+    { plik: 'duplikaty', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: '200 listów o tej samej dziurze',
+      alt: 'Bug bounty.',
+      rows: [{ name: 'bez listy znanych', desc: 'każdy szuka tego samego', tag: '200 listów', tone: 'no' }, { name: 'lista i odsiew', desc: 'zostaje to, co nowe', tag: 'kilka', tone: 'ok' }],
+      note: 'Oszczędzasz czas swój i badaczy.' }] },
+    { plik: 'nginx', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Tydzień pracy: na co?',
+      alt: 'Dwa znaleziska.',
+      rows: [{ name: 'wersja nginx', desc: 'podpowiedź, nie dziura', tag: 'przy okazji', tone: 'host' }, { name: 'IDOR', desc: 'cudze zamówienia', tag: 'dziś', tone: 'no' }],
+      note: 'Zostawienie też jest dobre, gdy ktoś to zdecydował.' }] },
+    { plik: 'box', pytania: [49, 50, 51, 71], svg: ['warstwy', {
+      title: 'Na co tester zużyje 5 dni?',
+      alt: 'Ile wie na starcie.',
+      rows: [{ name: 'black box', desc: 'nic, szuka wejścia', tag: 'logika: mało', tone: 'no' }, { name: 'grey box', desc: 'ma konta i opis API', tag: 'logika: dużo', tone: 'ok' }, { name: 'white box', desc: 'ma też kod', tag: 'najwięcej', tone: 'net' }],
+      note: 'Wybieraj według pytania, a nie według mody.' }] },
+    { plik: 'list', pytania: [52, 53, 54, 97, 98], svg: ['warstwy', {
+      title: 'Co wysłać klientowi?',
+      alt: 'Po reteście.',
+      rows: [{ name: 'cały raport', desc: 'instrukcja włamania', tag: 'nie', tone: 'no' }, { name: 'list od wykonawcy', desc: 'zakres, daty, stan po reteście', tag: 'tak', tone: 'ok' }],
+      note: 'Klient ma wiedzieć, że jest dobrze, a nie jak było źle.' }] },
+    { plik: 'znowu', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Dlaczego IDOR wrócił?',
+      alt: 'Nowe API.',
+      rows: [{ name: 'naprawiono błąd', desc: 'w jednym miejscu', tag: 'wróci', tone: 'no' }, { name: 'gotowy wzorzec', desc: 'dobrze jest najłatwiej', tag: 'nie wróci', tone: 'ok' }, { name: 'test i reguła SAST', desc: 'złapie, gdy ktoś zapomni', tag: 'nie wróci', tone: 'ok' }],
+      note: 'Napraw zwyczaj, a nie tylko błąd.' }] },
+    { plik: 'osiem', pytania: [65, 66, 85, 86, 67], svg: ['warstwy', {
+      title: 'Osiem prawdziwych plików',
+      alt: 'Stan na 9 XII 2026.',
+      rows: [{ name: 'bez błędów', desc: 'w tym google z małym „z”', tag: '7', tone: 'ok' }, { name: 'bez Expires', desc: 'cloudflare.com', tag: '1', tone: 'no' }, { name: 'data dalej niż rok', desc: 'google, cert.pl, mozilla', tag: '3', tone: 'host' }, { name: 'z podpisem', desc: 'cert.pl', tag: '1', tone: 'net' }],
+      note: 'Najcenniejszy jest ktoś, kto odpisze.' }] },
+    { plik: 'normy', pytania: [73, 77, 79], svg: ['warstwy', {
+      title: 'Kto i według czego?',
+      alt: 'Ujawnianie i testy.',
+      rows: [{ name: 'ISO/IEC 29147', desc: 'jak ujawniać', tag: 'norma', tone: 'net' }, { name: 'ISO/IEC 30111', desc: 'jak obsłużyć w firmie', tag: 'norma', tone: 'net' }, { name: 'CERT Polska', desc: 'koordynuje zgłoszenia', tag: 'w Polsce', tone: 'ok' }, { name: 'DORA', desc: 'TLPT dla części firm', tag: 'co 3 lata', tone: 'host' }],
+      note: 'UODO zajmuje się danymi, a nie dziurami.' }] },
+  ],
 };
