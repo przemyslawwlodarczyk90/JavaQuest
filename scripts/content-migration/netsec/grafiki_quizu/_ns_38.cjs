@@ -721,4 +721,126 @@ module.exports = {
       rows: [{ name: 'KSC', desc: 'podmiot kluczowy lub ważny', tag: '24 h i 72 h', tone: 'net' }, { name: 'RODO', desc: 'administrator danych', tag: '72 h', tone: 'host' }, { name: 'dziennik faktów', desc: 'ten sam dla wszystkich', tag: 'UTC', tone: 'ok' }],
       note: 'Fakty są jedne, a terminy różne.' }] },
   ],
+  '07': [
+    { plik: 'trzyklucze', pytania: [1, 2, 3, 66], svg: ['przeplyw', {
+      title: 'Trzy klucze, trzy pobrania',
+      alt: 'Odpowiedź gubi się po pobraniu.',
+      steps: [{ code: 'klucz 1', lines: ['pobrano,', 'cisza'], tone: 'no' }, { code: 'klucz 2', lines: ['pobrano,', 'cisza'], tone: 'no' }, { code: 'klucz 3', lines: ['pobrano,', 'cisza'], tone: 'no' }, { code: 'jeden klucz', lines: ['trzy próby,', 'jedno pobranie'], tone: 'ok' }],
+      note: 'Klucz zapisz razem z zamówieniem.' }] },
+    { plik: 'nieznana', pytania: [4, 5, 6, 46, 47, 48, 64], svg: ['warstwy', {
+      title: 'Co mówi operator?',
+      alt: 'I co wolno zapisać.',
+      rows: [{ name: '200', desc: 'pobrano', tag: 'POTWIERDZONA', tone: 'ok' }, { name: '402', desc: 'brak środków', tag: 'ODRZUCONA', tone: 'net' }, { name: '500', desc: 'coś się zepsuło', tag: 'NIEZNANA', tone: 'no' }, { name: 'cisza', desc: 'może pobrano, może nie', tag: 'NIEZNANA', tone: 'no' }],
+      note: 'Zapytaj o stan tym samym kluczem.' }] },
+    { plik: 'watki', pytania: [7, 8, 9], svg: ['warstwy', {
+      title: 'Operator wolny, katalog stoi',
+      alt: 'Kto podaje listę kursów?',
+      rows: [{ name: 'wspólna pula', desc: 'wszyscy czekają na operatora', tag: 'katalog stoi', tone: 'no' }, { name: 'osobna pula i limit', desc: 'czekają tylko płatności', tag: 'katalog działa', tone: 'ok' }],
+      note: 'Procesor może się wtedy nudzić.' }] },
+    { plik: 'kolejka', pytania: [10, 11, 12], svg: ['przeplyw', {
+      title: 'Bezpiecznik z kolejką',
+      alt: 'Operator wraca po minucie.',
+      steps: [{ code: 'awaria', lines: ['operator', 'milczy'], tone: 'no' }, { code: 'przerwa', lines: ['zamówienia', 'do kolejki'], tone: 'host' }, { code: 'powrót', lines: ['pytasz', 'o każde'], tone: 'net' }, { code: 'koniec', lines: ['w kolejce', 'zero'], tone: 'ok' }],
+      note: 'Bez kolejki zamówienia giną.' }] },
+    { plik: 'zapas', pytania: [13, 14, 15, 89, 90], svg: ['przeplyw', {
+      title: 'Dwaj operatorzy, jeden budynek',
+      alt: 'Skąd działa zapas?',
+      steps: [{ code: 'operator A', lines: ['chmura X,', 'region 1'], tone: 'net' }, { code: 'operator B', lines: ['chmura X,', 'region 1'], tone: 'net' }, { code: 'awaria', lines: ['region 1', 'nie działa'], tone: 'no' }, { code: 'wynik', lines: ['nie ma', 'obu'], tone: 'no' }],
+      note: 'W próbie wyłącz całe miejsce.' }] },
+    { plik: 'wyjscie', pytania: [16, 17, 18, 76, 87, 88], svg: ['warstwy', {
+      title: 'Czy da się odejść?',
+      alt: 'Zapis w umowie i próba.',
+      rows: [{ name: 'format producenta', desc: 'nikt go nie czyta', tag: 'na papierze', tone: 'no' }, { name: 'CSV z opisem pól', desc: 'wczytany gdzie indziej', tag: 'da się', tone: 'ok' }, { name: 'salda po imporcie', desc: 'te same kwoty', tag: 'sprawdzone', tone: 'ok' }],
+      note: 'W czasie przenosin stara usługa nadal działa.' }] },
+    { plik: 'sms', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Kogo brakuje na liście?',
+      alt: 'Dostawcy modułu płatności.',
+      rows: [{ name: 'w pamięci zespołu', desc: 'operator i chmura', tag: '2 firmy', tone: 'host' }, { name: 'w ruchu i fakturach', desc: 'operator, chmura i SMS', tag: '3 firmy', tone: 'ok' }],
+      note: 'Mała firma też widzi numery klientów.' }] },
+    { plik: 'dwieglowy', pytania: [22, 23, 24, 91], svg: ['przeplyw', {
+      title: 'Kto powiedział tak?',
+      alt: 'Zmiana w module banku.',
+      steps: [{ code: 'Bartek', lines: ['pisze', 'zmianę'], tone: 'net' }, { code: 'Bartek', lines: ['nie zatwierdza', 'swojej'], tone: 'no' }, { code: 'Celina', lines: ['czyta', 'i zatwierdza'], tone: 'ok' }, { code: 'automat', lines: ['wdraża', 'po zgodzie'], tone: 'ok' }],
+      note: 'Historia PR ma to pokazywać.' }] },
+    { plik: 'laptop', pytania: [25, 26, 27, 75, 92], svg: ['warstwy', {
+      title: 'Klienci na laptopie testera',
+      alt: 'Skąd test bierze dane?',
+      rows: [{ name: 'kopia produkcji', desc: 'prawdziwe numery', tag: 'wyciek czeka', tone: 'no' }, { name: 'dane zastępcze', desc: 'nie wskazują osoby', tag: 'można', tone: 'host' }, { name: 'dane losowe', desc: 'nikogo nie dotyczą', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Prawdziwe tylko wyjątkowo, z terminem.' }] },
+    { plik: 'pilna', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'Skrót na jeden wieczór',
+      alt: 'Poprawka awaryjna.',
+      steps: [{ code: 'wieczór', lines: ['poprawka', 'bez testów'], tone: 'host' }, { code: 'rejestr', lines: ['co ominięto', 'i kto wróci'], tone: 'net' }, { code: '5 dni', lines: ['przegląd', 'i test'], tone: 'ok' }, { code: '2 miesiące', lines: ['nikt', 'nie wrócił'], tone: 'no' }],
+      note: 'Wybierz trzeci krok, nie czwarty.' }] },
+    { plik: 'wolna', pytania: [31, 32, 33, 77], svg: ['warstwy', {
+      title: 'Wyłączona czy wolna?',
+      alt: 'Co robi wątek?',
+      rows: [{ name: 'wyłączona', desc: 'błąd od razu', tag: 'wątek wolny', tone: 'host' }, { name: 'wolna, 40 sekund', desc: 'czeka cały czas', tag: 'wątek zajęty', tone: 'no' }, { name: 'wolna, z limitem', desc: 'przestaje czekać', tag: 'wątek wolny', tone: 'ok' }],
+      note: 'Ćwicz też wolną odpowiedź.' }] },
+    { plik: 'dora4h', pytania: [34, 35, 36, 68, 69], svg: ['przeplyw', {
+      title: 'Dwa terminy, liczy się wcześniejszy',
+      alt: 'Wstępne powiadomienie.',
+      steps: [{ code: '8:00', lines: ['bank', 'się dowiaduje'], tone: 'net' }, { code: '10:00', lines: ['uznaje', 'za poważny'], tone: 'no' }, { code: '14:00', lines: ['4 godziny', 'od uznania'], tone: 'no' }, { code: 'jutro 8:00', lines: ['24 godziny', 'od wiedzy'], tone: 'host' }],
+      note: 'Tutaj wysyłasz przed 14:00.' }] },
+    { plik: 'kto', pytania: [37, 38, 39, 70, 78, 100], svg: ['warstwy', {
+      title: 'Kto co robi?',
+      alt: 'Incydent w module płatności.',
+      rows: [{ name: 'studio', desc: 'czas, wersje, skutek', tag: 'daje fakty', tone: 'ok' }, { name: 'bank', desc: 'ocenia i zgłasza', tag: 'odpowiada', tone: 'no' }, { name: 'chmura', desc: 'naprawia swoją część', tag: 'pomaga', tone: 'net' }],
+      note: 'Pracę można zlecić, odpowiedzialności nie.' }] },
+    { plik: 'tlpt', pytania: [40, 41, 42, 73], svg: ['warstwy', {
+      title: 'Pentest i TLPT',
+      alt: 'To nie są dwie nazwy tego samego.',
+      rows: [{ name: 'pentest', desc: 'trzy dni, środowisko testowe', tag: 'zwykły test', tone: 'net' }, { name: 'TLPT', desc: 'żywe systemy, prawdziwe zagrożenia', tag: 'raz na 3 lata', tone: 'no' }, { name: 'kto robi TLPT?', desc: 'wskazane podmioty', tag: 'nie każdy', tone: 'host' }],
+      note: 'Nazwij raport tak, jak wyglądał test.' }] },
+    { plik: 'siedem', pytania: [43, 44, 45, 80], svg: ['warstwy', {
+      title: 'Strona działa, brakuje siedmiu',
+      alt: 'Trzy listy płatności.',
+      rows: [{ name: 'baza po odtworzeniu', desc: 'kopia sprzed awarii', tag: 'o 7 mniej', tone: 'no' }, { name: 'operator', desc: 'to, co pobrał', tag: 'pełna lista', tone: 'ok' }, { name: 'bank', desc: 'to, co przelano', tag: 'pełna lista', tone: 'ok' }],
+      note: 'Porównaj listy, a nie same sumy.' }] },
+    { plik: 'odmowa', pytania: [49, 50, 51, 67, 79, 83, 84], svg: ['warstwy', {
+      title: 'Co liczy bezpiecznik?',
+      alt: 'Próg 2, przerwa 30 sekund.',
+      rows: [{ name: '402, brak środków', desc: 'operator odpowiedział', tag: 'licznik 0', tone: 'ok' }, { name: '500 albo cisza', desc: 'nie wiadomo, co się stało', tag: 'licznik +1', tone: 'host' }, { name: 'dwa takie z rzędu', desc: 'nie pytaj przez 30 s', tag: 'przerwa', tone: 'no' }],
+      note: 'Po pełnych 30 sekundach znów wolno.' }] },
+    { plik: 'art30', pytania: [52, 53, 54, 71, 72], svg: ['warstwy', {
+      title: 'Dwie listy z art. 30',
+      alt: 'Umowa studia z bankiem.',
+      rows: [{ name: 'ust. 2', desc: 'każda usługa ICT', tag: 'jest 6 z 9', tone: 'host' }, { name: 'ust. 3', desc: 'krytyczna lub istotna funkcja', tag: 'jest 1 z 6', tone: 'no' }, { name: 'płatności', desc: 'wspierają krytyczną funkcję', tag: 'obie listy', tone: 'net' }],
+      note: 'Nagłówek bez treści się nie liczy.' }] },
+    { plik: 'komunikat', pytania: [55, 56, 57, 93, 94], svg: ['warstwy', {
+      title: 'Co widzi klient?',
+      alt: 'Jeden komunikat na stan.',
+      rows: [{ name: 'POTWIERDZONA', desc: 'opłacone', tag: 'koniec', tone: 'ok' }, { name: 'ODRZUCONA', desc: 'nie pobrano, spróbuj ponownie', tag: 'można płacić', tone: 'net' }, { name: 'NIEZNANA', desc: 'sprawdzamy, nie płać ponownie', tag: 'czekaj', tone: 'no' }],
+      note: 'Podaj godzinę następnej wiadomości.' }] },
+    { plik: 'rejestr', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Rejestr nie lubi czekać',
+      alt: 'Dostawcy zmieniają się co kwartał.',
+      steps: [{ code: 'nowy', lines: ['dostawca', 'wybrany'], tone: 'net' }, { code: 'rejestr', lines: ['wpis', 'i ocena'], tone: 'host' }, { code: 'start', lines: ['dopiero', 'teraz'], tone: 'ok' }, { code: 'kwartał', lines: ['przegląd', 'i test'], tone: 'ok' }],
+      note: 'Projekt się kończy, ryzyko nie.' }] },
+    { plik: 'lab', pytania: [65, 81], svg: ['warstwy', {
+      title: 'Skąd 40 nadmiarowych pobrań?',
+      alt: 'Prosty program, 80 klientów.',
+      rows: [{ name: 'utracona odpowiedź', desc: '20 klientów', tag: 'po 3 pobrania', tone: 'host' }, { name: 'razem', desc: '20 razy 3', tag: '60', tone: 'no' }, { name: 'należało się', desc: '20 razy 1', tag: '20', tone: 'ok' }, { name: 'za dużo', desc: '60 minus 20', tag: '40', tone: 'no' }],
+      note: 'Policz to z księgi operatora.' }] },
+    { plik: 'restart', pytania: [82], svg: ['przeplyw', {
+      title: 'Klucz musi przeżyć restart',
+      alt: 'Aplikacja pada w środku.',
+      steps: [{ code: 'klucz', lines: ['zapisany', 'w bazie'], tone: 'ok' }, { code: 'płatność', lines: ['wysłana', 'do operatora'], tone: 'net' }, { code: 'restart', lines: ['pamięć', 'pusta'], tone: 'no' }, { code: 'ten sam', lines: ['klucz', 'z bazy'], tone: 'ok' }],
+      note: 'Klucz tylko w pamięci da drugie pobranie.' }] },
+    { plik: 'terminy', pytania: [85, 86], svg: ['przeplyw', {
+      title: 'Od 15:00 do końca',
+      alt: 'Bank wiedział od 9:00.',
+      steps: [{ code: '15:00', lines: ['uznano', 'za poważny'], tone: 'no' }, { code: 'do 19:00', lines: ['wstępne', 'powiadomienie'], tone: 'no' }, { code: '72 h', lines: ['od wysłania,', 'śródokresowe'], tone: 'host' }, { code: 'miesiąc', lines: ['potem', 'końcowe'], tone: 'net' }],
+      note: 'Każdy krok liczysz od poprzedniego.' }] },
+    { plik: 'sast', pytania: [74, 95, 96], svg: ['warstwy', {
+      title: 'Czego nie widzi SAST?',
+      alt: 'Dowody dla banku.',
+      rows: [{ name: 'SAST', desc: 'czyta kod, nie uruchamia', tag: 'błędy w kodzie', tone: 'net' }, { name: 'test w działaniu', desc: 'aplikacja pod atakiem', tag: 'zachowanie', tone: 'ok' }, { name: '10 zmian', desc: 'czy proces działa zawsze', tag: 'próbka', tone: 'host' }],
+      note: 'Jeden raport nie wystarczy.' }] },
+    { plik: 'rtorpo', pytania: [97, 98], svg: ['warstwy', {
+      title: 'Przerwa i zguba',
+      alt: 'Płatności w przykładzie.',
+      rows: [{ name: 'RTO 1 h', desc: 'usługa może stać', tag: 'godzinę', tone: 'host' }, { name: 'RPO 0', desc: 'przyjęte polecenie', tag: 'nie ginie', tone: 'ok' }, { name: 'skąd te liczby?', desc: 'BIA i właściciel', tag: 'nie z DORA', tone: 'net' }],
+      note: 'RPO 0 nie obiecuje pracy bez przerwy.' }] },
+  ],
 };
