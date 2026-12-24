@@ -305,4 +305,106 @@ module.exports = {
       rows: [{ name: '120 s', desc: 'pierwsze', tag: 'widać', tone: 'ok' }, { name: '180 s', desc: 'drugie', tag: 'widać', tone: 'ok' }, { name: '240 s', desc: 'trzecie', tag: 'widać', tone: 'ok' }, { name: '300 s', desc: 'czwarte, równo z limitem', tag: 'niepewne', tone: 'host' }],
       note: 'Na pewno zobaczysz trzy.' }] },
   ],
+  '04': [
+    { plik: 'cebula', pytania: [1, 2, 3, 77, 81, 82], svg: ['przeplyw', {
+      title: 'Papierek po papierku',
+      alt: 'Makro Faktura.',
+      steps: [{ code: 'StrReverse', lines: ['wychodzi', 'powershell'], tone: 'host' }, { code: 'Chr(101)', lines: ['litera e', 'daje -enc'], tone: 'host' }, { code: 'base64', lines: ['cztery', 'kawałki'], tone: 'host' }, { code: 'Run', lines: ['tu się', 'wykonuje'], tone: 'no' }],
+      note: 'Czytaj od końca: co trafia do Run?' }] },
+    { plik: 'spacje', pytania: [7, 8, 9, 64, 83, 84], svg: ['warstwy', {
+      title: 'Polecenie za 260 spacjami',
+      alt: 'Skrót Faktura 12/2026.',
+      rows: [{ name: 'widać w oknie', desc: 'cmd.exe /c', tag: 'początek', tone: 'ok' }, { name: 'puste miejsce', desc: '260 spacji', tag: 'ślad', tone: 'host' }, { name: 'poza oknem', desc: 'polecenie i adres', tag: 'ukryte', tone: 'no' }],
+      note: 'Parser LNK pokaże całe pole.' }] },
+    { plik: 'maska', pytania: [10, 11, 12, 65], svg: ['warstwy', {
+      title: 'Skrót w masce PDF-a',
+      alt: 'Ikona i prawda.',
+      rows: [{ name: 'ikona', desc: 'wybiera ją autor', tag: 'PDF', tone: 'host' }, { name: 'nazwa', desc: 'Windows chowa .lnk', tag: 'Faktura', tone: 'host' }, { name: 'pierwsze bajty', desc: 'typ pliku', tag: 'skrót LNK', tone: 'ok' }, { name: 'pole celu', desc: 'co się uruchomi', tag: 'cmd.exe', tone: 'no' }],
+      note: 'Bramka powinna patrzeć do środka.' }] },
+    { plik: 'krzyzyk', pytania: [13, 14, 15, 66, 85, 86], svg: ['przeplyw', {
+      title: 'Litera zapisana inaczej',
+      alt: 'Nazwa w PDF.',
+      steps: [{ code: '/Open#41ction', lines: ['w pliku', 'nieczytelne'], tone: 'host' }, { code: 'grep', lines: ['szuka', 'OpenAction: 0'], tone: 'no' }, { code: '#41', lines: ['to litera', 'A'], tone: 'net' }, { code: '/OpenAction', lines: ['po zamianie', 'znalezione'], tone: 'ok' }],
+      note: 'Najpierw zamień kody, potem szukaj.' }] },
+    { plik: 'strumien', pytania: [16, 17, 18, 67, 68, 99, 100], svg: ['przeplyw', {
+      title: 'Skrypt spakowany w środku',
+      alt: 'Dokument PDF.',
+      steps: [{ code: '/OpenAction', lines: ['rusza przy', 'otwarciu'], tone: 'no' }, { code: '/JS 4 0 R', lines: ['pokazuje', 'obiekt 4'], tone: 'net' }, { code: 'FlateDecode', lines: ['rozpakuj', 'obiekt'], tone: 'host' }, { code: 'launchURL', lines: ['otwiera', 'adres'], tone: 'no' }],
+      note: 'Co jest pod adresem, tego nie wiadomo.' }] },
+    { plik: 'liczby', pytania: [19, 20, 21, 69, 87, 88], svg: ['przeplyw', {
+      title: 'Od liczby do litery',
+      alt: 'Dwie warstwy skryptu.',
+      steps: [{ code: '44 60 62', lines: ['trzy', 'liczby'], tone: 'host' }, { code: 'odejmij 7', lines: ['37 53 55', 'to znaki'], tone: 'net' }, { code: '%57', lines: ['zapis', 'procentowy'], tone: 'host' }, { code: 'W', lines: ['pierwsza', 'litera'], tone: 'ok' }],
+      note: 'Nie potrzeba tu żadnego klucza.' }] },
+    { plik: 'karteczka', pytania: [22, 23, 24, 71, 72, 73, 89, 90], svg: ['warstwy', {
+      title: 'Kto zgubił karteczkę „z internetu”?',
+      alt: 'Wyniki z labu.',
+      rows: [{ name: 'Copy-Item', desc: 'kopiuje razem z nią', tag: 'została', tone: 'ok' }, { name: 'Expand-Archive 5.1', desc: 'rozpakował', tag: 'zgubiona', tone: 'no' }, { name: 'jar xf', desc: 'rozpakował', tag: 'zgubiona', tone: 'no' }, { name: 'Python zipfile', desc: 'rozpakował', tag: 'zgubiona', tone: 'no' }],
+      note: 'Karteczka mówi skąd, a nie czy bezpieczny.' }] },
+    { plik: 'pudelko', pytania: [25, 26, 27, 76], svg: ['przeplyw', {
+      title: 'Pudełko w pudełku',
+      alt: 'Obraz ISO z poczty.',
+      steps: [{ code: 'poczta', lines: ['plik', 'ISO'], tone: 'host' }, { code: 'Windows', lines: ['otwiera', 'jak folder'], tone: 'net' }, { code: 'skrót', lines: ['może nie mieć', 'karteczki'], tone: 'no' }, { code: 'klik', lines: ['brak', 'ostrzeżenia'], tone: 'no' }],
+      note: 'ISO z zewnątrz lepiej zatrzymać na bramce.' }] },
+    { plik: 'przycisk', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Przycisk, którego nie ma',
+      alt: 'Notatka OneNote.',
+      rows: [{ name: 'na wierzchu', desc: 'obrazek „Pokaż dokument”', tag: 'widać', tone: 'net' }, { name: 'pod spodem', desc: 'plik .cmd', tag: 'uruchamia się', tone: 'no' }],
+      note: 'Wypisz osadzone pliki zamiast klikać.' }] },
+    { plik: 'rozkaz', pytania: [31, 32, 33, 70], svg: ['warstwy', {
+      title: 'Przeczytać rozkaz czy go wykonać?',
+      alt: 'Dwa sposoby rozpakowania.',
+      rows: [{ name: 'eval', desc: 'rozpakuje i wykona', tag: 'lab zarażony', tone: 'no' }, { name: 'własny kod', desc: 'rozpakuje i pokaże', tag: 'sam tekst', tone: 'ok' }],
+      note: 'Sprawdź, czy narzędzie tylko czyta.' }] },
+    { plik: 'dwabajty', pytania: [34, 35, 36, 63, 91, 92], svg: ['warstwy', {
+      title: 'TEST na ośmiu bajtach',
+      alt: 'Tekst po base64.',
+      rows: [{ name: 'bajty', desc: '54 00 45 00 53 00 54 00', tag: '8 bajtów', tone: 'net' }, { name: 'jako ASCII', desc: 'T, zero, E, zero…', tag: 'dziury', tone: 'no' }, { name: 'jako UTF-16LE', desc: 'po dwa bajty na literę', tag: 'TEST', tone: 'ok' }],
+      note: 'To inny zapis, a nie szyfr.' }] },
+    { plik: 'przepisz', pytania: [37, 38, 39, 74, 93, 94], svg: ['przeplyw', {
+      title: 'Przepisz list, zamiast go podawać',
+      alt: 'Droga CV do rekrutera.',
+      steps: [{ code: 'oryginał', lines: ['może mieć', 'makro'], tone: 'host' }, { code: 'pudełko', lines: ['osobny', 'proces'], tone: 'net' }, { code: 'nowy PDF', lines: ['sama', 'treść'], tone: 'ok' }, { code: 'rekruter', lines: ['czyta', 'kopię'], tone: 'ok' }],
+      note: 'Błąd po drodze oznacza odmowę.' }] },
+    { plik: 'bomba', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Mały z wierzchu, ogromny w środku',
+      alt: 'Parser dokumentów.',
+      rows: [{ name: 'w serwerze', desc: 'zabiera całą pamięć', tag: 'wszystko stoi', tone: 'no' }, { name: 'osobny proces', desc: 'limit 512 MB i 20 s', tag: 'pada sam', tone: 'ok' }],
+      note: 'Mierz rozmiar po rozpakowaniu.' }] },
+    { plik: 'slowo', pytania: [4, 5, 6, 43, 44, 45], svg: ['warstwy', {
+      title: 'Jedno słowo to za mało',
+      alt: 'Kiedy alarm ma sens?',
+      rows: [{ name: 'samo base64', desc: 'także obrazki w raportach', tag: 'fałszywe alarmy', tone: 'no' }, { name: 'samo CreateObject', desc: 'także firmowe makra', tag: 'fałszywe alarmy', tone: 'no' }, { name: 'start i Run', desc: 'rusza samo i uruchamia', tag: 'alarm', tone: 'ok' }],
+      note: 'Sprawdź też podpis i właściciela.' }] },
+    { plik: 'arkusz', pytania: [46, 47, 48, 49, 50, 51], svg: ['warstwy', {
+      title: 'Adres mieszka w ukrytym arkuszu',
+      alt: 'Skoroszyt Excela.',
+      rows: [{ name: 'arkusz Faktura', desc: 'zwykły', tag: 'widać', tone: 'ok' }, { name: 'arkusz veryHidden', desc: 'menu o nim milczy', tag: 'adres', tone: 'no' }, { name: 'makro', desc: 'czyta komórkę', tag: 'bez adresu', tone: 'host' }],
+      note: 'Czytaj budowę pliku, a nie menu Excela.' }] },
+    { plik: 'notatnik', pytania: [52, 53, 54, 75], svg: ['warstwy', {
+      title: 'Co zrobi podwójne kliknięcie?',
+      alt: 'Pliki .js, .vbs i .hta.',
+      rows: [{ name: 'domyślnie', desc: 'Windows Script Host', tag: 'uruchamia', tone: 'no' }, { name: 'po zmianie', desc: 'notatnik', tag: 'pokazuje tekst', tone: 'ok' }],
+      note: 'Zmień wszystkie trzy, a nie tylko .js.' }] },
+    { plik: 'dom', pytania: [55, 56, 57, 79], svg: ['warstwy', {
+      title: 'Dziś pusty dom',
+      alt: 'Adres drugiego etapu.',
+      rows: [{ name: 'tydzień temu', desc: 'serwer działał', tag: 'szukaj tu', tone: 'no' }, { name: 'dziś', desc: 'brak odpowiedzi', tag: 'nic nie mówi', tone: 'net' }],
+      note: 'Zobacz w proxy, kto był tam wtedy.' }] },
+    { plik: 'paczka', pytania: [58, 59, 60, 80, 95, 96], svg: ['warstwy', {
+      title: 'Wziął paczkę czy ją otworzył?',
+      alt: 'Trzy różne liczby.',
+      rows: [{ name: 'pobrał', desc: 'plik ZIP na dysku', tag: 'posprzątaj', tone: 'net' }, { name: 'rozpakował', desc: 'skrót na dysku', tag: 'posprzątaj', tone: 'host' }, { name: 'uruchomił', desc: 'explorer.exe uruchomił cmd.exe', tag: 'śledztwo', tone: 'no' }],
+      note: 'Najmocniejszy ślad: proces i połączenie.' }] },
+    { plik: 'dzieci', pytania: [61, 97, 98], svg: ['warstwy', {
+      title: 'Kogo Word może uruchomić?',
+      alt: 'Procesy potomne Worda.',
+      rows: [{ name: 'splwow64.exe', desc: 'drukowanie', tag: 'zwyczajne', tone: 'ok' }, { name: 'powershell.exe', desc: 'polecenie z makra', tag: 'alarm', tone: 'no' }, { name: 'przez WMI', desc: 'rodzicem nie jest Word', tag: 'druga reguła', tone: 'host' }],
+      note: 'Jedna reguła nie zobaczy wszystkiego.' }] },
+    { plik: 'narzedzia', pytania: [62, 78], svg: ['warstwy', {
+      title: 'Czym czytać bez otwierania?',
+      alt: 'Narzędzia do dokumentów.',
+      rows: [{ name: 'olevba', desc: 'makra Office', tag: 'Python', tone: 'net' }, { name: 'Apache POI', desc: 'makra Office', tag: 'Java', tone: 'ok' }, { name: 'PDFBox', desc: 'akcje i skrypty PDF', tag: 'Java', tone: 'ok' }],
+      note: 'Żadne z nich nie uruchamia makra.' }] },
+  ],
 };
