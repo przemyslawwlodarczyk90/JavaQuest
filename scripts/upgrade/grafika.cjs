@@ -50,17 +50,17 @@ function osCzasu({ title, alt, actors, steps, note }) {
 }
 
 // Zmienne po lewej, obiekty na stercie po prawej, strzalki referencji.
-// vars: [{ name, to: indeks obiektu }], objects: [{ name, lines: [..], tone, to: indeks }]
+// vars: [{ name, to: indeks obiektu (brak = null), row }], objects: [{ name, lines: [..], tone, to: indeks }]
 function pamiec({ title, alt, vars, objects, note }) {
   const cols = Math.max(...objects.map((o) => o.col || 0)) + 1;
   const place = objects.map((o) => ({ x: 270 + (o.col || 0) * (600 / cols), y: 76 + (o.row || 0) * 100, w: 600 / cols - 70, h: 78 }));
-  const H = Math.max(...place.map((p) => p.y + p.h)) + 62;
+  const H = Math.max(...place.map((p) => p.y + p.h), ...vars.map((v) => 154 + (v.row || 0) * 100)) + 62;
   let b = head(title) + text(30, 66, 'zmienne', { size: 13, fill: C.muted }) + text(270, 66, 'obiekty na stercie', { size: 13, fill: C.muted });
   const target = (i, fromY) => { const p = place[i], mid = p.y + p.h / 2; return [p.x - 3, mid + Math.max(-20, Math.min(20, (fromY - mid) / 4))]; };
   vars.forEach((v) => {
-    const y = place[v.to].y + 20;
+    const y = 96 + (v.row ?? objects[v.to]?.row ?? 0) * 100;
     b += box(30, y, 130, 38, C.card, C.ink, 6) + text(95, y + 25, fit(v.name, 122, 15, true), { anchor: 'middle', size: 15, bold: true, mono: true });
-    b += line(162, y + 19, ...target(v.to, y + 19), { arrow: true });
+    b += v.to === undefined ? text(172, y + 25, 'null', { size: 15, bold: true, mono: true, fill: C.muted }) : line(162, y + 19, ...target(v.to, y + 19), { arrow: true });
   });
   objects.forEach((o, i) => {
     const p = place[i], [col, fill] = tone(o.tone);

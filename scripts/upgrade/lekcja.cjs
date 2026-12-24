@@ -3,6 +3,7 @@
 // Opis: {
 //   teoria:  [{ naglowek, tekst?, kod?, grafika?: { plik, svg: [wzorzec, dane] } }],
 //   zadania: { nr: { prompt?, hint?, solution? } },
+//   zamiany: [[stare, nowe]],
 //   quiz:    { nr: { q?, kod?, A?, B?, C?, D?, ok?, w? } },          w = wyjasnienie, ok = poprawna litera
 //   grafiki: [{ plik, svg: [wzorzec, dane], pytania: [nr] }],
 // }
@@ -34,6 +35,18 @@ for (const t of opis.teoria || []) {
 for (const [nr, z] of Object.entries(opis.zadania || {})) {
   if (!lesson.exercises[nr - 1]) throw Error('Brak zadania ' + nr);
   Object.assign(lesson.exercises[nr - 1], z);
+}
+// zamiany: [[stare, nowe], ...] w tekstach teorii i zadan (bez kodu teorii)
+for (const [stare, nowe] of opis.zamiany || []) {
+  let trafien = 0;
+  const zamien = (o, k) => {
+    if (!o[k]) return;
+    if (o[k].includes(nowe)) trafien++;
+    if (!nowe.includes(stare) && o[k].includes(stare)) { o[k] = o[k].replaceAll(stare, nowe); trafien++; }
+  };
+  lesson.theory.forEach((t) => zamien(t, 'body'));
+  lesson.exercises.forEach((e) => ['prompt', 'hint', 'solution'].forEach((k) => zamien(e, k)));
+  if (!trafien) throw Error('Nie znaleziono: ' + stare);
 }
 for (const [nr, p] of Object.entries(opis.quiz || {})) {
   const q = lesson.quiz[nr - 1];
