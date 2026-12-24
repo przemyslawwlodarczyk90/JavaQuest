@@ -228,4 +228,121 @@ module.exports = {
       rows: [{ name: 'bajty 510 i 511', desc: '55 AA', tag: 'to jest MBR', tone: 'ok' }, { name: 'typ 0x06', desc: 'FAT16', tag: 'partycja', tone: 'net' }, { name: 'typ 0x83', desc: 'Linux', tag: 'partycja', tone: 'net' }, { name: 'typ 0xEE', desc: 'podział jest w tablicy GPT', tag: 'szukaj dalej', tone: 'host' }],
       note: 'icat czyta potem plik po numerze wpisu.' }] },
   ],
+  '03': [
+    { plik: 'istnial', pytania: [1, 2, 3, 61, 65, 79, 99], svg: ['warstwy', {
+      title: 'Był czy działał?',
+      alt: 'Co naprawdę mówi ślad?',
+      rows: [{ name: 'Amcache', desc: 'spis plików programów', tag: 'był', tone: 'host' }, { name: 'Shimcache', desc: 'data zmiany pliku', tag: 'był', tone: 'host' }, { name: 'Prefetch', desc: 'licznik i czas startu', tag: 'działał', tone: 'ok' }, { name: 'BAM', desc: 'ostatni czas dla konta', tag: 'działał', tone: 'ok' }],
+      note: 'Dwa różne ślady startu to mocny wniosek.' }] },
+    { plik: 'minuta', pytania: [4, 5, 6, 64, 87, 88], svg: ['warstwy', {
+      title: '136 wpisów w jednej minucie',
+      alt: 'Amcache serwera, 22:37.',
+      rows: [{ name: 'DLL', desc: 'biblioteki nie startują same', tag: '104', tone: 'net' }, { name: 'EXE', desc: 'tylko te mogły działać', tag: '19', tone: 'host' }, { name: 'SYS', desc: 'sterowniki', tag: '13', tone: 'net' }],
+      note: 'System spisał pliki hurtem, nikt ich nie uruchamiał.' }] },
+    { plik: 'rok2007', pytania: [7, 8, 9], svg: ['warstwy', {
+      title: 'Rok 2007 na nowym komputerze',
+      alt: 'ISBEW64.exe w Shimcache.',
+      rows: [{ name: '2007', desc: 'producent zrobił plik', tag: 'zmiana pliku', tone: 'ok' }, { name: '2017', desc: 'instalator skopiował go tutaj', tag: 'inne wpisy', tone: 'net' }, { name: 'start programu', desc: 'Shimcache tego nie podaje', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Nazwij kolumnę: zmiana pliku.' }] },
+    { plik: 'licznik', pytania: [10, 11, 12, 62, 63, 83, 84], svg: ['warstwy', {
+      title: '55 startów, 8 dat',
+      alt: 'CMD.EXE w Prefetch.',
+      rows: [{ name: 'licznik', desc: 'ile razy program ruszył', tag: '55', tone: 'net' }, { name: 'zapisane czasy', desc: 'tylko ostatnie', tag: '8', tone: 'ok' }, { name: 'bez daty', desc: 'wiadomo, że były', tag: '47', tone: 'host' }],
+      note: 'Starszych dat szukaj w kopiach woluminu i logach.' }] },
+    { plik: 'serwer', pytania: [13, 14, 15, 70], svg: ['warstwy', {
+      title: 'Brak śladu, bo nikt nie zapisuje',
+      alt: 'Katalog Prefetch jest pusty.',
+      rows: [{ name: 'Windows 10', desc: 'Prefetch włączony', tag: 'brak coś mówi', tone: 'host' }, { name: 'Windows Server', desc: 'zwykle wyłączony', tag: 'nic nie mówi', tone: 'ok' }, { name: '4688 lub BAM', desc: 'działa także tutaj', tag: 'sprawdź', tone: 'net' }],
+      note: 'Najpierw zapytaj, czy ślad mógł powstać.' }] },
+    { plik: 'zero', pytania: [16, 17, 18, 66, 67, 68, 85, 86], svg: ['warstwy', {
+      title: 'Wpis z licznikiem zero',
+      alt: 'UserAssist w pliku NTUSER.DAT.',
+      rows: [{ name: 'wszystkie wpisy', desc: 'nazwy w ROT13', tag: '488', tone: 'net' }, { name: 'licznik 0', desc: 'nie potwierdza otwarcia', tag: '453', tone: 'no' }, { name: 'Fxlcr.rkr', desc: 'każda litera o 13 dalej', tag: 'Skype.exe', tone: 'ok' }],
+      note: 'Najpierw licznik, potem nazwa.' }] },
+    { plik: 'trzydziesci', pytania: [19, 20, 21, 71, 95, 96], svg: ['warstwy', {
+      title: 'Skrót z kawałka pliku',
+      alt: 'Instalator, 42 164 600 bajtów.',
+      rows: [{ name: 'pierwsze 31 457 280', desc: 'z tego liczy Amcache', tag: 'SHA-1', tone: 'ok' }, { name: 'ostatnie 10 707 320', desc: 'Amcache ich nie czyta', tag: 'pominięte', tone: 'no' }, { name: 'FileId', desc: 'cztery zera przed SHA-1', tag: 'usuń zera', tone: 'net' }],
+      note: 'Porównuj tę samą część pliku.' }] },
+    { plik: 'rok2066', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Plik z przyszłości',
+      alt: 'Pole daty w programie.',
+      rows: [{ name: 'dawniej', desc: 'data zrobienia programu', tag: 'data', tone: 'ok' }, { name: 'dziś', desc: 'często liczba z zawartości', tag: 'to nie data', tone: 'host' }, { name: 'reguła: data z 2066', desc: 'zgłosi też pliki Microsoftu', tag: 'fałszywy alarm', tone: 'no' }],
+      note: 'Sprawdź podpis i wydawcę.' }] },
+    { plik: 'restart', pytania: [25, 26, 27, 72], svg: ['przeplyw', {
+      title: 'Kiedy Shimcache trafia na dysk?',
+      alt: 'Komputer bez restartu.',
+      steps: [{ code: 'program', lines: ['właśnie', 'rusza'], tone: 'ok' }, { code: 'pamięć', lines: ['wpis już', 'tu jest'], tone: 'ok' }, { code: 'restart', lines: ['zapis', 'do rejestru'], tone: 'net' }, { code: 'dysk', lines: ['dopiero', 'teraz'], tone: 'host' }],
+      note: 'Najnowszych wpisów szukaj w zrzucie pamięci.' }] },
+    { plik: 'dwapf', pytania: [28, 29, 30, 74], svg: ['warstwy', {
+      title: 'Dwa pliki .pf, dwa miejsca',
+      alt: 'CMD.EXE z różnymi skrótami.',
+      rows: [{ name: 'System32', desc: 'zwykły cmd.exe', tag: 'normalne', tone: 'ok' }, { name: 'SysWOW64', desc: 'wersja 32-bitowa', tag: 'normalne', tone: 'ok' }, { name: 'Downloads', desc: 'kopia u użytkownika', tag: 'wyjaśnij', tone: 'no' }],
+      note: 'Ścieżkę znajdziesz na liście wczytanych plików.' }] },
+    { plik: 'java', pytania: [31, 32, 33, 78], svg: ['warstwy', {
+      title: 'Wszystko nazywa się JAVA.EXE',
+      alt: 'Która aplikacja działała?',
+      rows: [{ name: 'Prefetch', desc: 'nazwa programu startowego', tag: 'JAVA.EXE', tone: 'host' }, { name: 'lista plików', desc: 'czasem ścieżka JAR', tag: 'może pomóc', tone: 'net' }, { name: '4688', desc: 'pełne polecenie z JAR', tag: 'odpowiedź', tone: 'ok' }],
+      note: 'Własny log startu aplikacji też pomaga.' }] },
+    { plik: 'konto', pytania: [34, 35, 36, 76], svg: ['warstwy', {
+      title: 'Konto to nie człowiek',
+      alt: 'BAM: konto bartek, 10:30:13.',
+      rows: [{ name: 'konto', desc: 'zapisał je system', tag: 'fakt', tone: 'ok' }, { name: 'ekran i rodzic', desc: 'czy to był dwuklik?', tag: 'sprawdź', tone: 'net' }, { name: 'osoba', desc: 'ktoś obok, zdalnie, program', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'W raporcie napisz: w sesji konta bartek.' }] },
+    { plik: 'log12', pytania: [37, 38, 39, 77], svg: ['przeplyw', {
+      title: 'Ostatnie minuty są obok',
+      alt: 'Gałąź rejestru i jej logi.',
+      steps: [{ code: 'zmiana', lines: ['najpierw', 'LOG1, LOG2'], tone: 'ok' }, { code: 'dirty', lines: ['główny plik', 'jest starszy'], tone: 'host' }, { code: 'sam plik', lines: ['brak ostatnich', 'zmian'], tone: 'no' }, { code: 'trzy pliki', lines: ['pełny', 'stan'], tone: 'ok' }],
+      note: 'Kopiuj gałąź zawsze razem z logami.' }] },
+    { plik: 'parser', pytania: [40, 41, 42, 80, 91], svg: ['warstwy', {
+      title: 'Dwa narzędzia, dwie odpowiedzi',
+      alt: 'Ta sama gałąź rejestru.',
+      rows: [{ name: 'program A', desc: 'wpis z wartościami', tag: 'wersja 1', tone: 'net' }, { name: 'program B', desc: 'ten sam wpis pusty', tag: 'wersja 2', tone: 'host' }, { name: 'surowe bajty', desc: 'co tam naprawdę jest?', tag: 'rozstrzyga', tone: 'ok' }],
+      note: 'Nie głosuj i nie bierz średniej.' }] },
+    { plik: 'pecmd', pytania: [43, 44, 45, 98], svg: ['przeplyw', {
+      title: 'To ślad analityka',
+      alt: 'PECMD.EXE w Prefetch.',
+      steps: [{ code: 'przejęcie', lines: ['laptop', 'zabrany'], tone: 'net' }, { code: '14:05', lines: ['analityk', 'uruchamia'], tone: 'host' }, { code: 'Prefetch', lines: ['nowy plik', '.pf'], tone: 'host' }, { code: 'dziennik', lines: ['ta sama', 'godzina'], tone: 'ok' }],
+      note: 'Oznacz wpis jako własny i zostaw go.' }] },
+    { plik: 'srum', pytania: [46, 47, 48, 69, 89], svg: ['warstwy', {
+      title: 'Program zniknął, licznik został',
+      alt: 'SRUM i zapora.',
+      rows: [{ name: 'plik programu', desc: 'skasowany', tag: 'brak', tone: 'no' }, { name: 'SRUM', desc: 'program, konto, ilość', tag: '2 GB', tone: 'ok' }, { name: 'zapora', desc: 'adres i ilość', tag: 'około 2 GB', tone: 'ok' }],
+      note: 'Liczby będą podobne, bo SRUM liczy w okresach.' }] },
+    { plik: 'lnk', pytania: [49, 50, 51, 75, 90], svg: ['warstwy', {
+      title: 'Który nośnik miał literę E?',
+      alt: 'Skrót do E:/lista.csv.',
+      rows: [{ name: 'litera E', desc: 'dostaje ją każdy kolejny nośnik', tag: 'za mało', tone: 'no' }, { name: 'numer woluminu', desc: 'zapisany w LNK', tag: 'jeden nośnik', tone: 'ok' }, { name: 'ślady USB', desc: 'kiedy go podłączono', tag: 'czas', tone: 'ok' }],
+      note: 'Skrót zostaje, choć nośnika już nie ma.' }] },
+    { plik: 'godzina', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Równa godzina różnicy',
+      alt: 'Ten sam start programu.',
+      rows: [{ name: 'SIEM', desc: 'UTC', tag: '10:30', tone: 'ok' }, { name: 'drugie narzędzie', desc: 'czas lokalny, zima', tag: '11:30', tone: 'host' }, { name: 'oś', desc: 'wszystko w UTC', tag: '10:30', tone: 'ok' }],
+      note: 'Najpierw sprawdź, które źródło jest lokalne.' }] },
+    { plik: 'czyszczenie', pytania: [55, 56, 57, 92], svg: ['warstwy', {
+      title: 'Pustka też jest śladem',
+      alt: 'Prefetch pusty od wczoraj.',
+      rows: [{ name: 'katalog Prefetch', desc: 'zero plików', tag: 'cicho', tone: 'host' }, { name: 'dziennik USN', desc: 'kasowanie wielu plików .pf', tag: 'z godziną', tone: 'no' }, { name: '1102', desc: 'wyczyszczono log zabezpieczeń', tag: 'z godziną', tone: 'no' }],
+      note: 'Napisz, czego brak i dlaczego.' }] },
+    { plik: 'skan', pytania: [58, 59, 60, 97], svg: ['przeplyw', {
+      title: 'Skan zasypał ślady',
+      alt: 'Dobra i zła kolejność.',
+      steps: [{ code: 'pamięć', lines: ['znika', 'najszybciej'], tone: 'ok' }, { code: 'artefakty', lines: ['Prefetch,', 'rejestr, SRUM'], tone: 'ok' }, { code: 'kopia', lines: ['i jej', 'skrót'], tone: 'ok' }, { code: 'skan', lines: ['dopiero', 'teraz'], tone: 'host' }],
+      note: 'Skaner uruchamia programy i może usunąć próbkę.' }] },
+    { plik: 'trzyczasy', pytania: [81, 82], svg: ['przeplyw', {
+      title: 'Trzy godziny jednego pliku',
+      alt: 'faktura_TEST.exe',
+      steps: [{ code: '10:29', lines: ['plik', 'zapisany'], tone: 'net' }, { code: '10:30:12', lines: ['program', 'rusza'], tone: 'no' }, { code: '10:31', lines: ['Amcache', 'robi wpis'], tone: 'net' }, { code: 'licznik 1', lines: ['drugiego startu', 'nie było'], tone: 'ok' }],
+      note: 'Tylko Prefetch podaje tu godzinę startu.' }] },
+    { plik: 'naglowek', pytania: [73, 93, 94], svg: ['warstwy', {
+      title: 'Co jest na początku pliku .pf?',
+      alt: 'PECmd czyta oba rodzaje.',
+      rows: [{ name: 'MAM', desc: 'spakowany, Windows 10', tag: 'rozpakuj', tone: 'ok' }, { name: '....SCCA', desc: 'zwykły, na przykład Windows 7', tag: 'czytaj', tone: 'ok' }, { name: 'ogromny rozmiar', desc: 'uszkodzony plik może go podać', tag: 'ustaw limit', tone: 'no' }],
+      note: 'Rozmiaru z pliku nie bierz na wiarę.' }] },
+    { plik: 'wykrzyknik', pytania: [100], svg: ['warstwy', {
+      title: 'Mocniejsze słowo czy mocniejszy dowód?',
+      alt: 'Jak wzmocnić wniosek?',
+      rows: [{ name: 'NA PEWNO!', desc: 'ten sam jeden ślad', tag: 'bez zmian', tone: 'no' }, { name: 'Prefetch i BAM', desc: 'dwa niezależne zapisy', tag: 'mocniejszy', tone: 'ok' }],
+      note: 'Próg dwóch źródeł to zasada tego kursu.' }] },
+  ],
 };
