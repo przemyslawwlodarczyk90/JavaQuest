@@ -1,7 +1,9 @@
 // 01/01 Zmienne
 module.exports = {
   teoria: [
-    { naglowek: 'Prymityw kontra referencja w pamięci', grafika: { plik: 'pamiec', svg: ['pamiec', {
+    { naglowek: 'Prymityw kontra referencja w pamięci', kod: `int x = 5;              x: [ 5 ]                       <- WARTOŚĆ wprost, w zmiennej
+
+String s = "Ala";        s: [ adres -----> ]  sterta: [ "Ala" ]   <- REFERENCJA do wartości gdzie indziej`, grafika: { plik: 'pamiec', svg: ['pamiec', {
       title: 'Co naprawdę jest w zmiennej?',
       alt: 'Zmienna x typu int trzyma samą liczbę 5, a zmienna s typu String trzyma adres obiektu na stercie.',
       vars: [{ name: 's', to: 0 }],
