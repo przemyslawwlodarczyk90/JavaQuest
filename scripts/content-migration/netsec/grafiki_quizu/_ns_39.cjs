@@ -666,4 +666,126 @@ module.exports = {
       rows: [{ name: 'klucze i porządek', desc: 'zamyka 2 znane wejścia', tag: '300 tys.', tone: 'ok' }, { name: 'nowy panel SOC', desc: 'pokaże ładniej włamanie', tag: '2 mln', tone: 'no' }],
       note: 'Na końcu spróbuj wejść samym hasłem.' }] },
   ],
+  '07': [
+    { plik: 'opaska', pytania: [1, 2, 3, 61, 70], svg: ['przeplyw', {
+      title: 'Hasło jest już za Tobą',
+      alt: 'Co jest w pliku HAR?',
+      steps: [{ code: 'logowanie', lines: ['hasło', 'i MFA'], tone: 'ok' }, { code: 'sesja', lines: ['ciasteczko', 'jak opaska'], tone: 'net' }, { code: 'plik HAR', lines: ['kopia', 'opaski'], tone: 'host' }, { code: 'złodziej', lines: ['wchodzi', 'bez pytania'], tone: 'no' }],
+      note: 'Nikt nie pyta o hasło po raz drugi.' }] },
+    { plik: 'zamek', pytania: [4, 5, 6, 78], svg: ['warstwy', {
+      title: 'Nowy zamek, złodziej w środku',
+      alt: 'Co zamyka sesję?',
+      rows: [{ name: 'zmiana hasła', desc: 'otwarta sesja może trwać dalej', tag: 'za mało', tone: 'no' }, { name: 'wyloguj wszędzie', desc: 'serwer kończy każdą sesję', tag: 'kopia: 401', tone: 'ok' }, { name: 'tokeny odświeżania', desc: 'unieważnij je osobno', tag: 'koniec', tone: 'ok' }],
+      note: 'Potem sprawdź, co konto zmieniło.' }] },
+    { plik: 'czyszczenie', pytania: [7, 8, 9, 71, 72, 73, 83, 84], svg: ['warstwy', {
+      title: 'Ile sekretów zostało?',
+      alt: 'Plik z 10 sekretami.',
+      rows: [{ name: 'bez Authorization', desc: 'token był też w odpowiedzi', tag: '10', tone: 'no' }, { name: 'bez znanych nagłówków', desc: 'treść i adresy zostały', tag: '7', tone: 'no' }, { name: 'lista dozwolonych pól', desc: 'nieznane nie przechodzi', tag: '0', tone: 'ok' }],
+      note: 'Napis: oczyszczony, niczego nie dowodzi.' }] },
+    { plik: 'starehaslo', pytania: [10, 11, 12, 67, 68], svg: ['przeplyw', {
+      title: 'Hasło nie psuje się ze starości',
+      alt: 'Kampania Snowflake 2024.',
+      steps: [{ code: '2020', lines: ['wirus', 'na laptopie'], tone: 'no' }, { code: 'wyciek', lines: ['hasło', 'na liście'], tone: 'no' }, { code: '2024', lines: ['hasło', 'nadal działa'], tone: 'host' }, { code: 'klucz', lines: ['hasło już', 'nie działa'], tone: 'ok' }],
+      note: 'Porównaj datę hasła z datą wycieku.' }] },
+    { plik: 'swiat', pytania: [13, 14, 15, 82], svg: ['warstwy', {
+      title: 'Jeden serwer, cały świat',
+      alt: 'Konto usługi.',
+      rows: [{ name: 'bez listy sieci', desc: 'hasło działa zewsząd', tag: 'otwarte', tone: 'no' }, { name: 'jeden adres', desc: 'obcy dostaje odmowę', tag: 'zamknięte', tone: 'ok' }],
+      note: 'Próba: połącz się z telefonu.' }] },
+    { plik: 'zgloszenia', pytania: [16, 17, 18, 65], svg: ['przeplyw', {
+      title: 'Drugi klient mówi to samo',
+      alt: 'Okta, jesień 2023.',
+      steps: [{ code: '29.09', lines: ['zgłasza', '1Password'], tone: 'host' }, { code: '02.10', lines: ['zgłasza', 'BeyondTrust'], tone: 'host' }, { code: '16.10', lines: ['znaleziono', 'konto'], tone: 'net' }, { code: '17.10', lines: ['konto', 'wyłączone'], tone: 'ok' }],
+      note: 'Dwa podobne zgłoszenia to jeden incydent.' }] },
+    { plik: 'drogi', pytania: [19, 20, 21, 91], svg: ['warstwy', {
+      title: 'Ten sam plik, inny ekran',
+      alt: 'Co zapisuje dziennik?',
+      rows: [{ name: 'ekran zgłoszenia', desc: 'zdarzenie, którego szukano', tag: 'widać', tone: 'ok' }, { name: 'zakładka z plikami', desc: 'zdarzenie innego rodzaju', tag: 'pominięto', tone: 'no' }],
+      note: 'Otwórz plik każdą drogą i sprawdź dziennik.' }] },
+    { plik: 'profil', pytania: [22, 23, 24, 64], svg: ['przeplyw', {
+      title: 'Hasło pojechało do domu',
+      alt: 'Konto usługi w Okcie.',
+      steps: [{ code: 'laptop', lines: ['firmowy', 'sprzęt'], tone: 'ok' }, { code: 'profil', lines: ['prywatny', 'Google'], tone: 'host' }, { code: 'hasło', lines: ['zapisane', 'w profilu'], tone: 'no' }, { code: 'dom', lines: ['poza', 'firmą'], tone: 'no' }],
+      note: 'Wyłącz prywatne profile na laptopach firmy.' }] },
+    { plik: 'minuty', pytania: [25, 26, 27, 74], svg: ['warstwy', {
+      title: 'Ile czasu zostało złodziejowi?',
+      alt: 'Zaczyna 45 minut po logowaniu.',
+      rows: [{ name: 'sesja 12 godzin', desc: '720 - 45', tag: '675 minut', tone: 'no' }, { name: 'sesja 60 minut', desc: '60 - 45', tag: '15 minut', tone: 'host' }, { name: 'sesja 30 minut', desc: 'już wygasła', tag: '0 minut', tone: 'ok' }],
+      note: 'Administrator pracuje minuty, nie godziny.' }] },
+    { plik: 'proxy', pytania: [28, 29, 30, 75, 76, 97], svg: ['warstwy', {
+      title: 'To samo Wi-Fi',
+      alt: 'Kopia tokenu, sesja 12 godzin.',
+      rows: [{ name: 'sprawdzanie sieci', desc: 'adres jest ten sam', tag: '675 minut', tone: 'no' }, { name: 'klucz urządzenia', desc: 'kopia nie ma klucza', tag: '0 minut', tone: 'ok' }],
+      note: 'Adres mówi skąd, a nie kto.' }] },
+    { plik: 'wejscie', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Ktoś dobudował drzwi',
+      alt: 'Nowy dostawca logowania.',
+      steps: [{ code: 'sesja', lines: ['skradziona', 'administratora'], tone: 'no' }, { code: 'dostawca', lines: ['dodany', 'po cichu'], tone: 'no' }, { code: 'hasło', lines: ['zmienione', 'nic nie daje'], tone: 'host' }, { code: 'dwie osoby', lines: ['zgoda', 'i alarm'], tone: 'ok' }],
+      note: 'Sprawdź, kto dodał i z jakiej sesji.' }] },
+    { plik: 'eksport', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: '300 GB zamiast 2 GB',
+      alt: 'Konto hurtowni danych.',
+      rows: [{ name: 'zwykły dzień', desc: 'raport', tag: '2 GB', tone: 'ok' }, { name: 'dziś', desc: '150 razy więcej', tag: '300 GB', tone: 'no' }, { name: 'limit', desc: 'większy czeka na zgodę', tag: 'stop', tone: 'net' }],
+      note: 'Sprawdź pytania, adres i cel.' }] },
+    { plik: 'pomoc', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Klucz dla pomocy dostawcy',
+      alt: 'Potrzebny dwa razy w roku.',
+      rows: [{ name: 'stały dostęp', desc: 'działa każdego dnia', tag: '365 dni', tone: 'no' }, { name: 'dostęp na zgodę', desc: 'sam się zamyka', tag: '4 godziny', tone: 'ok' }],
+      note: 'Przez resztę roku przyda się tylko złodziejowi.' }] },
+    { plik: 'jedenaste', pytania: [40, 41, 42, 79, 87], svg: ['przeplyw', {
+      title: 'Dziesięć razy nie, raz tak',
+      alt: 'Powiadomienia MFA.',
+      steps: [{ code: '1-10', lines: ['użytkownik', 'odrzuca'], tone: 'ok' }, { code: '11', lines: ['ma', 'dość'], tone: 'host' }, { code: 'tak', lines: ['napastnik', 'wchodzi'], tone: 'no' }, { code: 'FIDO2', lines: ['klucz zna', 'adres strony'], tone: 'ok' }],
+      note: 'Seria próśb to alarm sama w sobie.' }] },
+    { plik: 'log', pytania: [43, 44, 45, 93], svg: ['warstwy', {
+      title: 'Log jak pęk kluczy',
+      alt: 'Czyta go 60 osób.',
+      rows: [{ name: 'pełny nagłówek', desc: 'każdy może wejść jako klient', tag: 'sesja', tone: 'no' }, { name: 'skrót sesji', desc: 'da się porównać, nie da wejść', tag: 'bezpieczny', tone: 'ok' }],
+      note: 'Próba: szukaj próbnego tokenu w logach.' }] },
+    { plik: 'siedem', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Dziennik pamięta 7 dni',
+      alt: 'Włamanie sprzed 19 dni.',
+      rows: [{ name: 'ostatnie 7 dni', desc: 'u dostawcy', tag: 'widać', tone: 'ok' }, { name: 'wcześniejsze 12 dni', desc: 'początek włamania', tag: 'przepadło', tone: 'no' }, { name: 'własna kopia', desc: 'co najmniej rok', tag: 'całość', tone: 'ok' }],
+      note: 'Włącz eksport przed włamaniem.' }] },
+    { plik: 'piec', pytania: [49, 50, 51, 77], svg: ['przeplyw', {
+      title: 'Jeden laptop, pięć firm',
+      alt: 'Współpracownik.',
+      steps: [{ code: 'prywatny', lines: ['laptop', 'do wszystkiego'], tone: 'host' }, { code: 'wirus', lines: ['zbiera', 'hasła'], tone: 'no' }, { code: 'konta', lines: ['do pięciu', 'firm'], tone: 'no' }, { code: 'zasada', lines: ['tylko sprzęt', 'zarządzany'], tone: 'ok' }],
+      note: 'Umowa nie usuwa wirusa.' }] },
+    { plik: 'dwakonta', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Gdzie leży mocny klucz?',
+      alt: 'Administrator i poczta.',
+      rows: [{ name: 'jedno konto', desc: 'obcy mail trafia do admina', tag: 'klik i koniec', tone: 'no' }, { name: 'konto do poczty', desc: 'bez praw administratora', tag: 'mała szkoda', tone: 'host' }, { name: 'konto admina', desc: 'nie ma skrzynki', tag: 'brak linków', tone: 'ok' }],
+      note: 'Osobne konto i osobny komputer.' }] },
+    { plik: 'oryginal', pytania: [55, 56, 57, 98], svg: ['warstwy', {
+      title: 'Złodziej przy oryginale',
+      alt: 'Klucz jest w laptopie.',
+      rows: [{ name: 'kopia tokenu', desc: 'obcy komputer, brak klucza', tag: 'odmowa', tone: 'ok' }, { name: 'przejęty laptop', desc: 'token i klucz na miejscu', tag: 'wchodzi', tone: 'no' }, { name: 'kolejność', desc: 'odetnij, potem nowa sesja', tag: 'tak', tone: 'net' }],
+      note: 'Tu pomaga EDR, a nie sam klucz.' }] },
+    { plik: 'drzwi', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Jeden klucz, 84 drzwi',
+      alt: 'Przejęty dostawca logowania.',
+      rows: [{ name: 'bez listy', desc: 'nie wiadomo, gdzie biec', tag: '84 aplikacje', tone: 'no' }, { name: '10 najważniejszych', desc: 'osobny plan dla każdej', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Spisz też, kto ma tam mocne prawa.' }] },
+    { plik: 'liczby', pytania: [62, 63, 66, 69], svg: ['warstwy', {
+      title: 'Okta czy Snowflake?',
+      alt: 'Dwie różne sprawy.',
+      rows: [{ name: 'Okta: pliki', desc: 'ze zgłoszeń klientów', tag: '134', tone: 'host' }, { name: 'Okta: przejęte sesje', desc: 'część z tych klientów', tag: '5', tone: 'no' }, { name: 'Snowflake', desc: 'firmy powiadomione', tag: 'ok. 165', tone: 'net' }],
+      note: 'W Snowflake wchodzono kontami klientów.' }] },
+    { plik: 'punkty', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Które konto najpierw?',
+      alt: 'etl_prod.',
+      rows: [{ name: 'hasło u programu', desc: 'zamiast klucza', tag: '3', tone: 'host' }, { name: 'starsze niż rok', desc: 'z 2021', tag: '2', tone: 'host' }, { name: 'pełny eksport', desc: 'wszystkie dane', tag: '3', tone: 'host' }, { name: 'cały świat', desc: 'brak listy sieci', tag: '2', tone: 'host' }],
+      note: 'Razem 10. Nieużywane wyłącz bez liczenia.' }] },
+    { plik: 'wyslij', pytania: [92, 95, 96], svg: ['przeplyw', {
+      title: 'Jak wysłać nagranie?',
+      alt: 'Plik HAR dla pomocy.',
+      steps: [{ code: 'konto testowe', lines: ['bez', 'ważnych praw'], tone: 'ok' }, { code: 'czyszczenie', lines: ['lista', 'dozwolonych'], tone: 'ok' }, { code: 'wysyłka', lines: ['przez', 'formularz'], tone: 'net' }, { code: 'po wszystkim', lines: ['wyloguj', 'i usuń'], tone: 'ok' }],
+      note: 'Pomyłkę zgłoś od razu.' }] },
+    { plik: 'dwaadresy', pytania: [85, 86, 94], svg: ['warstwy', {
+      title: 'Nowy adres: kradzież?',
+      alt: 'Jedna sesja.',
+      rows: [{ name: 'Wi-Fi i komórka', desc: 'wychodzisz z domu', tag: 'zwykłe', tone: 'ok' }, { name: 'dwa adresy naraz', desc: 'ta sama sesja', tag: 'podejrzane', tone: 'no' }, { name: 'nowy administrator', desc: 'wyłącz, nie usuwaj', tag: 'dowód', tone: 'net' }],
+      note: 'Sama zmiana adresu to za mało.' }] },
+  ],
 };
