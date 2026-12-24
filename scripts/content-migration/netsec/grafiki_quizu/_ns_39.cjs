@@ -447,4 +447,111 @@ module.exports = {
       rows: [{ name: 'co zrobiono', desc: 'zatruta zależność', tag: 'wiadomo', tone: 'ok' }, { name: 'gdzie szukać', desc: 'paczka i repozytorium', tag: 'wiadomo', tone: 'ok' }, { name: 'kto to był', desc: 'tego numer nie mówi', tag: 'nie wiadomo', tone: 'no' }],
       note: 'Osoby za kontem Jia Tan nie ustalono publicznie.' }] },
   ],
+  '05': [
+    { plik: 'udaje', pytania: [1, 2, 3, 66, 67, 68], svg: ['warstwy', {
+      title: 'Strona, która mówi: nie ma mnie',
+      alt: 'human2.aspx.',
+      rows: [{ name: 'bez hasła', desc: '203.0.113.5', tag: '404', tone: 'host' }, { name: 'z hasłem', desc: '203.0.113.77', tag: '200 i pliki', tone: 'no' }, { name: 'dysk serwera', desc: 'plik leży obok human.aspx', tag: 'jest', tone: 'no' }],
+      note: 'Sprawdzaj dysk, nie tylko przeglądarkę.' }] },
+    { plik: 'firmy', pytania: [4, 5, 6, 70], svg: ['warstwy', {
+      title: 'Ile firm bierze jeden adres?',
+      alt: 'Dziennik z labu.',
+      rows: [{ name: 'zwykły klient', desc: 'swoje pliki', tag: '1 firma', tone: 'ok' }, { name: 'alarm', desc: 'coś jest nie tak', tag: '6 firm', tone: 'host' }, { name: 'złodziej', desc: '15 minut', tag: '38 firm', tone: 'no' }],
+      note: 'Alarm przy szóstej ratuje pozostałe 32.' }] },
+    { plik: 'czterydni', pytania: [7, 8, 9, 64, 65, 75, 87], svg: ['przeplyw', {
+      title: 'Cztery dni przed ogłoszeniem',
+      alt: 'Maj i czerwiec 2023.',
+      steps: [{ code: '27 maja', lines: ['ataki', 'trwają'], tone: 'no' }, { code: '31 maja', lines: ['producent', 'ogłasza'], tone: 'host' }, { code: '1 czerwca', lines: ['firma', 'łata'], tone: 'ok' }, { code: 'śledztwo', lines: ['cofa się', 'do 27 maja'], tone: 'net' }],
+      note: 'Łatka zamyka drzwi, nie cofa kradzieży.' }] },
+    { plik: 'podwykonawca', pytania: [10, 11, 12, 74, 88], svg: ['przeplyw', {
+      title: 'Nie mam MOVEit, a dane wyciekły',
+      alt: 'Kto miał Twoje pliki?',
+      steps: [{ code: 'Twoja firma', lines: ['lista', 'płac'], tone: 'net' }, { code: 'biuro płac', lines: ['ma program', 'MOVEit'], tone: 'host' }, { code: 'luka', lines: ['złodziej', 'kopiuje'], tone: 'no' }, { code: 'list', lines: ['Twoi ludzie', 'w wycieku'], tone: 'no' }],
+      note: 'Trzymaj spis: kto ma jakie dane.' }] },
+    { plik: 'bajty', pytania: [13, 14, 15, 76, 81, 96], svg: ['warstwy', {
+      title: 'Co powie dziennik WWW?',
+      alt: 'Serwer IIS.',
+      rows: [{ name: 'c-ip', desc: 'kto pobierał', tag: 'jest', tone: 'ok' }, { name: 'sc-bytes', desc: 'ile wyszło, włącz sam', tag: 'często brak', tone: 'no' }, { name: 'treść POST', desc: 'sam atak', tag: 'nie ma', tone: 'no' }],
+      note: 'Sprawdź to dziś próbnym pobraniem.' }] },
+    { plik: 'trzywarianty', pytania: [16, 17, 18, 72, 91, 92], svg: ['warstwy', {
+      title: 'Która reguła widzi więcej?',
+      alt: 'Trzy wersje tego samego ataku.',
+      rows: [{ name: 'nazwa human2.aspx', desc: 'tylko znana kampania', tag: '1 z 3', tone: 'no' }, { name: 'nowa strona', desc: 'każdy dodany plik', tag: '2 z 3', tone: 'host' }, { name: 'pliki ponad 5 firm', desc: 'sama szkoda', tag: '3 z 3', tone: 'ok' }],
+      note: 'Reguła z nazwą ma mieć datę końca.' }] },
+    { plik: 'partner', pytania: [19, 20, 21, 73, 84], svg: ['warstwy', {
+      title: 'Duży ruch, ale swój',
+      alt: 'Reguła ponad 500 MB.',
+      rows: [{ name: 'partner w nocy', desc: 'znany adres i godzina', tag: 'wyjątek', tone: 'ok' }, { name: 'nieznany adres', desc: '1,54 GB w 15 minut', tag: 'alarm', tone: 'no' }, { name: 'wyższy próg', desc: 'złodziej też się zmieści', tag: 'zły pomysł', tone: 'host' }],
+      note: 'Wyjątek: jeden adres, godzina i cel.' }] },
+    { plik: 'dwadni', pytania: [22, 23, 24, 77, 89, 90], svg: ['warstwy', {
+      title: 'Ile może wynieść złodziej?',
+      alt: '400 plików dziennie.',
+      rows: [{ name: 'trzymane 5 lat', desc: '400 x 365 x 5', tag: '730 000', tone: 'no' }, { name: 'trzymane 2 dni', desc: '400 x 2', tag: '800', tone: 'ok' }, { name: 'archiwum', desc: 'inna sieć, gdy każe prawo', tag: 'poza zasięgiem', tone: 'net' }],
+      note: 'Nie ma pliku, nie ma wycieku.' }] },
+    { plik: 'kopia', pytania: [25, 26, 27, 98], svg: ['przeplyw', {
+      title: 'Kopia ze złodziejem w środku',
+      alt: 'Która data jest bezpieczna?',
+      steps: [{ code: '27 maja', lines: ['plik', 'złodzieja'], tone: 'no' }, { code: '30 maja', lines: ['kopia', 'całości'], tone: 'host' }, { code: 'powrót', lines: ['webshell', 'też wraca'], tone: 'no' }, { code: 'lepiej', lines: ['czysty system', 'same dane'], tone: 'ok' }],
+      note: 'Porównaj datę kopii z pierwszym śladem.' }] },
+    { plik: 'klucz', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Klucz leżał w ustawieniach',
+      alt: 'Magazyn w chmurze.',
+      rows: [{ name: 'zostawić', desc: 'ktoś mógł go skopiować', tag: 'otwiera', tone: 'no' }, { name: 'nowa nazwa', desc: 'to nadal ten sam klucz', tag: 'otwiera', tone: 'no' }, { name: 'nowy klucz', desc: 'stary jest wyłączony', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Nie czekaj na dowód użycia.' }] },
+    { plik: 'health', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Health Check Service',
+      alt: 'Kto założył to konto?',
+      rows: [{ name: 'nazwa', desc: 'brzmi jak część systemu', tag: 'uspokaja', tone: 'host' }, { name: 'opis', desc: 'napisał go zakładający', tag: 'nic nie dowodzi', tone: 'host' }, { name: 'data i twórca', desc: 'noc ataku, nikt z zespołu', tag: 'alarm', tone: 'no' }],
+      note: 'Alarm ma budzić każde nowe konto admina.' }] },
+    { plik: 'waf', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'WAF milczy, więc spokój?',
+      alt: 'Nowa, nieznana luka.',
+      rows: [{ name: 'WAF', desc: 'zna tylko stare ataki', tag: 'cisza', tone: 'host' }, { name: 'dysk', desc: 'obcy plik', tag: 'ślad', tone: 'no' }, { name: 'dziennik aplikacji', desc: 'dziwne pobrania', tag: 'ślad', tone: 'no' }],
+      note: 'Trzy źródła widzą więcej niż jedno.' }] },
+    { plik: 'obietnica', pytania: [37, 38, 39, 63, 80, 99, 100], svg: ['warstwy', {
+      title: 'Zapłać, a usuniemy',
+      alt: 'Dane zostały skopiowane.',
+      rows: [{ name: 'kopia zapasowa', desc: 'danych wcale nie straciłeś', tag: 'nie pomaga', tone: 'host' }, { name: 'słowo złodzieja', desc: 'kopię robi się w sekundę', tag: 'bez dowodu', tone: 'no' }, { name: 'zawiadomienie', desc: 'klienci mogą uważać', tag: 'potrzebne', tone: 'ok' }],
+      note: 'Ostrzeż przed prośbą o nowy numer konta.' }] },
+    { plik: 'przedpokoj', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Przedpokój czy sejf?',
+      alt: 'Serwer wymiany plików.',
+      rows: [{ name: 'widzi bazę płac', desc: 'włamanie idzie dalej', tag: 'wszystko', tone: 'no' }, { name: 'widzi swoją kolejkę', desc: 'włamanie tu się kończy', tag: 'jedna rzecz', tone: 'ok' }],
+      note: 'Ściana działa także przed nieznaną luką.' }] },
+    { plik: 'weekend', pytania: [43, 44, 45, 71], svg: ['przeplyw', {
+      title: '240 sekund w długi weekend',
+      alt: 'Kto odbierze telefon?',
+      steps: [{ code: '03:00', lines: ['pierwsze', 'zapytanie'], tone: 'host' }, { code: '03:04', lines: ['kradzież', 'trwa'], tone: 'no' }, { code: '03:19', lines: ['koniec', '1,54 GB'], tone: 'no' }, { code: 'wtorek', lines: ['ktoś czyta', 'maila'], tone: 'no' }],
+      note: 'Zrób próbny alarm w święto.' }] },
+    { plik: 'czyj', pytania: [46, 47, 48, 85, 86], svg: ['warstwy', {
+      title: 'Jaki plik? A czyj?',
+      alt: 'GET /pliki/77, prosi firma A.',
+      rows: [{ name: 'tylko numer', desc: 'plik firmy B wychodzi', tag: '200', tone: 'no' }, { name: 'numer i firma', desc: 'firma z tokenu, nie z adresu', tag: '404', tone: 'ok' }],
+      note: 'Prawdziwy powód zapisz w dzienniku.' }] },
+    { plik: 'kolumna', pytania: [49, 50, 51, 61, 79], svg: ['warstwy', {
+      title: 'Gdzie parametr nie pomoże?',
+      alt: 'Zapytanie z sortowaniem.',
+      rows: [{ name: 'wartość', desc: 'WHERE firma = :firma', tag: 'parametr', tone: 'ok' }, { name: 'nazwa kolumny', desc: 'ORDER BY z tekstu klienta', tag: 'luka', tone: 'no' }, { name: 'nazwa z listy', desc: 'data albo rozmiar', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Czego nie ma na liście, to nie przechodzi.' }] },
+    { plik: 'zapis', pytania: [52, 53, 54, 93, 94, 95], svg: ['warstwy', {
+      title: 'Kto może dodać stronę?',
+      alt: 'Katalog aplikacji.',
+      rows: [{ name: 'Tomcat może pisać', desc: 'napastnik też może', tag: 'webshell', tone: 'no' }, { name: 'tylko do odczytu', desc: 'zapis odrzucony', tag: 'odmowa', tone: 'ok' }, { name: 'załączniki', desc: 'osobny magazyn', tag: 'poza aplikacją', tone: 'net' }],
+      note: 'SQL injection to nadal osobny problem.' }] },
+    { plik: 'umowa', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Po ilu dniach dadzą znać?',
+      alt: 'Umowa z podwykonawcą.',
+      rows: [{ name: 'niezwłocznie', desc: 'każdy rozumie inaczej', tag: '40 dni', tone: 'no' }, { name: 'w 24 godziny', desc: 'nawet niepełna wiadomość', tag: '1 dzień', tone: 'ok' }],
+      note: 'Dopisz też, co i jak długo przechowuje.' }] },
+    { plik: 'pudelka', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Ukradli zamknięte pudełka',
+      alt: 'Pliki zaszyfrowane.',
+      rows: [{ name: 'HTTPS', desc: 'chroni tylko drogę', tag: 'plik otwarty', tone: 'no' }, { name: 'klucz na serwerze', desc: 'ukradną go razem z plikiem', tag: 'plik otwarty', tone: 'no' }, { name: 'klucz u odbiorcy', desc: 'serwer go nie zna', tag: 'plik zamknięty', tone: 'ok' }],
+      note: 'Nazwy plików też potrafią zdradzić dużo.' }] },
+    { plik: 'wolny', pytania: [83, 82], svg: ['warstwy', {
+      title: 'Cierpliwy złodziej',
+      alt: 'Okno czasu w regule.',
+      rows: [{ name: 'szybki', desc: 'wiele firm w jednym oknie', tag: 'alarm', tone: 'ok' }, { name: 'wolny', desc: 'po jednej firmie na okno', tag: 'cisza', tone: 'no' }, { name: 'druga reguła', desc: 'nowy plik na serwerze', tag: 'alarm', tone: 'ok' }],
+      note: 'Połącz regułę początku i regułę szkody.' }] },
+  ],
 };
