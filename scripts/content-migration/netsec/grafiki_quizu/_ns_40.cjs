@@ -218,4 +218,121 @@ module.exports = {
       rows: [{ name: '750 / 900', desc: 'skala nie zaczyna się od 0', tag: 'nie 83,3%', tone: 'no' }, { name: 'punkty', desc: 'wydawca przelicza po swojemu', tag: 'nie wiadomo', tone: 'host' }, { name: 'wniosek', desc: 'zdane od 750', tag: 'tyle wiemy', tone: 'ok' }],
       note: 'Procent prób to nie punkty egzaminu.' }] },
   ],
+  '03': [
+    { plik: 'dora', pytania: [2, 16, 97], svg: ['przeplyw', {
+      title: 'Cztery kroki po adres',
+      alt: 'DHCP.',
+      steps: [{ code: 'Discover', lines: ['jest tu', 'jakiś DHCP?'], tone: 'net' }, { code: 'Offer', lines: ['masz', '10.0.30.25'], tone: 'ok' }, { code: 'Request', lines: ['biorę', 'ten adres'], tone: 'net' }, { code: 'Ack', lines: ['jest', 'Twój'], tone: 'ok' }],
+      note: 'Cisza po Discover? Zostaje 169.254.x.x.' }] },
+    { plik: 'kanaly', pytania: [1, 3, 28, 49], svg: ['warstwy', {
+      title: 'Kto komu przeszkadza?',
+      alt: 'Wi-Fi 2,4 GHz.',
+      rows: [{ name: '1, 6, 11', desc: 'nie nakładają się', tag: 'razem działają', tone: 'ok' }, { name: '1, 2, 3', desc: 'prawie to samo pasmo', tag: 'przeszkadzają', tone: 'no' }, { name: 'kuchenka', desc: 'też 2,4 GHz', tag: 'co południe', tone: 'host' }],
+      note: 'Szeroki kanał to też więcej kłótni.' }] },
+    { plik: 'maski', pytania: [18, 33, 53], svg: ['warstwy', {
+      title: 'Ile miejsc ma sieć?',
+      alt: 'Hostów o dwa mniej niż adresów.',
+      rows: [{ name: '/25', desc: '255.255.255.128', tag: '128 / 126', tone: 'net' }, { name: '/26', desc: '255.255.255.192', tag: '64 / 62', tone: 'ok' }, { name: '/27', desc: '255.255.255.224', tag: '32 / 30', tone: 'host' }, { name: '/28', desc: '255.255.255.240', tag: '16 / 14', tone: 'net' }],
+      note: '50 osób: 30 to za mało, 62 wystarczy.' }] },
+    { plik: 'trasa', pytania: [5, 67], svg: ['warstwy', {
+      title: 'Która trasa wygrywa?',
+      alt: 'Cel: 10.2.3.4.',
+      rows: [{ name: '10.2.0.0/16', desc: 'pasuje, najdokładniejsza', tag: 'wygrywa', tone: 'ok' }, { name: '10.0.0.0/8', desc: 'też pasuje', tag: 'druga', tone: 'host' }, { name: '0.0.0.0/0', desc: 'pasuje do wszystkiego', tag: 'ostatnia', tone: 'net' }],
+      note: 'Liczy się najdłuższy prefiks.' }] },
+    { plik: 'ciszaodmowa', pytania: [19, 59], svg: ['warstwy', {
+      title: 'Cisza czy odmowa?',
+      alt: 'ssh na port 22.',
+      rows: [{ name: 'timeout', desc: 'ktoś wyrzucił pakiet', tag: 'firewall?', tone: 'host' }, { name: 'refused', desc: 'host odpowiada: nie', tag: 'port zamknięty', tone: 'no' }, { name: 'pyta o hasło', desc: 'sieć działa', tag: 'dalej', tone: 'ok' }],
+      note: 'Odmowa to też odpowiedź.' }] },
+    { plik: 'nazwa', pytania: [58, 98, 21, 86], svg: ['warstwy', {
+      title: 'Po adresie działa, po nazwie nie',
+      alt: 'Strona example.pl.',
+      rows: [{ name: 'ping bramy', desc: 'odpowiada', tag: 'droga jest', tone: 'ok' }, { name: 'strona po IP', desc: 'otwiera się', tag: 'serwer jest', tone: 'ok' }, { name: 'strona po nazwie', desc: 'brak adresu', tag: 'DNS', tone: 'no' }],
+      note: 'Stara strona po zmianie? Poczekaj na TTL.' }] },
+    { plik: 'vlan', pytania: [11, 44, 15, 68], svg: ['warstwy', {
+      title: 'Access czy trunk?',
+      alt: 'VLAN 10, 20 i 30.',
+      rows: [{ name: 'port komputera', desc: 'jeden VLAN', tag: 'access', tone: 'ok' }, { name: 'między przełącznikami', desc: 'kilka VLAN', tag: 'trunk', tone: 'net' }, { name: 'brak 30 na liście', desc: 'tylko on nie przejdzie', tag: 'allowed VLAN', tone: 'no' }],
+      note: 'Sprawdź oba końce kabla.' }] },
+    { plik: 'pat', pytania: [14], svg: ['przeplyw', {
+      title: 'Jeden adres, wielu ludzi',
+      alt: 'NAT overload.',
+      steps: [{ code: '10.0.0.5', lines: ['port', '51000'], tone: 'ok' }, { code: '10.0.0.6', lines: ['port', '51000'], tone: 'ok' }, { code: 'router', lines: ['zmienia', 'porty'], tone: 'net' }, { code: '203.0.113.2', lines: ['40001', 'i 40002'], tone: 'host' }],
+      note: 'Router pamięta, który port jest czyj.' }] },
+    { plik: 'rtorpo', pytania: [24, 37, 83, 90], svg: ['warstwy', {
+      title: 'Kiedy czy ile?',
+      alt: 'Awaria o 10:00.',
+      rows: [{ name: 'RPO 30 minut', desc: 'kopia najpóźniej z 9:30', tag: 'ile tracimy', tone: 'host' }, { name: 'RTO 4 godziny', desc: 'powrót do 14:00', tag: 'kiedy wracamy', tone: 'net' }, { name: 'MTTR', desc: 'średnia z wielu napraw', tag: 'jak zwykle', tone: 'ok' }],
+      note: 'Hot site skraca RTO, a nie RPO.' }] },
+    { plik: 'metoda', pytania: [4, 39, 76, 93], svg: ['przeplyw', {
+      title: 'Najpierw pytaj',
+      alt: 'Metoda CompTIA.',
+      steps: [{ code: 'problem', lines: ['kto', 'i od kiedy?'], tone: 'net' }, { code: 'teoria', lines: ['proste', 'rzeczy'], tone: 'net' }, { code: 'plan', lines: ['i skutki', 'zmiany'], tone: 'host' }, { code: 'sprawdź', lines: ['i zapisz', 'wynik'], tone: 'ok' }],
+      note: 'Jedna osoba bez sieci? Zacznij od jej kabla.' }] },
+    { plik: 'switch', pytania: [25, 36, 50, 74], svg: ['warstwy', {
+      title: 'Kto pilnuje portu?',
+      alt: 'Cztery kłopoty.',
+      rows: [{ name: 'za dużo MAC', desc: 'limit na porcie', tag: 'port security', tone: 'ok' }, { name: 'obcy komputer', desc: 'pyta o certyfikat', tag: '802.1X', tone: 'ok' }, { name: 'fałszywy DHCP', desc: 'oferta z obcego portu', tag: 'DHCP snooping', tone: 'ok' }, { name: 'mały switch', desc: 'przyszło BPDU', tag: 'BPDU Guard', tone: 'ok' }],
+      note: 'Każda ochrona zna jedno zagrożenie.' }] },
+    { plik: 'idsips', pytania: [45], svg: ['warstwy', {
+      title: 'Kamera czy bramka?',
+      alt: 'Zły pakiet.',
+      rows: [{ name: 'IDS', desc: 'patrzy z boku', tag: 'przeszedł, alarm', tone: 'host' }, { name: 'IPS', desc: 'stoi na drodze', tag: 'zatrzymany', tone: 'ok' }],
+      note: 'IPS może też zatrzymać dobry ruch.' }] },
+    { plik: 'proxy', pytania: [6, 23, 56], svg: ['warstwy', {
+      title: 'Po której stronie stoi?',
+      alt: 'Dwa rodzaje proxy.',
+      rows: [{ name: 'forward proxy', desc: 'przed użytkownikami', tag: 'wychodzi za nich', tone: 'net' }, { name: 'reverse proxy', desc: 'przed serwerami', tag: 'przyjmuje gości', tone: 'ok' }, { name: 'load balancer', desc: 'kilka serwerów za nim', tag: 'dzieli żądania', tone: 'host' }],
+      note: 'Zapytaj: kogo zasłania?' }] },
+    { plik: 'snmp', pytania: [12, 46, 61, 75, 27], svg: ['warstwy', {
+      title: 'Kto opowiada o sieci?',
+      alt: 'Cztery źródła.',
+      rows: [{ name: 'SNMP trap', desc: 'urządzenie dzwoni samo', tag: 'ostrzeżenie', tone: 'host' }, { name: 'syslog', desc: 'wiersz po wierszu', tag: 'zdarzenia', tone: 'net' }, { name: 'NetFlow', desc: 'kto z kim i ile', tag: 'billing', tone: 'ok' }, { name: 'pcap', desc: 'każdy pakiet', tag: 'całe nagranie', tone: 'no' }],
+      note: 'SNMP tylko w wersji 3.' }] },
+    { plik: 'warstwa', pytania: [60, 100, 92, 91], svg: ['warstwy', {
+      title: 'Która warstwa?',
+      alt: 'Od dołu.',
+      rows: [{ name: '4 transportowa', desc: 'TCP potwierdza, UDP nie', tag: 'porty', tone: 'ok' }, { name: '3 sieciowa', desc: 'router wybiera drogę', tag: 'adres IP', tone: 'net' }, { name: '2 łącza danych', desc: 'przełącznik', tag: 'adres MAC', tone: 'host' }, { name: '1 fizyczna', desc: 'kabel i światło', tag: 'bity', tone: 'no' }],
+      note: 'Rozmowa głosowa woli UDP.' }] },
+    { plik: 'duplex', pytania: [20, 22, 54], svg: ['warstwy', {
+      title: 'Link świeci, a sieć się wlecze',
+      alt: 'Co pokazują liczniki?',
+      rows: [{ name: 'CRC errors', desc: 'ramki dochodzą zepsute', tag: 'kabel lub wtyk', tone: 'no' }, { name: 'kolizje', desc: 'full z jednej, half z drugiej', tag: 'duplex', tone: 'host' }, { name: 'tester kabla', desc: 'przerwana żyła', tag: 'pewność', tone: 'ok' }],
+      note: 'Zielona dioda to nie wszystko.' }] },
+    { plik: 'mtu', pytania: [69], svg: ['przeplyw', {
+      title: 'Mały przechodzi, duży staje',
+      alt: 'VPN i MTU.',
+      steps: [{ code: 'mały ping', lines: ['mieści się', 'przechodzi'], tone: 'ok' }, { code: 'duży pakiet', lines: ['plus nagłówek', 'VPN'], tone: 'host' }, { code: 'router', lines: ['za duży,', 'zmniejsz'], tone: 'net' }, { code: 'firewall', lines: ['wyrzuca', 'tę wiadomość'], tone: 'no' }],
+      note: 'Nie blokuj całego ICMP.' }] },
+    { plik: 'porty', pytania: [42, 48, 81, 87, 94], svg: ['warstwy', {
+      title: 'Port i co na nim',
+      alt: 'Najczęściej mylone.',
+      rows: [{ name: '22', desc: 'SSH i SFTP', tag: 'szyfruje', tone: 'ok' }, { name: '23', desc: 'Telnet', tag: 'hasło otwarte', tone: 'no' }, { name: '53 i 123', desc: 'DNS i zegar NTP', tag: 'usługi', tone: 'net' }, { name: '3389', desc: 'zdalny pulpit', tag: 'RDP', tone: 'host' }],
+      note: 'TFTP to nie SFTP: nie ma nawet hasła.' }] },
+    { plik: 'ipv6', pytania: [62, 63], svg: ['warstwy', {
+      title: 'Jak skrócić IPv6?',
+      alt: '2001:0db8:0000:0000:0000:ff00:0042:8329.',
+      rows: [{ name: 'zera z przodu', desc: '0db8 i 0042', tag: 'db8 i 42', tone: 'ok' }, { name: 'ciąg samych zer', desc: 'zamień na ::', tag: 'tylko raz', tone: 'ok' }, { name: 'dwa razy ::', desc: 'nie wiadomo, ile zer gdzie', tag: 'błąd', tone: 'no' }],
+      note: 'fe80:: działa tylko na jednym łączu.' }] },
+    { plik: 'jednostrona', pytania: [13, 9, 96], svg: ['warstwy', {
+      title: 'Co jeszcze działa?',
+      alt: 'Zawężaj krok po kroku.',
+      rows: [{ name: 'jeden VLAN bez DHCP', desc: 'inne działają', tag: 'relay i pula', tone: 'host' }, { name: 'iperf 940 Mb/s', desc: 'łącze jest zdrowe', tag: 'aplikacja?', tone: 'net' }, { name: 'zegary o 7 minut', desc: 'logi w złej kolejności', tag: 'NTP', tone: 'no' }],
+      note: 'Działająca część też jest wskazówką.' }] },
+    { plik: 'dmz', pytania: [72, 84, 57, 55], svg: ['warstwy', {
+      title: 'Cztery pokoje',
+      alt: 'Kto dokąd wejdzie?',
+      rows: [{ name: 'goście z Internetu', desc: 'tylko przedsionek', tag: 'DMZ, 443', tone: 'host' }, { name: 'aplikacja w DMZ', desc: 'jeden port do bazy', tag: '5432', tone: 'ok' }, { name: 'kamera bez łatek', desc: 'tylko nagrywarka', tag: 'osobny VLAN', tone: 'net' }, { name: 'biuro', desc: 'do paneli routerów', tag: 'nie', tone: 'no' }],
+      note: 'Jeden nadawca, jeden cel, jeden port.' }] },
+    { plik: 'pary', pytania: [17, 40, 47, 88], svg: ['warstwy', {
+      title: 'Łatwo pomylić',
+      alt: 'Pary z egzaminu.',
+      rows: [{ name: 'SSID i BSSID', desc: 'nazwa sieci i jedno radio', tag: 'Wi-Fi', tone: 'net' }, { name: 'A i PTR', desc: 'nazwa na IP i odwrotnie', tag: 'DNS', tone: 'ok' }, { name: 'fizyczny i logiczny', desc: 'kable albo adresy', tag: 'schematy', tone: 'host' }],
+      note: 'Telefon zmienia radio, a nazwa zostaje.' }] },
+    { plik: 'zapas', pytania: [65, 78, 80, 82], svg: ['przeplyw', {
+      title: 'Co jest planem B?',
+      alt: 'Sieć bez jednego punktu awarii.',
+      steps: [{ code: 'kabel', lines: ['LACP', 'kilka naraz'], tone: 'ok' }, { code: 'przełącznik', lines: ['STP', 'budzi zapas'], tone: 'net' }, { code: 'brama', lines: ['VRRP', 'drugi router'], tone: 'ok' }, { code: 'trasa', lines: ['większy AD', 'czeka'], tone: 'host' }],
+      note: 'Każda warstwa ma swój zapas.' }] },
+  ],
 };
