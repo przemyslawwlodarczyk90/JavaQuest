@@ -713,4 +713,106 @@ module.exports = {
       rows: [{ name: '80% i zaszło', desc: '0,2 × 0,2', tag: '0,04', tone: 'ok' }, { name: '60% i nie zaszło', desc: '0,6 × 0,6', tag: '0,36', tone: 'no' }, { name: '10% i nie zaszło', desc: '0,1 × 0,1', tag: '0,01', tone: 'ok' }, { name: 'średnia', desc: '0,41 / 3', tag: '0,137', tone: 'net' }],
       note: 'Jedna albo dziesięć prognoz to jeszcze za mało.' }] },
   ],
+  '08': [
+    { plik: 'bus', pytania: [1, 2, 3, 61, 62, 76, 82], svg: ['warstwy', {
+      title: 'Biały bus czy sposób włamania?',
+      alt: 'Co znalazło atak w 25 900 zdarzeniach?',
+      rows: [{ name: 'adresy i hashe', desc: '2 nieudane logowania', tag: '0 z ataku', tone: 'no' }, { name: 'nazwy z raportu', desc: 'Microsoft Update i inne', tag: '0 trafień', tone: 'no' }, { name: 'reguły technik', desc: 'to samo działanie', tag: '7 prawdziwych', tone: 'ok' }],
+      note: 'Busa zmienia się w godzinę, a planu nie.' }] },
+    { plik: 'vpn', pytania: [4, 5, 6, 72, 99], svg: ['warstwy', {
+      title: 'Dwa konta bez MFA',
+      alt: 'Które logowanie jest groźne?',
+      rows: [{ name: 'serwis-klima', desc: 'stały adres, dwa razy dziennie', tag: 'znane', tone: 'host' }, { name: 'serwis-hmi', desc: 'nowy adres, 02:06 w nocy', tag: 'sprawdź teraz', tone: 'no' }, { name: 'MFA dla obu', desc: 'zamyka pierwszy krok ataku', tag: 'cel', tone: 'ok' }],
+      note: 'Sama zmiana hasła nie zamyka otwartej sesji.' }] },
+    { plik: 'partner', pytania: [7, 8, 9, 75], svg: ['warstwy', {
+      title: 'Jak szeroki wyjątek?',
+      alt: 'Partner bez MFA.',
+      rows: [{ name: 'wszystkie konta', desc: 'ukryje też serwis-hmi', tag: 'za szeroki', tone: 'no' }, { name: 'jedno konto i adres', desc: 'z terminem, reszta alarmuje', tag: 'dobry', tone: 'ok' }],
+      note: 'Wyjątek ma właściciela i datę końca.' }] },
+    { plik: 'vss', pytania: [10, 11, 12, 13, 14, 15, 70], svg: ['warstwy', {
+      title: 'To samo polecenie, trzy znaczenia',
+      alt: 'vssadmin na trzech serwerach.',
+      rows: [{ name: 'SRV-BACKUP', desc: 'svc_backup, codziennie 01:30', tag: 'kopia', tone: 'ok' }, { name: 'SRV-DC-2', desc: 'adm.ola, 14:00', tag: 'zapytaj', tone: 'host' }, { name: 'SRV-DC-1', desc: 'adm.zdalny, noc, potem reg save', tag: 'atak', tone: 'no' }],
+      note: 'Rozstrzygają konto, host, godzina i następny krok.' }] },
+    { plik: 'hasla', pytania: [16, 17, 18, 71, 85, 86], svg: ['przeplyw', {
+      title: 'Jak wynosi się hasła domeny?',
+      alt: 'Kopia bazy z kontrolera.',
+      steps: [{ code: 'vssadmin', lines: ['migawka', 'dysku'], tone: 'no' }, { code: 'ntds.dit', lines: ['baza skrótów', 'haseł'], tone: 'no' }, { code: 'SYSTEM', lines: ['klucz do', 'odczytania'], tone: 'no' }, { code: 'krbtgt', lines: ['zmień hasło', 'dwa razy'], tone: 'ok' }],
+      note: 'Trzeba zmienić hasła, a nie tylko zablokować jedno konto.' }] },
+    { plik: 'polityka', pytania: [19, 20, 21, 66, 92], svg: ['przeplyw', {
+      title: 'Jedna zmiana, 37 stacji',
+      alt: 'Masowe zadanie z domeny.',
+      steps: [{ code: 'adm.zdalny', lines: ['zmienia', 'politykę'], tone: 'no' }, { code: 'SYSVOL', lines: ['trzyma', 'jej pliki'], tone: 'host' }, { code: 'stacje', lines: ['pobierają', 'zadanie'], tone: 'no' }, { code: 'naprawa', lines: ['wycofaj', 'politykę'], tone: 'ok' }],
+      note: 'Zadanie skasowane na stacji wróci z polityki.' }] },
+    { plik: 'stroj', pytania: [22, 23, 24, 25, 26, 27, 40, 41, 42, 97], svg: ['warstwy', {
+      title: 'Strój ekipy i cudza legitymacja',
+      alt: 'Nazwa zadania i autor.',
+      rows: [{ name: 'nazwa i autor', desc: 'Firma i svc_wdrozenia', tag: 'wdrożenie', tone: 'ok' }, { name: 'tylko nazwa', desc: 'Firma, ale inny autor', tag: 'alarm', tone: 'no' }],
+      note: 'Nazwę może wpisać każdy.' }] },
+    { plik: 'diag', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Te same polecenia, inna pora',
+      alt: 'tasklist, netstat i arp do pliku.',
+      rows: [{ name: 'adm.jan', desc: '11:00, własny laptop', tag: 'diagnostyka', tone: 'ok' }, { name: 'SRV-JUMP', desc: '02:36, pół godziny po VPN', tag: 'atak', tone: 'no' }],
+      note: 'Zdradza dopiero to, co dzieje się potem.' }] },
+    { plik: 'port', pytania: [31, 32, 33, 73, 98], svg: ['warstwy', {
+      title: 'Numer portu czy zachowanie?',
+      alt: 'Dwie reguły Suricaty.',
+      rows: [{ name: '2908002: port', desc: '12 z 13 to synchronizacja', tag: '13 alertów', tone: 'host' }, { name: '2908001: zachowanie', desc: 'POST, PowerShell i ZIP', tag: '1 alert', tone: 'ok' }],
+      note: 'Pierwsza pomaga szukać, druga może budzić.' }] },
+    { plik: 'zip', pytania: [34, 35, 36, 37, 38, 39, 74, 96], svg: ['warstwy', {
+      title: 'Dokąd idzie ta paczka?',
+      alt: 'PowerShell wysyła ZIP.',
+      rows: [{ name: 'artefakty.wew', desc: 'własny magazyn', tag: 'w porządku', tone: 'ok' }, { name: '192.0.2.77', desc: 'zaraz po kopii bazy haseł', tag: 'wyciek?', tone: 'no' }, { name: 'po HTTPS', desc: 'treści nie widać', tag: 'log z hosta', tone: 'host' }],
+      note: 'Blokada nie cofnie tego, co już wyszło.' }] },
+    { plik: 'oddzial', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Cisza z oddziału',
+      alt: 'Brak zdarzeń 4698.',
+      rows: [{ name: 'centrala', desc: 'log jest, zadań brak', tag: 'spokojnie', tone: 'ok' }, { name: 'oddział', desc: 'nie wysyła żadnych logów', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Porównaj listę komputerów z listą nadawców.' }] },
+    { plik: 'wolno', pytania: [46, 47, 48, 67, 87, 88], svg: ['warstwy', {
+      title: 'Napastnik zwolnił',
+      alt: '5 stacji co 15 minut.',
+      rows: [{ name: 'okno 10 minut', desc: 'najwyżej 5, próg 10', tag: 'cisza', tone: 'no' }, { name: 'po 30 minutach', desc: '5 + 5 + 5', tag: '15 stacji', tone: 'host' }, { name: 'okno doby', desc: 'próg 15, nowa nazwa', tag: 'alarm', tone: 'ok' }],
+      note: 'Zostaw szybką regułę i dołóż wolną.' }] },
+    { plik: 'podpis', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Podobny sposób to nie podpis',
+      alt: 'Czy to Dragonfly?',
+      rows: [{ name: 'te same techniki', desc: 'używa ich wiele grup', tag: 'za mało', tone: 'no' }, { name: 'wspólne serwery', desc: 'i klucze, rzadko przypadkiem', tag: 'mocny ślad', tone: 'ok' }],
+      note: 'Pisz: techniki podobne do opisanych w raporcie.' }] },
+    { plik: 'sciaga', pytania: [52, 53, 54, 80, 95], svg: ['warstwy', {
+      title: 'Sprawdzian ze ściągą',
+      alt: 'Co znaczy „działa”?',
+      rows: [{ name: 'próbka autora', desc: 'z niej powstała reguła', tag: 'zawsze zda', tone: 'host' }, { name: 'inne próbki', desc: 'ta sama technika inaczej', tag: 'sprawdzian', tone: 'ok' }],
+      note: 'Jeden wykryty sposób to pokrycie częściowe.' }] },
+    { plik: 'os-ataku', pytania: [55, 56, 57, 63, 69, 79, 81], svg: ['przeplyw', {
+      title: 'Osiem dni przed finałem',
+      alt: 'Oś czasu ataku.',
+      steps: [{ code: '06.12', lines: ['VPN', 'bez MFA'], tone: 'no' }, { code: '08.12', lines: ['zapora', 'port 445'], tone: 'no' }, { code: '11.12', lines: ['kopia', 'haseł'], tone: 'no' }, { code: '14.12', lines: ['zadanie na', '37 stacjach'], tone: 'no' }],
+      note: 'Potwierdzony ciąg kończy hunt i otwiera incydent.' }] },
+    { plik: 'repo', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Reguła, która zniknęła',
+      alt: 'Skąd ma pochodzić reguła?',
+      steps: [{ code: 'repozytorium', lines: ['wersja', 'i autor'], tone: 'net' }, { code: 'CI', lines: ['test', 'próbek'], tone: 'ok' }, { code: 'SIEM', lines: ['tylko', 'kopia'], tone: 'host' }, { code: 'aktualizacja', lines: ['CI wgra', 'ponownie'], tone: 'ok' }],
+      note: 'Brakująca reguła nie krzyczy, tylko milczy.' }] },
+    { plik: 'szum', pytania: [64, 65, 83, 84], svg: ['warstwy', {
+      title: 'Ubyło szumu, nie prawdy',
+      alt: 'Sigma przed wyjątkami i po nich.',
+      rows: [{ name: 'przed', desc: '7 prawdziwych z 53', tag: '13%', tone: 'no' }, { name: 'po', desc: '7 prawdziwych z 9', tag: '78%', tone: 'ok' }],
+      note: 'Liczba prawdziwych ma zostać taka sama.' }] },
+    { plik: 'wyjatek', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Wyjątek, który wyłączył alarm',
+      alt: 'Zespół kopii skarżył się na szum.',
+      rows: [{ name: 'każdy vssadmin', desc: 'cichnie też kontroler domeny', tag: 'ślepota', tone: 'no' }, { name: 'konto i host kopii', desc: 'cichnie tylko SRV-BACKUP', tag: 'dobry', tone: 'ok' }],
+      note: 'Po każdej zmianie sprawdź, czy SRV-DC-1 nadal dzwoni.' }] },
+    { plik: 'harmonogram', pytania: [68, 78, 91], svg: ['warstwy', {
+      title: 'Zapisane czy uruchomione?',
+      alt: 'Zdarzenie 4698.',
+      rows: [{ name: '4698', desc: 'zadanie wpisano', tag: 'zapis', tone: 'host' }, { name: 'Sysmon 1 lub 4688', desc: 'program naprawdę ruszył', tag: 'uruchomienie', tone: 'no' }],
+      note: 'Bez logu procesów nie pisz, że program zadziałał.' }] },
+    { plik: 'sprawa', pytania: [93, 94, 100], svg: ['warstwy', {
+      title: 'Co łączy alerty w sprawę?',
+      alt: 'Konto, host i okno czasu.',
+      rows: [{ name: 'to samo konto', desc: 'ten sam człowiek lub złodziej', tag: 'łączy', tone: 'ok' }, { name: 'FGT-1', desc: 'przechodzą tędy wszyscy', tag: 'nie łączy', tone: 'no' }, { name: 'okno 24 godzin', desc: 'atak trwał ponad 8 dni', tag: 'za krótkie', tone: 'host' }],
+      note: 'Bramka zlepiłaby obcych ludzi.' }] },
+  ],
 };
