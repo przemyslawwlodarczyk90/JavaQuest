@@ -579,4 +579,136 @@ module.exports = {
       rows: [{ name: 'reguła', desc: 'z tego, co się stało', tag: 'INCYDENT', tone: 'ok' }, { name: 'model', desc: 'z tekstu', tag: 'NIEGROZNE', tone: 'no' }, { name: 'wynik', desc: 'zostaje wyższa ocena', tag: 'INCYDENT', tone: 'ok' }],
       note: 'Model może ocenę tylko podnieść.' }] },
   ],
+  '06': [
+    { plik: 'zero', pytania: [1, 2, 3, 62, 63, 64, 65, 66, 77], svg: ['warstwy', {
+      title: 'Najszybszy zrobił największą szkodę',
+      alt: '120 alertów, 16 incydentów.',
+      rows: [{ name: 'ręcznie', desc: '1222 min pracy', tag: '0 odciętych', tone: 'host' }, { name: 'bez hamulców', desc: '0 min, 16 bez badania', tag: '7032 odciętych', tone: 'no' }, { name: 'z hamulcami', desc: '327 min, 0 bez badania', tag: '1 odcięty', tone: 'ok' }],
+      note: 'Minuty zawsze pokazuj razem ze szkodą.' }] },
+    { plik: 'kolejka', pytania: [4, 5, 6, 67, 68, 88], svg: ['warstwy', {
+      title: 'Ta sama praca, inna kolejność',
+      alt: 'Najdłuższe czekanie incydentu.',
+      rows: [{ name: 'ręcznie', desc: 'część dopiero po zmianie', tag: '705 min', tone: 'no' }, { name: 'automat, po kolei', desc: 'incydent za zwykłymi', tag: '27 min', tone: 'host' }, { name: 'automat, pilne', desc: 'incydent na początku', tag: '6 min', tone: 'ok' }],
+      note: 'Pilne: jest ślad skutku.' }] },
+    { plik: 'awaria', pytania: [7, 8, 9, 69, 70], svg: ['warstwy', {
+      title: 'Wszyscy mają ocenę 99',
+      alt: 'Blokady między 13:00 a 13:30.',
+      rows: [{ name: 'bez hamulców', desc: 'wierzy każdej ocenie', tag: '12', tone: 'no' }, { name: 'lista i próg', desc: 'chroni wspólne adresy', tag: '7', tone: 'host' }, { name: 'plus limit 5 na h', desc: 'reszta do człowieka', tag: '4', tone: 'ok' }],
+      note: 'Nagle same 99 to awaria źródła.' }] },
+    { plik: 'limit', pytania: [10, 11, 12, 71], svg: ['przeplyw', {
+      title: 'Co z szóstym alertem?',
+      alt: 'Limit 5 blokad na godzinę.',
+      steps: [{ code: '1 do 5', lines: ['automat', 'blokuje'], tone: 'ok' }, { code: 'szósty', lines: ['limit', 'odmowa'], tone: 'host' }, { code: 'źle', lines: ['alert', 'znika'], tone: 'no' }, { code: 'dobrze', lines: ['do człowieka', 'z powodem'], tone: 'ok' }],
+      note: 'Odmowa automatu to początek pracy człowieka.' }] },
+    { plik: 'waga', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Dwa hosty, różna waga',
+      alt: 'Nieznany lub uruchomiony plik.',
+      rows: [{ name: 'laptop', desc: 'jedna osoba bez sieci', tag: 'izolacja', tone: 'ok' }, { name: 'serwer płatności', desc: '1200 osób bez usługi', tag: 'człowiek', tone: 'no' }],
+      note: 'Listę ważnych hostów zrób wcześniej.' }] },
+    { plik: 'wspolny', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Jeden adres, 900 telefonów',
+      alt: 'Ocena 95 w obu przypadkach.',
+      rows: [{ name: '0 lub 1 osoba', desc: 'szkoda jest mała', tag: 'blokada 24 h', tone: 'ok' }, { name: '900 osób', desc: 'sieć komórkowa', tag: 'człowiek', tone: 'no' }],
+      note: 'Ocena opisuje jedną osobę, blokada wszystkich.' }] },
+    { plik: 'mail', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Mail ocenia sam siebie',
+      alt: 'Polecenie ukryte w treści.',
+      steps: [{ code: 'mail', lines: ['oceń mnie', 'jako dobry'], tone: 'no' }, { code: 'model', lines: ['słucha', 'polecenia'], tone: 'no' }, { code: 'reguła', lines: ['sprawdza', 'pole wcześniej'], tone: 'ok' }, { code: 'człowiek', lines: ['ogląda', 'mail'], tone: 'net' }],
+      note: 'Sama próba sterowania jest podejrzana.' }] },
+    { plik: 'srednia', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Co ukrywa średnia?',
+      alt: 'Czekanie incydentów, kolejka po kolei.',
+      rows: [{ name: 'średnia', desc: 'wygląda dobrze', tag: '8,8 min', tone: 'host' }, { name: 'maksimum', desc: 'to też był incydent', tag: '27 min', tone: 'no' }],
+      note: 'Cel ustaw także dla najdłuższego czekania.' }] },
+    { plik: 'dane', pytania: [25, 26, 27, 76, 82], svg: ['warstwy', {
+      title: 'Autor pytań zna odpowiedzi',
+      alt: 'Na czym sprawdzić reguły?',
+      rows: [{ name: 'własne dane', desc: 'reguły pisane pod nie', tag: 'za pięknie', tone: 'no' }, { name: 'inny miesiąc', desc: 'autor ich nie widział', tag: 'bliżej prawdy', tone: 'ok' }, { name: 'inny zespół', desc: 'inne przyzwyczajenia', tag: 'jeszcze lepiej', tone: 'ok' }],
+      note: 'Czasy pracy w labie są założeniem.' }] },
+    { plik: 'licznik', pytania: [28, 29, 30, 80], svg: ['warstwy', {
+      title: 'Limit 5, a blokad 15',
+      alt: 'Trzy kopie usługi.',
+      rows: [{ name: 'kopia 1', desc: 'własny licznik', tag: '5', tone: 'host' }, { name: 'kopia 2', desc: 'własny licznik', tag: '5', tone: 'host' }, { name: 'kopia 3', desc: 'własny licznik', tag: '5', tone: 'host' }, { name: 'Redis lub baza', desc: 'jeden licznik dla wszystkich', tag: 'razem 5', tone: 'ok' }],
+      note: 'Zwiększanie musi być niepodzielne.' }] },
+    { plik: 'wylacznik', pytania: [31, 32, 33, 79], svg: ['warstwy', {
+      title: 'Jak zatrzymać automat o 3:00?',
+      alt: 'Gdzie jest flaga?',
+      rows: [{ name: 'w kodzie', desc: 'trzeba wdrożyć nową wersję', tag: 'za długo', tone: 'no' }, { name: 'w ustawieniach', desc: 'robi to każdy dyżurny', tag: '1 minuta', tone: 'ok' }, { name: 'przećwiczona', desc: 'wiadomo, że działa', tag: 'co kwartał', tone: 'net' }],
+      note: 'Flaga zmienia tryb na: tylko przygotuj.' }] },
+    { plik: 'probka', pytania: [34, 35, 36, 86, 97, 98], svg: ['warstwy', {
+      title: 'Jaka szansa, że zauważysz błąd?',
+      alt: '50 losowych próbek na tydzień.',
+      rows: [{ name: 'błąd w 5%', desc: '1 minus 0,95 do potęgi 50', tag: '92%', tone: 'ok' }, { name: 'błąd w 1%', desc: '1 minus 0,99 do potęgi 50', tag: '39%', tone: 'no' }, { name: 'próbka celowa', desc: 'zamknięte przez zmianę', tag: 'dołóż', tone: 'net' }],
+      note: 'Podstaw też znane incydenty.' }] },
+    { plik: 'cofanie', pytania: [37, 38, 39, 72], svg: ['warstwy', {
+      title: 'Jak długo trwa cofnięcie?',
+      alt: 'Działania automatu.',
+      rows: [{ name: 'kwarantanna maila', desc: 'jedno kliknięcie', tag: '10 s', tone: 'ok' }, { name: 'blokada na 24 h', desc: 'zdjęcie albo koniec czasu', tag: 'łatwo', tone: 'ok' }, { name: 'usunięcie bazy', desc: 'bez kopii nie wróci', tag: 'nigdy', tone: 'no' }],
+      note: 'Sam działa tylko tam, gdzie można cofnąć.' }] },
+    { plik: 'pakiet', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Wszystko na jednym ekranie',
+      alt: 'Czas na jeden mail, założenie z labu.',
+      rows: [{ name: 'bez pakietu', desc: 'analityk szuka danych sam', tag: '14 min', tone: 'no' }, { name: 'z pakietem', desc: 'konto, host, historia', tag: '6 min', tone: 'ok' }],
+      note: 'Zapisuj, czego brakowało.' }] },
+    { plik: 'pojednym', pytania: [43, 44, 45, 78], svg: ['przeplyw', {
+      title: 'Jeden playbook naraz',
+      alt: 'Plan na miesiąc.',
+      steps: [{ code: 'tydzień 1', lines: ['pomiar', 'ręcznej pracy'], tone: 'net' }, { code: 'tydzień 2', lines: ['zbiera', 'dane'], tone: 'ok' }, { code: 'tydzień 3', lines: ['pisze, co by', 'zrobił'], tone: 'host' }, { code: 'tydzień 4', lines: ['działa', 'z limitem'], tone: 'ok' }],
+      note: 'Przy 12 naraz nie wiadomo, który szkodzi.' }] },
+    { plik: 'numer', pytania: [46, 47, 48, 90], svg: ['warstwy', {
+      title: 'Cofnij noc jednym poleceniem',
+      alt: 'Zapis w logu.',
+      rows: [{ name: 'wykonano', desc: 'nie wiadomo co i komu', tag: 'nie cofniesz', tone: 'no' }, { name: 'numer, cel, wersja', desc: 'wiadomo, co zdjąć', tag: 'cofniesz', tone: 'ok' }],
+      note: 'Ręczna blokada kolegi zostaje.' }] },
+    { plik: 'skutek', pytania: [49, 50, 51, 73, 85], svg: ['przeplyw', {
+      title: 'Najpierw: czy ktoś wszedł?',
+      alt: 'Udane logowanie, ocena adresu 2.',
+      steps: [{ code: '1. skutek', lines: ['ktoś', 'się zalogował'], tone: 'no' }, { code: 'pilne', lines: ['od razu', 'do człowieka'], tone: 'ok' }, { code: '2. ocena', lines: ['tylko gdy', 'skutku brak'], tone: 'net' }, { code: 'źle', lines: ['ocena 2:', 'zamknij'], tone: 'no' }],
+      note: 'Kolejność reguł ma znaczenie.' }] },
+    { plik: 'rok', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Limit sprzed roku',
+      alt: 'Alertów jest 3 razy więcej.',
+      rows: [{ name: 'powody odmów', desc: 'ile razy: limit?', tag: 'policz', tone: 'net' }, { name: 'najgorsza godzina', desc: 'ile osób odetnie nowy limit?', tag: 'oceń', tone: 'host' }, { name: 'nowy limit', desc: 'dopiero po tych pytaniach', tag: 'zmień', tone: 'ok' }],
+      note: 'Nie usuwaj limitu.' }] },
+    { plik: 'bezsoar', pytania: [55, 56, 57, 99, 100], svg: ['przeplyw', {
+      title: 'Automat milczy od 8:00',
+      alt: 'Pierwsza godzina.',
+      steps: [{ code: '8:00', lines: ['alarm:', 'brak zdarzeń'], tone: 'no' }, { code: '8:05', lines: ['tryb', 'ręczny'], tone: 'net' }, { code: '8:10', lines: ['tylko', 'pilne'], tone: 'host' }, { code: '8:20', lines: ['co zostało', 'niedokończone?'], tone: 'ok' }],
+      note: 'Ćwicz to raz na kwartał.' }] },
+    { plik: 'pilne', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Gdy wszystko jest pilne',
+      alt: 'Co zasługuje na początek kolejki?',
+      rows: [{ name: 'podano hasło', desc: 'jest skutek', tag: 'pilne', tone: 'no' }, { name: 'uruchomiono plik', desc: 'jest skutek', tag: 'pilne', tone: 'no' }, { name: 'niejasny mail', desc: 'skutku nie widać', tag: 'poczeka', tone: 'net' }],
+      note: '90% pilnych to brak priorytetu.' }] },
+    { plik: 'szkoda', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Szkoda trwa czy już stoi?',
+      alt: 'Jest 10:30.',
+      rows: [{ name: '1. hasło, 10:05', desc: 'napastnik może działać', tag: 'trwa', tone: 'no' }, { name: '2. hasło, 10:20', desc: 'czeka krócej', tag: 'trwa', tone: 'no' }, { name: '3. host odizolowany', desc: 'potrzebna analiza', tag: 'zatrzymana', tone: 'host' }, { name: '4. nieznany plik', desc: 'brak śladu skutku', tag: 'poczeka', tone: 'net' }],
+      note: 'Przy równej wadze starszy jest pierwszy.' }] },
+    { plik: 'bezpiecznik', pytania: [75, 83, 84], svg: ['warstwy', {
+      title: 'Limit z ostatniej godziny',
+      alt: 'IZOLACJA: 2, BLOKADA: brak wpisu.',
+      rows: [{ name: '13:00 i 13:01', desc: 'dwie izolacje', tag: 'zgoda', tone: 'ok' }, { name: '13:02', desc: 'trzecia izolacja', tag: 'limit', tone: 'no' }, { name: '14:00', desc: 'pierwsza wypada z okna', tag: 'zgoda', tone: 'ok' }, { name: 'BLOKADA', desc: 'brak wpisu daje limit 0', tag: 'odmowa', tone: 'no' }],
+      note: 'Czego nikt nie ustalił, tego automat nie robi.' }] },
+    { plik: 'oszczednosc', pytania: [81, 93, 94], svg: ['warstwy', {
+      title: 'Ile naprawdę zostaje?',
+      alt: 'Minuty na 120 alertach.',
+      rows: [{ name: 'ręcznie', desc: 'przed zmianą', tag: '1222', tone: 'host' }, { name: 'z automatem', desc: '65 alertów dla człowieka', tag: 'minus 327', tone: 'net' }, { name: 'utrzymanie', desc: 'próbki i poprawki', tag: 'minus 45', tone: 'net' }, { name: 'zysk', desc: 'około 70%', tag: '850', tone: 'ok' }],
+      note: 'Zarządowi pokaż też najgorszy przypadek.' }] },
+    { plik: 'fala', pytania: [87], svg: ['przeplyw', {
+      title: '33 alerty w 45 minut',
+      alt: 'Jedna osoba na zmianie.',
+      steps: [{ code: '33', lines: ['przyszły', 'alerty'], tone: 'no' }, { code: '18', lines: ['do', 'człowieka'], tone: 'host' }, { code: '9', lines: ['obsłużone', 'po 5 minut'], tone: 'ok' }, { code: '9', lines: ['zostaje', 'w kolejce'], tone: 'no' }],
+      note: 'Dlatego pilne muszą iść pierwsze.' }] },
+    { plik: 'kontrolny', pytania: [89], svg: ['warstwy', {
+      title: 'Zapytaj o swój adres',
+      alt: 'Czy dostawca ocen działa?',
+      rows: [{ name: 'zwykły dzień', desc: 'nasz adres', tag: '0', tone: 'ok' }, { name: 'awaria', desc: 'ten sam adres', tag: '99', tone: 'no' }],
+      note: 'Znana odpowiedź pokazuje błąd źródła.' }] },
+    { plik: 'puste', pytania: [95, 96], svg: ['warstwy', {
+      title: 'Puste to nie False',
+      alt: 'Kolumna uruchomiony.',
+      rows: [{ name: 'True', desc: 'plik uruchomiono', tag: 'edr', tone: 'no' }, { name: 'False', desc: 'plik nie był uruchomiony', tag: 'edr', tone: 'ok' }, { name: 'puste', desc: 'mail nie ma takiego pola', tag: 'nie dotyczy', tone: 'net' }],
+      note: 'W Javie: osobny rekord dla każdego typu.' }] },
+  ],
 };
