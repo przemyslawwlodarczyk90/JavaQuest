@@ -8,7 +8,7 @@ if(!(R.zdarzen===133&&R.blad_s===3600&&R.rozrzut_s<1.5&&R.pary.length===5&&R.po_
 const tys=x=>String(x).replace(/\B(?=(\d{3})+(?!\d))/g,' ');
 const w=f=>R.os.find(x=>x[2].includes(f));
 const wybrane=[w('prób połączenia'),w('95×'),w('4624'),w('odebrano 7373'),w('coreupdater.exe'),w('nowa usługa coreupdater'),w('nowa nazwa Secret.zip'),w('skasowano Secret.zip'),w('zmiana dat'),w('DESKTOP -> 203')];
-const krotko={'prób połączenia':'pierwsza próba połączenia z RDP','95×':'95 nieudanych logowań Administrator','4624':'udane logowanie RDP Administrator','odebrano 7373':'pobranie 7 373 bajtów przez HTTP','coreupdater.exe':'na dysku jest coreupdater.exe','nowa usługa coreupdater':'nowa usługa coreupdater','nowa nazwa Secret.zip':'powstaje Secret.zip','skasowano Secret.zip':'Secret.zip skasowano','zmiana dat':'zmiana dat Beth_Secret.txt','DESKTOP -> 203':'drugi komputer łączy się z obcym IP'};
+const krotko={'prób połączenia':'pierwsza próba połączenia z RDP','95×':'95 nieudanych logowań Administrator','zdarzenie 4624':'udane logowanie RDP Administrator','odebrano 7373':'pobranie 7 373 bajtów przez HTTP','coreupdater.exe':'na dysku jest coreupdater.exe','nowa usługa coreupdater':'nowa usługa coreupdater','nowa nazwa Secret.zip':'powstaje Secret.zip','skasowano Secret.zip':'Secret.zip skasowano','zmiana dat':'zmiana dat Beth_Secret.txt','DESKTOP -> 203':'drugi komputer łączy się z obcym IP'};
 const tabOs=wybrane.map((x,i)=>x[0]+'  '+x[1].padEnd(9)+Object.values(krotko)[i]).join('\n');
 
 const theory=[
