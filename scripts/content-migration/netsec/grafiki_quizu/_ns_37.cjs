@@ -238,4 +238,116 @@ module.exports = {
       rows: [{ name: 'patrz na konto', desc: '1 zła próba', tag: 'zwykła pomyłka', tone: 'host' }, { name: 'patrz na adres', desc: '10 kont w chwilę', tag: 'alarm', tone: 'no' }],
       note: 'Licz różne konta z jednego adresu.' }] },
   ],
+  '03': [
+    { plik: 'tryb', pytania: [1, 2, 3, 63, 64, 72], svg: ['warstwy', {
+      title: 'WAF działa, ale czy blokuje?',
+      alt: 'Ten sam wzorzec XSS.',
+      rows: [{ name: '/health', desc: 'usługa odpowiada', tag: '200', tone: 'ok' }, { name: 'tryb obserwacji', desc: 'atak zapisany i wpuszczony', tag: '200', tone: 'no' }, { name: 'tryb blokowania', desc: 'atak zatrzymany', tag: '403', tone: 'ok' }],
+      note: 'Zielona dioda pokazuje tylko, że jest prąd.' }] },
+    { plik: 'proxy', pytania: [4, 5, 6, 65, 79], svg: ['warstwy', {
+      title: 'Domyślna odmowa',
+      alt: 'Tydzień 4: proxy otwarte na chwilę.',
+      rows: [{ name: 'domena z listy', desc: 'przed i po', tag: '200', tone: 'ok' }, { name: 'obca domena, przed', desc: 'domyślna odmowa działa', tag: '403', tone: 'ok' }, { name: 'obca domena, po', desc: 'odmowę usunięto', tag: '200', tone: 'no' }, { name: 'z pominięciem proxy', desc: 'sieć nie ma trasy', tag: 'brak połączenia', tone: 'net' }],
+      note: 'Sprawdź też sam adres IP.' }] },
+    { plik: 'obrien', pytania: [7, 8, 9, 66, 67, 89], svg: ['warstwy', {
+      title: 'Nazwisko z apostrofem',
+      alt: 'Poziom czułości WAF.',
+      rows: [{ name: 'poziom 1', desc: 'ataki 6 z 6, dobre 5 z 5', tag: 'dobrze', tone: 'ok' }, { name: 'poziom 4', desc: 'ataki 6 z 6, dobre 1 z 5', tag: 'klienci odcięci', tone: 'no' }],
+      note: 'Wyższy poziom nie zatrzymał tu nic więcej.' }] },
+    { plik: 'dwie', pytania: [10, 11, 12, 62, 76], svg: ['warstwy', {
+      title: 'Dwa pytania, dwie liczby',
+      alt: 'Co może zrobić WAF?',
+      rows: [{ name: 'atak zatrzymany', desc: 'tego chcemy', tag: '6 z 6', tone: 'ok' }, { name: 'atak przepuszczony', desc: 'pierwsza pomyłka', tag: 'liczba 1', tone: 'no' }, { name: 'klient przepuszczony', desc: 'tego chcemy', tag: '1 z 5', tone: 'host' }, { name: 'klient zatrzymany', desc: 'druga pomyłka', tag: 'liczba 2', tone: 'no' }],
+      note: 'Jeden procent ukrywa jedną z pomyłek.' }] },
+    { plik: 'zaufany', pytania: [13, 14, 15, 40, 41, 42, 74], svg: ['przeplyw', {
+      title: 'Test przez drzwi dla znajomych',
+      alt: 'Adres skanera jest zaufany.',
+      steps: [{ code: 'skaner', lines: ['wysyła', 'atak'], tone: 'net' }, { code: 'lista', lines: ['ten adres', 'jest zaufany'], tone: 'host' }, { code: 'reguły', lines: ['nikt ich', 'nie użył'], tone: 'no' }, { code: 'wynik', lines: ['zawsze', 'taki sam'], tone: 'no' }],
+      note: 'Szukaj próby w logu reguł.' }] },
+    { plik: 'edr', pytania: [16, 17, 18], svg: ['przeplyw', {
+      title: 'EDR aktywny i niemy',
+      alt: 'Gdzie urwała się droga?',
+      steps: [{ code: 'znacznik', lines: ['na hoście', 'zadziałał'], tone: 'ok' }, { code: 'agent', lines: ['proces', 'działa'], tone: 'host' }, { code: 'wysyłka', lines: ['cisza od', 'tygodnia'], tone: 'no' }, { code: 'SIEM', lines: ['brak', 'alarmu'], tone: 'no' }],
+      note: 'Sprawdź datę ostatniego zdarzenia.' }] },
+    { plik: 'dryf', pytania: [19, 20, 21, 68], svg: ['przeplyw', {
+      title: 'Kopia pamięta stare ustawienia',
+      alt: 'Odtworzenie serwera.',
+      steps: [{ code: 'kopia', lines: ['sprzed', '3 miesięcy'], tone: 'host' }, { code: 'poprawki', lines: ['zrobione', 'później'], tone: 'net' }, { code: 'odtworzenie', lines: ['cofa', 'poprawki'], tone: 'no' }, { code: 'testy', lines: ['od razu', 'po odtworzeniu'], tone: 'ok' }],
+      note: 'Porównaj wersję z repozytorium.' }] },
+    { plik: 'mail', pytania: [22, 23, 24, 71, 83], svg: ['warstwy', {
+      title: 'Kiedy wysłać mail?',
+      alt: 'Wczoraj i dziś.',
+      rows: [{ name: 'było źle, jest źle', desc: 'znana luka z terminem', tag: 'cisza', tone: 'host' }, { name: 'było dobrze, jest źle', desc: 'coś się zepsuło', tag: 'mail', tone: 'no' }, { name: 'minął termin', desc: 'nikt nie naprawił', tag: 'mail', tone: 'no' }, { name: 'było źle, jest dobrze', desc: 'naprawione', tag: 'zamknij', tone: 'ok' }],
+      note: 'Mail co noc trafi do kosza.' }] },
+    { plik: 'ipv6', pytania: [25, 26, 27, 75], svg: ['warstwy', {
+      title: 'Dwie drogi do Internetu',
+      alt: 'Reguły tylko dla IPv4.',
+      rows: [{ name: 'IPv4', desc: 'jest reguła', tag: 'zatrzymane', tone: 'ok' }, { name: 'IPv6', desc: 'nikt nie pomyślał', tag: 'otwarte', tone: 'no' }, { name: 'DNS', desc: 'dane w samych pytaniach', tag: 'sprawdź', tone: 'host' }],
+      note: 'Ta sama zasada i ten sam test na każdej.' }] },
+    { plik: 'karta', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Reguła zna jeden numer',
+      alt: 'Czy to numer karty?',
+      rows: [{ name: '4111 1111 1111 1111', desc: 'znany numer testowy', tag: 'zatrzymany', tone: 'ok' }, { name: 'inny numer testowy', desc: 'cyfra kontrolna się zgadza', tag: 'przeszedł', tone: 'no' }, { name: 'wzór i Luhn', desc: 'rozpoznaje oba', tag: 'zatrzymane', tone: 'ok' }],
+      note: 'Testuj zmyślonymi numerami.' }] },
+    { plik: 'siem', pytania: [31, 32, 33, 88], svg: ['przeplyw', {
+      title: 'Zatrzymał i nikomu nie powiedział',
+      alt: 'Od blokady do SOC.',
+      steps: [{ code: 'WAF', lines: ['zatrzymał', 'próbę'], tone: 'ok' }, { code: 'log', lines: ['zostaje', 'na serwerze'], tone: 'no' }, { code: 'SIEM', lines: ['musi dostać', 'wpis'], tone: 'net' }, { code: 'SOC', lines: ['widzi', 'serię prób'], tone: 'ok' }],
+      note: 'Druga połowa testu: czy jest zdarzenie?' }] },
+    { plik: 'sqli', pytania: [34, 35, 36, 77], svg: ['warstwy', {
+      title: 'WAF czy poprawka w kodzie?',
+      alt: 'SQL injection.',
+      rows: [{ name: 'tylko WAF', desc: 'inny zapis go ominie', tag: 'dziura', tone: 'no' }, { name: 'parametry w SQL', desc: 'dane nie są poleceniem', tag: 'naprawione', tone: 'ok' }, { name: 'jedno i drugie', desc: 'WAF zatrzymuje hałas', tag: 'najlepiej', tone: 'ok' }],
+      note: 'WAF daje czas na poprawkę.' }] },
+    { plik: 'kody', pytania: [37, 38, 39, 78, 84, 93, 94], svg: ['warstwy', {
+      title: 'Co mówi kod odpowiedzi?',
+      alt: 'Próba ataku w teście WAF.',
+      rows: [{ name: '403', desc: 'cel zawsze daje 200, więc to WAF', tag: 'zatrzymane', tone: 'ok' }, { name: '200', desc: 'dotarło do celu', tag: 'przepuszczone', tone: 'no' }, { name: '502', desc: 'cel nie działał', tag: 'brak próby', tone: 'host' }],
+      note: 'Brak próby to nie sukces.' }] },
+    { plik: 'bas', pytania: [43, 44, 45, 97, 98], svg: ['warstwy', {
+      title: 'Kto pilnuje narzędzia?',
+      alt: 'Agent BAS na hostach.',
+      rows: [{ name: 'administrator domeny', desc: 'przejęty oddaje wszystko', tag: 'za dużo', tone: 'no' }, { name: 'małe konto, 2 hosty', desc: 'przejęty zrobi niewiele', tag: 'wystarczy', tone: 'ok' }, { name: 'popsuta reguła', desc: 'czy ją zauważy?', tag: 'próba', tone: 'net' }],
+      note: 'Sprawdź narzędzie, zanim kupisz.' }] },
+    { plik: 'szesc', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Sześć napisów od lat',
+      alt: 'Czego dziś uczy ten test?',
+      rows: [{ name: 'stare wzorce', desc: 'pilnują, żeby nic nie wróciło', tag: 'zostają', tone: 'ok' }, { name: 'nowe co kwartał', desc: 'z incydentów i raportów', tag: 'dochodzą', tone: 'ok' }, { name: 'tylko stare', desc: 'zawsze 100%', tag: 'za łatwe', tone: 'no' }],
+      note: 'Zapisuj datę i źródło przypadku.' }] },
+    { plik: 'trzy', pytania: [49, 50, 51, 80], svg: ['przeplyw', {
+      title: 'Która zmiana zawiniła?',
+      alt: 'Jedna zmiana, jeden pomiar.',
+      steps: [{ code: 'zmiana 1', lines: ['wynik', '6 z 6'], tone: 'ok' }, { code: 'zmiana 2', lines: ['wynik', '6 z 6'], tone: 'ok' }, { code: 'zmiana 3', lines: ['wynik', '0 z 6'], tone: 'no' }, { code: 'winna', lines: ['zmiana 3,', 'cofnij ją'], tone: 'net' }],
+      note: 'Trzy naraz i jeden wynik dają zagadkę.' }] },
+    { plik: 'granica', pytania: [52, 53, 54, 69, 87], svg: ['warstwy', {
+      title: 'Prośba czy granica?',
+      alt: 'Wyjście z serwera.',
+      rows: [{ name: 'HTTP_PROXY', desc: 'program może jej nie czytać', tag: 'prośba', tone: 'no' }, { name: 'brak trasy i zapora', desc: 'działa dla każdego programu', tag: 'granica', tone: 'ok' }],
+      note: 'Próba z pominięciem proxy ma się nie udać.' }] },
+    { plik: 'trend', pytania: [55, 56, 57, 95, 96, 99, 100], svg: ['warstwy', {
+      title: '83% i jeden zerowy tydzień',
+      alt: 'Zatrzymane ataki, 6 tygodni.',
+      rows: [{ name: 'tygodnie 1 i 2', desc: 'WAF blokuje', tag: '6 z 6', tone: 'ok' }, { name: 'tydzień 3', desc: 'ręczna zmiana bez terminu', tag: '0 z 6', tone: 'no' }, { name: 'tygodnie 4, 5 i 6', desc: 'znowu blokuje', tag: '6 z 6', tone: 'ok' }, { name: 'średnia', desc: 'ukrywa tydzień 3', tag: '83%', tone: 'host' }],
+      note: 'Pokaż najgorszy wynik i przyczynę.' }] },
+    { plik: 'uczen', pytania: [58, 59, 60, 85, 86], svg: ['warstwy', {
+      title: 'Zadanie z SQL czy atak?',
+      alt: 'Platforma do nauki.',
+      rows: [{ name: 'pole z kodem ucznia', desc: 'wyjątek dla kilku reguł', tag: 'przepuść', tone: 'ok' }, { name: 'pole logowania', desc: 'pełne reguły', tag: 'sprawdzaj', tone: 'net' }, { name: 'cały adres', desc: 'wyjątek dla wszystkiego', tag: 'za szeroko', tone: 'no' }],
+      note: 'Przy wyświetlaniu kod zawsze kodujesz.' }] },
+    { plik: 'czas', pytania: [61, 70, 81, 82], svg: ['warstwy', {
+      title: 'Jak długo nikt nie wie?',
+      alt: 'Od zepsucia do odkrycia.',
+      rows: [{ name: 'test po zmianie', desc: 'od razu widać', tag: 'minuty', tone: 'ok' }, { name: 'test co noc', desc: 'najwyżej', tag: '1 dzień', tone: 'ok' }, { name: 'audyt co rok', desc: 'najwyżej', tag: 'prawie rok', tone: 'no' }],
+      note: 'Po zmianie i według planu.' }] },
+    { plik: 'obserwacja', pytania: [90, 91, 92], svg: ['przeplyw', {
+      title: 'Obserwacja z datą końca',
+      alt: 'Poziom 2 na próbę.',
+      steps: [{ code: 'start', lines: ['tylko', 'zapisuje'], tone: 'host' }, { code: 'panel', lines: ['WAF', 'nie blokuje'], tone: 'no' }, { code: 'wynik', lines: ['kogo by', 'zatrzymał'], tone: 'net' }, { code: 'termin', lines: ['automat', 'włącza blokadę'], tone: 'ok' }],
+      note: 'Data końca nie zapomina.' }] },
+    { plik: 'eicar', pytania: [73], svg: ['warstwy', {
+      title: 'Plik testowy czy zachowanie?',
+      alt: 'Co sprawdza EICAR?',
+      rows: [{ name: 'EICAR', desc: 'znany napis w pliku', tag: 'antywirus', tone: 'ok' }, { name: 'java uruchamia sh', desc: 'nietypowe działanie', tag: 'EDR', tone: 'net' }],
+      note: 'To dwa różne testy.' }] },
+  ],
 };
