@@ -827,4 +827,91 @@ module.exports = {
       rows: [{ name: 'boolean', desc: 'tak albo nie', tag: 'trzeba zgadywać', tone: 'no' }, { name: 'TAK', desc: 'jest dowód', tag: 'INCYDENT', tone: 'no' }, { name: 'NIE', desc: 'jest dowód', tag: 'PRÓBA', tone: 'host' }, { name: 'NIEZNANY', desc: 'dowodu brak', tag: 'badaj dalej', tone: 'ok' }],
       note: 'Switch bez default nie pozwoli pominąć nowej wartości.' }] },
   ],
+  '10': [
+    { plik: 'kolejka', pytania: [1, 2, 3, 61, 62, 87, 88], svg: ['warstwy', {
+      title: 'Dopisano 351 łatwych spraw',
+      alt: 'MTTA: październik i listopad.',
+      rows: [{ name: 'wszystkie razem', desc: 'średnia z 37,4 na 19,6', tag: 'prawie 2x lepiej', tone: 'host' }, { name: 'same incydenty', desc: 'mediana z 17,4 na 25', tag: 'gorzej', tone: 'no' }],
+      note: 'Zmieniło się, kogo liczymy, a nie jak szybko pracujemy.' }] },
+    { plik: 'otwarte', pytania: [4, 5, 6, 64, 98], svg: ['warstwy', {
+      title: 'Najdłuższych nie ma na liście',
+      alt: 'MTTR w listopadzie, mediana.',
+      rows: [{ name: 'tylko zamknięte', desc: '8 spraw', tag: '339,8 min', tone: 'host' }, { name: 'z otwartymi', desc: '10 spraw, dwie nadal trwają', tag: '822,2 min', tone: 'no' }],
+      note: 'Im gorzej idzie, tym ładniejszy wynik bez otwartych.' }] },
+    { plik: 'zegar', pytania: [7, 8, 9, 72, 73, 76, 89, 90], svg: ['przeplyw', {
+      title: 'Minus 45 minut',
+      alt: 'Noc 25 października 2026.',
+      steps: [{ code: '02:50', lines: ['alert', '00:50 UTC'], tone: 'ok' }, { code: '03:00', lines: ['zegar cofa się', 'na 02:00'], tone: 'no' }, { code: '02:05', lines: ['podjęcie', '01:05 UTC'], tone: 'ok' }, { code: 'w UTC', lines: ['minęło', '15 min'], tone: 'ok' }],
+      note: 'UTC nigdy się nie cofa.' }] },
+    { plik: 'skos', pytania: [10, 11, 12, 70, 85, 86], svg: ['warstwy', {
+      title: 'Jedna sprawa ciągnie wszystko',
+      alt: 'Czasy: 30, 40, 50, 60, 1320 min.',
+      rows: [{ name: 'średnia', desc: 'tyle nie trwała żadna sprawa', tag: '300', tone: 'no' }, { name: 'mediana', desc: 'ta w środku', tag: '50', tone: 'ok' }, { name: 'najdłuższa', desc: 'opisz osobno', tag: '1320', tone: 'host' }],
+      note: 'Podaj medianę, p95 i liczbę spraw.' }] },
+    { plik: 'moneta', pytania: [13, 14, 15, 81, 84, 97], svg: ['warstwy', {
+      title: 'Osiem rzutów monetą',
+      alt: 'Możliwa mediana MTTR.',
+      rows: [{ name: 'październik', desc: '10 spraw', tag: '100-675 min', tone: 'host' }, { name: 'listopad', desc: '8 spraw', tag: '129-1554 min', tone: 'host' }],
+      note: 'Przedziały się nakładają, więc to może być przypadek.' }] },
+    { plik: 'premia', pytania: [16, 17, 18, 43, 44, 45, 75, 77, 80], svg: ['warstwy', {
+      title: 'Płacisz za zamykanie',
+      alt: 'Premia od liczby spraw.',
+      rows: [{ name: 'zamknięte', desc: 'coraz więcej', tag: 'w górę', tone: 'ok' }, { name: 'wracają', desc: 'z 2,4%', tag: '5,6%', tone: 'no' }, { name: 'trudne', desc: 'każdy je omija', tag: 'czekają', tone: 'no' }],
+      note: 'Obok „jak szybko” zawsze stawiaj „jak dobrze”.' }] },
+    { plik: 'czujniki', pytania: [19, 20, 21, 71, 95, 96], svg: ['warstwy', {
+      title: 'Kto sprawdził baterie?',
+      alt: '12 ważnych technik ataku.',
+      rows: [{ name: 'reguła po teście', desc: 'naprawdę zadzwoniła', tag: '4', tone: 'ok' }, { name: 'reguła bez testu', desc: 'nie wiadomo', tag: '3', tone: 'host' }, { name: 'brak reguły', desc: 'cisza', tag: '5', tone: 'no' }],
+      note: 'Prawdziwe pokrycie to 4 z 12, czyli 33%.' }] },
+    { plik: 'skaner', pytania: [22, 23, 24, 65, 66, 91, 92], svg: ['warstwy', {
+      title: 'Kto zabiera czas?',
+      alt: 'Zgłoszenia i trafienia.',
+      rows: [{ name: 'Skan portów', desc: '270 zgłoszeń, własny skaner', tag: '0', tone: 'no' }, { name: 'Niemożliwa podróż', desc: '630 zgłoszeń', tag: '6', tone: 'no' }, { name: 'java i powłoka', desc: '18 zgłoszeń', tag: '3', tone: 'ok' }],
+      note: 'Przepuść własny skaner, a obcy niech dalej alarmuje.' }] },
+    { plik: 'tygodnie', pytania: [25, 26, 27, 74], svg: ['warstwy', {
+      title: 'Percentyli się nie uśrednia',
+      alt: 'p95 z czterech tygodni.',
+      rows: [{ name: 'tydzień 1', desc: '10 spraw', tag: 'p95 = 300', tone: 'host' }, { name: 'tydzień 2', desc: '1000 spraw', tag: 'p95 = 40', tone: 'ok' }, { name: 'średnia obu', desc: 'tygodnie ważą tyle samo', tag: '170, czyli źle', tone: 'no' }],
+      note: 'Zbierz wszystkie sprawy z miesiąca i policz raz.' }] },
+    { plik: 'stoper', pytania: [28, 29, 30, 46, 47, 48, 67, 68], svg: ['przeplyw', {
+      title: 'Kiedy staje stoper?',
+      alt: 'MTTR trzech zespołów.',
+      steps: [{ code: 'atak', lines: ['start', 'MTTD'], tone: 'no' }, { code: 'alert', lines: ['start', 'MTTR'], tone: 'host' }, { code: 'izolacja', lines: ['stop', 'zespołu A'], tone: 'ok' }, { code: 'przywrócenie', lines: ['stop', 'zespołu B'], tone: 'ok' }],
+      note: 'Definicja ma stać przy każdym wykresie.' }] },
+    { plik: 'puste', pytania: [31, 32, 33, 37, 38, 39], svg: ['warstwy', {
+      title: 'Puste to nie zero',
+      alt: 'Co wpisać, gdy nie wiadomo?',
+      rows: [{ name: 'potok logów stał', desc: 'brak danych, a nie spokój', tag: 'puste pole', tone: 'host' }, { name: 'śledztwo trwa', desc: 'początek jeszcze nieznany', tag: 'uzupełnij potem', tone: 'host' }, { name: 'wpisane 0', desc: 'wygląda jak świetny wynik', tag: 'kłamie', tone: 'no' }],
+      note: 'Brak nagrania to nie brak złodzieja.' }] },
+    { plik: 'okulary', pytania: [34, 35, 36, 82], svg: ['przeplyw', {
+      title: 'Nowe okulary',
+      alt: 'Skok liczby alertów.',
+      steps: [{ code: 'poniedziałek', lines: ['100', 'alertów'], tone: 'net' }, { code: 'wdrożenie', lines: ['nowa', 'reguła'], tone: 'host' }, { code: 'wtorek', lines: ['200', 'alertów'], tone: 'host' }, { code: 'ataków', lines: ['tyle', 'co wczoraj'], tone: 'ok' }],
+      note: 'Dorysuj na wykresie kreskę z opisem zmiany.' }] },
+    { plik: 'strona', pytania: [40, 41, 42, 79, 83], svg: ['warstwy', {
+      title: '25 wykresów i żadnej decyzji',
+      alt: 'Kto czego potrzebuje?',
+      rows: [{ name: 'zespół SOC', desc: 'co robimy dziś', tag: 'kolejka', tone: 'ok' }, { name: 'CISO', desc: 'gdzie przesunąć ludzi', tag: 'trendy', tone: 'ok' }, { name: 'zarząd', desc: 'co grozi i co wybrać', tag: 'jedna strona', tone: 'ok' }],
+      note: 'Zacznij od pytania, jaką decyzję mają podjąć.' }] },
+    { plik: 'kri', pytania: [49, 50, 51, 69, 93, 94], svg: ['warstwy', {
+      title: 'Dwa rodzaje liczb',
+      alt: 'KPI i KRI.',
+      rows: [{ name: 'KPI', desc: 'jak sprawnie pracujemy', tag: 'MTTA', tone: 'ok' }, { name: 'KRI', desc: 'co staje się groźne', tag: 'hosty bez logów', tone: 'no' }, { name: 'próg KRI', desc: 'kto i co robi po przekroczeniu', tag: 'nazwisko', tone: 'host' }],
+      note: 'Czerwone pole bez nazwiska zostanie czerwone.' }] },
+    { plik: 'dziennik', pytania: [52, 53, 54, 99, 100], svg: ['przeplyw', {
+      title: 'Dziennik zamiast gumki',
+      alt: 'Zdarzenia sprawy.',
+      steps: [{ code: 'utworzone', lines: ['08:00', 'UTC'], tone: 'net' }, { code: 'podjęte', lines: ['08:20', 'UTC'], tone: 'ok' }, { code: 'zamknięte', lines: ['09:00', 'UTC'], tone: 'ok' }, { code: 'wznowione', lines: ['13:00', 'UTC'], tone: 'no' }],
+      note: 'Sam status powie tylko „otwarte”.' }] },
+    { plik: 'kurier', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Paczka szła trzy dni',
+      alt: 'Dwa różne czasy.',
+      rows: [{ name: 'minęło', desc: 'od zgłoszenia do końca', tag: '3 dni', tone: 'host' }, { name: 'praca', desc: 'ktoś naprawdę to robił', tag: '1 godzina', tone: 'ok' }],
+      note: 'Klienta obchodzi pierwszy, a grafik drugi.' }] },
+    { plik: 'przelom', pytania: [58, 59, 60, 63, 78], svg: ['warstwy', {
+      title: 'Z 31 na 1',
+      alt: 'Do którego miesiąca należy sprawa?',
+      rows: [{ name: 'data utworzenia', desc: '31 października', tag: 'październik', tone: 'host' }, { name: 'data zamknięcia', desc: '1 listopada', tag: 'listopad', tone: 'host' }, { name: 'zapisana zasada', desc: 'zawsze tak samo', tag: 'jeden wynik', tone: 'ok' }],
+      note: 'Oba dashboardy liczą dobrze, tylko inaczej.' }] },
+  ],
 };
