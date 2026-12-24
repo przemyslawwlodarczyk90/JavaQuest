@@ -1129,4 +1129,111 @@ module.exports = {
       rows: [{ name: 'drugi wtorek', desc: 'zwykłe poprawki', tag: 'co miesiąc', tone: 'net' }, { name: 'poza kolejką', desc: 'tylko pilne', tag: 'rzadko', tone: 'host' }],
       note: 'Zaplanuj pilota na środę.' }] },
   ],
+  '11': [
+    { plik: 'pola', pytania: [1, 2, 3, 40, 41, 42], svg: ['warstwy', {
+      title: 'Co ma być w każdym wyjątku?',
+      alt: 'Bez tego to nie wyjątek.',
+      rows: [{ name: 'do kiedy', desc: 'data, a nie „na razie”', tag: 'termin', tone: 'ok' }, { name: 'kto się zgodził', desc: 'rola z polityki', tag: 'podpis', tone: 'ok' }, { name: 'co chroni', desc: 'osłony, sprawdzone', tag: 'kontrole', tone: 'ok' }, { name: 'kiedy wrócić', desc: 'najpóźniej za 90 dni', tag: 'przegląd', tone: 'ok' }],
+      note: 'Jedno puste pole i zgoda trwa latami.' }] },
+    { plik: 'podpis', pytania: [4, 5, 6, 64, 65, 81, 87], svg: ['warstwy', {
+      title: 'Kto podpisuje i na ile?',
+      alt: 'Polityka z labu.',
+      rows: [{ name: 'P1', desc: 'CISO lub zarząd', tag: '30 dni', tone: 'no' }, { name: 'P2', desc: 'CISO', tag: '90 dni', tone: 'host' }, { name: 'P3', desc: 'kierownik', tag: '180 dni', tone: 'net' }, { name: 'P4', desc: 'kierownik', tag: '365 dni', tone: 'ok' }],
+      note: 'Im groźniejsze, tym wyższy podpis i krótszy czas.' }] },
+    { plik: 'sam', pytania: [7, 8, 9, 94], svg: ['warstwy', {
+      title: 'Czy wolno podpisać samemu sobie?',
+      alt: 'EXC-07, Jenkins.',
+      rows: [{ name: 'prosi T. Wójcik', desc: 'podpisuje T. Wójcik', tag: 'nieważne', tone: 'no' }, { name: 'prosi T. Wójcik', desc: 'podpisuje CISO', tag: 'ważne', tone: 'ok' }, { name: 'plik w repozytorium', desc: 'CODEOWNERS: bezpieczeństwo', tag: 'ważne', tone: 'ok' }],
+      note: 'Uczeń nie pisze sobie zwolnienia.' }] },
+    { plik: 'alert', pytania: [10, 11, 12, 58, 59, 60, 99], svg: ['przeplyw', {
+      title: 'Kto przypomni o terminie?',
+      alt: 'Automat.',
+      steps: [{ code: '30 dni', lines: ['do obu', 'osób'], tone: 'net' }, { code: '7 dni', lines: ['jeszcze', 'raz'], tone: 'host' }, { code: 'termin', lines: ['wyjątek', 'się kończy'], tone: 'no' }, { code: 'po nim', lines: ['idzie', 'wyżej'], tone: 'ok' }],
+      note: 'Data w rejestrze sama nie zadzwoni.' }] },
+    { plik: 'zasoby', pytania: [13, 14, 15, 67], svg: ['warstwy', {
+      title: '„Nie mamy kiedy”',
+      alt: 'To nie jest zgoda na ryzyko.',
+      rows: [{ name: 'przedłuż po cichu', desc: 'nikt nie zdecydował', tag: 'źle', tone: 'no' }, { name: 'zarząd daje ludzi', desc: 'naprawiamy', tag: 'decyzja', tone: 'ok' }, { name: 'zarząd bierze ryzyko', desc: 'podpis i data', tag: 'decyzja', tone: 'ok' }],
+      note: 'Zapytaj wprost, które z dwojga.' }] },
+    { plik: 'vex', pytania: [16, 17, 18, 66, 83, 84, 90], svg: ['warstwy', {
+      title: 'Wyjątek czy VEX?',
+      alt: 'Biblioteka w zależnościach.',
+      rows: [{ name: 'dziura działa', desc: 'jest ryzyko, ktoś się zgadza', tag: 'wyjątek', tone: 'host' }, { name: 'nikt nie używa', desc: 'ryzyka nie ma', tag: 'VEX', tone: 'ok' }, { name: 'nikt nie potrzebuje', desc: 'wyrzuć', tag: 'nic', tone: 'ok' }],
+      note: 'Auta z garażu nie wysyła się na przegląd.' }] },
+    { plik: 'ot', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Co z linią, która staje raz w roku?',
+      alt: 'System OT.',
+      steps: [{ code: 'dziś', lines: ['nie da się', 'naprawić'], tone: 'no' }, { code: 'osłona', lines: ['osobna', 'sieć'], tone: 'host' }, { code: 'postój', lines: ['linia', 'stoi'], tone: 'net' }, { code: 'naprawa', lines: ['teraz', 'można'], tone: 'ok' }],
+      note: 'Limity dla biura nie pasują do fabryki.' }] },
+    { plik: 'kev', pytania: [22, 23, 24, 74, 98], svg: ['przeplyw', {
+      title: 'Kiedy wrócić przed terminem?',
+      alt: 'Wyjątek do grudnia.',
+      steps: [{ code: 'lipiec', lines: ['nikt nie', 'atakuje'], tone: 'ok' }, { code: 'zgoda', lines: ['do', 'grudnia'], tone: 'net' }, { code: 'wrzesień', lines: ['jest', 'w KEV'], tone: 'no' }, { code: 'dziś', lines: ['oceń', 'od nowa'], tone: 'host' }],
+      note: 'Zgodzono się na inny świat.' }] },
+    { plik: 'raport', pytania: [25, 26, 27, 79, 85, 100], svg: ['warstwy', {
+      title: 'Dla kogo ten raport?',
+      alt: 'Te same dane.',
+      rows: [{ name: 'zespół', desc: 'lista, nazwiska, daty', tag: 'co tydzień', tone: 'net' }, { name: 'zarząd', desc: 'kierunek, 5 ryzyk, prośba', tag: 'co miesiąc', tone: 'ok' }, { name: '40 stron dla zarządu', desc: 'nikt nie wie, co zrobić', tag: 'do szuflady', tone: 'no' }],
+      note: 'Zacznij od decyzji, o którą prosisz.' }] },
+    { plik: 'pokrycie', pytania: [28, 29, 30, 69, 96], svg: ['warstwy', {
+      title: 'Czyściej czy tylko ciemniej?',
+      alt: 'Pokrycie skanami.',
+      rows: [{ name: 'lipiec', desc: '351 z 412', tag: '85,2%', tone: 'host' }, { name: 'sierpień', desc: '377 z 418', tag: '90,2%', tone: 'net' }, { name: 'wrzesień', desc: '409 z 431', tag: '94,9%', tone: 'ok' }],
+      note: 'Mniej szukasz, mniej znajdujesz. Podawaj obie liczby.' }] },
+    { plik: 'wsla', pytania: [31, 32, 33, 80], svg: ['warstwy', {
+      title: 'Czy zgoda to naprawa?',
+      alt: 'Wyjątki i SLA.',
+      rows: [{ name: 'wyjątki w liczniku', desc: '98%, a dziury otwarte', tag: 'kłamie', tone: 'no' }, { name: 'wyjątki obok', desc: 'ile i do kiedy', tag: 'uczciwe', tone: 'ok' }],
+      note: 'Napastnika Twoja zgoda nie obchodzi.' }] },
+    { plik: 'ignore', pytania: [34, 35, 36, 72, 73, 93], svg: ['warstwy', {
+      title: 'Zgoda, która sama się kończy',
+      alt: 'Pliki ignorowania.',
+      rows: [{ name: '.trivyignore', desc: 'sam numer CVE', tag: 'na zawsze', tone: 'no' }, { name: 'Trivy, plik yaml', desc: 'expired_at', tag: 'z datą', tone: 'ok' }, { name: 'OSV-Scanner', desc: 'ignoreUntil', tag: 'z datą', tone: 'ok' }, { name: 'Dependency-Check', desc: 'until', tag: 'z datą', tone: 'ok' }],
+      note: 'Po dacie build znów się zatrzyma.' }] },
+    { plik: 'oslona', pytania: [37, 38, 39, 97], svg: ['warstwy', {
+      title: 'Czy osłona jeszcze stoi?',
+      alt: 'Reguła WAF po migracji.',
+      rows: [{ name: 'czytam opis', desc: '„blokuje spoza listy”', tag: 'zawsze dobrze', tone: 'no' }, { name: 'próbuję wejść', desc: 'z adresu spoza listy', tag: 'prawda', tone: 'ok' }],
+      note: 'Hamulce się naciska, a nie ogląda.' }] },
+    { plik: 'cztery', pytania: [43, 44, 45, 88], svg: ['przeplyw', {
+      title: '„Jeszcze tylko trochę”',
+      alt: 'Drukarki.',
+      steps: [{ code: '1. raz', lines: ['oceń', 'od nowa'], tone: 'ok' }, { code: '2. raz', lines: ['oceń', 'od nowa'], tone: 'host' }, { code: '3. raz', lines: ['komitet', 'ryzyka'], tone: 'no' }, { code: 'decyzja', lines: ['wymień', 'drukarki'], tone: 'ok' }],
+      note: 'Trzy razy to już zwyczaj.' }] },
+    { plik: 'nazwisko', pytania: [46, 47, 48, 68, 77], svg: ['warstwy', {
+      title: 'Czyje to?',
+      alt: 'Lista CVE.',
+      rows: [{ name: 'bez nazwiska', desc: 'przeczyta i pójdzie dalej', tag: 'niczyje', tone: 'no' }, { name: '„zespół”', desc: 'każdy myśli o innym', tag: 'niczyje', tone: 'no' }, { name: 'nazwisko i data', desc: 'wie, że to o nim', tag: 'naprawi', tone: 'ok' }],
+      note: 'Ryzyko należy do tego, kto straci.' }] },
+    { plik: 'polroku', pytania: [49, 50, 51, 75], svg: ['warstwy', {
+      title: 'Ile dni ma pół roku?',
+      alt: 'Limit 180 dni.',
+      rows: [{ name: 'EXC-12', desc: 'od czerwca do listopada', tag: '182', tone: 'no' }, { name: 'EXC-09', desc: 'od sierpnia do lutego', tag: '184', tone: 'no' }, { name: 'formularz', desc: 'sam dodaje 180 dni', tag: '180', tone: 'ok' }],
+      note: 'Pisz limit w dniach i nie licz w głowie.' }] },
+    { plik: 'dwie', pytania: [52, 53, 54, 82], svg: ['warstwy', {
+      title: 'Jedna osłona czy dwie?',
+      alt: 'P1 i P2.',
+      rows: [{ name: 'reguła w WAF', desc: 'jedna awaria i koniec', tag: 'za mało', tone: 'no' }, { name: 'dwie reguły w WAF', desc: 'padną razem', tag: 'jak jedna', tone: 'no' }, { name: 'WAF i osobna sieć', desc: 'druga zostaje', tag: 'dobrze', tone: 'ok' }],
+      note: 'Liczą się niezależne.' }] },
+    { plik: 'trend', pytania: [55, 56, 57, 70, 86, 95], svg: ['warstwy', {
+      title: 'Rośnie czy tylko lepiej widać?',
+      alt: 'Otwarte zgłoszenia.',
+      rows: [{ name: 'lipiec', desc: '33 otwarte, 351 zasobów', tag: '9,4 na 100', tone: 'ok' }, { name: 'wrzesień', desc: '86 otwartych, 409 zasobów', tag: '21 na 100', tone: 'no' }],
+      note: 'Lepiej widać i naprawdę rośnie.' }] },
+    { plik: 'lab', pytania: [61, 62, 63, 78, 89], svg: ['warstwy', {
+      title: '12 wyjątków pod lupą',
+      alt: 'Rejestr z labu.',
+      rows: [{ name: 'poprawne', desc: '01, 02, 10, 11', tag: '4', tone: 'ok' }, { name: 'z błędami', desc: 'razem 19 błędów', tag: '8', tone: 'no' }, { name: 'EXC-05', desc: 'sam jeden', tag: '5 błędów', tone: 'no' }, { name: 'kończy się w 30 dni', desc: 'brama VPN', tag: '1', tone: 'host' }],
+      note: 'EXC-05 wygasł miesiąc temu i dalej był „aktywny”.' }] },
+    { plik: 'kpi', pytania: [71, 91, 92], svg: ['warstwy', {
+      title: 'Dwa zegary',
+      alt: 'KPI i KRI.',
+      rows: [{ name: 'KPI', desc: 'jak pracujemy', tag: 'SLA, MTTR', tone: 'net' }, { name: 'KRI', desc: 'co się zbliża', tag: 'KEV od ulicy', tone: 'no' }],
+      note: 'Prędkościomierz i znak „ostry zakręt”.' }] },
+    { plik: 'nis2', pytania: [76], svg: ['warstwy', {
+      title: 'Kto odpowiada za ryzyko cyber?',
+      alt: 'Prawo w UE.',
+      rows: [{ name: 'NIS2', desc: 'zarząd nadzoruje i odpowiada', tag: 'tak', tone: 'ok' }, { name: 'RODO', desc: 'dane osobowe', tag: 'co innego', tone: 'host' }, { name: 'PSD2', desc: 'płatności', tag: 'co innego', tone: 'host' }],
+      note: 'Raport dla zarządu jest dowodem nadzoru.' }] },
+  ],
 };
