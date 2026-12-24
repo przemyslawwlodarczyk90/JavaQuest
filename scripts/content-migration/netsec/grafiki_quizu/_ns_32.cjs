@@ -835,4 +835,106 @@ module.exports = {
       steps: [{ code: '03:40', lines: ['odetnij', 'hosty'], tone: 'no' }, { code: '03:41', lines: ['zablokuj', 'adm_domeny'], tone: 'no' }, { code: '03:42', lines: ['odetnij', 'kopie'], tone: 'host' }, { code: '03:43', lines: ['telefon', 'do dyżurnego'], tone: 'net' }],
       note: 'Opis próbki poczeka. Ćwicz to na hoście testowym.' }] },
   ],
+  '09': [
+    { plik: 'trzechswiadkow', pytania: [1, 2, 3, 61, 77, 82, 91], svg: ['warstwy', {
+      title: 'Adres, pod który nikt nie dzwoni',
+      alt: 'producent.example u trzech świadków.',
+      rows: [{ name: 'tekst w pliku', desc: 'jest', tag: 'widać', tone: 'host' }, { name: 'kod', desc: 'nikt go nie używa', tag: 'nie', tone: 'ok' }, { name: 'ruch w sieci', desc: 'ani razu', tag: 'nie', tone: 'ok' }],
+      note: 'Zapisz „nie blokować” i powód.' }] },
+    { plik: 'zapas', pytania: [4, 5, 6, 62, 63, 72, 81], svg: ['przeplyw', {
+      title: 'Drugi numer w kieszeni',
+      alt: 'Serwer zapasowy.',
+      steps: [{ code: 'statystyka-…', lines: ['numer', 'pierwszy'], tone: 'no' }, { code: 'sandbox', lines: ['odebrał', 'od razu'], tone: 'host' }, { code: 'zapas-…', lines: ['nikt nie', 'wybrał'], tone: 'host' }, { code: 'blokada', lines: ['oba', 'numery'], tone: 'ok' }],
+      note: 'Wyłącz pierwszy, a zobaczysz drugi.' }] },
+    { plik: 'dwazrodla', pytania: [7, 8, 9, 79, 85, 86], svg: ['warstwy', {
+      title: 'Dwa źródła, te same słowa',
+      alt: 'Konfiguracja programu.',
+      rows: [{ name: 'w pliku', desc: 'zaszyfrowana', tag: 'nieczytelna', tone: 'host' }, { name: 'własny ekstraktor', desc: 'statystyka-libcache, port 80', tag: 'zgadza się', tone: 'ok' }, { name: 'pamięć procesu', desc: 'statystyka-libcache, port 80', tag: 'zgadza się', tone: 'ok' }],
+      note: 'Gdy pola nie mają sensu, zwróć „nie rozpoznano”.' }] },
+    { plik: 'dwazdania', pytania: [10, 11, 12, 65, 66, 84, 96], svg: ['warstwy', {
+      title: 'Dwa zdania, jeden dowód',
+      alt: 'Hasło z pliku .pgpass.',
+      rows: [{ name: 'odczytał hasło', desc: 'linijka w strace', tag: 'wiadomo', tone: 'no' }, { name: 'wysłał hasło', desc: 'w ruchu tylko TEST', tag: 'nie wiadomo', tone: 'host' }, { name: 'co robić?', desc: 'obcy miał je w ręku', tag: 'wymień', tone: 'ok' }],
+      note: 'Nie pisz „ukradł”, jeśli widać tylko odczyt.' }] },
+    { plik: 'koszula', pytania: [13, 14, 15, 67, 75, 87], svg: ['warstwy', {
+      title: 'Nowa koszula, ten sam człowiek',
+      alt: 'Odmiana programu.',
+      rows: [{ name: 'SHA-256', desc: 'zmienił się plik', tag: 'nie trafia', tone: 'no' }, { name: 'domena', desc: 'kupiono nową', tag: 'nie trafia', tone: 'no' }, { name: 'YARA', desc: 'algorytm i ścieżki', tag: 'trafia', tone: 'ok' }, { name: 'zachowanie', desc: 'cron i plik w .cache', tag: 'trafia', tone: 'ok' }],
+      note: 'Skrót na dziś, zachowanie na dłużej.' }] },
+    { plik: 'pospolite', pytania: [16, 17, 18, 25, 26, 27, 68, 69], svg: ['warstwy', {
+      title: 'Jedno słowo i cały zestaw',
+      alt: 'Test na 177 czystych plikach.',
+      rows: [{ name: 'samo „crontabs”', desc: 'ma je też uczciwy program', tag: '1 pomyłka', tone: 'no' }, { name: 'cztery cechy', desc: 'dwie stałe, crontab i .cache', tag: '0 pomyłek', tone: 'ok' }],
+      note: 'Stałe to kolor włosów, a nie odcisk palca.' }] },
+    { plik: 'klasa', pytania: [19, 20, 21, 89, 90], svg: ['warstwy', {
+      title: 'Jedna klasa to nie cały kraj',
+      alt: 'Ta sama słaba reguła.',
+      rows: [{ name: 'obraz Alpine', desc: '177 plików', tag: '1 pomyłka', tone: 'ok' }, { name: 'procent', desc: '1 ze 177', tag: '0,56%', tone: 'net' }, { name: '200 000 plików', desc: 'gdyby były podobne', tag: 'ok. 1130', tone: 'no' }],
+      note: 'Sprawdź na własnych programach.' }] },
+    { plik: 'zima', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'ZIMA to słowo, a nie grupa',
+      alt: 'Kto napisał program?',
+      rows: [{ name: 'napis ZIMA-2026', desc: 'wpisze go każdy', tag: 'słaby ślad', tone: 'host' }, { name: 'adres IP', desc: 'wynajęty serwer', tag: 'słaby ślad', tone: 'host' }, { name: 'serwery i kod', desc: 'wspólne z inną sprawą', tag: 'mocniejszy', tone: 'ok' }],
+      note: 'Napisz „oznaczenie ZIMA-2026” i nic więcej.' }] },
+    { plik: 'dzwonek', pytania: [28, 29, 30, 64], svg: ['warstwy', {
+      title: 'Z jednego dzwonka nie poznasz rytmu',
+      alt: 'Ile trzeba patrzeć?',
+      rows: [{ name: 'krótko', desc: 'jedno żądanie', tag: 'brak rytmu', tone: 'no' }, { name: 'dłużej', desc: '3 żądania co 2 sekundy', tag: 'jest rytm', tone: 'ok' }, { name: 'crontab', desc: '*/20', tag: 'co 20 minut', tone: 'net' }],
+      note: 'Podaj, co widziałeś, i co było w konfiguracji.' }] },
+    { plik: 'numer', pytania: [31, 32, 33, 73, 76, 83], svg: ['warstwy', {
+      title: 'Numer musi mieć dowód',
+      alt: 'Techniki ATTACK z tej próbki.',
+      rows: [{ name: 'T1552.001', desc: 'odczyt .pgpass', tag: 'strace', tone: 'ok' }, { name: 'T1053.003', desc: 'wpis w crontab', tag: 'strace', tone: 'ok' }, { name: 'T1071.001', desc: '3 razy POST', tag: 'log HTTP', tone: 'ok' }, { name: 'T1003', desc: 'haseł z systemu nie brał', tag: 'brak dowodu', tone: 'no' }],
+      note: 'Przeczytaj opis techniki, a nie samą nazwę.' }] },
+    { plik: 'kruche', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Wystarczył jeden bajt',
+      alt: 'Blokada samego skrótu.',
+      steps: [{ code: 'dzień 1', lines: ['blokada', 'SHA-256'], tone: 'ok' }, { code: 'dzień 2', lines: ['zmieniony', 'bajt'], tone: 'host' }, { code: 'dzień 2', lines: ['skrót', 'nie pasuje'], tone: 'no' }, { code: 'YARA', lines: ['nadal', 'trafia'], tone: 'ok' }],
+      note: 'Każdą regułę sprawdź na odmianie.' }] },
+    { plik: 'polecenie', pytania: [37, 38, 39, 80, 95], svg: ['warstwy', {
+      title: '„Uważajcie” to nie polecenie',
+      alt: 'Zalecenie w raporcie.',
+      rows: [{ name: 'zachować ostrożność', desc: 'nikt nic nie zrobi', tag: 'źle', tone: 'no' }, { name: 'co?', desc: 'odebrać zapis do crontab', tag: 'czynność', tone: 'ok' }, { name: 'kto i kiedy?', desc: 'administrator, do piątku', tag: 'termin', tone: 'ok' }, { name: 'jak sprawdzić?', desc: 'próba zapisu się nie uda', tag: 'test', tone: 'ok' }],
+      note: 'Kierownika poproś o jedną decyzję.' }] },
+    { plik: 'klucze', pytania: [40, 41, 42, 78, 97, 98], svg: ['warstwy', {
+      title: 'Klucze do całego domu',
+      alt: 'Ta sama próbka, dwa konta.',
+      rows: [{ name: 'jako root', desc: 'zapisuje /etc/crontabs', tag: 'udaje się', tone: 'no' }, { name: 'zwykły użytkownik', desc: 'zapisuje /etc/crontabs', tag: 'odmowa', tone: 'ok' }, { name: 'zamówienie w sklepie', desc: 'nadal działa', tag: 'sprawdź', tone: 'net' }],
+      note: 'Najtańsza ochrona: nie dawaj root.' }] },
+    { plik: 'klik', pytania: [43, 44, 45, 99, 100], svg: ['warstwy', {
+      title: 'Raport, który zaprowadził do oszusta',
+      alt: 'Adres w raporcie.',
+      rows: [{ name: 'http://zly.example', desc: 'ktoś kliknie', tag: 'groźny', tone: 'no' }, { name: 'hxxp://zly[.]example', desc: 'można tylko przeczytać', tag: 'bezpieczny', tone: 'ok' }],
+      note: 'Sprawdź też tabele i załączniki.' }] },
+    { plik: 'mail', pytania: [46, 47, 48, 74], svg: ['warstwy', {
+      title: 'Malware to nie zdjęcie z wakacji',
+      alt: 'Jak przekazać próbkę?',
+      rows: [{ name: 'w załączniku', desc: 'kopie u nieznanych osób', tag: 'źle', tone: 'no' }, { name: 'w magazynie', desc: 'lista osób z dostępem', tag: 'dobrze', tone: 'ok' }, { name: 'w wiadomości', desc: 'tylko SHA-256', tag: 'dobrze', tone: 'ok' }],
+      note: 'TLP mówi, komu wolno pokazać raport.' }] },
+    { plik: 'zegary', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Dwa zegarki, godzina różnicy',
+      alt: 'To samo zdarzenie.',
+      rows: [{ name: 'narzędzie A', desc: 'czas UTC', tag: '09:30', tone: 'net' }, { name: 'narzędzie B', desc: 'czas polski, zimą', tag: '10:30', tone: 'net' }, { name: 'raport', desc: 'UTC i czas lokalny', tag: 'oba', tone: 'ok' }],
+      note: 'Bez tego skutek wyprzedzi przyczynę.' }] },
+    { plik: 'kuzyn', pytania: [52, 53, 54, 88], svg: ['warstwy', {
+      title: 'Bliźniak czy kuzyn?',
+      alt: 'Jak trudny był test?',
+      rows: [{ name: 'ten sam kod', desc: 'inne adresy i ziarno', tag: 'łatwy', tone: 'host' }, { name: 'inny kompilator', desc: 'inne instrukcje', tag: 'trudny', tone: 'ok' }, { name: 'inny algorytm', desc: 'inne stałe', tag: 'najtrudniejszy', tone: 'ok' }],
+      note: 'W raporcie napisz, czego nie sprawdzono.' }] },
+    { plik: 'budzik', pytania: [55, 56, 57, 92, 93, 94], svg: ['warstwy', {
+      title: 'Budzik po złodzieju',
+      alt: 'Czterdzieści serwerów.',
+      rows: [{ name: 'S1', desc: 'próbka i ruch', tag: 'potwierdzony', tone: 'no' }, { name: 'S2', desc: 'sam wpis cron', tag: 'sprawdź całość', tone: 'host' }, { name: 'S3', desc: 'dawne pytanie do DNS', tag: 'sprawdź', tone: 'host' }, { name: 'pozostałe 37', desc: 'czy był tam agent?', tag: 'podaj, ile', tone: 'net' }],
+      note: 'Bez agenta nie pisz, że serwer jest czysty.' }] },
+    { plik: 'instalator', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Instalator robi to samo',
+      alt: 'Zadanie i plik w .cache.',
+      rows: [{ name: 'instalator', desc: 'podpis i znany pakiet', tag: 'wyjątek', tone: 'ok' }, { name: 'próbka', desc: 'bez podpisu, nieznany rodzic', tag: 'alarm', tone: 'no' }],
+      note: 'Wyjątek na jeden program, a nie na cały .cache.' }] },
+    { plik: 'zdolnosc', pytania: [70, 71], svg: ['warstwy', {
+      title: 'Zrobił czy tylko umie?',
+      alt: 'Zdanie w raporcie.',
+      rows: [{ name: 'zapis do crontab', desc: 'widziano w strace', tag: 'zrobił', tone: 'no' }, { name: 'serwer zapasowy', desc: 'jest w kodzie', tag: 'umie', tone: 'host' }, { name: 'ten sam autor', desc: 'nikt nie sprawdził', tag: 'domysł', tone: 'net' }],
+      note: 'Te trzy słowa trzymaj osobno.' }] },
+  ],
 };
