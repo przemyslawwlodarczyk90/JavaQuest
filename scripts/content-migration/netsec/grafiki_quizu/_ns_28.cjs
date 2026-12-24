@@ -611,4 +611,106 @@ module.exports = {
       rows: [{ name: 'bez rozrzutu', desc: 'wszystkie w tej samej sekundzie', tag: 'tłok', tone: 'no' }, { name: 'mały jitter', desc: 'po kolei', tag: 'spokojnie', tone: 'ok' }, { name: 'cisza', desc: 'miał dzwonić, a nie dzwoni', tag: 'też alarm', tone: 'host' }],
       note: 'Opisz zadanie, żeby SOC je poznał.' }] },
   ],
+  '07': [
+    { plik: 'skany', pytania: [1, 2, 3, 4, 5, 6, 68, 69], svg: ['warstwy', {
+      title: 'Ulica i okna',
+      alt: 'Dwa kształty skanu.',
+      rows: [{ name: 'poziomy', desc: 'jedno pytanie do 121 domów', tag: 'port 22', tone: 'no' }, { name: 'pionowy', desc: 'jeden dom, każde okno', tag: '400 portów', tone: 'no' }],
+      note: 'Policz osobno adresy i osobno porty.' }] },
+    { plik: 'inspektor', pytania: [7, 8, 9], svg: ['warstwy', {
+      title: 'Inspektor, którego sami zamówiliśmy',
+      alt: 'Skan o trzeciej w nocy.',
+      rows: [{ name: 'adres i pora', desc: 'tylko nasz skaner', tag: 'pomiń', tone: 'ok' }, { name: 'sama pora', desc: 'każdy skan o trzeciej', tag: 'furtka', tone: 'no' }],
+      note: 'Złodziej też umie nastawić budzik.' }] },
+    { plik: 'dzwonki', pytania: [10, 11, 12, 67], svg: ['warstwy', {
+      title: '238 dzwoniących',
+      alt: 'Źródła odrzuconych połączeń.',
+      rows: [{ name: 'z Internetu', desc: 'szum, jak u każdego', tag: '236', tone: 'host' }, { name: 'z wnętrza sieci', desc: 'tu zacznij', tag: '2', tone: 'no' }],
+      note: 'Zwykłe dzwonki licz, ale nie budź nimi ludzi.' }] },
+    { plik: 'droga', pytania: [13, 14, 15, 72, 81, 99], svg: ['przeplyw', {
+      title: 'Kolega, który nigdy tam nie chodził',
+      alt: 'Ruch boczny od app-3.',
+      steps: [{ code: '13:00', lines: ['pyta', '121 domów'], tone: 'host' }, { code: '13:18', lines: ['szarpie', '400 okien ci'], tone: 'host' }, { code: '13:36', lines: ['siedzi', 'na ci po SSH'], tone: 'no' }, { code: '13:43', lines: ['ci dzwoni', 'na port 3333'], tone: 'no' }],
+      note: 'Ważna jest nowa para maszyn i to, co było potem.' }] },
+    { plik: 'magazyn', pytania: [16, 17, 18, 19, 20, 21, 70, 85], svg: ['warstwy', {
+      title: 'Śmieciarka i złodziej w jednym magazynie',
+      alt: 'Co wysłała baza w nocy.',
+      rows: [{ name: 'kopia', desc: '3978 MB tam, gdzie co noc', tag: 'znany cel', tone: 'ok' }, { name: 'obcy adres', desc: '30 wpisów, razem 1199,6 MB', tag: 'nowy cel', tone: 'no' }],
+      note: 'Rozmiar nie zdradza winnego. Zdradza go cel.' }] },
+    { plik: 'rachunek', pytania: [22, 23, 24, 71, 95], svg: ['warstwy', {
+      title: 'Jedna rozmowa na dwóch rachunkach',
+      alt: 'Wyciek liczony podwójnie.',
+      rows: [{ name: 'licznik bazy', desc: 'tyle naprawdę wyszło', tag: '1199,6 MB', tone: 'ok' }, { name: 'licznik bazy i NAT', desc: 'ta sama rozmowa dwa razy', tag: '2399,2 MB', tone: 'no' }],
+      note: 'Czytaj jeden licznik, najlepiej ten przy hoście.' }] },
+    { plik: 'minutnik', pytania: [25, 26, 27, 73, 79], svg: ['warstwy', {
+      title: 'Nowa linijka co minutę',
+      alt: 'Koparka na porcie 3333.',
+      rows: [{ name: 'na rachunku', desc: '617 linijek', tag: 'wygląda na tłum', tone: 'host' }, { name: 'naprawdę', desc: 'te same dwa numery', tag: 'jedna, 10,3 h', tone: 'no' }],
+      note: 'Połącz wpisy z tymi samymi adresami i portami.' }] },
+    { plik: 'licznik', pytania: [28, 29, 30, 31, 32, 33, 62, 63, 86], svg: ['warstwy', {
+      title: '„Nie wiem” i „wiem, że nic”',
+      alt: 'SKIPDATA i NODATA.',
+      rows: [{ name: 'SKIPDATA', desc: 'licznik zgasł', tag: 'nie wiem', tone: 'no' }, { name: 'NODATA', desc: 'licznik działał, cisza', tag: 'zero', tone: 'ok' }],
+      note: 'Zero w miejscu „nie wiem” to zgadywanie.' }] },
+    { plik: 'portier', pytania: [34, 35, 36, 66, 92, 93], svg: ['warstwy', {
+      title: 'Portier wpuścił do holu',
+      alt: 'Co znaczy ACCEPT?',
+      rows: [{ name: 'przepływ', desc: 'wszedł do budynku', tag: 'ACCEPT', tone: 'net' }, { name: 'log SSH', desc: 'czy ktoś otworzył drzwi', tag: 'tu sprawdź', tone: 'ok' }],
+      note: 'Napisz „dotarł do drzwi”, a nie „włamał się”.' }] },
+    { plik: 'kto', pytania: [37, 38, 39, 83, 84], svg: ['warstwy', {
+      title: 'Kto zadzwonił pierwszy?',
+      alt: 'Baza i aplikacja.',
+      rows: [{ name: 'wysłał samo SYN', desc: 'port tymczasowy 45120', tag: 'dzwoni', tone: 'net' }, { name: 'odpowiada z 5432', desc: 'stoi po lewej, bo teraz mówi', tag: 'odbiera', tone: 'ok' }],
+      note: 'Lewa strona wpisu to mówiący, a nie dzwoniący.' }] },
+    { plik: 'szyba', pytania: [40, 41, 42, 74, 82], svg: ['warstwy', {
+      title: 'Szyba pękła przed rzutem kamienia',
+      alt: 'Oś czasu tej nocy.',
+      rows: [{ name: '01:00', desc: 'baza wysyła dane', tag: 'skutek?', tone: 'no' }, { name: '13:00', desc: 'zaczyna się skan', tag: 'przyczyna?', tone: 'host' }],
+      note: 'Skan tego nie zrobił. Szukaj wcześniejszego wejścia.' }] },
+    { plik: 'infolinia', pytania: [43, 44, 45, 75, 94], svg: ['warstwy', {
+      title: 'Rozmów z tą infolinią nie ma na rachunku',
+      alt: 'Wbudowany DNS w VPC.',
+      rows: [{ name: 'Flow Logs', desc: 'pomijają wbudowany DNS', tag: 'nie widać', tone: 'no' }, { name: 'log resolvera', desc: 'ma każde pytanie', tag: 'tu szukaj', tone: 'ok' }],
+      note: 'Włącz go dziś. Wczorajszych pytań nikt nie odtworzy.' }] },
+    { plik: 'szlaban', pytania: [46, 47, 48, 80, 87, 88], svg: ['warstwy', {
+      title: 'Szlaban czy zepsuta baza?',
+      alt: 'Połączenie z bazą nie wychodzi.',
+      rows: [{ name: 'REJECT', desc: 'pakiet nie dojechał', tag: 'popraw reguły', tone: 'no' }, { name: 'ACCEPT i RST', desc: 'dom stoi, sklepu brak', tag: 'popraw usługę', tone: 'host' }],
+      note: 'Większa pula połączeń nie podniesie szlabanu.' }] },
+    { plik: 'kropka', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Paczka z Holandii, sklep z Polski',
+      alt: 'Kraj adresu IP.',
+      rows: [{ name: 'kropka na mapie', desc: 'biuro dostawcy CDN', tag: 'słaby ślad', tone: 'host' }, { name: 'domena i sieć', desc: 'czyje to naprawdę', tag: 'mocny ślad', tone: 'ok' }],
+      note: 'Kraj niech dodaje punkty, ale sam nie dzwoni.' }] },
+    { plik: 'dzwonek', pytania: [52, 53, 54, 78], svg: ['warstwy', {
+      title: 'Zapisany co tysięczny dzwonek',
+      alt: 'Próbkowanie na routerze.',
+      rows: [{ name: 'duży transfer', desc: 'miliony pakietów', tag: 'zostanie ślad', tone: 'ok' }, { name: 'mały skan', desc: '60 krótkich pakietów', tag: 'pewnie przepadł', tone: 'no' }],
+      note: 'W ważnym miejscu zapisuj wszystko.' }] },
+    { plik: 'pokoj', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Kto mieszkał w pokoju 23?',
+      alt: 'Adres użyty ponownie.',
+      rows: [{ name: 'dzisiejsza lista', desc: 'nowy gość, niewinny', tag: 'zły trop', tone: 'no' }, { name: 'księga tamtego dnia', desc: 'interfejs i godzina', tag: 'właściwy gość', tone: 'ok' }],
+      note: 'Adres to numer pokoju, a nie nazwisko.' }] },
+    { plik: 'archiwum', pytania: [58, 59, 60, 90], svg: ['warstwy', {
+      title: 'Jeden list, całe archiwum',
+      alt: 'Zapytanie w Athenie.',
+      rows: [{ name: 'SELECT * bez daty', desc: 'czyta wszystkie dni', tag: 'drogo', tone: 'no' }, { name: 'dzień i 3 kolumny', desc: 'czyta jedną półkę', tag: 'tanio', tone: 'ok' }],
+      note: 'Płacisz za przeczytane, a nie za znalezione.' }] },
+    { plik: 'flagi', pytania: [64, 65], svg: ['przeplyw', {
+      title: 'Dodaj cyfry i czytaj',
+      alt: 'Flagi TCP w przepływie.',
+      steps: [{ code: '1', lines: ['FIN', 'koniec'], tone: 'net' }, { code: '2', lines: ['SYN', 'początek'], tone: 'net' }, { code: '4', lines: ['RST', 'odmowa'], tone: 'no' }, { code: '16', lines: ['ACK', 'potwierdzam'], tone: 'net' }],
+      note: '18 = 2 + 16. 19 = 2 + 16 + 1.' }] },
+    { plik: 'miejsce', pytania: [76, 89], svg: ['warstwy', {
+      title: 'Ile miejsca zajmie billing?',
+      alt: '190 bajtów na wpis.',
+      rows: [{ name: 'ta sieć', desc: '28 000 wpisów', tag: '5,3 MB na dobę', tone: 'ok' }, { name: '2000 razy większa', desc: '56 milionów wpisów', tag: '10,6 GB na dobę', tone: 'host' }, { name: 'przez rok', desc: '365 dni', tag: '3,9 TB', tone: 'no' }],
+      note: 'Okno 1 minuty zamiast 10 doda kolejnych wpisów.' }] },
+    { plik: 'billing', pytania: [61, 96, 97, 98, 100], svg: ['warstwy', {
+      title: 'Billing, a nie nagranie',
+      alt: 'Kto odpowie na które pytanie?',
+      rows: [{ name: 'ile i dokąd', desc: 'numery, czas, długość', tag: 'przepływy', tone: 'net' }, { name: 'jakie rekordy', desc: 'treść zapytań', tag: 'audyt bazy', tone: 'ok' }, { name: 'kto zmienił reguły', desc: 'działania na koncie', tag: 'CloudTrail', tone: 'ok' }],
+      note: 'Jedno źródło nie opowie całej historii.' }] },
+  ],
 };
