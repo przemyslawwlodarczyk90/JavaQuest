@@ -1027,4 +1027,106 @@ module.exports = {
       steps: [{ code: 'GitHub', lines: ['wysyła', 'webhook'], tone: 'net' }, { code: 'proxy', lines: ['jedna ścieżka', 'i podpis'], tone: 'ok' }, { code: 'Jenkins', lines: ['w sieci', 'wewnętrznej'], tone: 'ok' }, { code: 'panel', lines: ['tylko', 'przez VPN'], tone: 'ok' }],
       note: 'Okienko na paczki zamiast otwartych drzwi.' }] },
   ],
+  '10': [
+    { plik: 'restart', pytania: [4, 5, 6, 61, 63, 76, 81], svg: ['przeplyw', {
+      title: 'Kiedy naprawa się kończy?',
+      alt: 'glibc na Debianie 12.',
+      steps: [{ code: 'przed', lines: ['test 139,', 'podatny'], tone: 'no' }, { code: 'apt install', lines: ['nowy plik', 'na dysku'], tone: 'host' }, { code: 'usługa', lines: ['w pamięci', 'stara (deleted)'], tone: 'no' }, { code: 'restart', lines: ['w pamięci', 'nowa'], tone: 'ok' }],
+      note: 'Karton w magazynie to jeszcze nie zamek w drzwiach.' }] },
+    { plik: 'dowod', pytania: [1, 2, 3, 82, 99], svg: ['warstwy', {
+      title: 'Co jest dowodem?',
+      alt: 'Zamykanie zgłoszenia.',
+      rows: [{ name: 'nowy numer pakietu', desc: 'stary kod może działać', tag: 'za mało', tone: 'no' }, { name: 'wpis w Jira', desc: 'opisuje, nie dowodzi', tag: 'za mało', tone: 'no' }, { name: 'test po restarcie', desc: 'maszyna, która działa', tag: 'dowód', tone: 'ok' }],
+      note: 'Pytaj działającej maszyny, a nie dysku.' }] },
+    { plik: 'log4shell', pytania: [7, 8, 9, 10, 11, 67, 68, 69, 85, 94], svg: ['warstwy', {
+      title: 'Która osłona działa?',
+      alt: 'Log4j 2.14.1 na JDK 25.',
+      rows: [{ name: 'nic', desc: 'w komunikacie i w kontekście', tag: 'oba przechodzą', tone: 'no' }, { name: 'flaga NoLookups', desc: 'kontekst dalej przechodzi', tag: 'połowa', tone: 'host' }, { name: 'bez JndiLookup', desc: 'oba milczą, na chwilę', tag: 'działa', tone: 'net' }, { name: 'wersja 2.26.1', desc: 'oba milczą', tag: 'naprawa', tone: 'ok' }],
+      note: 'Nowa Java nie zatrzymała połączenia.' }] },
+    { plik: 'egress', pytania: [12, 70, 86], svg: ['przeplyw', {
+      title: 'Gdzie jeszcze przerwać atak?',
+      alt: 'Log4Shell.',
+      steps: [{ code: 'tekst', lines: ['${jndi:…}', 'w logu'], tone: 'no' }, { code: 'Log4j', lines: ['chce dzwonić', 'LDAP, 0x30'], tone: 'host' }, { code: 'zapora', lines: ['serwer nie', 'dzwoni w świat'], tone: 'ok' }, { code: 'obcy', lines: ['nikt', 'nie zadzwonił'], tone: 'ok' }],
+      note: 'Ta sama zapora pomoże przy następnym błędzie.' }] },
+    { plik: 'okno', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: '72 godziny czy trzy tygodnie?',
+      alt: 'KEV na zasobie w internecie.',
+      rows: [{ name: 'zwykłe okno', desc: 'za 3 tygodnie', tag: 'za późno', tone: 'no' }, { name: 'tryb awaryjny', desc: 'zgoda i droga powrotu', tag: '72 h', tone: 'ok' }],
+      note: 'Zapisz wcześniej, kto może się zgodzić.' }] },
+    { plik: 'brak', pytania: [16, 17, 18, 80, 93], svg: ['warstwy', {
+      title: 'Łatki nie ma. Co zapisać?',
+      alt: 'Karta mitygacji.',
+      rows: [{ name: 'kto', desc: 'jedna osoba, z nazwiska', tag: 'właściciel', tone: 'net' }, { name: 'do kiedy', desc: 'data, a nie „na razie”', tag: 'termin', tone: 'host' }, { name: 'czy działa', desc: 'sprawdź wszystkie drogi', tag: 'test', tone: 'ok' }],
+      note: 'Bez testu to tylko nadzieja.' }] },
+    { plik: 'kanarek', pytania: [19, 20, 21, 50, 51, 49], svg: ['przeplyw', {
+      title: 'Kto sprawdza pierwszy?',
+      alt: 'Fale wdrożenia.',
+      steps: [{ code: 'IT', lines: ['my', 'pierwsi'], tone: 'host' }, { code: 'pilot', lines: ['mała', 'grupa'], tone: 'net' }, { code: 'patrz', lines: ['psuje się?', 'wróć w 15 min'], tone: 'no' }, { code: 'reszta', lines: ['w ciągu', '7 dni'], tone: 'ok' }],
+      note: 'Bez patrzenia to tylko wolniejsze wdrożenie.' }] },
+    { plik: 'srednia', pytania: [22, 23, 24, 71, 74, 87, 88, 97], svg: ['warstwy', {
+      title: 'Co kryje jedna średnia?',
+      alt: 'MTTR 17,9 dnia.',
+      rows: [{ name: 'P1', desc: 'termin 3 dni', tag: '3,4', tone: 'no' }, { name: 'P2', desc: 'termin 7 dni', tag: '9,7', tone: 'no' }, { name: 'P3', desc: 'termin 30 dni', tag: '19,1', tone: 'ok' }, { name: 'P4', desc: 'termin 90 dni', tag: '32,1', tone: 'ok' }],
+      note: 'P1 i P2 średnio się spóźniają, a wspólna liczba milczy.' }] },
+    { plik: 'pod', pytania: [25, 26, 27, 77, 92], svg: ['przeplyw', {
+      title: 'Dlaczego dziura wróciła?',
+      alt: 'apt-get upgrade w podzie.',
+      steps: [{ code: 'pod', lines: ['apt', 'upgrade'], tone: 'host' }, { code: 'restart', lines: ['pod', 'znika'], tone: 'no' }, { code: 'nowy pod', lines: ['z tego samego', 'obrazu'], tone: 'no' }, { code: 'zamiast tego', lines: ['zbuduj', 'nowy obraz'], tone: 'ok' }],
+      note: 'Popraw formę, a nie jedno ciastko.' }] },
+    { plik: 'uptime', pytania: [28, 29, 30, 75, 91], svg: ['warstwy', {
+      title: '400 dni bez restartu',
+      alt: 'Jądro.',
+      rows: [{ name: 'na dysku', desc: 'nowe, zainstalowane', tag: 'czeka', tone: 'ok' }, { name: 'działa', desc: 'uname -r pokazuje stare', tag: '400 dni', tone: 'no' }, { name: 'reboot-required', desc: 'plik mówi: trzeba restartu', tag: 'jest', tone: 'host' }],
+      note: 'Długi uptime to nie powód do dumy.' }] },
+    { plik: 'plaster', pytania: [31, 32, 33, 43, 44, 45, 78], svg: ['warstwy', {
+      title: 'Plaster na tydzień',
+      alt: 'Reguła WAF, wycięta klasa.',
+      rows: [{ name: 'pierwszy tydzień', desc: 'kupuje czas', tag: 'dobrze', tone: 'ok' }, { name: 'po roku', desc: 'nikt nie pamięta', tag: 'źle', tone: 'no' }, { name: 'koniec', desc: 'nowa wersja, plaster zdjęty', tag: 'naprawa', tone: 'ok' }],
+      note: 'Data końca ma być na plastrze od początku.' }] },
+    { plik: 'unattended', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Dlaczego automat nic nie robi?',
+      alt: 'unattended-upgrades.',
+      rows: [{ name: 'źródła', desc: 'brak repozytorium -security', tag: 'winne', tone: 'no' }, { name: 'log', desc: '„nic do zrobienia”', tag: 'ślad', tone: 'host' }, { name: 'po poprawce', desc: 'codziennie i z raportem', tag: 'działa', tone: 'ok' }],
+      note: 'Domyślnie w Debianie to źródło jest wpisane.' }] },
+    { plik: 'p4', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: '100% z czego?',
+      alt: 'P4 w kwartale.',
+      rows: [{ name: 'zamknięte na czas', desc: 'tylko te się liczą', tag: '16', tone: 'ok' }, { name: 'otwarte', desc: 'jeszcze przed terminem', tag: '44', tone: 'host' }, { name: 'raport', desc: 'sam procent', tag: '100%', tone: 'no' }],
+      note: 'Obok procentu podaj, ile leży i od kiedy.' }] },
+    { plik: 'sla', pytania: [40, 41, 42, 72, 73, 89, 90], svg: ['warstwy', {
+      title: '83,3% czy 72,7%?',
+      alt: 'P3, 48 zamkniętych.',
+      rows: [{ name: 'tylko zamknięte', desc: '40 z 48', tag: '83,3%', tone: 'no' }, { name: 'ze spóźnionymi', desc: '40 z 48 + 7', tag: '72,7%', tone: 'ok' }, { name: 'wyjątki', desc: 'stoją obok, nie w ułamku', tag: '6', tone: 'host' }],
+      note: 'Pierwszy wzór nagradza za nierobienie.' }] },
+    { plik: 'backport', pytania: [46, 47, 48, 62, 65, 66, 83, 84], svg: ['warstwy', {
+      title: 'Jak czytać 2.36-9+deb12u5?',
+      alt: 'Backport.',
+      rows: [{ name: '2.36', desc: 'numer autorów programu', tag: 'bez zmian', tone: 'host' }, { name: '-9', desc: 'wersja pakietu w Debianie', tag: 'bez zmian', tone: 'host' }, { name: '+deb12u5', desc: 'piąta poprawka, tu jest łatka', tag: 'ważne', tone: 'ok' }],
+      note: 'Skaner, który widzi tylko 2.36, się pomyli.' }] },
+    { plik: 'automerge', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Tydzień czekania na kliknięcie',
+      alt: 'PR od Dependabota.',
+      steps: [{ code: 'robot', lines: ['otwiera PR', 'dzień 1'], tone: 'ok' }, { code: 'testy', lines: ['zielone', 'dzień 1'], tone: 'ok' }, { code: 'człowiek', lines: ['nie ma', 'czasu'], tone: 'no' }, { code: 'reguła', lines: ['mała zmiana', 'wchodzi sama'], tone: 'ok' }],
+      note: 'Bez dobrych testów to byłoby zgadywanie.' }] },
+    { plik: 'pdb', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Ile węzłów naraz?',
+      alt: 'Nowe jądro.',
+      rows: [{ name: 'wszystkie', desc: 'nikt nie obsługuje klientów', tag: 'przestój', tone: 'no' }, { name: 'po jednym', desc: 'następny, gdy poprzedni wstał', tag: 'działa', tone: 'ok' }],
+      note: 'PDB mówi, ile podów musi zostać.' }] },
+    { plik: 'zarzad', pytania: [58, 59, 60, 98], svg: ['warstwy', {
+      title: '„Czy jesteśmy załatani?”',
+      alt: 'Trzy odpowiedzi.',
+      rows: [{ name: '„tak”', desc: 'skąd wiadomo?', tag: 'nic nie znaczy', tone: 'no' }, { name: '„wysłaliśmy łatkę”', desc: 'a co działa?', tag: 'połowa', tone: 'host' }, { name: '„38 z 40, dwie jutro”', desc: 'sprawdzone na maszynach', tag: 'odpowiedź', tone: 'ok' }],
+      note: 'Nieskanowana maszyna też jest odpowiedzią: „nie wiem”.' }] },
+    { plik: 'baza', pytania: [95, 96, 100, 64], svg: ['warstwy', {
+      title: 'Kod stoi, a obraz się starzeje',
+      alt: 'Obraz bazowy.',
+      rows: [{ name: 'Twój kod', desc: 'bez zmian od miesiąca', tag: 'ten sam', tone: 'ok' }, { name: 'system pod nim', desc: '49 pakietów w obrazie z 2023', tag: 'stary', tone: 'no' }, { name: 'co tydzień', desc: 'zbuduj, wdróż, sprawdź skrót', tag: 'świeży', tone: 'ok' }],
+      note: 'Sprawdzaj skrót w podach, a nie w rejestrze.' }] },
+    { plik: 'wtorek', pytania: [79], svg: ['warstwy', {
+      title: 'Kiedy wychodzą poprawki Windows?',
+      alt: 'Patch Tuesday.',
+      rows: [{ name: 'drugi wtorek', desc: 'zwykłe poprawki', tag: 'co miesiąc', tone: 'net' }, { name: 'poza kolejką', desc: 'tylko pilne', tag: 'rzadko', tone: 'host' }],
+      note: 'Zaplanuj pilota na środę.' }] },
+  ],
 };
