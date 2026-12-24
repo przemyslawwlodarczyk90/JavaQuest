@@ -213,4 +213,96 @@ module.exports = {
       rows: [{ name: '2021: A06', desc: 'stare i podatne składniki', tag: 'wąsko', tone: 'host' }, { name: '2025: A03', desc: 'także autor, build i dostawa', tag: 'szeroko', tone: 'ok' }],
       note: 'Nowa nazwa obejmuje całą drogę paczki.' }] },
   ],
+  '03': [
+    { plik: 'gosc', pytania: [1, 2, 3, 61, 66, 78], svg: ['przeplyw', {
+      title: 'Gość ze znajomymi',
+      alt: 'Jedna linijka w pom.xml.',
+      steps: [{ code: 'Twój projekt', lines: ['jedna', 'linijka'], tone: 'ok' }, { code: 'configuration2', lines: ['przyprowadza', 'trzech'], tone: 'host' }, { code: 'commons-text 1.8', lines: ['ma', 'Text4Shell'], tone: 'no' }, { code: 'drzewo', lines: ['powie, kto', 'z kim przyszedł'], tone: 'ok' }],
+      note: 'W pom.xml tej nazwy nie znajdziesz.' }] },
+    { plik: 'cztery', pytania: [4, 5, 6, 7, 8, 9, 62, 63, 64, 65, 81, 100], svg: ['warstwy', {
+      title: 'Która poprawka wystarczyła?',
+      alt: 'Liczba podatności z OSV.',
+      rows: [{ name: 'configuration2 2.7', desc: 'nic nie zmieniono', tag: '6', tone: 'no' }, { name: 'hotfix commons-text', desc: 'znajomy wymieniony, gość nie', tag: '5', tone: 'no' }, { name: '2.11.0', desc: 'nowsza, ale nie dość', tag: '2', tone: 'host' }, { name: '2.15.1', desc: 'wszystko naprawione', tag: '0', tone: 'ok' }],
+      note: 'O wyniku mówi skan, a nie numer wersji.' }] },
+    { plik: 'metoda', pytania: [10, 11, 12], svg: ['przeplyw', {
+      title: 'Gdzie jest ta metoda?',
+      alt: 'NoSuchMethodError.',
+      steps: [{ code: 'biblioteka', lines: ['zna', 'wersję 2'], tone: 'ok' }, { code: 'wymuszono', lines: ['wersję', '3'], tone: 'host' }, { code: 'metoda', lines: ['w wersji 3', 'jej nie ma'], tone: 'no' }, { code: 'test', lines: ['wykryje to', 'przed klientem'], tone: 'ok' }],
+      note: 'Kompilator milczy, bo to nie Twój kod.' }] },
+    { plik: 'dziewiec', pytania: [13, 14, 15, 49, 50, 51, 67, 85, 86], svg: ['warstwy', {
+      title: 'Kto da więcej?',
+      alt: 'com.sklep:platnosci-core',
+      rows: [{ name: '[1.0,)', desc: '1.0.0 wasza, 99.0.0 obca', tag: '99.0.0', tone: 'no' }, { name: '1.0.0, dwa źródła', desc: 'obca też może mieć 1.0.0', tag: 'zależy', tone: 'host' }, { name: '1.0.0, jedno proxy', desc: 'com.sklep tylko z magazynu', tag: 'wasza', tone: 'ok' }],
+      note: 'Numer nie mówi, skąd przyszła paczka.' }] },
+    { plik: 'plomba', pytania: [16, 17, 18, 68, 69, 88, 99], svg: ['warstwy', {
+      title: 'Zerwana plomba',
+      alt: 'Zła suma kontrolna.',
+      rows: [{ name: 'Maven 3', desc: 'ostrzeżenie w logu, kod 0', tag: 'przyjęta', tone: 'no' }, { name: 'Maven 3 z -C', desc: 'build zatrzymany, kod 1', tag: 'odesłana', tone: 'ok' }, { name: 'Maven 4', desc: 'zatrzymuje sam z siebie', tag: 'odesłana', tone: 'ok' }],
+      note: 'CI patrzy na kod wyjścia, a nie na ostrzeżenia.' }] },
+    { plik: 'lista', pytania: [19, 20, 21, 22, 23, 24, 70, 71, 72, 82, 89, 90], svg: ['przeplyw', {
+      title: 'Strażnik z listą gości',
+      alt: 'Gradle verification-metadata.xml',
+      steps: [{ code: 'gson', lines: ['nie ma go', 'na liście'], tone: 'host' }, { code: 'strażnik', lines: ['stop:', '6 plików'], tone: 'no' }, { code: 'PR', lines: ['ktoś ogląda', 'nowe sumy'], tone: 'ok' }, { code: 'build', lines: ['wpuszcza', 'znajomych'], tone: 'ok' }],
+      note: 'Gdy CI samo dopisuje do listy, wejdzie każdy.' }] },
+    { plik: 'kopia', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Klasa w przebraniu',
+      alt: 'Shading.',
+      rows: [{ name: 'commons-text.jar', desc: 'org.apache.commons.text', tag: 'skaner widzi', tone: 'ok' }, { name: 'inna.jar', desc: 'inna.shaded.text, ta sama klasa', tag: 'nie po nazwie', tone: 'no' }, { name: 'skan zawartości', desc: 'zagląda do środka', tag: 'znajdzie', tone: 'ok' }],
+      note: 'Podnieś tę paczkę, która nosi kopię.' }] },
+    { plik: 'sklepy', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Dwa komputery, dwa sklepy',
+      alt: 'Ten sam pom.xml.',
+      rows: [{ name: 'laptop', desc: 'najpierw magazyn, potem świat', tag: 'paczka A', tone: 'host' }, { name: 'CI', desc: 'najpierw świat, potem magazyn', tag: 'paczka B', tone: 'no' }, { name: 'oba przez proxy', desc: 'jedno okienko', tag: 'ta sama', tone: 'ok' }],
+      note: 'Różnica siedzi w settings.xml.' }] },
+    { plik: 'schowek', pytania: [31, 32, 33, 79], svg: ['przeplyw', {
+      title: 'Raz wpuszczona',
+      alt: '~/.m2',
+      steps: [{ code: 'poniedziałek', lines: ['zła paczka', 'weszła'], tone: 'no' }, { code: 'wtorek', lines: ['schowek:', '„mam już”'], tone: 'host' }, { code: 'środa', lines: ['nadal', 'zła'], tone: 'no' }, { code: 'czysty start', lines: ['pobierz', 'i sprawdź'], tone: 'ok' }],
+      note: 'Maven nie sprawdza drugi raz tego, co ma u siebie.' }] },
+    { plik: 'blisko', pytania: [34, 35, 36, 73, 74, 75, 83, 84], svg: ['warstwy', {
+      title: 'Bliższa czy nowsza?',
+      alt: 'Dwie wersje tej samej biblioteki.',
+      rows: [{ name: '1.0', desc: 'jeden krok od projektu', tag: 'bliższa', tone: 'host' }, { name: '2.0', desc: 'trzy kroki od projektu', tag: 'nowsza', tone: 'host' }, { name: 'Maven wybierze', desc: 'najbliższą', tag: '1.0', tone: 'no' }, { name: 'Gradle wybierze', desc: 'najwyższą', tag: '2.0', tone: 'ok' }],
+      note: 'requireUpperBoundDeps krzyknie, gdy wygra starsza.' }] },
+    { plik: 'zbedne', pytania: [37, 38, 39, 97, 98], svg: ['warstwy', {
+      title: 'Kto tu nic nie robi?',
+      alt: 'dependency:analyze',
+      rows: [{ name: 'wpisana, nieużywana', desc: 'może mieć dziurę', tag: 'usuń', tone: 'no' }, { name: 'używana, niewpisana', desc: 'zniknie razem z pośrednikiem', tag: 'dopisz', tone: 'host' }, { name: 'sterownik JDBC', desc: 'narzędzie go nie widzi', tag: 'zostaw', tone: 'ok' }],
+      note: 'Po każdym usunięciu puść testy.' }] },
+    { plik: 'baza', pytania: [40, 41, 42, 80, 93, 94], svg: ['warstwy', {
+      title: 'Po czym skaner szuka?',
+      alt: 'Dwa sposoby.',
+      rows: [{ name: 'OSV', desc: 'org.apache.commons:commons-text', tag: 'dokładnie', tone: 'ok' }, { name: 'CPE', desc: 'apache, commons text', tag: 'zgaduje', tone: 'host' }],
+      note: 'Pomyłkę opisz i wycisz tylko ją.' }] },
+    { plik: 'latest', pytania: [43, 44, 45, 91, 92], svg: ['warstwy', {
+      title: 'Co zatrzyma enforcer?',
+      alt: 'Reguły Mavena.',
+      rows: [{ name: 'LATEST, [1.0,)', desc: 'banDynamicVersions', tag: 'stop', tone: 'ok' }, { name: 'commons-text 1.8', desc: 'bannedDependencies', tag: 'stop', tone: 'ok' }, { name: '1.0-SNAPSHOT', desc: 'requireReleaseDeps', tag: 'stop', tone: 'ok' }],
+      note: 'Umowa w zespole działa do pierwszego pośpiechu.' }] },
+    { plik: 'bot', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Kto Ci powie o dziurze?',
+      alt: 'Dzień po ogłoszeniu.',
+      rows: [{ name: 'nikt', desc: 'dowiesz się przy okazji', tag: 'miesiące', tone: 'no' }, { name: 'przegląd co kwartał', desc: 'czeka na termin', tag: 'do 3 miesięcy', tone: 'host' }, { name: 'bot', desc: 'gotowy PR', tag: 'następny dzień', tone: 'ok' }],
+      note: 'Sam alarm łatwo odłożyć na jutro.' }] },
+    { plik: 'suma', pytania: [52, 53, 54, 87], svg: ['warstwy', {
+      title: 'Cała czy prawdziwa?',
+      alt: 'Obcy przejął repozytorium.',
+      rows: [{ name: 'suma obok pliku', desc: 'podmienił oba', tag: 'pasuje', tone: 'no' }, { name: 'suma w projekcie', desc: 'jego plik ma inną', tag: 'stop', tone: 'ok' }, { name: 'podpis', desc: 'nie ma klucza autora', tag: 'stop', tone: 'ok' }],
+      note: 'Suma obok pliku chroni tylko przed uszkodzeniem.' }] },
+    { plik: 'dwalata', pytania: [55, 56, 57], svg: ['przeplyw', {
+      title: 'Miało być na tydzień',
+      alt: 'commons-text.version',
+      steps: [{ code: '2024', lines: ['wpis', 'na chwilę'], tone: 'ok' }, { code: '2025', lines: ['BOM ma', 'już nowszą'], tone: 'host' }, { code: '2026', lines: ['wpis nadal', 'trzyma starą'], tone: 'no' }, { code: 'usuń', lines: ['BOM znów', 'decyduje'], tone: 'ok' }],
+      note: 'Przy każdym takim wpisie zostaw datę.' }] },
+    { plik: 'xz', pytania: [58, 59, 60, 95, 96], svg: ['przeplyw', {
+      title: 'Najnowsza i zła',
+      alt: 'xz-utils, 2024',
+      steps: [{ code: 'lata', lines: ['miły', 'pomocnik'], tone: 'ok' }, { code: 'zaufanie', lines: ['może', 'wydawać'], tone: 'host' }, { code: 'wydanie', lines: ['furtka', 'w paczce'], tone: 'no' }, { code: 'skan CVE', lines: ['nic,', 'bo nikt nie wie'], tone: 'no' }],
+      note: 'Odczekaj, sprawdź rodowód i patrz, co robi.' }] },
+    { plik: 'numery', pytania: [76, 77], svg: ['warstwy', {
+      title: 'Tekst, który się wykonuje',
+      alt: 'Trzy numery.',
+      rows: [{ name: 'CVE-2022-42889', desc: 'commons-text, Text4Shell', tag: 'tu', tone: 'no' }, { name: 'CVE-2022-33980', desc: 'commons-configuration2', tag: 'tu', tone: 'no' }, { name: 'CVE-2021-44228', desc: 'log4j-core, Log4Shell', tag: 'nie tu', tone: 'net' }],
+      note: 'Wszystkie trzy traktowały zwykły napis jak polecenie.' }] },
+  ],
 };
