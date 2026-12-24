@@ -452,4 +452,116 @@ module.exports = {
       rows: [{ name: 'SYSTEM i logi', desc: 'LOG1 i LOG2 mają nowe zmiany', tag: 'razem', tone: 'ok' }, { name: 'NTUSER.DAT', desc: 'osobny dla każdego konta', tag: 'też z logami', tone: 'ok' }, { name: 'SAM', desc: 'skróty haseł', tag: 'ogranicz dostęp', tone: 'no' }],
       note: 'Zwykłe copy nie odczyta zablokowanych plików.' }] },
   ],
+  '05': [
+    { plik: 'pary', pytania: [1, 2, 3, 63, 64, 81, 82], svg: ['warstwy', {
+      title: 'Pięć par, jedna godzina',
+      alt: 'Czas serwera minus czas sieci.',
+      rows: [{ name: 'logowanie 1', desc: '3600.830', tag: 'początek', tone: 'ok' }, { name: 'logowanie 2', desc: '3600.758', tag: 'początek', tone: 'ok' }, { name: 'logowanie 3', desc: '3600.784', tag: 'początek', tone: 'ok' }, { name: 'rozłączenie 1', desc: '3599.491', tag: 'koniec', tone: 'net' }, { name: 'rozłączenie 2', desc: '3599.504', tag: 'koniec', tone: 'net' }],
+      note: 'Porównuj początek z początkiem, koniec z końcem.' }] },
+    { plik: 'godzina', pytania: [4, 5, 6], svg: ['warstwy', {
+      title: 'Plik godzinę po pobraniu?',
+      alt: 'Pobranie i zapis coreupdater.exe.',
+      rows: [{ name: 'sieć: pobranie', desc: '02:24:06', tag: 'zegar sieci', tone: 'net' }, { name: 'serwer: plik', desc: '03:24:12', tag: 'zegar serwera', tone: 'no' }, { name: 'serwer po korekcie', desc: '02:24:12', tag: 'około 5 s', tone: 'ok' }],
+      note: 'Najpierw popraw zegar, potem szukaj przyczyny.' }] },
+    { plik: 'odstaje', pytania: [7, 8, 9, 66], svg: ['warstwy', {
+      title: 'Jedna data nie pasuje',
+      alt: 'Beth_Secret.txt',
+      rows: [{ name: '$SI', desc: '18 września, 23:33:54', tag: 'sama jedna', tone: 'no' }, { name: '$FN', desc: '19 września', tag: 'zgodne', tone: 'ok' }, { name: 'USN', desc: '19 września', tag: 'zgodne', tone: 'ok' }],
+      note: 'Nie kasuj dziwnej daty, bo to może być ślad.' }] },
+    { plik: 'scal', pytania: [10, 11, 12, 65, 87, 88, 93], svg: ['warstwy', {
+      title: '95 wierszy w jednym',
+      alt: '133 wiersze zamieniono na 39.',
+      rows: [{ name: 'od i do', desc: 'około 21 sekund', tag: 'okres', tone: 'ok' }, { name: 'licznik', desc: '95 nieudanych logowań', tag: 'liczba', tone: 'ok' }, { name: 'konto i źródło', desc: 'Administrator, log Security', tag: 'skąd', tone: 'ok' }, { name: 'oryginał', desc: 'wszystkie wpisy w logu', tag: 'zostaje', tone: 'net' }],
+      note: 'Suma liczników musi dać liczbę wejść.' }] },
+    { plik: 'dryf', pytania: [13, 14, 15, 68, 91, 92], svg: ['przeplyw', {
+      title: 'Zegar ucieka coraz bardziej',
+      alt: 'Różnica w ciągu dnia.',
+      steps: [{ code: '8:00', lines: ['różnica', '2 s'], tone: 'ok' }, { code: '12:00', lines: ['różnica', '18 s'], tone: 'host' }, { code: '18:00', lines: ['różnica', '42 s'], tone: 'no' }, { code: 'po NTP', lines: ['zegar', 'znów dobry'], tone: 'net' }],
+      note: 'Przy dryfie jedna poprawka nie wystarczy.' }] },
+    { plik: 'zmiana', pytania: [16, 17, 18], svg: ['przeplyw', {
+      title: 'Godzina, która była dwa razy',
+      alt: 'Zmiana czasu na zimowy.',
+      steps: [{ code: '02:30 +02:00', lines: ['pierwszy', 'raz'], tone: 'ok' }, { code: '03:00', lines: ['zegar cofnięty', 'na 02:00'], tone: 'host' }, { code: '02:30 +01:00', lines: ['drugi', 'raz'], tone: 'net' }, { code: 'w UTC', lines: ['00:30', 'i 01:30'], tone: 'ok' }],
+      note: 'Godzina bez strefy nie rozróżni tych dwóch chwil.' }] },
+    { plik: 'pivot', pytania: [19, 20, 21, 67, 79, 97, 98], svg: ['warstwy', {
+      title: 'Zacznij od pewnego punktu',
+      alt: 'Nowa usługa coreupdater.',
+      rows: [{ name: '5 minut wcześniej', desc: 'skąd wziął się plik?', tag: 'w tył', tone: 'net' }, { name: '02:27:49', desc: 'nowa usługa', tag: 'punkt startu', tone: 'no' }, { name: '5 minut później', desc: 'co zrobiła potem?', tag: 'w przód', tone: 'net' }],
+      note: 'W labie to okno ma 11 wierszy.' }] },
+    { plik: 'korekty', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Każdy zegar ma swoją poprawkę',
+      alt: 'Jedna dla wszystkich psuje dobre.',
+      rows: [{ name: 'serwer', desc: 'spieszy', tag: '-3600 s', tone: 'host' }, { name: 'DNS', desc: 'chodzi dobrze', tag: '0 s', tone: 'ok' }, { name: 'DNS po złej poprawce', desc: 'cofnięty o godzinę', tag: '-3600 s', tone: 'no' }],
+      note: 'Poprawkę wylicz osobno dla każdego hosta.' }] },
+    { plik: 'psort', pytania: [25, 26, 27, 85, 86], svg: ['warstwy', {
+      title: 'Gdzie jest logowanie z 02:22?',
+      alt: 'Filtr czyta czas zapisany w logu.',
+      rows: [{ name: 'okno 02:20 do 02:30', desc: 'czas sieci', tag: 'brak wyniku', tone: 'no' }, { name: 'okno 03:20 do 03:30', desc: 'czas serwera', tag: 'jest 03:22', tone: 'ok' }, { name: 'zapas 2 minuty', desc: 'na brzegach okna', tag: 'bezpieczniej', tone: 'net' }],
+      note: 'Serwer spieszy, więc do czasu sieci dodaj godzinę.' }] },
+    { plik: 'dwieliczby', pytania: [28, 29, 30, 75, 76], svg: ['warstwy', {
+      title: '29 309 czy 95?',
+      alt: 'Dwa źródła liczą co innego.',
+      rows: [{ name: 'sieć', desc: 'próby połączenia', tag: '29 309', tone: 'net' }, { name: 'log serwera', desc: 'odrzucone hasła', tag: '95', tone: 'no' }],
+      note: 'Obie liczby są prawdziwe, podaj je osobno.' }] },
+    { plik: 'mozliwe', pytania: [31, 32, 33, 80, 83, 89, 90], svg: ['warstwy', {
+      title: 'Mógł wyjść czy wyszedł?',
+      alt: 'Secret.zip i otwarte połączenia.',
+      rows: [{ name: 'ZIP istniał', desc: '02:32:39 do 02:34:18', tag: 'fakt', tone: 'ok' }, { name: 'sesja RDP i port 443', desc: 'otwarte w tym czasie', tag: 'fakt', tone: 'ok' }, { name: 'wysłanie pliku', desc: 'nikt tego nie zapisał', tag: 'możliwe', tone: 'host' }],
+      note: 'Szukaj pliku w ruchu albo po drugiej stronie.' }] },
+    { plik: 'mapa', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Mapa zgubiła zdarzenie',
+      alt: 'Dwa wpisy o tej samej chwili.',
+      rows: [{ name: 'put(t, A)', desc: 'mapa ma A', tag: '1', tone: 'ok' }, { name: 'put(t, B)', desc: 'B zastępuje A', tag: 'nadal 1', tone: 'no' }, { name: 'lista', desc: 'ma A i B', tag: '2', tone: 'ok' }],
+      note: 'Policz wiersze przed wczytaniem i po nim.' }] },
+    { plik: 'format', pytania: [37, 38, 39, 78], svg: ['warstwy', {
+      title: 'Jeden zapis, dwa dni',
+      alt: '09/10/2020',
+      rows: [{ name: 'Polska', desc: 'dzień, miesiąc', tag: '9 października', tone: 'host' }, { name: 'USA', desc: 'miesiąc, dzień', tag: '10 września', tone: 'host' }, { name: '2020-10-09T00:00Z', desc: 'rok, miesiąc, dzień', tag: 'jeden sens', tone: 'ok' }],
+      note: 'ISO 8601 dobrze się też sortuje.' }] },
+    { plik: 'widok', pytania: [40, 41, 42, 69, 70], svg: ['warstwy', {
+      title: 'Ta sama chwila na dwóch ekranach',
+      alt: 'Lato w Polsce.',
+      rows: [{ name: 'Excel, UTC', desc: '02:22', tag: 'ta sama chwila', tone: 'ok' }, { name: 'Timesketch, lokalnie', desc: '04:22', tag: 'ta sama chwila', tone: 'ok' }, { name: 'bez nazwy strefy', desc: 'która to godzina?', tag: 'pomyłka', tone: 'no' }],
+      note: 'Zmień widok albo nagłówek, nie dane.' }] },
+    { plik: 'odbior', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Kiedy się stało, a kiedy doszło?',
+      alt: 'Log aplikacji w SIEM.',
+      steps: [{ code: '10:00', lines: ['zdarzenie', 'w aplikacji'], tone: 'ok' }, { code: 'w drodze', lines: ['kolejka,', 'brak sieci'], tone: 'host' }, { code: '10:20', lines: ['SIEM', 'przyjmuje'], tone: 'net' }, { code: 'oś', lines: ['stawia je', 'na 10:00'], tone: 'ok' }],
+      note: 'Dwa czasy trzymaj w dwóch polach.' }] },
+    { plik: 'przyczyna', pytania: [46, 47, 48, 73], svg: ['warstwy', {
+      title: 'Po tym czy przez to?',
+      alt: 'Połączenie i nowa usługa.',
+      rows: [{ name: 'połączenie', desc: 'było pierwsze', tag: 'kolejność', tone: 'net' }, { name: 'usługa', desc: 'była druga', tag: 'kolejność', tone: 'net' }, { name: '7045 i polecenie', desc: 'kto ją utworzył?', tag: 'związek', tone: 'ok' }],
+      note: 'Sama kolejność nie jest przyczyną.' }] },
+    { plik: 'tagi', pytania: [49, 50, 51, 74], svg: ['warstwy', {
+      title: 'Kto zmienił ten opis?',
+      alt: 'Praca dwóch osób nad osią.',
+      rows: [{ name: 'sam nowy tekst', desc: 'jakby był od początku', tag: 'nie wiadomo', tone: 'no' }, { name: 'uwaga przy wierszu', desc: 'autor, czas, powód', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Timesketch trzyma uwagi obok dowodu.' }] },
+    { plik: 'plaso', pytania: [52, 53, 54, 61, 62], svg: ['przeplyw', {
+      title: 'Skąd biorą się wiersze osi?',
+      alt: 'Droga danych w plaso.',
+      steps: [{ code: 'log2timeline', lines: ['czyta', 'znane formaty'], tone: 'ok' }, { code: 'pinfo', lines: ['co i ile', 'wczytano'], tone: 'net' }, { code: 'psort', lines: ['wybiera', 'i zapisuje'], tone: 'ok' }, { code: 'własny JSON', lines: ['najpierw', 'zamień na CSV'], tone: 'host' }],
+      note: 'Brak wierszy może znaczyć brak parsera.' }] },
+    { plik: 'zlapara', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Jedna para kłamie',
+      alt: 'Różnica wobec pozostałych.',
+      rows: [{ name: 'cztery pary', desc: 'prawie ta sama różnica', tag: '0,3 s', tone: 'ok' }, { name: 'piąta para', desc: 'inny port źródłowy', tag: '17 s', tone: 'no' }, { name: 'po poprawce', desc: 'właściwe połączenie', tag: '0,3 s', tone: 'ok' }],
+      note: 'Dobieraj pary po porcie i adresie.' }] },
+    { plik: 'przedalertem', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Atak zaczął się przed alertem',
+      alt: 'Gdzie zacząć oś?',
+      steps: [{ code: 'połączenie', lines: ['pierwszy', 'ślad'], tone: 'no' }, { code: 'usługa', lines: ['drugi', 'ślad'], tone: 'no' }, { code: 'alert', lines: ['ktoś', 'zauważył'], tone: 'host' }, { code: 'oś', lines: ['cofnij się', 'za śladem'], tone: 'ok' }],
+      note: 'Sprawdź, jak daleko sięga każde źródło.' }] },
+    { plik: 'trace', pytania: [77, 95, 96], svg: ['warstwy', {
+      title: 'Co łączy wpisy najpewniej?',
+      alt: 'Wspólne kolumny osi.',
+      rows: [{ name: 'zbliżony czas', desc: 'w tej chwili trwa wiele żądań', tag: 'słabo', tone: 'host' }, { name: 'trace ID', desc: 'ten sam w całym żądaniu', tag: 'mocno', tone: 'ok' }, { name: 'plik i wiersz', desc: 'droga do oryginału', tag: 'sprawdzisz', tone: 'ok' }, { name: 'token, hasło', desc: 'oś czyta wiele osób', tag: 'usuń', tone: 'no' }],
+      note: 'Czas zostaje, sekret nie.' }] },
+    { plik: 'zegartrzeci', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Dwa zegary i trzeci świadek',
+      alt: 'Który ma rację?',
+      rows: [{ name: 'serwer', desc: '03:22', tag: 'sporny', tone: 'host' }, { name: 'sieć', desc: '02:22', tag: 'sporny', tone: 'host' }, { name: 'zaufana usługa', desc: 'niezależny czas', tag: 'rozstrzyga', tone: 'ok' }],
+      note: 'Bez niego pewna jest tylko kolejność.' }] },
+  ],
 };
