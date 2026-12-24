@@ -633,4 +633,101 @@ module.exports = {
       rows: [{ name: 'Falco', desc: 'widzi i daje znać', tag: 'Linux', tone: 'ok' }, { name: 'Tetragon', desc: 'może zabić proces w jądrze', tag: 'Linux', tone: 'ok' }, { name: 'osquery', desc: 'odpowiada na SELECT', tag: 'stan hosta', tone: 'net' }, { name: 'AMSI', desc: 'pokazuje rozkodowany skrypt', tag: 'Windows', tone: 'net' }],
       note: 'XDR łączy to jeszcze z siecią, pocztą i kontami.' }] },
   ],
+  '08': [
+    { plik: 'walizka', pytania: [1, 2, 3, 78, 68], svg: ['warstwy', {
+      title: 'Walizka przed odejściem',
+      alt: 'Pobrania osoby spr03.',
+      rows: [{ name: 'zwykły dzień', desc: 'ponad 40 dokumentów', tag: '48', tone: 'ok' }, { name: '24 listopada', desc: 'dwa dni przed odejściem', tag: '516', tone: 'no' }, { name: '25 listopada', desc: 'jeszcze raz', tag: '480', tone: 'no' }],
+      note: 'Migracja IT miała 480, więc sama liczba nie rozstrzyga.' }] },
+    { plik: 'sobota', pytania: [4, 5, 6, 88], svg: ['warstwy', {
+      title: 'Prezes o trzeciej w nocy',
+      alt: 'zar05: 90 pobrań, 120 punktów.',
+      rows: [{ name: '90 pobrań', desc: 'dla kogoś innego to zwykły dzień', tag: '40 + 20', tone: 'host' }, { name: 'nowy kraj', desc: 'Holandia pierwszy raz', tag: '+30', tone: 'no' }, { name: 'noc i weekend', desc: 'sobota, 3:00', tag: '+15 +15', tone: 'no' }],
+      note: 'Każdy znak osobno jest słaby, razem to alarm.' }] },
+    { plik: 'lyzeczka', pytania: [7, 8, 9, 65, 66, 85, 86], svg: ['przeplyw', {
+      title: 'Po łyżeczce',
+      alt: 'ksi02 dzień po dniu.',
+      steps: [{ code: '53', lines: ['bez', 'alarmu'], tone: 'ok' }, { code: '67', lines: ['trochę', 'więcej'], tone: 'host' }, { code: '85', lines: ['znowu', 'więcej'], tone: 'host' }, { code: '107, 136', lines: ['suma', '280 pkt'], tone: 'no' }],
+      note: 'Patrz na kierunek, a nie na jeden dzień.' }] },
+    { plik: 'czeka', pytania: [10, 11, 12, 67, 81, 87], svg: ['warstwy', {
+      title: 'Jeden znak to za mało',
+      alt: 'spr10: nowy kraj w nocy.',
+      rows: [{ name: 'nowy kraj', desc: '30 punktów', tag: '30', tone: 'host' }, { name: 'noc', desc: '15 punktów', tag: '45', tone: 'host' }, { name: 'próg', desc: 'brakuje pięciu', tag: '50', tone: 'ok' }],
+      note: 'Czekaj na drugi sygnał, na przykład z logowania.' }] },
+    { plik: 'migracja', pytania: [13, 14, 15, 80], svg: ['warstwy', {
+      title: 'Przeprowadzka, nie kradzież',
+      alt: 'it04: 480 pobrań.',
+      rows: [{ name: 'sam licznik', desc: 'dużo więcej niż zwykle', tag: 'alarm', tone: 'no' }, { name: 'kalendarz zmian', desc: 'zgłoszona migracja', tag: '-50', tone: 'ok' }],
+      note: 'Nie wyłączaj konta z obserwacji, tylko odejmij punkty.' }] },
+    { plik: 'sezon', pytania: [16, 17, 18, 89, 90], svg: ['warstwy', {
+      title: 'Co miesiąc to samo',
+      alt: 'Księgowość na koniec miesiąca.',
+      rows: [{ name: 'koniec a środek', desc: 'trzy razy więcej', tag: 'alarm co miesiąc', tone: 'no' }, { name: 'koniec a koniec', desc: 'tyle co zwykle', tag: 'cisza', tone: 'ok' }],
+      note: 'Jeden koniec miesiąca w historii to za mało na normę.' }] },
+    { plik: 'wspolna', pytania: [19, 20, 21, 61, 79, 83], svg: ['warstwy', {
+      title: 'Jedna średnia dla wszystkich',
+      alt: 'z-score globalny.',
+      rows: [{ name: 'informatyk', desc: 'z natury pobiera dużo', tag: 'fałszywy alarm', tone: 'no' }, { name: 'księgowa', desc: 'kradnie 60 przy normie 15', tag: 'nic nie widać', tone: 'no' }, { name: 'własna norma', desc: 'każdy porównany ze sobą', tag: 'działa', tone: 'ok' }],
+      note: '13 z 16 alarmów było fałszywych.' }] },
+    { plik: 'male', pytania: [22, 23, 24, 82], svg: ['warstwy', {
+      title: 'Z dwóch na dziewięć',
+      alt: 'Małe liczby, wielki wynik.',
+      rows: [{ name: '2 na 9', desc: 'z = 5, a to 7 dokumentów', tag: 'za mała różnica', tone: 'ok' }, { name: '40 na 516', desc: '476 dokumentów więcej', tag: 'alarm', tone: 'no' }],
+      note: 'Dodaj warunek: i co najmniej 10 więcej.' }] },
+    { plik: 'zatruty', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'System nauczył się złodzieja',
+      alt: 'Zatruta norma.',
+      steps: [{ code: 'sierpień', lines: ['norma', '40'], tone: 'ok' }, { code: 'wrzesień', lines: ['kradnie', 'norma 60'], tone: 'no' }, { code: 'listopad', lines: ['kradnie', 'norma 100'], tone: 'no' }, { code: 'koledzy', lines: ['nadal', '40'], tone: 'ok' }],
+      note: 'Porównaj z grupą i z czasem sprzed włamania.' }] },
+    { plik: 'los', pytania: [28, 29, 30, 71], svg: ['warstwy', {
+      title: 'Dziwne przez przypadek',
+      alt: '40 osób x 14 dni.',
+      rows: [{ name: '560 porównań', desc: '1% pomyłek', tag: '5-6 alarmów', tone: 'no' }, { name: 'prawdziwe włamania', desc: 'może nie być żadnego', tag: '0', tone: 'ok' }],
+      note: 'Zbieraj punkty zamiast dzwonić przy każdym odchyleniu.' }] },
+    { plik: 'grupa', pytania: [31, 32, 33, 74], svg: ['warstwy', {
+      title: 'Kto z kim się równa?',
+      alt: 'Grupa rówieśnicza.',
+      rows: [{ name: 'wszyscy handlowcy', desc: 'biuro i teren razem', tag: 'nie pasuje', tone: 'no' }, { name: 'terenowi', desc: 'podobna praca', tag: 'pasuje', tone: 'ok' }],
+      note: 'Dziel według tego, co ludzie robią.' }] },
+    { plik: 'nowy', pytania: [34, 35, 36, 52, 53, 54], svg: ['warstwy', {
+      title: 'Jest od poniedziałku',
+      alt: 'Skąd wziąć normę?',
+      rows: [{ name: '10 dni historii', desc: 'p99 to po prostu rekord', tag: 'za mało', tone: 'no' }, { name: 'norma zespołu', desc: 'pożyczona na start', tag: 'dobra', tone: 'ok' }, { name: 'własna norma', desc: 'po kilku tygodniach', tag: 'najlepsza', tone: 'ok' }],
+      note: 'Najpierw sprawdź, ile masz dni.' }] },
+    { plik: 'licznik', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Dwa takie same wpisy',
+      alt: 'Eksport klientów.',
+      rows: [{ name: '„eksport wykonany”', desc: '10 klientów', tag: 'taki sam', tone: 'no' }, { name: '„eksport wykonany”', desc: '10 000 klientów', tag: 'taki sam', tone: 'no' }, { name: 'record.count', desc: '10 albo 10 000', tag: 'widać', tone: 'ok' }],
+      note: 'Żaden wzór nie znajdzie tego, czego nie zapisano.' }] },
+    { plik: 'ocena', pytania: [40, 41, 42, 62, 64, 84, 97, 98], svg: ['warstwy', {
+      title: 'Ile razy miał rację?',
+      alt: 'Cztery metody z labu.',
+      rows: [{ name: 'próg stały', desc: '3 alarmy, 1 z 4 włamań', tag: 'czułość 0,17', tone: 'no' }, { name: 'z-score globalny', desc: '16 alarmów, 3 trafne', tag: 'precyzja 0,19', tone: 'no' }, { name: 'sezonowy MAD', desc: '15 alarmów, 9 trafnych', tag: 'czułość 0,75', tone: 'ok' }, { name: 'scoring', desc: '6 alarmów, 5 trafnych', tag: 'precyzja 0,83', tone: 'ok' }],
+      note: 'Patrz na obie liczby naraz.' }] },
+    { plik: 'ludzie', pytania: [43, 44, 45, 93, 94], svg: ['warstwy', {
+      title: 'Patrzenie ludziom na ręce',
+      alt: 'Co trzeba, zanim włączysz?',
+      rows: [{ name: 'powiedz pracownikom', desc: 'cel i zakres', tag: 'przed startem', tone: 'ok' }, { name: 'DPIA', desc: 'czy potrzebne i jak zmniejszyć szkodę', tag: 'przed startem', tone: 'ok' }, { name: 'zbieraj ilości', desc: 'a nie treść', tag: 'zawsze', tone: 'ok' }, { name: 'decyduje człowiek', desc: 'system się myli', tag: 'zawsze', tone: 'ok' }],
+      note: 'Dobre intencje nie wystarczą.' }] },
+    { plik: 'robot', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Robot usiadł przy biurku',
+      alt: 'Konto serwisowe.',
+      rows: [{ name: 'logon typu service', desc: 'z serwera aplikacji', tag: 'zwykłe', tone: 'ok' }, { name: 'interaktywne', desc: 'z czyjegoś laptopa', tag: 'alarm', tone: 'no' }],
+      note: 'Tu wystarczy zwykła reguła, bez statystyki.' }] },
+    { plik: 'kontekst', pytania: [49, 50, 51, 55, 56, 57, 58, 59, 60], svg: ['warstwy', {
+      title: 'Dla kogo to dziwne?',
+      alt: 'Ten sam znak, inna osoba.',
+      rows: [{ name: 'noc, dyżurny', desc: 'jego zwykła zmiana', tag: 'mało punktów', tone: 'ok' }, { name: 'noc, księgowa', desc: 'nigdy tak nie robi', tag: 'dużo punktów', tone: 'no' }, { name: 'rzadki program, admin', desc: 'jego narzędzie', tag: 'zapytaj', tone: 'ok' }, { name: 'system BI', desc: 'pobiera dużo, bo po to jest', tag: 'wyjątek', tone: 'ok' }],
+      note: 'Wyjątek musi mieć nazwisko i datę przeglądu.' }] },
+    { plik: 'mad', pytania: [69, 70, 73, 77, 92], svg: ['warstwy', {
+      title: 'Jeden szalony dzień',
+      alt: 'Historia: 10, 11, 12, 13, 500.',
+      rows: [{ name: 'średnia', desc: 'jeden dzień ją porwał', tag: '109', tone: 'no' }, { name: 'mediana', desc: 'stoi w środku', tag: '12', tone: 'ok' }],
+      note: 'Dlatego norma liczy się z mediany i MAD.' }] },
+    { plik: 'ponownie', pytania: [95, 96], svg: ['przeplyw', {
+      title: 'Potwierdź, że to Ty',
+      alt: 'Aplikacja sama hamuje.',
+      steps: [{ code: '40 plików', lines: ['jak', 'co dzień'], tone: 'ok' }, { code: 'powyżej p99', lines: ['dużo', 'więcej'], tone: 'host' }, { code: 'MFA', lines: ['potwierdź', 'jeszcze raz'], tone: 'ok' }, { code: 'właściciel', lines: ['dostaje', 'wiadomość'], tone: 'ok' }],
+      note: 'Uczciwy straci chwilę, a złodziej utknie.' }] },
+  ],
 };
