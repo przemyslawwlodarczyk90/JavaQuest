@@ -509,4 +509,106 @@ module.exports = {
       rows: [{ name: 'ręcznie', desc: '14 × 15 minut', tag: '210', tone: 'no' }, { name: 'z playbookiem', desc: '6 × 2 minuty', tag: '12', tone: 'ok' }, { name: 'oszczędność', desc: '210 − 12', tag: '198', tone: 'ok' }],
       note: 'Najpierw tryb próbny: pełny plan, zero zmian.' }] },
   ],
+  '06': [
+    { plik: 'sprawdzian', pytania: [1, 2, 3, 61, 62, 71], svg: ['warstwy', {
+      title: 'Łatwy sprawdzian, dobre oceny',
+      alt: 'Kliknięcia w czterech ćwiczeniach.',
+      rows: [{ name: 'I, trudna', desc: 'zmiana premii', tag: '22,7%', tone: 'host' }, { name: 'II, średnia', desc: 'paczka', tag: '11,3%', tone: 'net' }, { name: 'III, łatwa', desc: 'wygrana', tag: '2%', tone: 'ok' }, { name: 'IV, trudna', desc: 'nowy grafik', tag: '28%', tone: 'host' }],
+      note: 'Porównuj tylko I z IV.' }] },
+    { plik: 'przedzialy', pytania: [4, 5, 6, 64, 82], svg: ['warstwy', {
+      title: 'Dwa wyniki, które mogą być równe',
+      alt: 'Kliknięcia z przedziałem 95%.',
+      rows: [{ name: 'ćwiczenie I', desc: '22,7%', tag: '16,7–30', tone: 'net' }, { name: 'ćwiczenie IV', desc: '28%', tag: '21,4–35,7', tone: 'net' }, { name: 'wspólny kawałek', desc: 'prawda może leżeć tutaj', tag: '21,4–30', tone: 'host' }],
+      note: 'Napisz: nie widzimy różnicy.' }] },
+    { plik: 'ostrzeganie', pytania: [7, 8, 9, 63, 68, 81], svg: ['warstwy', {
+      title: 'Co naprawdę się poprawiło?',
+      alt: 'Dwa równie trudne ćwiczenia.',
+      rows: [{ name: 'kliknięcia', desc: '22,7 → 28%', tag: 'bez zmian', tone: 'host' }, { name: 'zgłoszenia', desc: '22 → 44%', tag: 'dwa razy', tone: 'ok' }, { name: 'mediana czasu', desc: '38 → 22 minuty', tag: 'szybciej', tone: 'ok' }],
+      note: 'Jedno szybkie zgłoszenie chroni całą firmę.' }] },
+    { plik: 'ranking', pytania: [10, 11, 12, 65, 83, 84], svg: ['warstwy', {
+      title: 'Losowanie zamiast rankingu',
+      alt: 'Finanse: 15 osób.',
+      rows: [{ name: 'kliknęły 2', desc: 'najlepszy dział', tag: '13,3%', tone: 'ok' }, { name: 'kliknęły 3', desc: 'już w środku tabeli', tag: '20%', tone: 'host' }, { name: 'przedział', desc: 'prawda może być wszędzie', tag: '3,7–37,9%', tone: 'no' }],
+      note: 'Zespołów poniżej progu nie pokazuj osobno.' }] },
+    { plik: 'srednia', pytania: [13, 14, 15, 66], svg: ['warstwy', {
+      title: 'Pomogło czy samo przeszło?',
+      alt: 'Ci, którzy kliknęli w I.',
+      rows: [{ name: 'po kursie', desc: 'znów kliknęli', tag: '35,3%', tone: 'host' }, { name: 'bez kursu', desc: 'znów kliknęli', tag: '32,4%', tone: 'host' }],
+      note: 'Po bardzo złym wyniku następny jest zwykle lepszy.' }] },
+    { plik: 'telefon', pytania: [16, 17, 18, 75], svg: ['przeplyw', {
+      title: 'Zadzwonił po dwóch minutach',
+      alt: 'Co dalej?',
+      steps: [{ code: 'klik', lines: ['i telefon', 'do pomocy'], tone: 'host' }, { code: 'nagana', lines: ['widzą ją', 'wszyscy'], tone: 'no' }, { code: 'następny', lines: ['klika', 'i milczy'], tone: 'no' }, { code: '„dziękujemy”', lines: ['następny', 'też zadzwoni'], tone: 'ok' }],
+      note: 'Zapisz zasadę: za szczere zgłoszenie nie ma kary.' }] },
+    { plik: 'kosz', pytania: [19, 20, 21, 93, 94], svg: ['warstwy', {
+      title: 'Nie podpalaj kosza',
+      alt: 'Temat przynęty.',
+      rows: [{ name: 'lista zwolnień', desc: 'strach o pracę', tag: 'odrzuć', tone: 'no' }, { name: 'paczka', desc: 'bez nazwy przewoźnika', tag: 'można', tone: 'ok' }, { name: 'regulamin parkingu', desc: 'spokojna i trudna', tag: 'można', tone: 'ok' }],
+      note: 'Trudna wiadomość nie musi straszyć.' }] },
+    { plik: 'hasla', pytania: [22, 23, 24, 69, 95, 96], svg: ['warstwy', {
+      title: 'Co wysyła formularz ćwiczenia?',
+      alt: 'Pole hasła.',
+      rows: [{ name: 'hasło', desc: 'prawdziwe, u obcej firmy', tag: 'nigdy', tone: 'no' }, { name: 'hasło zaszyfrowane', desc: 'nadal cudze hasło', tag: 'nigdy', tone: 'no' }, { name: '„ktoś wysłał”', desc: 'sam fakt', tag: 'wystarczy', tone: 'ok' }],
+      note: 'Sprawdź to w przeglądarce, a nie w folderze dostawcy.' }] },
+    { plik: 'gasnica', pytania: [25, 26, 27, 78], svg: ['warstwy', {
+      title: 'Gdzie jest gaśnica?',
+      alt: 'Dwa mierniki.',
+      rows: [{ name: 'ukończyło kurs', desc: 'byli na lekcji', tag: '100%', tone: 'host' }, { name: 'umie zgłosić', desc: 'zrobił to sam', tag: 'zmierz', tone: 'ok' }],
+      note: 'Nowa osoba ćwiczy to w pierwszym tygodniu.' }] },
+    { plik: 'role', pytania: [28, 29, 30, 70, 89], svg: ['warstwy', {
+      title: 'Każdemu to, co go spotyka',
+      alt: 'Ćwiczenie dla roli.',
+      rows: [{ name: 'programiści', desc: 'odwołaj klucz', tag: '10 minut', tone: 'net' }, { name: 'finanse', desc: 'zmiana rachunku', tag: 'telefon', tone: 'net' }, { name: 'wsparcie', desc: 'reset mimo presji', tag: 'odmowa', tone: 'net' }, { name: 'zarząd', desc: 'ransomware w piątek', tag: 'decyzje', tone: 'net' }],
+      note: 'Zacznij od ostatnich błędów tej grupy.' }] },
+    { plik: 'zarzad', pytania: [31, 32, 33, 72], svg: ['przeplyw', {
+      title: 'Szef też się uczy',
+      alt: 'Obowiązek z ustawy o KSC.',
+      steps: [{ code: 'kierownik', lines: ['sam,', 'bez zastępcy'], tone: 'net' }, { code: 'szkolenie', lines: ['raz w roku', 'lub częściej'], tone: 'ok' }, { code: 'rejestr', lines: ['data', 'i nazwisko'], tone: 'ok' }, { code: 'kontrola', lines: ['jest co', 'pokazać'], tone: 'ok' }],
+      note: 'Zarząd oszuści atakują najchętniej.' }] },
+    { plik: 'kadry', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Prawdziwa, a wygląda na oszustwo',
+      alt: 'Wiadomość od kadr.',
+      rows: [{ name: 'skrócony link', desc: 'i prośba o hasło', tag: 'uczy klikać', tone: 'no' }, { name: '„wejdź do portalu”', desc: 'tak jak zwykle', tag: 'bez linku', tone: 'ok' }],
+      note: '„To nie jest phishing” napisze też oszust.' }] },
+    { plik: 'zero', pytania: [37, 38, 39, 67, 77, 79, 85, 86], svg: ['warstwy', {
+      title: 'Ktoś zawsze kliknie',
+      alt: '150 osób, choć jedno kliknięcie.',
+      rows: [{ name: '1% na osobę', desc: '1 − 0,99^150', tag: '77,9%', tone: 'host' }, { name: '2% na osobę', desc: '1 − 0,98^150', tag: '95,2%', tone: 'no' }, { name: 'passkey', desc: 'kliknął i nic z tego', tag: 'spokój', tone: 'ok' }],
+      note: 'Jedno kliknięcie musi być niegroźne.' }] },
+    { plik: 'straz', pytania: [40, 41, 42, 76], svg: ['warstwy', {
+      title: 'Kto wie o ćwiczeniu?',
+      alt: 'Dzień symulacji.',
+      rows: [{ name: 'nikt', desc: 'SOC budzi dyżurnego', tag: 'za mało', tone: 'no' }, { name: 'kilka osób', desc: 'numer i godzina', tag: 'w sam raz', tone: 'ok' }, { name: 'wszyscy', desc: 'nic nie sprawdza', tag: 'za dużo', tone: 'host' }],
+      note: 'Nieznany numer SOC i tak traktuje jak atak.' }] },
+    { plik: 'nazwiska', pytania: [43, 44, 45, 91, 92], svg: ['warstwy', {
+      title: 'Ukryty zespół da się policzyć',
+      alt: 'Raport z progiem 20 osób.',
+      rows: [{ name: 'cała firma', desc: 'podana suma', tag: '150', tone: 'net' }, { name: 'zespoły w raporcie', desc: 'suma pokazanych', tag: '135', tone: 'net' }, { name: 'ukryty zespół', desc: 'zwykłe odejmowanie', tag: '15', tone: 'no' }],
+      note: 'Połącz małe zespoły albo pokaż tylko całość.' }] },
+    { plik: 'newslettery', pytania: [46, 47, 48, 74], svg: ['warstwy', {
+      title: 'Ludzie robią, o co prosiliśmy',
+      alt: 'Za dużo zgłoszeń?',
+      rows: [{ name: '„zgłaszajcie mniej”', desc: 'ucichną też te ważne', tag: 'źle', tone: 'no' }, { name: 'łączenie', desc: '30 razy to samo', tag: '1 sprawa', tone: 'ok' }, { name: 'automat', desc: 'odpowiada na newsletter', tag: 'od razu', tone: 'ok' }],
+      note: 'Popraw maszynę, a nie ludzi.' }] },
+    { plik: 'przycisk', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Przycisk nie dla każdego',
+      alt: 'Trzy drogi zgłoszenia.',
+      rows: [{ name: 'przycisk', desc: 'klawiatura i czytnik ekranu', tag: 'sprawdź sam', tone: 'host' }, { name: 'adres e-mail', desc: 'działa w każdym programie', tag: 'zapas', tone: 'ok' }, { name: 'telefon', desc: 'gdy poczta nie działa', tag: 'zapas', tone: 'ok' }],
+      note: 'Kto nie może zgłosić, nie ostrzeże nikogo.' }] },
+    { plik: 'urodziny', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Data urodzenia to nie hasło',
+      alt: 'Reset przez telefon.',
+      steps: [{ code: 'oszust', lines: ['zna datę', 'urodzenia'], tone: 'no' }, { code: 'pomoc', lines: ['działa', 'zgodnie z zasadą'], tone: 'host' }, { code: 'nowa zasada', lines: ['oddzwoń', 'na znany numer'], tone: 'ok' }, { code: 'oszust', lines: ['nie odbierze', 'telefonu'], tone: 'ok' }],
+      note: 'Jeśli zrobiono wszystko zgodnie z zasadą, zmień zasadę.' }] },
+    { plik: 'droga', pytania: [55, 56, 57, 99], svg: ['warstwy', {
+      title: 'Dobra droga jest za długa',
+      alt: 'Potwierdzenie przelewu.',
+      rows: [{ name: 'dobrze', desc: 'po staremu', tag: '40 minut', tone: 'no' }, { name: 'na skróty', desc: 'bez potwierdzenia', tag: 'minuta', tone: 'host' }, { name: 'dobrze', desc: 'w tym samym programie', tag: 'kilka minut', tone: 'ok' }],
+      note: 'Następny kurs nie skróci drogi.' }] },
+    { plik: 'czas', pytania: [58, 59, 60, 97, 98], svg: ['warstwy', {
+      title: 'Ile to kosztuje?',
+      alt: 'Czas 150 osób przez rok.',
+      rows: [{ name: '4 ćwiczenia', desc: 'po 3 minuty', tag: '30 godzin', tone: 'net' }, { name: '2 szkolenia', desc: 'po 30 minut', tag: '150 godzin', tone: 'host' }, { name: 'razem', desc: '72 minuty na osobę', tag: '180 godzin', tone: 'ok' }, { name: 'szkolenia po 15', desc: 'oszczędność', tag: '75 godzin', tone: 'ok' }],
+      note: 'Nowe osoby nie czekają do stycznia.' }] },
+  ],
 };
