@@ -32,7 +32,7 @@ const cases=[
 ['Runbook wyłączył klucz w złym koncie AWS','Skrypt nie porównał numeru konta.','Brak sprawdzenia środowiska','sts get-caller-identity','Niezgodne konto kończy skrypt przed zmianą','CODE_PRACTICAL.'],
 ['Playbook ma 42 strony','Dyżurny szuka polecenia 12 minut.','Pomieszane decyzje i szczegóły','Pierwsza strona oraz czas próby','Karta ma jedną stronę i link do runbooków','PITFALL.'],
 ['Krok czeka na test, a test na ten sam krok','Plan nie może się rozpocząć.','Cykl zależności','Test kolejności topologicznej','Błąd jest wykryty w CI','Lab: cykl.'],
-['Polecenie zwróciło kod 0, klucz nadal działa','Użyto danych tymczasowych ASIA.','Zły runbook dla rodzaju dostępu','Prefiks, sesja i sposób odwołania','Sesja roli dostaje odmowę','CODE_PRACTICAL.'],
+['Runbook wyłączył stały klucz, a dostęp nadal działa','Użyto danych tymczasowych ASIA.','Zły runbook dla rodzaju dostępu','Prefiks, sesja i sposób odwołania','Sesja roli dostaje odmowę','CODE_PRACTICAL.'],
 ['Usługa nie wstaje po wymianie klucza','Nowa wersja nie odświeża danych.','Aplikacja nie wspiera wymiany sekretu','Źródło i czas życia danych','Automatyczny test wymiany przechodzi','NOTE.'],
 ['Skrypt wkleił nowy klucz do Git','Zdarzenie powtórzyło się po dwóch minutach.','Naprawa odtwarza przyczynę','Miejsce zapisu nowych danych','Nowy dostęp nie tworzy pliku z sekretem','CODE_WRONG.'],
 ['Automat odciął konto wszystkich usług','Alert dotyczył jednego klucza.','Za szerokie działanie bez limitu','Klucz, konto i liczba zależnych usług','Automat ma zakres jednego klucza i zgodę dla reszty','Limit.'],

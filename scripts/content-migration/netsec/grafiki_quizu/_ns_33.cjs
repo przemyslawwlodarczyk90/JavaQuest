@@ -340,4 +340,116 @@ module.exports = {
       rows: [{ name: 'logowanie z IP X', desc: 'jest wpis w logu', tag: 'fakt', tone: 'ok' }, { name: 'był phishing', desc: 'brak dowodu', tag: 'hipoteza', tone: 'host' }, { name: 'ile rekordów?', desc: 'brak logu odczytów', tag: 'niewiadoma', tone: 'net' }, { name: 'następna wiadomość', desc: '10:05', tag: 'rytm', tone: 'ok' }],
       note: 'Niewiadoma nie znaczy, że nic nie wyciekło.' }] },
   ],
+  '04': [
+    { plik: 'wybor', pytania: [1, 2, 3, 68, 69, 95], svg: ['warstwy', {
+      title: 'Siedem minut przerwy czy oszust?',
+      alt: 'Kiedy wyłączyć ujawniony klucz?',
+      rows: [{ name: 'po 3 minutach', desc: 'dwie usługi stoją 7 minut', tag: '0 działań', tone: 'ok' }, { name: 'po 14 minutach', desc: 'oszust ma już własny klucz', tag: '6 działań', tone: 'no' }, { name: 'po 35 minutach', desc: 'najpierw usuwano commit', tag: '6 działań', tone: 'no' }],
+      note: 'Zgodę na przerwę zapisz przed incydentem.' }] },
+    { plik: 'drugi', pytania: [4, 5, 6, 67, 83, 84], svg: ['przeplyw', {
+      title: 'Oszust dorobił drugi klucz',
+      alt: 'Wyłączenie po 14 minutach.',
+      steps: [{ code: '0 min', lines: ['klucz A', 'ujawniony'], tone: 'no' }, { code: '11 min', lines: ['oszust robi', 'klucz B'], tone: 'no' }, { code: '14 min', lines: ['klucz A', 'wyłączony'], tone: 'ok' }, { code: 'potem', lines: ['klucz B', 'działa dalej'], tone: 'no' }],
+      note: 'Szukaj w logu CreateAccessKey.' }] },
+    { plik: 'commit', pytania: [7, 8, 9, 70], svg: ['warstwy', {
+      title: 'Tekst zniknął, dostęp został',
+      alt: 'Co zatrzymuje klucz?',
+      rows: [{ name: 'usunięty commit', desc: 'kopie i historia zostają', tag: 'działa', tone: 'no' }, { name: 'prywatne repozytorium', desc: 'skopiowany klucz nadal ważny', tag: 'działa', tone: 'no' }, { name: 'status Inactive', desc: 'AWS odrzuca żądania', tag: 'odmowa', tone: 'ok' }],
+      note: 'Sprawdź próbą, a nie przeglądaniem plików.' }] },
+    { plik: 'konto', pytania: [10, 11, 12, 73], svg: ['przeplyw', {
+      title: 'Czy to na pewno to konto?',
+      alt: 'Początek runbooka.',
+      steps: [{ code: 'konto', lines: ['porównaj', 'numer'], tone: 'net' }, { code: 'różne', lines: ['zakończ', 'bez zmian'], tone: 'no' }, { code: 'zgodne', lines: ['zapisz', 'obecny stan'], tone: 'ok' }, { code: 'zmiana', lines: ['wyłącz', 'i sprawdź'], tone: 'ok' }],
+      note: 'Numer podaje aws sts get-caller-identity.' }] },
+    { plik: 'dwakarty', pytania: [13, 14, 15, 61, 62, 85, 86], svg: ['warstwy', {
+      title: 'Playbook i runbook',
+      alt: 'Dwie różne instrukcje.',
+      rows: [{ name: 'playbook', desc: 'co zrobić i dlaczego', tag: 'decyzje', tone: 'net' }, { name: 'przykład', desc: 'czy powiadomić klientów?', tag: 'playbook', tone: 'net' }, { name: 'runbook', desc: 'jak dokładnie to zrobić', tag: 'polecenia', tone: 'ok' }, { name: 'przykład', desc: 'wyłącz klucz i sprawdź status', tag: 'runbook', tone: 'ok' }],
+      note: 'Jedna strona decyzji i odnośniki do poleceń.' }] },
+    { plik: 'cykl', pytania: [16, 17, 18, 66, 92], svg: ['przeplyw', {
+      title: 'Kroki czekają na siebie',
+      alt: 'Plan z cyklem.',
+      steps: [{ code: 'test', lines: ['czeka na', 'wdrożenie'], tone: 'host' }, { code: 'wdrożenie', lines: ['czeka na', 'test'], tone: 'host' }, { code: 'start', lines: ['nie ma', 'pierwszego'], tone: 'no' }, { code: 'CI', lines: ['zgłasza', 'cykl'], tone: 'ok' }],
+      note: 'Więcej ludzi tego nie przyspieszy.' }] },
+    { plik: 'prefiks', pytania: [19, 20, 21, 72], svg: ['warstwy', {
+      title: 'AKIA czy ASIA?',
+      alt: 'Dwa rodzaje dostępu, dwa runbooki.',
+      rows: [{ name: 'AKIA', desc: 'stały klucz użytkownika', tag: 'wyłącz klucz', tone: 'net' }, { name: 'ASIA', desc: 'dane tymczasowe z tokenem sesji', tag: 'odwołaj sesję', tone: 'host' }],
+      note: 'Zły runbook wykona się bez skutku dla oszusta.' }] },
+    { plik: 'wymiana', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Nowy klucz, stara pamięć',
+      alt: 'Dlaczego usługa nie wstaje?',
+      rows: [{ name: 'czyta raz przy starcie', desc: 'trzyma stary klucz w pamięci', tag: 'odmowa', tone: 'no' }, { name: 'odświeża dane', desc: 'pobiera nowe przed końcem starych', tag: 'działa', tone: 'ok' }],
+      note: 'Ćwicz wymianę w zwykłym wydaniu.' }] },
+    { plik: 'petla', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Naprawa, która robi wyciek',
+      alt: 'Skrypt z lekcji.',
+      steps: [{ code: 'klucz 1', lines: ['wyciekł', 'do Git'], tone: 'no' }, { code: 'skrypt', lines: ['tworzy', 'klucz 2'], tone: 'host' }, { code: 'nowy.txt', lines: ['trafia', 'do Git'], tone: 'no' }, { code: '2 minuty', lines: ['znów', 'wyciek'], tone: 'no' }],
+      note: 'Rola usługi nie tworzy pliku z sekretem.' }] },
+    { plik: 'automat', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Ile wolno automatowi?',
+      alt: 'Alarm dotyczył jednego klucza.',
+      rows: [{ name: 'jeden klucz', desc: 'wyłącza sam', tag: 'od razu', tone: 'ok' }, { name: 'wiele usług', desc: 'pyta człowieka', tag: 'zgoda', tone: 'host' }, { name: 'całe konto', desc: 'firma staje', tag: 'zabronione', tone: 'no' }],
+      note: 'Przed działaniem policz zależne usługi.' }] },
+    { plik: 'ransom', pytania: [31, 32, 33, 77], svg: ['warstwy', {
+      title: 'Najpierw zatrzymaj, potem buduj',
+      alt: 'Kolejność przy ransomware.',
+      rows: [{ name: 'odetnij hosty i konta', desc: 'szyfrowanie nie idzie dalej', tag: '1', tone: 'ok' }, { name: 'ochroń kopie', desc: 'odłącz ich system', tag: '2', tone: 'ok' }, { name: 'zbierz dowody', desc: 'pamięć i dyski', tag: '3', tone: 'host' }, { name: 'odbuduj', desc: 'na czystym środowisku', tag: '4', tone: 'net' }],
+      note: 'Formatowanie na początku niszczy dowody.' }] },
+    { plik: 'sesja', pytania: [34, 35, 36, 78, 87, 88], svg: ['warstwy', {
+      title: 'Nowe hasło nie wyrzuca gościa',
+      alt: 'Co przetrwa zmianę hasła?',
+      rows: [{ name: 'otwarta sesja', desc: 'ma własny token', tag: 'odwołaj', tone: 'no' }, { name: 'obce MFA', desc: 'pozwala wrócić', tag: 'usuń', tone: 'no' }, { name: 'tokeny aplikacji', desc: 'działają bez hasła', tag: 'odwołaj', tone: 'no' }, { name: 'nowe logowanie', desc: 'stare hasło nie działa', tag: 'zamknięte', tone: 'ok' }],
+      note: 'Przetestuj starą sesję. Ma dostać odmowę.' }] },
+    { plik: 'ddos', pytania: [37, 38, 39, 89, 90], svg: ['warstwy', {
+      title: 'Filtr zatrzymał też klientów',
+      alt: 'Co mierzyć podczas DDoS?',
+      rows: [{ name: 'spadek ruchu', desc: 'może odcięto wszystkich', tag: 'nie wystarcza', tone: 'host' }, { name: 'udane transakcje', desc: 'klienci kupują', tag: 'dobra miara', tone: 'ok' }, { name: 'blokada całego kraju', desc: 'odcina także klientów', tag: 'za szeroka', tone: 'no' }],
+      note: 'Próbny klient ma przejść przez filtr.' }] },
+    { plik: 'autor', pytania: [40, 41, 42, 76, 97, 98], svg: ['warstwy', {
+      title: 'Czego autor nie zapisał?',
+      alt: 'Ta sama instrukcja, dwie osoby.',
+      rows: [{ name: 'autor', desc: 'resztę ma w pamięci', tag: '3 minuty', tone: 'host' }, { name: 'druga osoba', desc: 'widzi tylko tekst', tag: 'utknęła', tone: 'no' }, { name: 'poprawiony tekst', desc: 'kończy bez pytań', tag: 'gotowy', tone: 'ok' }],
+      note: 'Każde pytanie to brakujący wiersz instrukcji.' }] },
+    { plik: 'opoznienie', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Pusty log czy spóźniony?',
+      alt: 'CloudTrail zaraz po wyłączeniu klucza.',
+      rows: [{ name: 'starsze godziny', desc: 'wszystkie wpisy dotarły', tag: 'wiadomo', tone: 'ok' }, { name: 'ostatnie minuty', desc: 'wpisy jeszcze idą', tag: 'nie wiadomo', tone: 'host' }, { name: 'po 24 godzinach', desc: 'okres jest kompletny', tag: 'sprawdź znowu', tone: 'ok' }],
+      note: 'Napisz, do której godziny sięga pewność.' }] },
+    { plik: 'sekret', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Co wolno wkleić do zgłoszenia?',
+      alt: 'Dwie części klucza AWS.',
+      rows: [{ name: 'AccessKeyId', desc: 'wystarczy do szukania w logach', tag: 'wolno', tone: 'ok' }, { name: 'SecretAccessKey', desc: 'daje dostęp razem z ID', tag: 'nigdy', tone: 'no' }],
+      note: 'Wklejony sekret uznaj za drugi raz ujawniony.' }] },
+    { plik: 'polityka', pytania: [49, 50, 51, 71], svg: ['warstwy', {
+      title: 'Co oszust zostawił po sobie?',
+      alt: 'Szukaj tych wpisów w CloudTrail.',
+      rows: [{ name: 'CreateAccessKey', desc: 'nowy klucz', tag: 'usuń', tone: 'no' }, { name: 'CreateRole', desc: 'nowa rola', tag: 'usuń', tone: 'no' }, { name: 'PutUserPolicy', desc: 'prawa dla innego użytkownika', tag: 'usuń politykę', tone: 'no' }, { name: 'RunInstances', desc: 'nowy serwer', tag: 'zbadaj', tone: 'host' }],
+      note: 'Główny klucz może być już wyłączony, a one działają.' }] },
+    { plik: 'dowod', pytania: [52, 53, 54, 63, 75], svg: ['warstwy', {
+      title: 'Wykonano czy zadziałało?',
+      alt: 'Trzy zapisy tego samego kroku.',
+      rows: [{ name: 'wykonano', desc: 'ktoś uruchomił polecenie', tag: 'za mało', tone: 'no' }, { name: 'status: Inactive', desc: 'stan po zmianie', tag: 'dowód', tone: 'ok' }, { name: 'stary klucz: odmowa', desc: 'próba, która ma się nie udać', tag: 'najlepszy', tone: 'ok' }],
+      note: 'Wynik ustal, zanim uruchomisz krok.' }] },
+    { plik: 'zapasowy', pytania: [55, 56, 57, 74, 96, 99], svg: ['warstwy', {
+      title: 'Zapasowy klucz przywrócił ryzyko',
+      alt: 'Skąd usługa bierze dostęp?',
+      rows: [{ name: 'rola', desc: 'dane same wygasają', tag: 'bezpieczna', tone: 'ok' }, { name: 'klucz na zapas', desc: 'nie wygasa, można go skopiować', tag: 'usuń', tone: 'no' }],
+      note: 'Stary klucz w zmiennych może wygrać z rolą.' }] },
+    { plik: 'migracja', pytania: [58, 59, 60, 79], svg: ['warstwy', {
+      title: 'Instrukcja do serwera, którego nie ma',
+      alt: 'Kiedy przejrzeć playbook?',
+      rows: [{ name: 'po migracji', desc: 'adresy i polecenia się zmieniły', tag: 'od razu', tone: 'no' }, { name: 'po incydencie', desc: 'widać, czego brakowało', tag: 'od razu', tone: 'no' }, { name: 'zwykły termin', desc: 'nic się nie działo', tag: 'co pół roku', tone: 'ok' }],
+      note: 'Zapisz datę ostatniej próby, a nie samej edycji.' }] },
+    { plik: 'sciezka', pytania: [64, 65, 80, 81, 82], svg: ['warstwy', {
+      title: 'Dlaczego 33, a nie 70 minut?',
+      alt: 'Najdłuższa droga przez plan.',
+      rows: [{ name: 'potwierdź klucz', desc: '2 minuty', tag: 'do 2', tone: 'no' }, { name: 'zabezpiecz CloudTrail', desc: '4 minuty', tag: 'do 6', tone: 'no' }, { name: 'znajdź działania', desc: '12 minut', tag: 'do 18', tone: 'no' }, { name: 'oceń dane', desc: '10 minut', tag: 'do 28', tone: 'no' }, { name: 'kontrola', desc: '5 minut', tag: 'do 33', tone: 'no' }, { name: 'usuń z historii Git', desc: '15 minut, obok', tag: 'ma zapas', tone: 'ok' }],
+      note: 'Skracaj kroki z czerwonej drogi.' }] },
+    { plik: 'proba', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Próba na sucho',
+      alt: 'Co pokaże --dry-run?',
+      rows: [{ name: 'konto i użytkownik', desc: 'zgadzają się', tag: 'sprawdzi', tone: 'ok' }, { name: 'planowana zmiana', desc: 'Active na Inactive', tag: 'wypisze', tone: 'ok' }, { name: 'prawo do zmiany', desc: 'polecenia nie wysłano', tag: 'nie wykaże', tone: 'no' }],
+      note: 'Pełną próbę zrób na koncie testowym.' }] },
+  ],
 };
