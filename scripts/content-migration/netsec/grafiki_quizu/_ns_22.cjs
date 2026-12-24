@@ -467,4 +467,111 @@ module.exports = {
       rows: [{ name: 'UID, token, latest', desc: 'groźne rzeczy się nie udają', tag: 'potrzebne', tone: 'net' }, { name: 'HTTP 200, główny test', desc: 'sklep sprzedaje', tag: 'też potrzebne', tone: 'ok' }],
       note: 'Bez drugiego wiersza wygra zepsuta aplikacja.' }] },
   ],
+  '05': [
+    { plik: 'drogi', pytania: [1, 2, 3, 4, 5, 6, 68, 77, 81, 82], svg: ['warstwy', {
+      title: 'Którędy wyszło hasło?',
+      alt: 'Trzy wersje z labu.',
+      rows: [{ name: 'dev', desc: '/env pokazuje, zrzut też', tag: '2 drogi', tone: 'no' }, { name: 'połowa', desc: '/env ma gwiazdki, zrzut nie', tag: '1 droga', tone: 'no' }, { name: 'końcowa', desc: 'oba zamknięte', tag: '0 dróg', tone: 'ok' }],
+      note: 'Hasło, które wyszło, trzeba zmienić.' }] },
+    { plik: 'blad', pytania: [7, 8, 9, 73], svg: ['warstwy', {
+      title: 'Kto co widzi po błędzie?',
+      alt: 'include-stacktrace.',
+      rows: [{ name: 'klient, always', desc: 'stos i nazwa serwera bazy', tag: 'za dużo', tone: 'no' }, { name: 'klient, never', desc: 'komunikat i numer', tag: 'wystarczy', tone: 'ok' }, { name: 'Twój log', desc: 'wszystko, pod tym numerem', tag: 'tu szukaj', tone: 'net' }],
+      note: 'Wywołaj błąd i sprawdź, co wychodzi na zewnątrz.' }] },
+    { plik: 'jdwp', pytania: [10, 11, 12, 72, 93, 94], svg: ['przeplyw', {
+      title: 'Okno z klamką od zewnątrz',
+      alt: 'Port 5005.',
+      steps: [{ code: 'obraz', lines: ['przyszedł', 'z dev'], tone: 'host' }, { code: 'agent', lines: ['w poleceniu', 'lub zmiennej'], tone: 'no' }, { code: 'obcy', lines: ['łączy się', 'bez hasła'], tone: 'no' }, { code: 'w Javie', lines: ['działa', 'jego kod'], tone: 'no' }],
+      note: 'jcmd VM.command_line i JAVA_TOOL_OPTIONS: sprawdź oba.' }] },
+    { plik: 'limit', pytania: [13, 14, 15, 69, 74, 85, 86, 91], svg: ['warstwy', {
+      title: 'Ile pamięci zje 50 żądań?',
+      alt: 'Sterta 358,4 MB.',
+      rows: [{ name: 'bez limitu', desc: '50 × 20 MB', tag: '1000 MB', tone: 'no' }, { name: 'limit 1 MB', desc: '50 × 1 MB', tag: '50 MB', tone: 'ok' }],
+      note: 'Duże: 413. Małe: 200. Limit formularzy nie obejmuje JSON.' }] },
+    { plik: 'chunked', pytania: [16, 17, 18, 75], svg: ['przeplyw', {
+      title: 'Jak ominąć taki limit?',
+      alt: 'Content-Length.',
+      steps: [{ code: 'zwykły POST', lines: ['„mam', '20 MB”'], tone: 'net' }, { code: 'filtr', lines: ['za duże,', '413'], tone: 'ok' }, { code: 'chunked', lines: ['długości', 'nie podano'], tone: 'host' }, { code: 'filtr', lines: ['nie ma', 'czego sprawdzić'], tone: 'no' }],
+      note: 'Licz to, co przyszło, a nie to, co obiecano.' }] },
+    { plik: 'sesje', pytania: [19, 20, 21, 55, 56, 57, 63, 64, 87, 88], svg: ['przeplyw', {
+      title: 'Skąd ciasteczko przy 403?',
+      alt: '200 odmów na sekundę.',
+      steps: [{ code: '403', lines: ['zapisz', 'adres'], tone: 'host' }, { code: 'sesja', lines: ['„wróci', 'po logowaniu”'], tone: 'no' }, { code: '30 minut', lines: ['360 000', 'sesji'], tone: 'no' }, { code: 'STATELESS', lines: ['nic nie', 'zapisuje'], tone: 'ok' }],
+      note: '360 MB, a sterta ma 358,4.' }] },
+    { plik: 'hsts', pytania: [22, 23, 24, 95], svg: ['przeplyw', {
+      title: 'Kto ma wysłać HSTS?',
+      alt: 'TLS kończy się na proxy.',
+      steps: [{ code: 'przeglądarka', lines: ['rozmawia', 'przez HTTPS'], tone: 'net' }, { code: 'proxy', lines: ['tu dodaj', 'HSTS'], tone: 'ok' }, { code: 'aplikacja', lines: ['zwykłe', 'HTTP'], tone: 'host' }, { code: 'skaner', lines: ['stał', 'tutaj'], tone: 'no' }],
+      note: 'HSTS wysłany po HTTP przeglądarka pomija.' }] },
+    { plik: 'obraz', pytania: [25, 26, 27, 28, 29, 30, 65, 78], svg: ['warstwy', {
+      title: 'Co zastanie włamywacz?',
+      alt: 'Dwa obrazy.',
+      rows: [{ name: 'zwykły JDK', desc: '115 pakietów, powłoka, apt', tag: 'UID 0', tone: 'no' }, { name: 'distroless', desc: '25 pakietów, bez powłoki', tag: 'UID 65532', tone: 'ok' }],
+      note: 'Java nie potrzebuje powłoki ani apt.' }] },
+    { plik: 'cve', pytania: [31, 32, 33, 83, 84], svg: ['warstwy', {
+      title: 'Dlaczego mniejszy ma więcej HIGH?',
+      alt: 'Trivy.',
+      rows: [{ name: 'Ubuntu', desc: '115 pakietów, 212 wpisów', tag: 'HIGH 0', tone: 'host' }, { name: 'Debian', desc: '25 pakietów, 80 wpisów', tag: 'HIGH 9', tone: 'net' }, { name: 'ważne pytanie', desc: 'czy Java tego używa?', tag: 'VEX', tone: 'ok' }],
+      note: 'Dwóch nauczycieli i dwie skale ocen.' }] },
+    { plik: 'loggers', pytania: [34, 35, 36, 79, 89], svg: ['przeplyw', {
+      title: 'Kto zgasił światło?',
+      alt: 'POST /actuator/loggers.',
+      steps: [{ code: 'obcy', lines: ['POST', 'na loggers'], tone: 'no' }, { code: 'poziom', lines: ['OFF', 'dla logów'], tone: 'no' }, { code: 'włamanie', lines: ['nikt', 'nie widzi'], tone: 'no' }, { code: 'naprawa', lines: ['nie', 'wystawiaj'], tone: 'ok' }],
+      note: 'Śladu szukaj w logach proxy.' }] },
+    { plik: 'sondy', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Baza padła. Co mówi aplikacja?',
+      alt: 'Dwie sondy.',
+      rows: [{ name: 'readiness', desc: '„nie przysyłaj mi ruchu”', tag: 'baza tutaj', tone: 'ok' }, { name: 'liveness', desc: '„zabij mnie”', tag: 'bez bazy', tone: 'no' }],
+      note: 'Nowy pod też nie znajdzie bazy.' }] },
+    { plik: 'profil', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Który profil wygrał?',
+      alt: 'Zmienna i plik.',
+      rows: [{ name: 'plik', desc: 'spring.profiles.active=prod', tag: 'przegrał', tone: 'host' }, { name: 'zmienna', desc: 'SPRING_PROFILES_ACTIVE=dev', tag: 'wygrała', tone: 'no' }],
+      note: 'docker inspect pokaże, z czym naprawdę wystartowano.' }] },
+    { plik: 'sekret', pytania: [43, 44, 45, 76], svg: ['warstwy', {
+      title: 'Gdzie trzymać hasło?',
+      alt: 'Kontener.',
+      rows: [{ name: 'zmienna', desc: 'inspect i /proc/1/environ', tag: 'widać', tone: 'no' }, { name: 'w JAR', desc: 'kto ma plik, ten ma hasło', tag: 'widać', tone: 'no' }, { name: 'plik i configtree', desc: 'w opisie tylko ścieżka', tag: 'ukryte', tone: 'ok' }],
+      note: 'W pamięci i tak jest, dlatego pilnuj zrzutów.' }] },
+    { plik: 'bom', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Dlaczego Tomcat jest stary?',
+      alt: 'pom.xml.',
+      steps: [{ code: 'Boot', lines: ['przynosi', 'nową wersję'], tone: 'ok' }, { code: 'pom.xml', lines: ['tomcat.version', 'stara'], tone: 'no' }, { code: 'wynik', lines: ['wygrywa', 'pom.xml'], tone: 'no' }, { code: 'naprawa', lines: ['usuń', 'przypięcie'], tone: 'ok' }],
+      note: 'Sprawdź przez mvn dependency:tree.' }] },
+    { plik: 'porty', pytania: [49, 50, 51, 70, 71], svg: ['warstwy', {
+      title: 'Gdzie są drzwi do zaplecza?',
+      alt: 'Dwa porty.',
+      rows: [{ name: '8080', desc: 'sklep dla klientów', tag: 'internet', tone: 'ok' }, { name: '8080/actuator', desc: 'przeniesiony', tag: '404', tone: 'net' }, { name: '9090', desc: 'Actuator dla obsługi', tag: 'tylko klaster', tone: 'host' }, { name: '9090 z internetu', desc: 'zły Service', tag: 'błąd', tone: 'no' }],
+      note: 'Sprawdzaj z zewnątrz, bo z klastra ma działać.' }] },
+    { plik: 'jmx', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Skąd brać wykresy?',
+      alt: 'JMX i Micrometer.',
+      rows: [{ name: 'zdalny JMX bez hasła', desc: 'steruje całą JVM', tag: 'zamknij', tone: 'no' }, { name: 'Micrometer', desc: 'tylko pokazuje liczby', tag: 'tak', tone: 'ok' }],
+      note: 'Szukaj jmxremote w poleceniu startu.' }] },
+    { plik: 'tmp', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Gdzie może pisać Tomcat?',
+      alt: '--read-only.',
+      rows: [{ name: 'cały dysk', desc: 'tylko do odczytu', tag: 'nie pisze', tone: 'ok' }, { name: '/tmp bez tmpfs', desc: 'też', tag: 'nie wstanie', tone: 'no' }, { name: '/tmp z tmpfs', desc: 'z limitem', tag: 'działa', tone: 'ok' }],
+      note: 'Jedno miejsce, a nie wyłączona ochrona.' }] },
+    { plik: 'nuclei', pytania: [61, 62, 96, 97], svg: ['warstwy', {
+      title: 'Co zatrzymuje build?',
+      alt: '19 trafień w dev.',
+      rows: [{ name: 'springboot-*', desc: '9 otwartych endpointów', tag: 'stop', tone: 'no' }, { name: 'brak nagłówka', desc: 'przeczytaj i zdecyduj', tag: 'notatka', tone: 'host' }, { name: 'zrzut sterty', desc: 'skaner go nie zauważył', tag: 'sprawdź sam', tone: 'no' }],
+      note: 'W wersji połowicznej nadal 9: treść ukryta, drzwi otwarte.' }] },
+    { plik: 'actuator', pytania: [66, 67, 80], svg: ['warstwy', {
+      title: 'Co widać w Actuatorze?',
+      alt: 'Bez zmian w konfiguracji.',
+      rows: [{ name: 'health', desc: 'wystawione', tag: 'tak', tone: 'ok' }, { name: 'env, loggers, mappings', desc: 'dopiero po dopisaniu', tag: 'nie', tone: 'host' }, { name: 'heapdump', desc: 'od Boot 3.5 osobna zgoda', tag: 'nie', tone: 'host' }],
+      note: 'Dziurę robi konfiguracja, stąd A02.' }] },
+    { plik: 'zapytaj', pytania: [90, 100], svg: ['warstwy', {
+      title: 'Jak zapytać działającą Javę?',
+      alt: 'Bez heapdump w sieci.',
+      rows: [{ name: 'curl /actuator', desc: 'otwiera dziurę dla wszystkich', tag: 'nie', tone: 'no' }, { name: 'jcmd z kontenera obok', desc: 'na chwilę i ze śladem', tag: 'tak', tone: 'ok' }],
+      note: 'VM.command_line poda argumenty startu.' }] },
+    { plik: 'testy', pytania: [92, 98, 99], svg: ['warstwy', {
+      title: 'Kto co sprawdzi?',
+      alt: 'Trzy miejsca.',
+      rows: [{ name: 'test w PR', desc: 'env, błąd, 413, strona 200', tag: 'aplikacja', tone: 'ok' }, { name: 'skan obrazu', desc: 'UID, powłoka, pakiety', tag: 'obraz', tone: 'net' }, { name: 'wyjątki', desc: 'właściciel i data', tag: 'repozytorium', tone: 'host' }],
+      note: 'Bez „strona 200” wygra wyłączona aplikacja.' }] },
+  ],
 };
