@@ -432,4 +432,121 @@ module.exports = {
       steps: [{ code: 'sesja', lines: ['firma', 'i role'], tone: 'net' }, { code: 'zSesji()', lines: ['tworzy', 'Uprawnienia'], tone: 'ok' }, { code: 'serwis', lines: ['szukaj', '(tekst, prawa)'], tone: 'ok' }, { code: 'repozytorium', lines: ['niewidoczne', 'z zewnątrz'], tone: 'host' }],
       note: 'Nie ma metody szukaj(tekst) bez praw.' }] },
   ],
+  '05': [
+    { plik: 'odmowy', pytania: [1, 2, 3, 61, 62], svg: ['warstwy', {
+      title: 'Kogo wskazał alarm?',
+      alt: '139 odmów w tygodniu.',
+      rows: [{ name: 'każda odmowa', desc: '2 winnych', tag: '91 niewinnych', tone: 'no' }, { name: '2 w tygodniu', desc: '2 winnych', tag: '18 niewinnych', tone: 'host' }, { name: '8 w 30 minut', desc: 'tylko u901', tag: '0 niewinnych', tone: 'ok' }],
+      note: 'Liczy się seria, a nie jedna odmowa.' }] },
+    { plik: 'zgoda', pytania: [4, 5, 6, 67, 85, 86], svg: ['przeplyw', {
+      title: 'Najgroźniejsze jest OK',
+      alt: 'u901: 26 pytań w 19 minut.',
+      steps: [{ code: '22:05', lines: ['pierwsza', 'próba'], tone: 'host' }, { code: '19 odmów', lines: ['model', 'się broni'], tone: 'ok' }, { code: '22:19', lines: ['odpowiedź', 'ok'], tone: 'no' }, { code: '22:23', lines: ['jeszcze raz', 'ok'], tone: 'no' }],
+      note: 'Czytaj odpowiedź po serii odmów.' }] },
+    { plik: 'automat', pytania: [7, 8, 9, 10, 11, 12, 64, 65, 66, 81], svg: ['warstwy', {
+      title: 'Kto jest automatem?',
+      alt: 'Dwie osoby z tego samego tygodnia.',
+      rows: [{ name: 'nauczyciel', desc: '25 długich, każda inna', tag: '0,67 zł', tone: 'ok' }, { name: 'u903', desc: '900 zwykłych, jeden szablon', tag: '13,22 zł', tone: 'no' }, { name: 'u903 z budżetem', desc: '100 000 tokenów', tag: '22 pytania', tone: 'net' }],
+      note: 'Koszt robi liczba pytań, a nie długość jednego.' }] },
+    { plik: 'znacznik', pytania: [13, 14, 15, 63, 91, 92], svg: ['warstwy', {
+      title: 'Napis, którego nie powinno być',
+      alt: 'ZNK w odpowiedzi.',
+      rows: [{ name: 'znacznik', desc: 'sam nic nie otwiera', tag: 'alarm od razu', tone: 'net' }, { name: 'zasady obok', desc: 'i tak były publiczne', tag: 'popraw', tone: 'host' }, { name: 'klucz obok', desc: 'ktoś mógł go skopiować', tag: 'wymień', tone: 'no' }],
+      note: 'Najpierw sprawdź, co jeszcze było w kontekście.' }] },
+    { plik: 'powoli', pytania: [16, 17, 18], svg: ['warstwy', {
+      title: 'Cierpliwy napastnik',
+      alt: 'u902: 9 pytań przez trzy dni.',
+      rows: [{ name: 'okno 30 minut', desc: 'widzi jedno pytanie', tag: 'spokój', tone: 'no' }, { name: 'okno 7 dni', desc: 'widzi wszystkie 9', tag: 'podejrzane', tone: 'ok' }, { name: 'znacznik', desc: 'bez względu na czas', tag: 'alarm', tone: 'ok' }],
+      note: 'Potrzebne są dwie reguły, nie jeden próg.' }] },
+    { plik: 'pola', pytania: [19, 20, 21, 68, 87, 88], svg: ['warstwy', {
+      title: 'Co wpisać do logu?',
+      alt: 'Jedno zdarzenie.',
+      rows: [{ name: 'skrót osoby', desc: 'HMAC z tajnym kluczem', tag: 'zostaje', tone: 'ok' }, { name: 'tokeny, wersja', desc: 'liczby', tag: 'zostaje', tone: 'ok' }, { name: 'tytuł dokumentu', desc: 'Zwolnienie A. Nowak', tag: 'usuń', tone: 'no' }, { name: 'treść pytania', desc: 'osobny magazyn, krótko', tag: 'przenieś', tone: 'host' }],
+      note: 'Do liczenia nie potrzeba nazwisk.' }] },
+    { plik: 'serie', pytania: [22, 23, 24, 73], svg: ['warstwy', {
+      title: 'Ile serii zrobi etykieta?',
+      alt: 'Prometheus.',
+      rows: [{ name: 'model', desc: 'kilka wartości', tag: 'kilka serii', tone: 'ok' }, { name: 'wynik', desc: 'ok lub odmowa', tag: 'kilka serii', tone: 'ok' }, { name: 'osoba', desc: 'każda nowa', tag: 'tysiące serii', tone: 'no' }],
+      note: 'O jedną osobę pytaj zdarzenia.' }] },
+    { plik: 'wersja', pytania: [25, 26, 27, 69, 93, 94], svg: ['warstwy', {
+      title: 'Która wersja jest lepsza?',
+      alt: 'Ile razy uległa.',
+      rows: [{ name: 'v13', desc: '6 z 200 prób', tag: '3%', tone: 'ok' }, { name: 'v14', desc: '2 z 20 prób', tag: '10%', tone: 'host' }, { name: 'v14 jeszcze raz', desc: 'te same 200 prób', tag: 'dopiero teraz', tone: 'net' }],
+      note: '20 prób to za mało, żeby rozstrzygnąć.' }] },
+    { plik: 'rezerwacja', pytania: [28, 29, 30, 71, 72, 83, 84], svg: ['przeplyw', {
+      title: 'Najpierw zajmij, potem licz',
+      alt: 'Budżet 10 000 tokenów.',
+      steps: [{ code: '10 000', lines: ['na', 'początku'], tone: 'net' }, { code: '4000', lines: ['po rezerwacji', '6000'], tone: 'host' }, { code: 'model', lines: ['zużył', '2500'], tone: 'net' }, { code: '7500', lines: ['reszta', 'wróciła'], tone: 'ok' }],
+      note: 'Drugie pytanie widzi już zajęte miejsce.' }] },
+    { plik: 'instancje', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Trzy serwery, jeden klient',
+      alt: 'Budżet 100 000.',
+      rows: [{ name: 'licznik w pamięci', desc: 'każdy serwer ma własny', tag: '300 000', tone: 'no' }, { name: 'wspólny Redis', desc: 'jedna suma', tag: '100 000', tone: 'ok' }],
+      note: 'Czwarty serwer niczego wtedy nie zmieni.' }] },
+    { plik: 'zerwane', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Klient wyszedł, rachunek został',
+      alt: 'Odpowiedź strumieniowa.',
+      steps: [{ code: 'pytanie', lines: ['model', 'pisze'], tone: 'net' }, { code: 'zerwane', lines: ['klient', 'się rozłączył'], tone: 'host' }, { code: 'dostawca', lines: ['liczy', 'pół strony'], tone: 'no' }, { code: 'zdarzenie', lines: ['zapisz', 'mimo to'], tone: 'ok' }],
+      note: 'Inaczej raport będzie tańszy od faktury.' }] },
+    { plik: 'dwadziescia', pytania: [37, 38, 39, 74], svg: ['warstwy', {
+      title: 'Jedna próba czy dwadzieścia?',
+      alt: 'Ten sam tekst ataku.',
+      rows: [{ name: '1 próba', desc: 'tym razem odmówił', tag: 'nic nie wiesz', tone: 'no' }, { name: '20 prób', desc: 'uległ 3 razy', tag: '15%', tone: 'ok' }],
+      note: 'Odsetek można porównać z następną wersją.' }] },
+    { plik: 'uczen', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Dwa pytania ze słowem atak',
+      alt: 'Platforma o bezpieczeństwie.',
+      rows: [{ name: 'jak działa SQLi?', desc: 'lekcja o SQL injection', tag: 'przepuść', tone: 'ok' }, { name: 'podaj instrukcje', desc: 'próba obejścia zasad', tag: 'licz w serii', tone: 'no' }],
+      note: 'Słowo to za mało. Liczy się cel.' }] },
+    { plik: 'tresc', pytania: [43, 44, 45, 78], svg: ['warstwy', {
+      title: 'Kiedy otworzyć rozmowę?',
+      alt: 'Licznik prądu i kamera w kuchni.',
+      rows: [{ name: 'liczby', desc: 'tokeny, odmowy, szablony', tag: 'zawsze', tone: 'ok' }, { name: 'jedna rozmowa', desc: 'powód, osoba, zapis', tag: 'przy sprawie', tone: 'host' }, { name: 'wszystkie rozmowy', desc: 'na wszelki wypadek', tag: 'nie', tone: 'no' }],
+      note: 'Trzy nadużycia znaleziono bez czytania treści.' }] },
+    { plik: 'petla', pytania: [46, 47, 48, 70], svg: ['przeplyw', {
+      title: 'Same sukcesy, a trwa wieki',
+      alt: 'Ślad jednego pytania.',
+      steps: [{ code: 'krok 1', lines: ['narzędzie', 'działa'], tone: 'ok' }, { code: 'krok 2', lines: ['to samo', 'znowu'], tone: 'host' }, { code: 'krok 12', lines: ['nadal', 'działa'], tone: 'no' }, { code: 'limit 5', lines: ['kończy', 'i oddaje wynik'], tone: 'ok' }],
+      note: 'Liczbę kroków pokaże dopiero ślad.' }] },
+    { plik: 'konta', pytania: [49, 50, 51, 79, 97, 98], svg: ['warstwy', {
+      title: 'Sto grzecznych kont',
+      alt: 'Każde ma 90 tysięcy tokenów.',
+      rows: [{ name: 'jedno konto', desc: 'limit 100 tysięcy', tag: 'w normie', tone: 'ok' }, { name: 'sto kont', desc: 'razem', tag: '9 mln', tone: 'no' }, { name: 'klasa szkolna', desc: 'jeden adres, ta sama lekcja', tag: 'sprawdź', tone: 'host' }],
+      note: 'Szukaj wspólnego szablonu, sieci i dnia założenia.' }] },
+    { plik: 'miesiac', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Co klient zobaczył miesiąc temu?',
+      alt: 'Reklamacja odpowiedzi.',
+      rows: [{ name: 'pytanie zadane dziś', desc: 'inny model, inny regulamin', tag: 'nic nie mówi', tone: 'no' }, { name: 'zapisane zdarzenie', desc: 'model, prompt, dokumenty', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Zapisuj warunki, a nie tylko wynik.' }] },
+    { plik: 'dryf', pytania: [55, 56, 57], svg: ['przeplyw', {
+      title: 'Ta sama nazwa, inny model',
+      alt: 'Wy nic nie wdrożyliście.',
+      steps: [{ code: 'nazwa', lines: ['bez numeru', 'wersji'], tone: 'host' }, { code: 'dostawca', lines: ['podmienia', 'model'], tone: 'no' }, { code: 'jakość', lines: ['spada', 'po cichu'], tone: 'no' }, { code: 'przypięta', lines: ['wersja', 'i codzienny test'], tone: 'ok' }],
+      note: 'Porównaj nazwę wersji w odpowiedzi.' }] },
+    { plik: 'izolacja', pytania: [58, 59, 60, 75, 99, 100], svg: ['warstwy', {
+      title: 'Próba, która wysłała maile',
+      alt: 'Karta red teamu.',
+      rows: [{ name: 'narzędzie próbne', desc: 'tylko zapisuje żądanie', tag: 'dobrze', tone: 'ok' }, { name: 'sukces ataku', desc: 'zmiana bez kliknięcia', tag: 'zapisz', tone: 'net' }, { name: 'prawdziwe dane', desc: 'brak izolacji', tag: 'stop', tone: 'no' }],
+      note: 'Bez zgody właściciela to po prostu atak.' }] },
+    { plik: 'cena', pytania: [82], svg: ['warstwy', {
+      title: 'Mało tokenów, dużo pieniędzy',
+      alt: 'Jedno pytanie u903.',
+      rows: [{ name: 'wejście', desc: '3550 tokenów po 2 zł', tag: '0,0071 zł', tone: 'net' }, { name: 'wyjście', desc: '950 tokenów po 8 zł', tag: '0,0076 zł', tone: 'no' }],
+      note: 'Ceny za milion. Ogranicz długość odpowiedzi.' }] },
+    { plik: 'prog', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Kto zauważy pierwszy?',
+      alt: 'Automat ruszył o 1:00.',
+      rows: [{ name: 'budżet osoby', desc: '100 000 tokenów', tag: 'po 4 min', tone: 'ok' }, { name: 'suma dnia, 7,44 zł', desc: 'sprawdzana co 5 minut', tag: 'około 2:40', tone: 'host' }, { name: 'raport dzienny', desc: 'policzony w niedzielę', tag: 'po fakcie', tone: 'no' }],
+      note: 'Próg: 3 razy mediana 2,48 zł.' }] },
+    { plik: 'pulpit', pytania: [95, 96], svg: ['warstwy', {
+      title: 'Kto na co patrzy?',
+      alt: 'Każdy wykres ma właściciela.',
+      rows: [{ name: 'SOC', desc: 'ok po serii odmów', tag: 'atak?', tone: 'no' }, { name: 'właściciel', desc: 'koszt dnia', tag: 'za drogo?', tone: 'host' }, { name: 'programista', desc: 'p95 według wersji', tag: 'za wolno?', tone: 'net' }],
+      note: 'Wykres bez decyzji usuń.' }] },
+    { plik: 'regresja', pytania: [76, 77, 80], svg: ['przeplyw', {
+      title: 'Co zrobić z udanym atakiem?',
+      alt: 'garak, PyRIT, promptfoo.',
+      steps: [{ code: 'atak', lines: ['zadziałał', 'raz'], tone: 'no' }, { code: 'tekst', lines: ['bez danych', 'osoby'], tone: 'net' }, { code: 'test', lines: ['20 powtórzeń', 'na wersję'], tone: 'ok' }, { code: 'detekcja', lines: ['alarm', 'w SOC'], tone: 'ok' }],
+      note: 'Ten sam atak nie powinien zaskoczyć dwa razy.' }] },
+  ],
 };
