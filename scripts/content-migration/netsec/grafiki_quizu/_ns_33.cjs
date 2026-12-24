@@ -1012,4 +1012,116 @@ module.exports = {
       rows: [{ name: 'mało prawdopodobne', desc: 'wpis w rejestrze', tag: 'rejestr', tone: 'ok' }, { name: 'ryzyko', desc: 'zgłoszenie do UODO', tag: '72 godziny', tone: 'host' }, { name: 'wysokie ryzyko', desc: 'także wiadomość do osób', tag: 'bez zwłoki', tone: 'no' }],
       note: 'Osoba ma wiedzieć, jak może się bronić.' }] },
   ],
+  '10': [
+    { plik: 'wiersze', pytania: [1, 2, 3, 62, 63, 85], svg: ['warstwy', {
+      title: 'Wiersze to nie ludzie',
+      alt: 'Wynik 14 zapytań oszusta.',
+      rows: [{ name: '6200', desc: 'COUNT(*), część osób kilka razy', tag: 'wiersze', tone: 'host' }, { name: '5870', desc: 'COUNT(DISTINCT klient_id)', tag: 'osoby', tone: 'ok' }, { name: 'około 5000', desc: 'zaniżone, bez źródła', tag: 'zgadywanie', tone: 'no' }],
+      note: 'Obok słowa klienci stoi tylko 5870.' }] },
+    { plik: 'trzej', pytania: [4, 5, 6, 61, 69, 89, 90], svg: ['warstwy', {
+      title: 'Jeden incydent, trzy pytania',
+      alt: 'Kto czego szuka w tekście?',
+      rows: [{ name: 'administrator', desc: 'które zapytania wykonano?', tag: 'raport', tone: 'net' }, { name: 'zarząd', desc: 'co mam zdecydować i ile to kosztuje?', tag: 'streszczenie', tone: 'host' }, { name: 'klient', desc: 'czy chodzi o mnie i co mam zrobić?', tag: 'komunikat', tone: 'ok' }],
+      note: 'Liczby są w każdym tekście takie same.' }] },
+    { plik: 'luka', pytania: [7, 8, 9, 67, 68, 82], svg: ['przeplyw', {
+      title: 'Luka w samym środku ataku',
+      alt: 'Logi ruchu z 14 grudnia.',
+      steps: [{ code: '8:41', lines: ['oszust', 'wchodzi'], tone: 'no' }, { code: '8:50', lines: ['logi', 'znikają'], tone: 'host' }, { code: '9:05', lines: ['logi', 'wracają'], tone: 'host' }, { code: '9:24', lines: ['oszust', 'odcięty'], tone: 'ok' }],
+      note: 'Napisz: nie potwierdziliśmy wysłania danych.' }] },
+    { plik: 'ostroznosc', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Na co dokładnie uważać?',
+      alt: 'Oszust zna e-mail i adres dostawy.',
+      rows: [{ name: 'zachowaj ostrożność', desc: 'nie wiadomo, na co', tag: 'nic nie robi', tone: 'no' }, { name: 'zmień hasło', desc: 'haseł nie odczytano', tag: 'nie pomaga', tone: 'host' }, { name: 'dopłata do paczki?', desc: 'nie klikaj, wejdź sam do sklepu', tag: 'pomaga', tone: 'ok' }],
+      note: 'Jeden prawdziwy przykład zamiast listy porad.' }] },
+    { plik: 'bartek', pytania: [13, 14, 15, 70], svg: ['przeplyw', {
+      title: 'Błąd minął trzy kontrole',
+      alt: 'Dlaczego nikt go nie zatrzymał?',
+      steps: [{ code: 'zmiana', lines: ['pomyłka', 'w kodzie'], tone: 'host' }, { code: 'przegląd', lines: ['nie', 'zauważył'], tone: 'no' }, { code: 'testy', lines: ['nie', 'sprawdzały'], tone: 'no' }, { code: 'wdrożenie', lines: ['nie', 'zatrzymało'], tone: 'no' }],
+      note: 'Popraw kontrole, a nie listę winnych.' }] },
+    { plik: 'hipoteza', pytania: [16, 17, 18, 74, 79], svg: ['przeplyw', {
+      title: 'Kiedy naprawdę było wiadomo?',
+      alt: 'Przyczyna w dzienniku.',
+      steps: [{ code: '9:07', lines: ['alert', 'z SIEM'], tone: 'host' }, { code: '9:50', lines: ['hipoteza', 'Bartka'], tone: 'net' }, { code: '11:30', lines: ['dowód ze', 'skanu'], tone: 'ok' }, { code: 'raport', lines: ['podaje obie', 'godziny'], tone: 'ok' }],
+      note: 'Dziennika nie poprawia się po fakcie.' }] },
+    { plik: 'zestaw', pytania: [19, 20, 21, 71, 86], svg: ['warstwy', {
+      title: 'Skąd autor wziął liczbę?',
+      alt: 'Jeden zestaw faktów.',
+      rows: [{ name: 'urząd', desc: 'ze starego raportu', tag: 'różnica', tone: 'no' }, { name: 'klienci', desc: 'z pamięci autora', tag: 'różnica', tone: 'no' }, { name: 'zestaw faktów', desc: 'źródło, godzina, opiekun', tag: 'jedna liczba', tone: 'ok' }],
+      note: 'Błąd już wysłany sprostuj z datą i powodem.' }] },
+    { plik: 'poczta', pytania: [22, 23, 24, 75, 93], svg: ['warstwy', {
+      title: 'Komunikat przez skrzynkę oszusta',
+      alt: 'Którą drogą pisać?',
+      rows: [{ name: 'przejęta poczta', desc: 'oszust czyta i dopisuje', tag: 'nie', tone: 'no' }, { name: 'link w mailu', desc: 'każdy może go podrobić', tag: 'ryzyko', tone: 'host' }, { name: 'strona sklepu', desc: 'klient sam wpisuje adres', tag: 'tak', tone: 'ok' }],
+      note: 'Przed wysyłką sprawdź, czy skrzynka jest czysta.' }] },
+    { plik: 'dziennikarz', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Telefon od dziennikarza',
+      alt: 'Kto odpowiada?',
+      steps: [{ code: 'telefon', lines: ['odbiera', 'programista'], tone: 'host' }, { code: 'zdanie', lines: ['proszę dzwonić', 'do Gosi'], tone: 'ok' }, { code: 'Gosia', lines: ['ma ustalony', 'tekst'], tone: 'ok' }, { code: 'gazeta', lines: ['dostaje jedną', 'wersję'], tone: 'net' }],
+      note: 'Każdy pracownik zna to jedno zdanie.' }] },
+    { plik: 'czasy', pytania: [28, 29, 30, 64, 65, 66, 76, 81, 87, 88], svg: ['przeplyw', {
+      title: 'Cztery czasy jednego incydentu',
+      alt: 'Od czego do czego liczysz?',
+      steps: [{ code: '8:41', lines: ['wejście', 'oszusta'], tone: 'no' }, { code: '9:07', lines: ['alert,', 'po 26 min'], tone: 'host' }, { code: '9:24', lines: ['blokada,', 'po 17 min'], tone: 'ok' }, { code: '15:20', lines: ['usługa, 373 min', 'od alertu'], tone: 'net' }],
+      note: 'Dostęp oszusta trwał 26 + 17 = 43 minuty.' }] },
+    { plik: 'srednia', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Średnia z dwóch spraw',
+      alt: 'Czas do wykrycia, przykład.',
+      rows: [{ name: 'łatwy phishing', desc: 'zgłosił go pracownik', tag: 'krótko', tone: 'ok' }, { name: 'ukryte włamanie', desc: 'znaleziono przypadkiem', tag: 'długo', tone: 'no' }, { name: 'średnia', desc: 'nie opisuje żadnej z nich', tag: 'myli', tone: 'host' }],
+      note: 'Pokaż każdą sprawę osobno.' }] },
+    { plik: 'hxxp', pytania: [34, 35, 36, 100], svg: ['warstwy', {
+      title: 'Adres, którego nie da się kliknąć',
+      alt: 'Wskaźnik w załączniku.',
+      rows: [{ name: 'https://zly.example', desc: 'program robi z niego link', tag: 'otwiera się', tone: 'no' }, { name: 'hxxps://zly[.]example', desc: 'człowiek nadal go odczyta', tag: 'nie otwiera', tone: 'ok' }],
+      note: 'Sam napis: nie klikaj, nie wystarczy.' }] },
+    { plik: 'pierwszy', pytania: [37, 38, 39, 73, 97, 98], svg: ['warstwy', {
+      title: 'Pierwszy komunikat ma cztery części',
+      alt: 'Gdy wiadomo jeszcze mało.',
+      rows: [{ name: 'wiemy', desc: 'ktoś obcy używał konta', tag: 'fakt', tone: 'ok' }, { name: 'nie wiemy', desc: 'ile danych odczytał', tag: 'uczciwie', tone: 'host' }, { name: 'robimy', desc: 'konto zamknięte, sprawdzamy logi', tag: 'praca', tone: 'net' }, { name: 'wrócimy', desc: 'o 15:00, także bez nowości', tag: 'termin', tone: 'ok' }],
+      note: 'Potwierdzony wpływ na dane ogłoś od razu.' }] },
+    { plik: 'obsluga', pytania: [40, 41, 42, 94], svg: ['przeplyw', {
+      title: 'Kto dostaje zmianę pierwszy?',
+      alt: 'Nowa wersja komunikatu.',
+      steps: [{ code: 'fakty', lines: ['nowa', 'liczba'], tone: 'net' }, { code: 'obsługa', lines: ['dostaje', 'tekst'], tone: 'ok' }, { code: 'strona', lines: ['publikuje', 'to samo'], tone: 'ok' }, { code: 'klienci', lines: ['dzwonią', 'i pytają'], tone: 'host' }],
+      note: 'Nie znasz odpowiedzi? Podaj termin kontaktu.' }] },
+    { plik: 'korekta', pytania: [43, 44, 45, 72], svg: ['warstwy', {
+      title: 'Poprawka, którą widać',
+      alt: 'Zmiana liczby na stronie.',
+      rows: [{ name: 'cicha zmiana', desc: 'ktoś pamięta starą liczbę', tag: 'brak zaufania', tone: 'no' }, { name: 'dopisana korekta', desc: 'data, stara i nowa liczba, powód', tag: 'jasne', tone: 'ok' }],
+      note: 'Napisz też, skąd wzięła się pomyłka.' }] },
+    { plik: 'tlp', pytania: [46, 47, 48, 95, 96], svg: ['warstwy', {
+      title: 'Kto może to przeczytać?',
+      alt: 'Części jednego raportu.',
+      rows: [{ name: 'skutek i termin', desc: 'firma', tag: '300 osób', tone: 'ok' }, { name: 'kroki ataku', desc: 'zespół, który naprawia lukę', tag: 'kilka osób', tone: 'host' }, { name: 'oryginalne logi', desc: 'magazyn dowodów', tag: '2 osoby', tone: 'host' }, { name: 'wartość hasła', desc: 'nie trafia do raportu', tag: 'nikt', tone: 'no' }],
+      note: 'TLP mówi, komu wolno przekazać dokument.' }] },
+    { plik: 'zdanie', pytania: [49, 50, 51, 78, 83, 84], svg: ['warstwy', {
+      title: 'Najważniejsze na początku',
+      alt: 'Pierwsze zdanie komunikatu.',
+      rows: [{ name: 'dbamy o Twoje...', desc: 'nie mówi, co się stało', tag: 'puste', tone: 'no' }, { name: 'możliwy incydent', desc: 'a odczyt już potwierdzono', tag: 'pomniejsza', tone: 'host' }, { name: 'co, kiedy, ile osób', desc: 'odczytano dane 5870 klientów', tag: 'dobre', tone: 'ok' }],
+      note: 'Wielu klientów przeczyta tylko jedno zdanie.' }] },
+    { plik: 'przyczyna', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Gdy przyczyny nie znaleziono',
+      alt: 'Co wpisać do raportu?',
+      rows: [{ name: 'zaawansowany atak', desc: 'brzmi mądrze, nic nie mówi', tag: 'puste', tone: 'no' }, { name: 'nie ustalono', desc: 'brakło logów proxy', tag: 'uczciwe', tone: 'ok' }, { name: 'zadanie', desc: 'zbierać logi proxy', tag: 'naprawa', tone: 'ok' }],
+      note: 'Brak dowodu ma prowadzić do poprawki.' }] },
+    { plik: 'zadanie', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Zgoda to jeszcze nie praca',
+      alt: '12 dni zatwierdzone przez zarząd.',
+      rows: [{ name: 'zatwierdzono', desc: 'nikt nie dostał zadania', tag: 'stoi', tone: 'no' }, { name: 'osoba i termin', desc: 'wiadomo, kto i do kiedy', tag: 'rusza', tone: 'host' }, { name: 'dowód końca', desc: 'test blokuje obraz z hasłem', tag: 'zrobione', tone: 'ok' }],
+      note: 'Przeczytaj listę zadań po spotkaniu.' }] },
+    { plik: 'minuty', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Co klient zrobi z tą liczbą?',
+      alt: '43 minuty dostępu.',
+      rows: [{ name: '43 minuty', desc: 'nic nie zmieni', tag: 'do raportu', tone: 'host' }, { name: 'e-mail i adres', desc: 'uważa na fałszywe dopłaty', tag: 'do klienta', tone: 'ok' }],
+      note: 'Liczba bez wyjaśnienia tylko straszy.' }] },
+    { plik: 'automat', pytania: [80, 91, 92], svg: ['warstwy', {
+      title: 'Co widzi automat?',
+      alt: 'Szukana liczba: 5870.',
+      rows: [{ name: '15870', desc: 'cyfra stoi przed liczbą', tag: 'odrzuca', tone: 'ok' }, { name: '5870 wierszy', desc: 'liczba się zgadza, słowo nie', tag: 'przepuszcza', tone: 'no' }, { name: '5870 osób', desc: 'liczba i słowo są dobre', tag: 'przepuszcza', tone: 'ok' }],
+      note: 'Znaczenie sprawdza człowiek.' }] },
+    { plik: 'sprawdzenie', pytania: [77, 99], svg: ['warstwy', {
+      title: 'Kto czyta przed wysłaniem?',
+      alt: 'Każdy znajduje inny błąd.',
+      rows: [{ name: 'technika', desc: 'liczby bez źródła', tag: 'fakty', tone: 'net' }, { name: 'prawo i dane osobowe', desc: 'zbędne nazwiska, obowiązki', tag: 'ryzyko', tone: 'host' }, { name: 'komunikacja', desc: 'skróty, których klient nie zna', tag: 'język', tone: 'ok' }],
+      note: 'Liczba bez źródła zatrzymuje wysyłkę.' }] },
+  ],
 };
