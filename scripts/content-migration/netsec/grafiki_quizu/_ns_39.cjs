@@ -345,4 +345,106 @@ module.exports = {
       rows: [{ name: 'wszystko zrobione', desc: 'tak zakłada model', tag: '1', tone: 'ok' }, { name: 'pominięta maszyna', desc: 'stare hasło lub brak łatki', tag: 'znów więcej', tone: 'no' }, { name: 'ściana obok', desc: 'szkoda zostaje w strefie', tag: 'zapas', tone: 'ok' }],
       note: 'Ochronę potwierdza odrzucona próba.' }] },
   ],
+  '04': [
+    { plik: 'pol', pytania: [1, 2, 3, 63, 64, 93, 94], svg: ['warstwy', {
+      title: 'Pół sekundy za dużo',
+      alt: 'Czas logowania SSH.',
+      rows: [{ name: 'stara liblzma', desc: 'zwykłe wahanie do 0,05 s', tag: '0,299 s', tone: 'ok' }, { name: 'nowa liblzma', desc: 'ktoś robi dodatkową pracę', tag: '0,807 s', tone: 'no' }, { name: 'różnica', desc: 'próg alarmu 0,15 s', tag: '0,508 s', tone: 'host' }],
+      note: 'Alarm mówi: wyjaśnij, a nie: włamanie.' }] },
+    { plik: 'wzorzec', pytania: [4, 5, 6, 73, 80, 83], svg: ['przeplyw', {
+      title: 'Skąd jest ten plik?',
+      alt: 'build-to-host.m4.',
+      steps: [{ code: 'paczka', lines: ['jest plik', '274 wiersze'], tone: 'host' }, { code: 'repozytorium', lines: ['nie ma', 'tego pliku'], tone: 'no' }, { code: 'gnulib', lines: ['wzorzec', 'pliku'], tone: 'net' }, { code: 'porównaj', lines: ['inne tylko', 'lata w wierszu 3'], tone: 'ok' }],
+      note: 'Nie bierz wzorca z badanej paczki.' }] },
+    { plik: 'binarne', pytania: [7, 8, 9, 66, 88], svg: ['warstwy', {
+      title: 'Plik, którego nie da się przeczytać',
+      alt: 'Test z zepsutym archiwum.',
+      rows: [{ name: 'sam plik', desc: 'opis: nowe ziarno losowe', tag: 'trzeba wierzyć', tone: 'no' }, { name: 'plik i skrypt', desc: 'każdy zrobi go od zera', tag: 'da się sprawdzić', tone: 'ok' }],
+      note: 'W dwóch takich plikach ukryto furtkę xz.' }] },
+    { plik: 'nacisk', pytania: [10, 11, 12, 52, 53, 54, 69], svg: ['przeplyw', {
+      title: '28 miesięcy zaufania',
+      alt: 'Projekt xz.',
+      steps: [{ code: '10.2021', lines: ['pierwsza', 'poprawka'], tone: 'ok' }, { code: '2022', lines: ['obcy ludzie', 'naciskają'], tone: 'host' }, { code: '12.2022', lines: ['dostaje', 'prawa'], tone: 'host' }, { code: '02.2024', lines: ['furtka', 'w wydaniu'], tone: 'no' }],
+      note: 'Prawdziwa pomoc nie żąda kluczy.' }] },
+    { plik: 'siedem', pytania: [13, 14, 15, 46, 47, 48, 79, 90], svg: ['warstwy', {
+      title: 'Co daje czekanie?',
+      alt: 'Złe xz było w sieci 34 dni.',
+      rows: [{ name: 'pierwszy dzień', desc: 'skaner: 0, testy zielone', tag: 'nic nie widać', tone: 'no' }, { name: 'po 7 dniach', desc: 'część złych wydań już znana', tag: 'lepiej', tone: 'host' }, { name: 'po 34 dniach', desc: 'sprawa xz wyszła na jaw', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Pilnej łatki nie odkładaj.' }] },
+    { plik: 'dwalitery', pytania: [16, 17, 18, 75], svg: ['warstwy', {
+      title: 'Ta sama nazwa, inny kod',
+      alt: 'Skaner znalazł xz.',
+      rows: [{ name: 'liblzma 5.6.1', desc: 'biblioteka Linuksa', tag: 'furtka', tone: 'no' }, { name: 'org.tukaani:xz', desc: 'biblioteka Javy', tag: 'bez furtki', tone: 'ok' }],
+      note: 'Obraz z Linuksem sprawdź osobno.' }] },
+    { plik: 'gdzie', pytania: [19, 20, 21, 85, 86], svg: ['warstwy', {
+      title: 'Serwery czyste, a reszta?',
+      alt: 'Gdzie szukać 5.6.1?',
+      rows: [{ name: '80 serwerów', desc: 'stabilny system', tag: 'czyste', tone: 'ok' }, { name: '3 laptopy', desc: 'system testowy', tag: 'zła wersja', tone: 'no' }, { name: 'obraz CI', desc: 'buduje programy dla innych', tag: 'zła wersja', tone: 'no' }],
+      note: 'Pytaj menedżer pakietów, nie podejrzany program.' }] },
+    { plik: 'posel', pytania: [22, 23, 24, 43, 44, 45], svg: ['warstwy', {
+      title: 'Wyłączyć test, bo krzyczy?',
+      alt: 'Valgrind i fuzzing.',
+      rows: [{ name: 'wyłącz bez powodu', desc: 'problem zostaje', tag: 'cisza', tone: 'no' }, { name: 'znajdź wersję', desc: 'od kiedy tak się dzieje?', tag: 'przyczyna', tone: 'ok' }, { name: 'wyjątek', desc: 'powód, osoba, data końca', tag: 'kontrola', tone: 'host' }],
+      note: 'Ostrzeżenie mogło dotyczyć właśnie furtki.' }] },
+    { plik: 'podpis', pytania: [25, 26, 27, 78, 89], svg: ['warstwy', {
+      title: 'Co przeszło dobrze?',
+      alt: 'Złe wydanie xz 5.6.1.',
+      rows: [{ name: 'podpis', desc: 'podpisał prawdziwy opiekun', tag: 'zgodny', tone: 'host' }, { name: 'suma SHA-256', desc: 'to ta sama zła paczka', tag: 'zgodna', tone: 'host' }, { name: 'własne budowanie', desc: 'wynik jest inny', tag: 'różnica', tone: 'ok' }],
+      note: 'Podpis mówi kto, a nie co.' }] },
+    { plik: 'jeden', pytania: [28, 29, 30, 81], svg: ['warstwy', {
+      title: 'Ile osób stoi za kodem?',
+      alt: 'Udział najaktywniejszej osoby.',
+      rows: [{ name: 'hibernate-orm', desc: 'wynik 7,2', tag: '38%', tone: 'ok' }, { name: 'jackson-databind', desc: 'wynik 7,8', tag: '81%', tone: 'host' }, { name: 'flyway', desc: 'wynik 4,8', tag: '93%', tone: 'no' }],
+      note: 'Dobry wynik i jedna osoba mogą iść w parze.' }] },
+    { plik: 'gson', pytania: [31, 32, 33, 34, 35, 36, 74, 84], svg: ['warstwy', {
+      title: 'Dodatkowa klasa: dobra czy zła?',
+      alt: 'Pytanie brzmi: z czego powstała?',
+      rows: [{ name: 'GsonBuildConfig', desc: 'szablon jest w repozytorium', tag: 'znana', tone: 'ok' }, { name: 'inna klasa', desc: 'nikt nie wie, skąd jest', tag: 'zatrzymaj', tone: 'no' }],
+      note: 'Zbuduj ten sam tag i zobacz, czy się pojawi.' }] },
+    { plik: 'bezssh', pytania: [37, 38, 39, 58, 59, 60, 67], svg: ['warstwy', {
+      title: 'Zła wersja, a furtka śpi',
+      alt: 'Co było potrzebne do ataku?',
+      rows: [{ name: 'x86-64 z sshd', desc: 'cała droga jest gotowa', tag: 'groźne', tone: 'no' }, { name: 'obraz bez SSH', desc: 'nie ma sshd', tag: 'wymień', tone: 'host' }, { name: 'ARM', desc: 'znany kod się nie włącza', tag: 'wymień', tone: 'host' }],
+      note: 'Złej wersji nie trzymamy w żadnym wypadku.' }] },
+    { plik: 'zgloszenia', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Kto przeczyta ostrzeżenie?',
+      alt: 'Skrzynka na zgłoszenia luk.',
+      rows: [{ name: 'jedna osoba', desc: 'może je schować', tag: 'cisza', tone: 'no' }, { name: 'dwie osoby', desc: 'druga zapyta, co dalej', tag: 'dobrze', tone: 'ok' }, { name: 'publicznie', desc: 'czytają też napastnicy', tag: 'za wcześnie', tone: 'host' }],
+      note: 'W xz taki dostęp miał napastnik.' }] },
+    { plik: 'wynik', pytania: [49, 50, 51, 76, 77], svg: ['warstwy', {
+      title: 'Czy niski wynik to furtka?',
+      alt: 'OpenSSF Scorecard, grudzień 2026.',
+      rows: [{ name: 'pgjdbc', desc: 'dobre zwyczaje', tag: '8,1', tone: 'ok' }, { name: 'xz', desc: 'tu była furtka', tag: '5,8', tone: 'no' }, { name: 'lombok', desc: 'furtki nie znaleziono', tag: '3,6', tone: 'host' }],
+      note: 'Wynik mówi o zwyczajach, nie o ludziach.' }] },
+    { plik: 'slad', pytania: [55, 56, 57, 99], svg: ['warstwy', {
+      title: 'Wejście bez hasła',
+      alt: 'Trzy dni ze złą wersją.',
+      rows: [{ name: 'dziennik logowań', desc: 'nie musi nic pokazać', tag: 'cisza', tone: 'host' }, { name: 'cofnięcie wersji', desc: 'skopiowane sekrety zostają', tag: 'za mało', tone: 'no' }, { name: 'nowy serwer i klucze', desc: 'stare nic nie otwierają', tag: 'dobrze', tone: 'ok' }],
+      note: 'Brak śladu to nie dowód, że nikt nie wszedł.' }] },
+    { plik: 'droga', pytania: [65, 68], svg: ['przeplyw', {
+      title: 'Od paczki do SSH',
+      alt: 'Dlaczego repozytorium nie wystarczyło?',
+      steps: [{ code: 'repozytorium', lines: ['dziwne pliki', 'testowe'], tone: 'host' }, { code: 'paczka', lines: ['dodatkowy', 'skrypt'], tone: 'no' }, { code: 'liblzma', lines: ['furtka', 'w środku'], tone: 'no' }, { code: 'sshd', lines: ['ładuje ją', 'przez systemd'], tone: 'no' }],
+      note: 'Sam OpenSSH nie używa liblzma.' }] },
+    { plik: 'paczka', pytania: [71, 72, 91, 92], svg: ['warstwy', {
+      title: '117 plików w godzinę',
+      alt: 'xz 5.6.4, dobra wersja.',
+      rows: [{ name: 'repozytorium', desc: 'tu czytasz kod', tag: '489 plików', tone: 'net' }, { name: 'paczka', desc: 'to instalujesz', tag: '605 plików', tone: 'net' }, { name: 'tylko w paczce', desc: '96 354 wiersze', tag: '117 plików', tone: 'host' }, { name: 'jak sprawdzić?', desc: 'zrób od nowa i porównaj', tag: 'bez czytania', tone: 'ok' }],
+      note: 'Prościej: buduj wprost z repozytorium.' }] },
+    { plik: 'budowanie', pytania: [82, 97, 98], svg: ['warstwy', {
+      title: 'Które biblioteki najpierw?',
+      alt: '300 bibliotek, 4 godziny.',
+      rows: [{ name: 'Lombok, wtyczki', desc: 'zmieniają to, co powstaje', tag: 'najpierw', tone: 'no' }, { name: 'Spring Security', desc: 'sprawdza logowanie', tag: 'najpierw', tone: 'no' }, { name: 'Jackson', desc: 'czyta cudze dane', tag: 'najpierw', tone: 'no' }, { name: 'reszta', desc: 'skaner i opóźnienie wersji', tag: 'automat', tone: 'ok' }],
+      note: 'Potem patrz głównie na zmiany.' }] },
+    { plik: 'wydanie', pytania: [87, 100], svg: ['przeplyw', {
+      title: 'Kto ma zrobić paczkę?',
+      alt: 'Laptop czy automat?',
+      steps: [{ code: 'tag', lines: ['kod', 'po przeglądzie'], tone: 'net' }, { code: 'automat', lines: ['czysta', 'maszyna'], tone: 'ok' }, { code: 'paczka', lines: ['zawsze', 'tak samo'], tone: 'ok' }, { code: 'laptop', lines: ['może dodać', 'cichy plik'], tone: 'no' }],
+      note: 'Pliki ze złej maszyny zbuduj ponownie.' }] },
+    { plik: 'attck', pytania: [95, 96], svg: ['warstwy', {
+      title: 'Co mówi numer techniki?',
+      alt: 'T1195.001.',
+      rows: [{ name: 'co zrobiono', desc: 'zatruta zależność', tag: 'wiadomo', tone: 'ok' }, { name: 'gdzie szukać', desc: 'paczka i repozytorium', tag: 'wiadomo', tone: 'ok' }, { name: 'kto to był', desc: 'tego numer nie mówi', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Osoby za kontem Jia Tan nie ustalono publicznie.' }] },
+  ],
 };
