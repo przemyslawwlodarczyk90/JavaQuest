@@ -703,4 +703,106 @@ module.exports = {
       rows: [{ name: 'dane dotarły', desc: '17 z 20', tag: '85%', tone: 'net' }, { name: 'alert powstał', desc: '11 z 20', tag: '55%', tone: 'host' }, { name: 'reakcja na czas', desc: '8 z 20', tag: '40%', tone: 'ok' }],
       note: '17 bez 11 to 6: dane są, a nikt nie dzwoni.' }] },
   ],
+  '08': [
+    { plik: 'kaganiec', pytania: [1, 2, 3, 61, 62, 74, 81], svg: ['warstwy', {
+      title: 'Kaganiec czy nauka?',
+      alt: 'Tydzień alertów i ataki testowe.',
+      rows: [{ name: 'bez zmian', desc: 'szczeka na każdego', tag: '1725, 6 z 6', tone: 'host' }, { name: 'całe konta', desc: 'założony kaganiec', tag: '63, 2 z 6', tone: 'no' }, { name: 'konkretna czynność', desc: 'zna listonosza', tag: '24, 6 z 6', tone: 'ok' }],
+      note: 'Sama cisza niczego nie dowodzi.' }] },
+    { plik: 'torba', pytania: [4, 5, 6, 7, 8, 9, 70], svg: ['warstwy', {
+      title: 'Listonosz z inną torbą',
+      alt: 'Konto, program i skrót skryptu.',
+      rows: [{ name: 'wszystko jak co dzień', desc: '672 razy w tygodniu', tag: 'cisza', tone: 'ok' }, { name: 'inny skrót skryptu', desc: 'kurtka ta sama, torba nie', tag: 'alarm', tone: 'no' }, { name: 'inny program', desc: 'konto to samo, droga inna', tag: 'alarm', tone: 'no' }],
+      note: 'Nowy skrót dopisz dopiero po potwierdzeniu.' }] },
+    { plik: 'telefon', pytania: [10, 11, 12, 69], svg: ['warstwy', {
+      title: 'Kolega kupił trzeci telefon',
+      alt: 'Wyjątek z listą adresów VPN.',
+      rows: [{ name: 'dwa znane adresy', desc: 'pierwszy tydzień', tag: '49 alertów', tone: 'ok' }, { name: 'doszedł trzeci', desc: 'drugi tydzień', tag: '115 alertów', tone: 'no' }, { name: 'czy laptop firmowy?', desc: 'adres nieważny', tag: '10 alertów', tone: 'ok' }],
+      note: 'Pytaj, czy sprzęt jest swój, a nie skąd dzwoni.' }] },
+    { plik: 'przepustka', pytania: [13, 14, 15, 63, 64, 82], svg: ['przeplyw', {
+      title: 'Wyrobił sobie własną przepustkę',
+      alt: 'Atak PD-3.',
+      steps: [{ code: 'hasło', lines: ['już', 'skradzione'], tone: 'no' }, { code: 'urządzenie', lines: ['rejestruje', 'własne'], tone: 'no' }, { code: 'logowanie', lines: ['„znane', 'urządzenie”'], tone: 'host' }, { code: 'nowa reguła', lines: ['świeża', 'przepustka'], tone: 'ok' }],
+      note: 'Osobny dzwonek na nowe urządzenie użyte w nowym miejscu.' }] },
+    { plik: 'piwnica', pytania: [16, 17, 18, 19, 20, 21], svg: ['warstwy', {
+      title: 'Zalana piwnica i kapiący kran',
+      alt: 'Próg na błędy 5xx.',
+      rows: [{ name: 'awaria płatności', desc: 'setki błędów naraz', tag: 'przekroczony', tone: 'host' }, { name: '30 i 12 prób ataku', desc: 'poniżej 50', tag: 'nie widać', tone: 'no' }, { name: 'odrzucone klasy', desc: 'licz osobno, w 2 godzinach', tag: 'widać', tone: 'ok' }],
+      note: 'Pytaj, jaki to błąd i od kogo, a nie ile.' }] },
+    { plik: 'trzeszczy', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Dzwoni ze starego telefonu',
+      alt: 'InvalidClassException od partnera.',
+      rows: [{ name: 'partner', desc: 'umowa, stara biblioteka', tag: 'raz na dwa dni', tone: 'ok' }, { name: 'obcy adres', desc: 'seria różnych klas', tag: 'atak', tone: 'no' }],
+      note: 'Wąska zgoda z datą, a potem aktualizacja klienta.' }] },
+    { plik: 'abonament', pytania: [25, 26, 27, 78, 99], svg: ['przeplyw', {
+      title: 'Abonament skończył się w piątek',
+      alt: 'Życie wyjątku.',
+      steps: [{ code: 'dziś', lines: ['powód,', 'właściciel, data'], tone: 'ok' }, { code: 'przypomnienie', lines: ['14 dni', 'wcześniej'], tone: 'host' }, { code: 'decyzja', lines: ['odnów', 'albo usuń'], tone: 'ok' }, { code: 'po terminie', lines: ['alerty', 'wracają'], tone: 'no' }],
+      note: 'Nieużywany od 60 dni? Usuń po sprawdzeniu testów.' }] },
+    { plik: 'przegrodki', pytania: [28, 29, 30, 89], svg: ['warstwy', {
+      title: 'Jedno pudełko „FP”',
+      alt: 'Dlaczego zamknięto alert?',
+      rows: [{ name: 'błąd reguły', desc: 'popraw regułę', tag: 'inżynier', tone: 'host' }, { name: 'legalne działanie', desc: 'może wyjątek', tag: 'właściciel', tone: 'ok' }, { name: 'błąd danych', desc: 'duplikat, zły zegar', tag: 'źródło logów', tone: 'net' }, { name: 'próba bez skutku', desc: 'ktoś jednak próbował', tag: 'sprawdź innych', tone: 'no' }],
+      note: 'Osobne przegródki mówią, co i kto ma naprawić.' }] },
+    { plik: 'sprawdzian', pytania: [31, 32, 33, 76], svg: ['warstwy', {
+      title: 'Te same zadania co na lekcji',
+      alt: 'Na czym oceniać?',
+      rows: [{ name: 'tydzień strojenia', desc: 'te zadania już zna', tag: 'piękny wynik', tone: 'host' }, { name: 'następny tydzień', desc: 'nowe zadania i nowe ataki', tag: 'prawdziwy wynik', tone: 'ok' }],
+      note: 'Dopieszczanie na starych danych poprawia tylko papier.' }] },
+    { plik: 'szuflada', pytania: [34, 35, 36, 65, 71, 72, 95, 96], svg: ['warstwy', {
+      title: 'Jedna szuflada na całą pocztę',
+      alt: 'Klucz grupowania.',
+      rows: [{ name: 'nazwa reguły', desc: 'atak pod spodem', tag: 'ukryty', tone: 'no' }, { name: 'konto', desc: '08:00 i 09:38 razem', tag: 'ukryty', tone: 'no' }, { name: 'konto, program, skrót', desc: '740 zdarzeń, 10 spraw', tag: 'osobno', tone: 'ok' }],
+      note: 'Nowy host albo wyższa waga ma zadzwonić ponownie.' }] },
+    { plik: 'album', pytania: [37, 38, 39, 77], svg: ['warstwy', {
+      title: 'Wyrzucono aparat z albumem',
+      alt: 'Reguła była głośna.',
+      rows: [{ name: 'wyłącz zapis', desc: 'po włamaniu nie ma zdjęć', tag: 'przepadło', tone: 'no' }, { name: 'zmień alert', desc: 'zdarzenia zostają', tag: 'dowód zostaje', tone: 'ok' }],
+      note: 'Ciszej ma być w telefonie, a nie w logach.' }] },
+    { plik: 'zawiasy', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Drzwi zdjęte z zawiasów',
+      alt: 'Wyjątek po skanie.',
+      rows: [{ name: '10.0.0.0/8', desc: 'cała firma', tag: 'za szeroko', tone: 'no' }, { name: 'jeden adres skanera', desc: 'w zgłoszonych godzinach', tag: 'w sam raz', tone: 'ok' }],
+      note: 'Mniejsza podsieć to wciąż za dużo sąsiadów.' }] },
+    { plik: 'codziennie', pytania: [43, 44, 45, 75, 94], svg: ['warstwy', {
+      title: 'Złodziej też bywa punktualny',
+      alt: 'Codzienne połączenie.',
+      rows: [{ name: 'ma właściciela', desc: '„to moje” i zgłoszenie', tag: 'wyjątek', tone: 'ok' }, { name: 'nikt go nie zna', desc: '„zawsze tak było”', tag: 'śledztwo', tone: 'no' }],
+      note: 'Beacon właśnie na tym polega, że się powtarza.' }] },
+    { plik: 'pozar', pytania: [46, 47, 48, 66, 67, 68], svg: ['warstwy', {
+      title: 'Alarm pożarowy raz na kwartał',
+      alt: 'Dwie miary reguły.',
+      rows: [{ name: 'precyzja', desc: 'z tych, co dzwonią, ile ma rację', tag: 'ze zgłoszeń', tone: 'host' }, { name: 'czułość', desc: 'ze wszystkich ataków ile złapie', tag: 'z prób', tone: 'ok' }],
+      note: 'Niska precyzja nie boli, gdy dzwoni raz na kwartał.' }] },
+    { plik: 'kopie', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Klucz do piwnicy na pięć drzwi',
+      alt: 'Skopiowany wyjątek.',
+      rows: [{ name: 'jedna reguła', desc: 'tu go sprawdzono', tag: 'dobrze', tone: 'ok' }, { name: 'pięć innych', desc: 'nikt nie zapytał, co za nimi', tag: 'ślepe plamy', tone: 'no' }],
+      note: 'Ten sam program w innej regule znaczy co innego.' }] },
+    { plik: 'mundur', pytania: [52, 53, 54, 80], svg: ['warstwy', {
+      title: 'Listonosz zmienił mundur',
+      alt: 'Nowa wersja aplikacji.',
+      rows: [{ name: 'złe dane klienta', desc: 'to on się pomylił', tag: '400', tone: 'ok' }, { name: 'awaria', desc: 'to my zepsuliśmy', tag: '500', tone: 'no' }, { name: 'odrzucona klasa', desc: 'osobna nazwa zdarzenia', tag: 'alarm', tone: 'host' }],
+      note: 'Połóż dzień wdrożenia obok dnia skoku.' }] },
+    { plik: 'pokretlo', pytania: [55, 56, 57, 87, 88], svg: ['warstwy', {
+      title: 'Skąd się wzięło 37?',
+      alt: 'Dobór progu z historii.',
+      rows: [{ name: 'mediana 2', desc: 'zwykłe okno', tag: 'cisza', tone: 'ok' }, { name: 'p99 = 14', desc: '100 okien z 10 000 jest wyżej', tag: 'okolice progu', tone: 'host' }, { name: 'maksimum 60', desc: 'biuro po awarii czy atak?', tag: 'sprawdź', tone: 'no' }],
+      note: 'Zapisz w PR, na jakich danych wybrano próg.' }] },
+    { plik: 'pozary', pytania: [58, 59, 60, 79], svg: ['warstwy', {
+      title: '42 telefony, dwa pożary',
+      alt: 'Alerty i ataki.',
+      rows: [{ name: 'alerty', desc: 'tyle razy ktoś dzwonił', tag: '42', tone: 'host' }, { name: 'ataki', desc: 'tyle razy się paliło', tag: '2', tone: 'no' }],
+      note: 'Licz pożary, a nie telefony.' }] },
+    { plik: 'czas', pytania: [90, 97, 98], svg: ['warstwy', {
+      title: 'Kto zabiera najwięcej czasu?',
+      alt: 'Liczba razy czas obsługi.',
+      rows: [{ name: 'B: 40 po 45 min', desc: 'mało, ale każdy boli', tag: '1800 min', tone: 'no' }, { name: 'A: 300 po 2 minuty', desc: 'drugie miejsce', tag: '600 min', tone: 'host' }, { name: 'D: 5 po 60 minut', desc: 'sprawdź, jak ważne', tag: '300 min', tone: 'host' }, { name: 'C: 900 po 10 sekund', desc: 'dużo, ale szybko', tag: '150 min', tone: 'ok' }],
+      note: 'Do B dodaj kontekst, żeby nikt nie szukał go ręcznie.' }] },
+    { plik: 'bilans', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Wyszło ciszej i gorzej',
+      alt: '500 alertów po zmianie na 40.',
+      rows: [{ name: 'precyzja', desc: '0,8% i potem 7,5%', tag: 'lepiej', tone: 'ok' }, { name: 'czułość', desc: '80% i potem 60%', tag: 'gorzej', tone: 'no' }],
+      note: 'Zniknął jeden rodzaj ataku. Zbadaj go przed wdrożeniem.' }] },
+  ],
 };
