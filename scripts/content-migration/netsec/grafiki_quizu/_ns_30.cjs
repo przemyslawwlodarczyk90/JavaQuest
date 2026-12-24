@@ -509,4 +509,106 @@ module.exports = {
       rows: [{ name: 'klucz AKIA w kodzie', desc: 'działa, aż ktoś go wyłączy', tag: 'wycieka', tone: 'no' }, { name: 'rola zadania', desc: 'dane same wygasają', tag: 'bezpieczniej', tone: 'ok' }],
       note: 'CloudTrail zapisze wywołania, ale ich nie zatrzyma.' }] },
   ],
+  '06': [
+    { plik: 'domyslna', pytania: [1, 2, 3, 61, 62, 80], svg: ['warstwy', {
+      title: 'Jedna strona na wszystko',
+      alt: 'Skaner pyta o WordPressa.',
+      rows: [{ name: '/wp-login.php', desc: '200, 2795 bajtów', tag: 'strona główna', tone: 'host' }, { name: '/losowe-slowo', desc: '200, 2795 bajtów', tag: 'strona główna', tone: 'host' }, { name: '/api/nieznane', desc: 'po poprawce', tag: '404', tone: 'ok' }],
+      note: 'Ten sam rozmiar zdradza tę samą stronę.' }] },
+    { plik: 'urosla', pytania: [4, 5, 6, 82, 98], svg: ['warstwy', {
+      title: 'Odpowiedź, która urosła',
+      alt: 'UNION SELECT w wyszukiwarce.',
+      rows: [{ name: 'zwykłe szukanie', desc: 'najwyżej tyle', tag: '374 B', tone: 'ok' }, { name: 'UNION SELECT', desc: 'coś jeszcze wyszło', tag: '12 492 B', tone: 'host' }, { name: 'log aplikacji', desc: 'spoza tabeli produktów', tag: '120 wierszy', tone: 'no' }],
+      note: 'Rozmiar budzi podejrzenie, log daje dowód.' }] },
+    { plik: 'plik', pytania: [7, 8, 9, 72, 81], svg: ['warstwy', {
+      title: 'Do trzech razy sztuka',
+      alt: 'Szukanie app.properties.',
+      rows: [{ name: '../app.properties', desc: 'nie ma', tag: '404', tone: 'ok' }, { name: '../../konfig/', desc: 'nie ma', tag: '404', tone: 'ok' }, { name: '../konfig/', desc: 'hasło do bazy', tag: '200, 61 B', tone: 'no' }],
+      note: 'Mało bajtów, duża szkoda: zmień hasło.' }] },
+    { plik: 'skaner', pytania: [10, 11, 12, 83, 84, 85, 86], svg: ['warstwy', {
+      title: 'Trzy trafienia w hałasie',
+      alt: '400 odpowiedzi dla skanera.',
+      rows: [{ name: '2795 B', desc: 'strona główna', tag: '391 razy', tone: 'host' }, { name: '2 B i 26 B', desc: 'pusto albo 404', tag: 'po 3 razy', tone: 'ok' }, { name: '260 B', desc: 'plik /etc/shadow', tag: '3 razy', tone: 'no' }],
+      note: 'Odrzucaj strony, a nie adres skanera.' }] },
+    { plik: 'szuflady', pytania: [13, 14, 15, 65, 66, 67, 76, 87, 88], svg: ['warstwy', {
+      title: 'Ważna karta, cudze szuflady',
+      alt: 'Profile czytane przez konta.',
+      rows: [{ name: '39 klientów', desc: 'każdy swój profil', tag: 'po 1', tone: 'ok' }, { name: 'konto 17', desc: 'swój i 119 cudzych', tag: '120', tone: 'no' }, { name: 'alarmy WAF', desc: 'adres wygląda poprawnie', tag: '0', tone: 'host' }],
+      note: 'Czyje jest id=58, wie tylko aplikacja.' }] },
+    { plik: 'darc', pytania: [16, 17, 18, 75, 79, 99], svg: ['warstwy', {
+      title: 'Lampa, która zepsuła sklep',
+      alt: 'Apostrof w nazwie d’Arc.',
+      rows: [{ name: 'sklejony tekst', desc: 'apostrof kończy napis', tag: '500', tone: 'no' }, { name: 'parametr', desc: 'apostrof to zwykła litera', tag: 'wynik', tone: 'ok' }, { name: 'zakaz apostrofu', desc: 'klient nie kupi lampy', tag: 'zła naprawa', tone: 'host' }],
+      note: 'Klient był uczciwy, a dziura prawdziwa.' }] },
+    { plik: 'jndi', pytania: [19, 20, 21, 95, 96], svg: ['warstwy', {
+      title: 'Pocisk na inny zamek',
+      alt: 'JNDI w User-Agencie.',
+      rows: [{ name: 'kod 200', desc: 'nic nie rozstrzyga', tag: 'to nie dowód', tone: 'host' }, { name: 'lista bibliotek', desc: 'brak log4j-core', tag: 'nie dotyczy', tone: 'ok' }, { name: 'połączenie LDAP', desc: 'zaraz po żądaniu', tag: 'zadziałało', tone: 'no' }],
+      note: 'Przy „nie dotyczy” zapisz wersje.' }] },
+    { plik: 'tryb', pytania: [22, 23, 24, 63, 68, 100], svg: ['warstwy', {
+      title: 'Alarm zadzwonił, drzwi otwarte',
+      alt: 'Tryb pracy WAF.',
+      rows: [{ name: 'DetectionOnly', desc: 'notuje i przepuszcza', tag: '488 zapisów', tone: 'host' }, { name: 'tryb blokowania', desc: 'zatrzyma znane wzorce', tag: 'nie BOLA', tone: 'ok' }],
+      note: 'Napisz osobno: wykryto i zatrzymano.' }] },
+    { plik: 'listonosz', pytania: [25, 26, 27, 28, 29, 30, 74], svg: ['przeplyw', {
+      title: 'Kto naprawdę przyszedł?',
+      alt: 'X-Forwarded-For.',
+      steps: [{ code: 'klient', lines: ['może wpisać', 'cokolwiek'], tone: 'no' }, { code: 'proxy', lines: ['widzi adres', 'klienta'], tone: 'ok' }, { code: 'nginx', lines: ['wierzy tylko', 'swojemu proxy'], tone: 'ok' }, { code: 'log', lines: ['adres', 'klienta'], tone: 'net' }],
+      note: 'Nagłówek od obcego to tylko tekst.' }] },
+    { plik: 'papierki', pytania: [31, 32, 33, 93, 94], svg: ['przeplyw', {
+      title: 'Dwa papierki na cukierku',
+      alt: 'Podwójne kodowanie.',
+      steps: [{ code: '%252e', lines: ['tyle', 'przyszło'], tone: 'host' }, { code: '%2e', lines: ['po pierwszym', 'odkodowaniu'], tone: 'host' }, { code: '..', lines: ['po drugim', 'odkodowaniu'], tone: 'no' }, { code: 'kontrola', lines: ['na końcu,', 'raz ustalona'], tone: 'ok' }],
+      note: 'Groźnie jest, gdy filtr i aplikacja liczą inaczej.' }] },
+    { plik: 'logowanie', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Zalogowany czy nie?',
+      alt: '5000 razy POST /login.',
+      rows: [{ name: 'log dostępu', desc: '200 przy dobrym i złym haśle', tag: 'nie wiadomo', tone: 'no' }, { name: 'log aplikacji', desc: 'login_ok albo login_blad', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Wynik zna tylko ten, kto sprawdzał hasło.' }] },
+    { plik: 'cicha', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Ta jedna, która nie zadzwoniła',
+      alt: 'Próby z „../”.',
+      rows: [{ name: 'setka prób', desc: 'WAF rozpoznał', tag: '403', tone: 'ok' }, { name: 'jedna próba', desc: '12 sekund, bez alarmu', tag: '200', tone: 'no' }],
+      note: 'Obejrzyj też to, czego WAF nie zauważył.' }] },
+    { plik: 'wyjatek', pytania: [40, 41, 42, 73], svg: ['warstwy', {
+      title: 'Swój test, prawdziwa dziura',
+      alt: 'Odczyt /etc/shadow.',
+      rows: [{ name: 'wyjątek', desc: 'ucisza alarm', tag: 'dobrze', tone: 'ok' }, { name: 'wynik testu', desc: 'ucichł razem z alarmem', tag: 'zginął', tone: 'no' }, { name: 'zadanie', desc: 'osoba i termin', tag: 'napraw', tone: 'ok' }],
+      note: 'Program działał jako root, dlatego się udało.' }] },
+    { plik: 'pusta', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Dwa bajty',
+      alt: 'Pusta lista w odpowiedzi.',
+      rows: [{ name: '[ ]', desc: 'zapytanie nic nie oddało', tag: '2 B', tone: 'ok' }, { name: 'log aplikacji', desc: 'potwierdza liczbę wierszy', tag: '0', tone: 'ok' }],
+      note: 'Napisz „nieudana, bo zero wierszy”.' }] },
+    { plik: 'pukanie', pytania: [46, 47, 48, 70, 71], svg: ['przeplyw', {
+      title: 'Pukanie w ścianę',
+      alt: 'Jak poznaje się zapytanie?',
+      steps: [{ code: '1 apostrof', lines: ['błąd', '500'], tone: 'no' }, { code: '2 apostrofy', lines: ['bez błędu', '200'], tone: 'host' }, { code: 'ORDER BY 4', lines: ['błąd', '500'], tone: 'no' }, { code: 'ORDER BY 3', lines: ['trzy', 'kolumny'], tone: 'host' }],
+      note: 'Seria 500 od jednego klienta ma wywołać alarm.' }] },
+    { plik: 'panel', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Skrypt u analityka',
+      alt: 'Log otwarty w panelu.',
+      steps: [{ code: 'sklep', lines: ['skrypt w', 'User-Agencie'], tone: 'no' }, { code: 'log', lines: ['zapisany', 'jako tekst'], tone: 'net' }, { code: 'panel', lines: ['wstawia', 'jako stronę'], tone: 'no' }, { code: 'naprawa', lines: ['koduj znaki', 'i dodaj CSP'], tone: 'ok' }],
+      note: 'Winny jest panel, a nie log.' }] },
+    { plik: 'id', pytania: [52, 53, 54, 69, 77], svg: ['przeplyw', {
+      title: 'Jeden numer na całą drogę',
+      alt: 'Identyfikator żądania.',
+      steps: [{ code: 'nginx', lines: ['kto, kiedy', 'ile bajtów'], tone: 'net' }, { code: 'WAF', lines: ['ocena', 'żądania'], tone: 'net' }, { code: 'aplikacja', lines: ['co', 'oddała'], tone: 'ok' }, { code: 'to samo id', lines: ['cała', 'historia'], tone: 'ok' }],
+      note: 'Bez niego świadkowie mówią o różnych sprawach.' }] },
+    { plik: 'rok', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Rok z zepsutym zamkiem',
+      alt: 'Po naprawie.',
+      rows: [{ name: 'od dziś', desc: 'dziura załatana', tag: 'spokój', tone: 'ok' }, { name: 'poprzedni rok', desc: 'kto wchodził?', tag: 'przeszukaj logi', tone: 'no' }],
+      note: 'Napisz, od kiedy masz logi, a czego brakuje.' }] },
+    { plik: 'post', pytania: [58, 59, 60, 78, 97], svg: ['warstwy', {
+      title: 'Log, który sam wycieka',
+      alt: 'Treść POST w dzienniku.',
+      rows: [{ name: 'całe żądanie', desc: 'hasła czyta każdy analityk', tag: 'wyciek', tone: 'no' }, { name: 'maska przed zapisem', desc: 'kto, co i z jakim wynikiem', tag: 'bez hasła', tone: 'ok' }],
+      note: 'Czyszczenie po fakcie nie dotrze do kopii.' }] },
+    { plik: 'kolejka', pytania: [64, 89, 90, 91, 92], svg: ['warstwy', {
+      title: 'Sześć ważniejszych niż czterysta',
+      alt: 'Alarmy WAF.',
+      rows: [{ name: 'skaner', desc: 'sprawdź 3 odpowiedzi', tag: '400', tone: 'host' }, { name: 'własny test i JNDI', desc: 'zgłoszenie, brak Log4j', tag: '57 i 25', tone: 'net' }, { name: 'cichy napastnik', desc: 'dwa sukcesy', tag: '6', tone: 'no' }, { name: 'konto 17', desc: 'nie ma go w kolejce', tag: '0', tone: 'no' }],
+      note: 'Liczba alarmów nie mówi, co jest pilne.' }] },
+  ],
 };
