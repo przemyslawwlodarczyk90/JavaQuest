@@ -509,4 +509,106 @@ module.exports = {
       rows: [{ name: '„nikt go nie użył”', desc: 'skąd wiesz?', tag: 'zgadywanie', tone: 'no' }, { name: '„było włamanie”', desc: 'skąd wiesz?', tag: 'zgadywanie', tone: 'no' }, { name: '„nie sprawdzaliśmy”', desc: 'i kto może to zrobić', tag: 'prawda', tone: 'ok' }],
       note: 'Obejście domu powtórz za kwartał.' }] },
   ],
+  '06': [
+    { plik: 'meta', pytania: [1, 2, 3, 63, 64, 65, 99, 100], svg: ['warstwy', {
+      title: 'Kto wygrał o włos?',
+      alt: 'Ranking podobieństwa technik.',
+      rows: [{ name: '1. Medusa Group', desc: 'znana z okupu, tu nie pasuje', tag: '0,312', tone: 'no' }, { name: '2. Chimera', desc: 'różnica bez znaczenia', tag: '0,306', tone: 'host' }, { name: '22. Dragonfly', desc: 'tego wskazała infrastruktura', tag: 'daleko', tone: 'ok' }],
+      note: 'Na liście zawsze ktoś jest pierwszy.' }] },
+    { plik: 'dlugopis', pytania: [4, 5, 6, 67, 84, 87, 88], svg: ['warstwy', {
+      title: 'Niebieski długopis',
+      alt: 'Ile grup używa tej techniki?',
+      rows: [{ name: 'T1078', desc: 'prawdziwe konto, robi to tłum', tag: '70 ze 178', tone: 'no' }, { name: 'T1484', desc: 'polityka domeny, już rzadziej', tag: '6 ze 178', tone: 'host' }, { name: 'T1602', desc: 'kopia ustawień, prawie podpis', tag: '1 ze 178', tone: 'ok' }],
+      note: 'Rzadkie może być też tylko rzadko opisane.' }] },
+    { plik: 'pseudonim', pytania: [7, 8, 9, 71, 72], svg: ['warstwy', {
+      title: 'Jeden człowiek, trzy pseudonimy',
+      alt: 'Nazwy tej samej grupy.',
+      rows: [{ name: 'MITRE', desc: 'numer i nazwa', tag: 'Dragonfly', tone: 'net' }, { name: 'Microsoft', desc: 'pogoda', tag: 'Ghost Blizzard', tone: 'net' }, { name: 'CrowdStrike', desc: 'zwierzę', tag: 'Berserk Bear', tone: 'net' }],
+      note: 'Policzeni osobno robią z jednej sprawy trzy.' }] },
+    { plik: 'dwoch', pytania: [10, 11, 12, 95, 96], svg: ['warstwy', {
+      title: 'Dwóch ludzi, jeden pseudonim',
+      alt: 'Alias UAC-0056.',
+      rows: [{ name: 'pierwszy z brzegu', desc: 'Ember Bear', tag: 'udaje wiedzę', tone: 'no' }, { name: 'oba wyniki', desc: 'Ember Bear i Saint Bear', tag: 'uczciwie', tone: 'ok' }],
+      note: 'Zapisz też, kto i kiedy nadał nazwę.' }] },
+    { plik: 'poczta', pytania: [13, 14, 15, 85], svg: ['warstwy', {
+      title: 'Znaczek pocztowy to nie nadawca',
+      alt: 'Kraj adresu IP.',
+      rows: [{ name: '„adres jest w X”', desc: 'tak mówi baza', tag: 'fakt', tone: 'ok' }, { name: '„sprawca jest z X”', desc: 'Tor, VPN, cudzy serwer', tag: 'domysł', tone: 'no' }],
+      note: 'List z tej poczty mógł nadać każdy.' }] },
+    { plik: 'wytrych', pytania: [16, 17, 18, 58, 59, 60, 68, 69, 70], svg: ['przeplyw', {
+      title: 'Wytrych z wypożyczalni',
+      alt: 'Ransomware jako usługa.',
+      steps: [{ code: 'pośrednik', lines: ['sprzedaje', 'klucze'], tone: 'host' }, { code: 'afiliant', lines: ['wchodzi', 'i kradnie'], tone: 'no' }, { code: 'operator', lines: ['daje', 'wytrych'], tone: 'net' }, { code: 'okup', lines: ['podział', 'zysku'], tone: 'no' }],
+      note: 'Marka wytrycha nie powie, kto nim otwierał.' }] },
+    { plik: 'telewizja', pytania: [19, 20, 21, 97, 98], svg: ['warstwy', {
+      title: 'Nazwisko po dwóch godzinach',
+      alt: 'Kiedy pytać, kto to był?',
+      rows: [{ name: 'teraz', desc: 'zamknij sesję, wymień hasło', tag: 'bez nazwiska', tone: 'ok' }, { name: 'później', desc: 'sankcje, ubezpieczenie, sąd', tag: 'przyda się', tone: 'host' }],
+      note: 'Czy zrobisz coś inaczej, gdy poznasz nazwę?' }] },
+    { plik: 'artykuly', pytania: [22, 23, 24, 43, 44, 45], svg: ['warstwy', {
+      title: 'O kim więcej napisano?',
+      alt: '115 i 64 techniki.',
+      rows: [{ name: '115 technik', desc: 'więcej raportów o grupie', tag: 'to nie siła', tone: 'host' }, { name: 'brak T1557', desc: 'nikt tego nie opisał', tag: 'nie „nie umie”', tone: 'no' }],
+      note: 'Pytaj, czy interesuje go taka firma jak Twoja.' }] },
+    { plik: 'portret', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Portret sprzed trzech lat',
+      alt: 'Stary profil grupy.',
+      rows: [{ name: 'wtedy', desc: 'bez ataków na chmurę', tag: 'nieaktualny', tone: 'no' }, { name: 'przegląd co kwartał', desc: 'osoba i data w kalendarzu', tag: 'świeży', tone: 'ok' }],
+      note: '„W razie potrzeby” znaczy nigdy.' }] },
+    { plik: 'telefon', pytania: [28, 29, 30, 77, 81, 91, 92], svg: ['przeplyw', {
+      title: '„Dzień dobry, tu Jan z księgowości”',
+      alt: 'Reset MFA przez telefon.',
+      steps: [{ code: 'dzwoni', lines: ['zna datę', 'urodzenia'], tone: 'no' }, { code: 'rozłącz się', lines: ['weź numer', 'z systemu'], tone: 'ok' }, { code: 'oddzwoń', lines: ['czy to', 'naprawdę on?'], tone: 'ok' }, { code: 'po resecie', lines: ['zamknij', 'stare sesje'], tone: 'ok' }],
+      note: 'Data urodzenia sprawdza tylko, czy ktoś ją zna.' }] },
+    { plik: 'dzwonek', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Czterdzieści dzwonków w nocy',
+      alt: 'Nękanie prośbami MFA.',
+      rows: [{ name: 'prośba „zatwierdź”', desc: 'zaspany w końcu kliknie', tag: 'wpuszcza', tone: 'no' }, { name: 'passkey', desc: 'działa tylko u właściwych drzwi', tag: 'nie da się', tone: 'ok' }],
+      note: 'Skoro prosi o MFA, hasło już zna.' }] },
+    { plik: 'plecak', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Zadanie domowe z niespodzianką',
+      alt: 'Fałszywa rekrutacja.',
+      rows: [{ name: 'firmowy laptop', desc: 'klucze i dostęp do sieci', tag: 'wszystko naraz', tone: 'no' }, { name: 'osobna maszyna', desc: 'bez kont i kluczy', tag: 'pusty pokój', tone: 'ok' }],
+      note: 'Uruchomić projekt to uruchomić cudzy kod.' }] },
+    { plik: 'zloto', pytania: [37, 38, 39, 75, 76, 89, 90], svg: ['warstwy', {
+      title: 'Szpieg czy fałszywe złoto?',
+      alt: 'Dane CSIRT KNF za 2025 rok.',
+      rows: [{ name: 'fałszywe inwestycje', desc: '40 225 z 41 751 domen', tag: 'codziennie', tone: 'no' }, { name: 'ataki DDoS', desc: 'na cały sektor', tag: '787', tone: 'host' }],
+      note: 'Zacznij od tego, kto już puka do drzwi.' }] },
+    { plik: 'gazeta', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Gazeta zostawiona na stole',
+      alt: 'Komentarze po rosyjsku w kodzie.',
+      rows: [{ name: 'gazeta', desc: 'kupisz w każdym kiosku', tag: 'łatwo podrobić', tone: 'no' }, { name: 'serwery i klucze', desc: 'drogie i własne', tag: 'trudniej', tone: 'ok' }],
+      note: 'Zapisz gazetę, ale nie buduj na niej.' }] },
+    { plik: 'noc', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Ten sam wytrych i ta sama noc',
+      alt: 'Dwa hosty, jedna sprawa.',
+      rows: [{ name: 'to jedna sprawa', desc: 'rzadki program, serwer, czas', tag: 'wysoka pewność', tone: 'ok' }, { name: 'to ta grupa', desc: 'osobne pytanie', tag: 'jeszcze nie', tone: 'host' }],
+      note: 'Sprawdź, czy adres serwera nie siedzi w programie.' }] },
+    { plik: 'maszyna', pytania: [49, 50, 51, 73, 74], svg: ['warstwy', {
+      title: 'List pisany na maszynie',
+      alt: 'Co CERT zrobił ze śladami?',
+      rows: [{ name: 'infrastruktura', desc: 'w dużej części wspólna', tag: 'łączy', tone: 'ok' }, { name: 'DynoWiper', desc: 'podobny za mało', tag: 'bez nazwiska', tone: 'host' }, { name: 'LazyWiper', desc: 'prawdopodobnie pisał model', tag: 'nie nadaje się', tone: 'no' }],
+      note: '„Nie wiadomo” to też porządny wynik.' }] },
+    { plik: 'okna', pytania: [52, 53, 54, 80, 82, 93, 94], svg: ['warstwy', {
+      title: 'Które okno zamknąć najpierw?',
+      alt: 'Brak czujki razy znaczenie.',
+      rows: [{ name: 'A: brak czujki', desc: '3 × (2 aktorów + 2 za wczesny)', tag: '12', tone: 'no' }, { name: 'E: brak czujki', desc: '3 × (1 + 2)', tag: '9', tone: 'host' }, { name: 'C: czujka częściowa', desc: '2 × (2 + 2)', tag: '8', tone: 'host' }],
+      note: 'Dolicz też, jak bardzo by zabolało.' }] },
+    { plik: 'naklejka', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Naklejka „działa”',
+      alt: 'Niesprawdzona detekcja.',
+      rows: [{ name: 'otwórz okno', desc: 'ma zadzwonić', tag: 'próba 1', tone: 'ok' }, { name: 'przewietrz normalnie', desc: 'ma milczeć', tag: 'próba 2', tone: 'ok' }, { name: 'bez prób', desc: 'wpisz „nie wiadomo”', tag: 'sama naklejka', tone: 'no' }],
+      note: 'Dopiero obie próby dają prawo do naklejki.' }] },
+    { plik: 'koszyki', pytania: [66, 83], svg: ['warstwy', {
+      title: 'Dwa koszyki',
+      alt: 'Miara Jaccarda.',
+      rows: [{ name: 'wspólne', desc: 'T1078, T1021, T1003', tag: '3', tone: 'ok' }, { name: 'wszystkie różne', desc: '4 + 6 − 3', tag: '7', tone: 'net' }, { name: 'wynik', desc: '3 / 7', tag: '0,43', tone: 'host' }],
+      note: 'Dzielisz przez oba koszyki razem.' }] },
+    { plik: 'wiedza', pytania: [61, 62, 78, 79, 86], svg: ['warstwy', {
+      title: 'Czego naprawdę potrzebuje SOC?',
+      alt: 'Dopasowana nazwa i fakty.',
+      rows: [{ name: '„to grupa Z”', desc: 'wynik z pierwszego miejsca', tag: 'zgadywanie', tone: 'no' }, { name: '„przejęto konto B”', desc: 'z logu, z godziną', tag: 'fakt', tone: 'ok' }, { name: '„brakuje logu VPN”', desc: 'kto go przyniesie?', tag: 'następny krok', tone: 'net' }],
+      note: 'Broń konta i hosta, a nie nagłówka w gazecie.' }] },
+  ],
 };
