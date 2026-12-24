@@ -113,6 +113,7 @@ const bezKonca = w => w.replace(/ą$/, 'a').replace(/ę$/, 'e');
 function zSasiadow(w, frag, poz) {
   const przed = frag.slice(Math.max(0, poz - 40), poz), po = frag.slice(poz + w.length, poz + w.length + 40);
   const pop = (/([A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]+)\s+$/.exec(przed) || [])[1] || '', nast = (/^\s+([A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż0-9]+)/.exec(po) || [])[1] || '';
+  if (w === 'ze' && /^(?!system|wynikiem|zrodlem|źródłem)[sśzźżw].*(em|ami|[yi]mi?)$/i.test(nast) || w === 'ze' && /^(względów|sobą|strony|spacją|składnią|strzałką|ścieżką|stałą|zmienną|strukturą|stanu)$/i.test(nast)) return false;
   if (w === 'ze') return /(^|[,(])\s*$/.test(przed) && !/^(względu|wzgledu)/.test(nast) ? 'że' : !nast ? null : /^([szśźż0-9]|w[bcdgkpstwz]|mn[ąai])/i.test(nast) ? false : 'że';
   if (w === 'maja') return /\d\s*$/.test(przed) ? false : 'mają';
   if (w === 'odpowiedz') return /[aąej]$/.test(pop) ? 'odpowiedź' : null;
