@@ -203,4 +203,106 @@ module.exports = {
       rows: [{ name: 'newsletter', desc: 'oba fail', tag: '8 000', tone: 'no' }, { name: 'aplikacja', desc: 'oba fail', tag: '5 400', tone: 'no' }, { name: 'serwer firmy', desc: 'SPF pass', tag: '3 200', tone: 'ok' }, { name: 'helpdesk', desc: 'oba fail', tag: '600', tone: 'host' }],
       note: 'Rzadkich wysyłek jeden dzień nie pokaże.' }] },
   ],
+  '03': [
+    { plik: 'droga', pytania: [1, 2, 3, 83, 84], svg: ['przeplyw', {
+      title: 'Drogowskaz kłamie',
+      alt: 'Link z wiadomości nr 1.',
+      steps: [{ code: 'krotki', lines: ['skracacz', '302'], tone: 'host' }, { code: 'partner', lines: ['otwarte', 'przekierowanie'], tone: 'host' }, { code: 'kurier', lines: ['formularz', 'hasła'], tone: 'no' }, { code: 'zbieranie', lines: ['tu trafia', 'hasło'], tone: 'no' }],
+      note: 'Na linku było napisane kurier.example.' }] },
+    { plik: 'klikniecia', pytania: [4, 5, 6, 93, 94], svg: ['warstwy', {
+      title: 'Ten sam objaw, inny koniec',
+      alt: 'Tekst inny niż link.',
+      rows: [{ name: 'wiadomość 1', desc: 'kończy na kurier-doplata', tag: 'oszustwo', tone: 'no' }, { name: 'wiadomość 5', desc: 'kończy na sklep.example', tag: 'prawdziwa', tone: 'ok' }],
+      note: 'Porównuj tekst z końcem drogi, a nie z początkiem.' }] },
+    { plik: 'ktotam', pytania: [7, 8, 9, 67, 68], svg: ['warstwy', {
+      title: 'Kto tam?',
+      alt: 'Ta sama strona, dwa pytania.',
+      rows: [{ name: 'python-lab', desc: 'robot', tag: '404', tone: 'host' }, { name: 'Chrome', desc: 'człowiek', tag: '200, pole hasła', tone: 'no' }],
+      note: '404 znaczy tylko: tobie nie pokażę.' }] },
+    { plik: 'klucz', pytania: [10, 11, 12, 69, 89, 90, 91], svg: ['warstwy', {
+      title: 'Klucz przyklejony do paczki',
+      alt: 'Faktura_2026.zip.',
+      rows: [{ name: 'zawartość', desc: 'zamknięta hasłem', tag: 'nie widać', tone: 'host' }, { name: 'spis nazw', desc: 'jawny', tag: 'Faktura.pdf.js', tone: 'no' }, { name: 'sandbox bez hasła', desc: 'nic nie uruchomił', tag: 'nie wiadomo', tone: 'host' }],
+      note: 'Sama nazwa wystarczy, żeby zatrzymać plik.' }] },
+    { plik: 'bajty', pytania: [13, 14, 15, 70, 71], svg: ['warstwy', {
+      title: 'Pierwsze bajty nie kłamią',
+      alt: 'Od czego zaczyna się plik?',
+      rows: [{ name: '%PDF-', desc: 'prawdziwy dokument PDF', tag: 'PDF', tone: 'ok' }, { name: 'PK', desc: 'ZIP, a więc i DOCX', tag: 'archiwum', tone: 'net' }, { name: 'MZ', desc: 'także gdy nazwa to Skan.pdf', tag: 'program', tone: 'no' }],
+      note: 'Nazwę i ikonę wybrał nadawca.' }] },
+    { plik: 'szablon', pytania: [16, 17, 18, 86], svg: ['przeplyw', {
+      title: 'Pusty dokument, który dociąga resztę',
+      alt: 'Oferta.docx.',
+      steps: [{ code: 'DOCX', lines: ['bez makr', 'w pliku'], tone: 'ok' }, { code: '.rels', lines: ['External', 'obcy adres'], tone: 'host' }, { code: 'Word', lines: ['pobiera', 'szablon'], tone: 'no' }, { code: 'szablon', lines: ['może mieć', 'makra'], tone: 'no' }],
+      note: 'Zakaz samych makr w poczcie tego nie widzi.' }] },
+    { plik: 'klocki', pytania: [19, 20, 21, 73, 99, 100], svg: ['przeplyw', {
+      title: 'Klocki z instrukcją',
+      alt: 'HTML smuggling.',
+      steps: [{ code: 'bramka', lines: ['widzi', 'długi tekst'], tone: 'host' }, { code: 'przeglądarka', lines: ['składa', 'kawałki'], tone: 'no' }, { code: 'Umowa.iso', lines: ['sam się', 'pobiera'], tone: 'no' }, { code: 'EDR', lines: ['kto go', 'otworzył?'], tone: 'ok' }],
+      note: 'Załączniki HTML z zewnątrz zatrzymuj.' }] },
+    { plik: 'qr', pytania: [22, 23, 24, 74, 75, 95], svg: ['przeplyw', {
+      title: 'Link, którego nie widać',
+      alt: 'Kod QR w wiadomości.',
+      steps: [{ code: 'laptop', lines: ['widzi', 'obrazek'], tone: 'host' }, { code: 'telefon', lines: ['otwiera', 'stronę'], tone: 'no' }, { code: 'bramka', lines: ['czyta', 'kod'], tone: 'ok' }, { code: 'adres', lines: ['sprawdzany', 'jak link'], tone: 'ok' }],
+      note: 'Prywatny telefon omija ochronę firmy.' }] },
+    { plik: 'odtylu', pytania: [25, 26, 27, 79], svg: ['warstwy', {
+      title: 'Nazwa czytana od tyłu',
+      alt: 'Znak U+202E.',
+      rows: [{ name: 'w pliku', desc: 'wakacje, znak, gnp.scr', tag: '.scr', tone: 'no' }, { name: 'na ekranie', desc: 'wakacjercs.png', tag: '.png', tone: 'host' }],
+      note: 'Wypisz kody znaków, a zobaczysz go od razu.' }] },
+    { plik: 'malpa', pytania: [28, 29, 30, 62, 63, 81, 82], svg: ['warstwy', {
+      title: 'Gdzie stoi prawdziwy host?',
+      alt: 'Cztery adresy z nazwą firmy.',
+      rows: [{ name: 'A', desc: 'firma.example.logowanie.example', tag: 'logowanie', tone: 'no' }, { name: 'B', desc: 'firma.example@atak.example', tag: 'atak', tone: 'no' }, { name: 'C', desc: 'atak.example/firma.example', tag: 'atak', tone: 'no' }, { name: 'D', desc: 'poczta.firma.example:8443', tag: 'firma', tone: 'ok' }],
+      note: 'Czytaj host od prawej strony.' }] },
+    { plik: 'cyrylica', pytania: [31, 32, 33, 64], svg: ['warstwy', {
+      title: 'Dwie litery, które wyglądają tak samo',
+      alt: 'Domena z punycode.',
+      rows: [{ name: 'a', desc: 'łacińskie', tag: 'firma.example', tone: 'ok' }, { name: 'а', desc: 'cyrylica', tag: 'xn--…', tone: 'no' }],
+      note: 'Polskie domeny z „ł” też zaczynają się od xn--.' }] },
+    { plik: 'klodka', pytania: [34, 35, 36, 78, 96], svg: ['warstwy', {
+      title: 'Co mówi kłódka?',
+      alt: 'Strona z poprawnym certyfikatem.',
+      rows: [{ name: 'nikt nie podsłucha', desc: 'połączenie jest szyfrowane', tag: 'tak', tone: 'ok' }, { name: 'to strona banku', desc: 'przeczytaj domenę', tag: 'nie wiadomo', tone: 'host' }, { name: 'nadawca uczciwy', desc: 'certyfikat jest darmowy', tag: 'nie wiadomo', tone: 'no' }],
+      note: 'Passkey sprawdzi domenę za Ciebie.' }] },
+    { plik: 'polka', pytania: [37, 38, 39, 77, 88], svg: ['warstwy', {
+      title: 'Umowa na publicznej półce',
+      alt: 'Co wysłać do cudzego serwisu?',
+      rows: [{ name: 'skrót SHA-256', desc: 'treści nie zdradza', tag: 'można', tone: 'ok' }, { name: 'cały plik', desc: 'widzą go inni', tag: 'wyciek', tone: 'no' }, { name: 'pełny link', desc: 'jest w nim adres Anny', tag: 'wyciek', tone: 'no' }],
+      note: 'Poufny plik badaj we własnym sandboxie.' }] },
+    { plik: 'niewykonano', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Nic się nie działo',
+      alt: 'Wynik sandboxa: czysty.',
+      rows: [{ name: 'powstał proces', desc: 'coś się uruchomiło', tag: 'oceń go', tone: 'ok' }, { name: 'brak procesu', desc: 'tylko otwarto archiwum', tag: 'nie wykonano', tone: 'host' }],
+      note: 'Nie pisz „bezpieczny”, jeśli nic się nie uruchomiło.' }] },
+    { plik: 'hotel', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Dobry hotel, zły gość',
+      alt: 'Dokument w znanej usłudze.',
+      rows: [{ name: 'usługa', desc: 'znana, dobra opinia', tag: 'nie rozstrzyga', tone: 'host' }, { name: 'autor dokumentu', desc: 'kto go założył?', tag: 'sprawdź', tone: 'ok' }, { name: 'link w środku', desc: 'dokąd prowadzi?', tag: 'sprawdź', tone: 'ok' }],
+      note: 'Oceniaj konkretny adres, a nie całą usługę.' }] },
+    { plik: 'przekierowanie', pytania: [46, 47, 48, 80, 97, 98], svg: ['warstwy', {
+      title: 'Za rękę do oszusta',
+      alt: 'Punkt /wyjscie w aplikacji.',
+      rows: [{ name: '?u=atak.example', desc: 'początek linku jest nasz', tag: '302', tone: 'no' }, { name: '?u=//atak.example', desc: 'zaczyna się od ukośnika', tag: '302', tone: 'no' }, { name: '?cel=POMOC', desc: 'nazwa z listy', tag: '302 do nas', tone: 'ok' }, { name: '?cel=obcy', desc: 'nie ma na liście', tag: '400', tone: 'ok' }],
+      note: 'Adres wybiera kod, a nie użytkownik.' }] },
+    { plik: 'svg', pytania: [49, 50, 51, 85], svg: ['warstwy', {
+      title: 'Obrazek, który coś robi',
+      alt: 'Zdjęcie i SVG.',
+      rows: [{ name: 'PNG', desc: 'same piksele', tag: 'obraz', tone: 'ok' }, { name: 'SVG', desc: 'tekst, a w nim <script', tag: 'strona', tone: 'no' }],
+      note: 'Czytaj w edytorze, nie otwieraj w przeglądarce.' }] },
+    { plik: 'wypisz', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Ktoś tu mieszka',
+      alt: 'Przycisk „wypisz mnie”.',
+      rows: [{ name: 'znany sklep', desc: 'masz tam konto', tag: 'można', tone: 'ok' }, { name: 'nieznajomy', desc: 'dowie się, że czytasz', tag: 'nie klikaj', tone: 'no' }, { name: 'zgłoś', desc: 'wie tylko Twój zespół', tag: 'zawsze', tone: 'ok' }],
+      note: 'Potwierdzony adres jest wart więcej.' }] },
+    { plik: 'samklika', pytania: [55, 56, 57, 72, 76], svg: ['warstwy', {
+      title: 'Dokument klika za Ciebie',
+      alt: 'Co mówią nazwy w środku?',
+      rows: [{ name: '/OpenAction', desc: 'zrób to przy otwarciu', tag: 'PDF', tone: 'no' }, { name: '/URI', desc: 'idź pod ten adres', tag: 'PDF', tone: 'host' }, { name: 'vbaProject.bin', desc: 'makra', tag: 'DOCM', tone: 'no' }],
+      note: 'Czytaj obiekty narzędziem, które nic nie otwiera.' }] },
+    { plik: 'rozbrojony', pytania: [58, 59, 60, 61, 65, 87], svg: ['warstwy', {
+      title: 'Adres, którego nie da się kliknąć',
+      alt: 'Zapis w raporcie.',
+      rows: [{ name: 'https://atak…', desc: 'program zrobi z niego link', tag: 'ktoś kliknie', tone: 'no' }, { name: 'hxxps://atak[.]…', desc: 'czyta go tylko człowiek', tag: 'bezpieczny', tone: 'ok' }, { name: 'końcówka po #', desc: 'adres Anny w base64', tag: 'usuń', tone: 'host' }],
+      note: 'Rozbrój wszystkie, także w załącznikach.' }] },
+  ],
 };
