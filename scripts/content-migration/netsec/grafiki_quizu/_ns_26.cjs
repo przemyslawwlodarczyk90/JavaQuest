@@ -541,4 +541,96 @@ module.exports = {
       steps: [{ code: 'alert', lines: ['/etc/passwd', '18:57:58'], tone: 'no' }, { code: 'przepływ', lines: ['508 B, czyli', 'odmowa'], tone: 'ok' }, { code: 'adres', lines: ['co jeszcze', 'robił?'], tone: 'host' }, { code: 'aplikacja', lines: ['401 x 10,', 'eksport'], tone: 'no' }],
       note: 'Sam alert nie powie, czy drzwi się otworzyły.' }] },
   ],
+  '07': [
+    { plik: 'kucharz', pytania: [1, 2, 3, 63, 71, 83], svg: ['przeplyw', {
+      title: 'Kucharz otwiera sejf',
+      alt: 'Java uruchamia powłokę.',
+      steps: [{ code: 'żądanie', lines: ['do', 'aplikacji'], tone: 'net' }, { code: 'java', lines: ['działa jak', 'zawsze'], tone: 'ok' }, { code: 'sh', lines: ['tego nigdy', 'nie robi'], tone: 'no' }, { code: 'alert', lines: ['w 10 ms', 'CRITICAL'], tone: 'ok' }],
+      note: 'Sprawdź, kto kogo uruchomił i z jaką komendą.' }] },
+    { plik: 'kroki', pytania: [4, 5, 6, 10, 11, 12, 61, 72, 73, 84], svg: ['przeplyw', {
+      title: 'Co robi po wejściu?',
+      alt: 'Kolejne kroki z labu.',
+      steps: [{ code: 'shadow', lines: ['skróty', 'haseł'], tone: 'no' }, { code: 'passwd', lines: ['własne', 'konto'], tone: 'no' }, { code: 'id_rsa', lines: ['klucz do', 'następnych'], tone: 'no' }, { code: 'czyści log', lines: ['zaciera', 'ślady'], tone: 'no' }],
+      note: '12 alertów i 8 technik MITRE w osiem sekund.' }] },
+    { plik: 'zapis', pytania: [7, 8, 9, 93, 94], svg: ['warstwy', {
+      title: 'Zauważyć czy uniemożliwić?',
+      alt: 'Zapis w /etc/passwd.',
+      rows: [{ name: 'reguła Falco', desc: 'konto powstało, jest alert', tag: 'wiesz o tym', tone: 'host' }, { name: 'nie-root, dysk ro', desc: 'odmowa zapisu', tag: 'nie powstało', tone: 'ok' }, { name: 'distroless', desc: 'nie ma sh, wget ani nc', tag: 'nie ma czym', tone: 'ok' }],
+      note: 'Najlepszy alert to ten, który nie jest potrzebny.' }] },
+    { plik: 'tmp', pytania: [13, 14, 15, 37, 38, 39, 70], svg: ['warstwy', {
+      title: 'Zmieniona plakietka',
+      alt: 'Koparka udaje javę.',
+      rows: [{ name: 'nazwa procesu', desc: 'xmrig zmieniony na java', tag: 'oszukana', tone: 'no' }, { name: 'ścieżka', desc: 'start z /tmp', tag: 'zdradza', tone: 'ok' }, { name: 'skrót pliku', desc: 'ten sam co w bazach', tag: 'zdradza', tone: 'ok' }],
+      note: 'Nazwę podmienia się w sekundę, zachowania nie.' }] },
+    { plik: 'zwrotna', pytania: [16, 17, 18], svg: ['przeplyw', {
+      title: 'Kto do kogo dzwoni?',
+      alt: 'Reverse shell.',
+      steps: [{ code: 'nc -e /bin/sh', lines: ['serwer', 'dzwoni sam'], tone: 'no' }, { code: 'zapora', lines: ['wejście', 'zamknięte'], tone: 'host' }, { code: 'wyjście', lines: ['otwarte', 'na świat'], tone: 'no' }, { code: '10.26.7.77', lines: ['dostaje', 'klawiaturę'], tone: 'no' }],
+      note: 'Zamknij wyjście, a nie tylko wejście.' }] },
+    { plik: 'falszywy', pytania: [19, 20, 21, 62, 85, 86, 99], svg: ['warstwy', {
+      title: 'Java sprząta po sobie',
+      alt: 'Clear Log Activities.',
+      rows: [{ name: 'java, start', desc: 'czyści własny log', tag: 'wyjątek', tone: 'ok' }, { name: 'sh, krok 8', desc: 'czyści ten sam log', tag: 'nadal alarm', tone: 'no' }, { name: 'log na stdout', desc: 'nie ma czego czyścić', tag: 'brak alarmu', tone: 'ok' }],
+      note: 'Wyjątek obejmuje jeden proces, kontener i plik.' }] },
+    { plik: 'pierwsza', pytania: [22, 23, 24, 68, 80, 89, 90, 100], svg: ['warstwy', {
+      title: 'Pierwsza bierze wszystko',
+      alt: 'Start /tmp/xmrig.',
+      rows: [{ name: 'first', desc: 'domyślna: Drop and execute', tag: '1 alert', tone: 'host' }, { name: 'first', desc: 'dwie Twoje reguły', tag: 'cisza', tone: 'no' }, { name: 'all', desc: 'domyślna i obie Twoje', tag: '3 alerty', tone: 'ok' }],
+      note: 'Reguła była dobra, tylko druga w kolejce.' }] },
+    { plik: 'kelner', pytania: [25, 26, 27, 66, 67, 91, 92], svg: ['warstwy', {
+      title: 'Srebra na tacy',
+      alt: 'Wyciek 640 KB na port bazy.',
+      rows: [{ name: 'nowy proces?', desc: 'nie, ta sama java', tag: 'cisza', tone: 'no' }, { name: 'nowe połączenie?', desc: 'nie, ten sam adres i port', tag: 'cisza', tone: 'no' }, { name: 'ile bajtów?', desc: 'sieć i log aplikacji', tag: '640 KB', tone: 'ok' }],
+      note: 'EDR pilnuje zachowań, a nie ilości danych.' }] },
+    { plik: 'automat', pytania: [28, 29, 30, 64, 65, 87, 88], svg: ['przeplyw', {
+      title: 'Pół sekundy na zamknięcie',
+      alt: 'Automatyczna izolacja.',
+      steps: [{ code: 'alert', lines: ['JVM', 'i powłoka'], tone: 'no' }, { code: '558 ms', lines: ['sieć', 'odcięta'], tone: 'ok' }, { code: 'pobranie', lines: ['nie', 'udało się'], tone: 'ok' }, { code: 'dowody', lines: ['zapisz przed', 'zabiciem'], tone: 'host' }],
+      note: 'Tak samo szybko odetnie też zdrowy serwis.' }] },
+    { plik: 'cisza', pytania: [31, 32, 33, 46, 47, 48, 78, 98], svg: ['warstwy', {
+      title: 'Spokój czy głuchota?',
+      alt: 'Agent bez wiadomości.',
+      rows: [{ name: 'agent żyje, 0 alertów', desc: 'nic się nie dzieje', tag: 'spokój', tone: 'ok' }, { name: 'agent milczy', desc: 'ktoś go wyłączył', tag: 'alarm', tone: 'no' }],
+      note: 'Na ekranie wyglądają tak samo, więc pilnuj ciszy.' }] },
+    { plik: 'trzecia', pytania: [34, 35, 36, 74], svg: ['warstwy', {
+      title: 'Kto wszedł o trzeciej?',
+      alt: 'docker exec -t.',
+      rows: [{ name: 'w kontenerze', desc: 'widać tylko powłokę', tag: 'nie wiadomo', tone: 'no' }, { name: 'dziennik API', desc: 'konto i adres', tag: 'wiadomo', tone: 'ok' }, { name: 'bastion i zgłoszenie', desc: 'jest też powód', tag: 'jasne', tone: 'ok' }],
+      note: 'Ten sam alert może być pracą albo włamaniem.' }] },
+    { plik: 'pokrycie', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Biurka strzeżone, sejf sam',
+      alt: 'Gdzie jest agent?',
+      rows: [{ name: '200 laptopów', desc: '200 agentów', tag: 'widać', tone: 'ok' }, { name: '40 serwerów Linux', desc: '0 agentów', tag: 'ciemno', tone: 'no' }],
+      note: 'Porównaj listę maszyn z listą agentów.' }] },
+    { plik: 'wpamieci', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Zły kod mieszka w Javie',
+      alt: 'Webshell jako servlet.',
+      rows: [{ name: 'EDR', desc: 'proces java, nic nowego', tag: 'cisza', tone: 'no' }, { name: 'RASP', desc: 'patrzy od środka', tag: 'widzi', tone: 'ok' }, { name: 'porównanie WAR', desc: 'plik inny niż wdrożony', tag: 'widzi', tone: 'ok' }],
+      note: 'Brak nowych procesów nie znaczy brak ataku.' }] },
+    { plik: 'droga', pytania: [49, 50, 51, 96], svg: ['przeplyw', {
+      title: 'Czujka w pustym domu',
+      alt: 'Droga alertu.',
+      steps: [{ code: 'Falco', lines: ['wykrył', 'atak'], tone: 'ok' }, { code: 'Falcosidekick', lines: ['niesie', 'dalej'], tone: 'ok' }, { code: 'SIEM', lines: ['kolejka', 'SOC'], tone: 'ok' }, { code: 'człowiek', lines: ['czyta', 'i działa'], tone: 'ok' }],
+      note: 'Bez drugiego kroku alert zostaje w logu kontenera.' }] },
+    { plik: 'jadro', pytania: [52, 53, 54, 69, 79], svg: ['warstwy', {
+      title: 'Mapa jądra',
+      alt: 'Czym Falco patrzy?',
+      rows: [{ name: 'modern_ebpf', desc: 'potrzebuje BTF w jądrze', tag: 'nowe jądra', tone: 'ok' }, { name: 'kmod', desc: 'moduł pod daną wersję', tag: 'starsze jądra', tone: 'host' }, { name: 'stara sonda ebpf', desc: 'usunięta w Falco 0.44', tag: 'już nie ma', tone: 'no' }],
+      note: 'Sprawdź, czy istnieje /sys/kernel/btf/vmlinux.' }] },
+    { plik: 'exec', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Sami zagłuszyliście sygnał',
+      alt: 'Runtime.exec w aplikacji.',
+      rows: [{ name: 'exec("sh", "-c", …)', desc: 'powłoka co dzień', tag: 'sygnał na nic', tone: 'no' }, { name: 'biblioteka Javy', desc: 'bez nowego procesu', tag: 'cisza', tone: 'ok' }, { name: 'exec(program)', desc: 'jeden, ze stałej listy', tag: 'łatwy wyjątek', tone: 'ok' }],
+      note: 'Potem każda powłoka znów znaczy kłopot.' }] },
+    { plik: 'historia', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Skasowany początek',
+      alt: 'Wykrycie po 21 dniach.',
+      rows: [{ name: 'historia 7 dni', desc: 'początek już skasowany', tag: 'nie wiadomo', tone: 'no' }, { name: 'historia 90 dni', desc: 'widać pierwsze wejście', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Trzymaj dłużej, niż zwykle zajmuje Wam wykrycie.' }] },
+    { plik: 'ktoco', pytania: [75, 76, 77, 81, 82, 95, 97], svg: ['warstwy', {
+      title: 'Kto co robi?',
+      alt: 'Narzędzia.',
+      rows: [{ name: 'Falco', desc: 'widzi i daje znać', tag: 'Linux', tone: 'ok' }, { name: 'Tetragon', desc: 'może zabić proces w jądrze', tag: 'Linux', tone: 'ok' }, { name: 'osquery', desc: 'odpowiada na SELECT', tag: 'stan hosta', tone: 'net' }, { name: 'AMSI', desc: 'pokazuje rozkodowany skrypt', tag: 'Windows', tone: 'net' }],
+      note: 'XDR łączy to jeszcze z siecią, pocztą i kontami.' }] },
+  ],
 };
