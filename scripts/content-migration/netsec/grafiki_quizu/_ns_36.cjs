@@ -661,4 +661,126 @@ module.exports = {
       rows: [{ name: 'zostaje ta sama ocena', desc: 'AI jej nie zmienia', tag: 'argument', tone: 'ok' }, { name: 'zapisane uzasadnienie', desc: 'data i osoba', tag: 'obroni się', tone: 'ok' }, { name: 'tak nam się wydawało', desc: 'brak dokumentu', tag: 'nie obroni się', tone: 'no' }],
       note: 'Granicę potwierdza prawnik.' }] },
   ],
+  '07': [
+    { plik: 'ewa', pytania: [1, 2, 3, 61, 77], svg: ['warstwy', {
+      title: 'Co naprawdę sprawdziłeś?',
+      alt: 'Ewa na wideo prosi o przelew.',
+      rows: [{ name: 'twarz i głos', desc: 'da się podrobić', tag: 'podobieństwo', tone: 'no' }, { name: 'nikomu nie mów', desc: 'oszust boi się pytań', tag: 'sygnał', tone: 'no' }, { name: 'numer z kadr', desc: 'odbiera prawdziwa Ewa', tag: 'osoba', tone: 'ok' }],
+      note: 'Przelew czeka na drugą drogę.' }] },
+    { plik: 'trzy', pytania: [4, 5, 6, 62, 63, 64, 76], svg: ['warstwy', {
+      title: 'Trzy sita na 20 oszustw',
+      alt: '10 z nich zrobiono z AI.',
+      rows: [{ name: 'szukaj literówek', desc: 'z AI: 0', tag: '10 z 20', tone: 'no' }, { name: 'znam głos', desc: 'z AI: 0', tag: '5 z 20', tone: 'no' }, { name: 'procedura', desc: 'z AI: 10, cena: 9 telefonów', tag: '20 z 20', tone: 'ok' }],
+      note: 'Sprawdzaj prośbę, a nie jej styl.' }] },
+    { plik: 'numer', pytania: [7, 8, 9, 65, 85], svg: ['warstwy', {
+      title: 'Do kogo dzwonisz?',
+      alt: 'Oddzwonienie po dziwnej prośbie.',
+      rows: [{ name: 'numer ze stopki', desc: 'podał go oszust', tag: 'oszust', tone: 'no' }, { name: 'zmieniony tydzień temu', desc: 'mógł go podmienić', tag: 'niepewny', tone: 'host' }, { name: 'z bazy, stary', desc: 'był przed prośbą', tag: 'dostawca', tone: 'ok' }],
+      note: 'Druga droga nie może należeć do oszusta.' }] },
+    { plik: 'pomin', pytania: [10, 11, 12, 98], svg: ['przeplyw', {
+      title: 'Przycisk, o który prosi oszust',
+      alt: 'Szef pisze z samolotu.',
+      steps: [{ code: 'szef?', lines: ['to pilne,', 'pomiń kontrolę'], tone: 'no' }, { code: 'przycisk', lines: ['jest:', 'pieniądze znikają'], tone: 'no' }, { code: 'brak', lines: ['nie ma', 'o co prosić'], tone: 'ok' }, { code: 'Ewa', lines: ['nigdy', 'o to nie poprosi'], tone: 'ok' }],
+      note: 'Wyjątek dla szefa to wyjątek dla oszusta.' }] },
+    { plik: 'detektor', pytania: [13, 14, 15, 78, 99], svg: ['warstwy', {
+      title: '92% czego?',
+      alt: 'Detektor deepfake i słaby film.',
+      rows: [{ name: 'detektor', desc: 'zgaduje z obrazu', tag: 'sygnał', tone: 'host' }, { name: 'nowe konto, pośpiech', desc: 'treść prośby', tag: 'sygnał', tone: 'no' }, { name: 'telefon na stary numer', desc: 'inna droga', tag: 'decyduje', tone: 'ok' }],
+      note: 'Procedura jest tańsza i działa zawsze.' }] },
+    { plik: 'styl', pytania: [16, 17, 18, 37, 38, 39, 66, 82, 95], svg: ['warstwy', {
+      title: 'Czy to pisała AI?',
+      alt: '12 krótkich tekstów w labie.',
+      rows: [{ name: '6 tekstów ludzi', desc: 'model: człowiek', tag: '6 trafień', tone: 'ok' }, { name: '6 tekstów AI', desc: 'model: człowiek', tag: '0 trafień', tone: 'no' }, { name: 'historia wersji', desc: 'i rozmowa z autorem', tag: 'fakty', tone: 'net' }],
+      note: 'Kto zawsze mówi to samo, ten niczego nie wykrywa.' }] },
+    { plik: 'tempo', pytania: [19, 20, 21, 89, 90], svg: ['warstwy', {
+      title: 'Człowiek czy automat?',
+      alt: 'Żądania przez 3 godziny.',
+      rows: [{ name: 'tester', desc: '20 na minutę', tag: '3600', tone: 'ok' }, { name: 'konto X', desc: '900 na minutę', tag: '162 000', tone: 'no' }, { name: 'udane żądania', desc: 'co już dostał?', tag: 'czytaj najpierw', tone: 'net' }],
+      note: 'Automat może być też Twoim skanerem.' }] },
+    { plik: 'passkey', pytania: [22, 23, 24, 67], svg: ['przeplyw', {
+      title: 'Klucz patrzy na adres',
+      alt: 'Idealna kopia strony.',
+      steps: [{ code: 'kopia', lines: ['wygląda', 'tak samo'], tone: 'no' }, { code: 'adres', lines: ['jest', 'inny'], tone: 'host' }, { code: 'passkey', lines: ['nie pasuje', 'do domeny'], tone: 'ok' }, { code: 'wynik', lines: ['brak logowania', 'brak hasła'], tone: 'ok' }],
+      note: 'Człowiek nie musi zauważyć oszustwa.' }] },
+    { plik: 'latka', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Exploit po godzinach',
+      alt: 'Kiedy przychodzi łatka?',
+      rows: [{ name: 'usługi z Internetu', desc: 'pilna ścieżka', tag: 'dziś', tone: 'ok' }, { name: 'systemy w środku', desc: 'zwykły termin', tag: 'w tym miesiącu', tone: 'net' }, { name: 'wszystko raz w mies.', desc: 'także to pilne', tag: 'za późno', tone: 'no' }],
+      note: 'Licz czas od ogłoszenia do łatki.' }] },
+    { plik: 'lamehug', pytania: [28, 29, 30, 75], svg: ['przeplyw', {
+      title: 'Program, który pyta model',
+      alt: 'Nieznany skrót pliku.',
+      steps: [{ code: 'plik', lines: ['nowy', 'skrót'], tone: 'host' }, { code: 'model', lines: ['podaje', 'polecenie'], tone: 'no' }, { code: 'powłoka', lines: ['wykonuje', 'polecenie'], tone: 'no' }, { code: 'alarm', lines: ['dziwne', 'zachowanie'], tone: 'ok' }],
+      note: 'Plik zmienisz łatwo, zachowanie trudniej.' }] },
+    { plik: 'kyc', pytania: [31, 32, 33, 91, 92], svg: ['przeplyw', {
+      title: 'Kamera, która nie jest kamerą',
+      alt: 'Nowy klient banku.',
+      steps: [{ code: 'film', lines: ['gotowa', 'twarz'], tone: 'no' }, { code: 'wirtualna', lines: ['kamera', 'w programie'], tone: 'no' }, { code: 'kontrola', lines: ['urządzenie', 'i dokument'], tone: 'ok' }, { code: 'niski limit', lines: ['na', 'początek'], tone: 'ok' }],
+      note: 'Sprawdź, skąd przyszedł obraz.' }] },
+    { plik: 'mfa', pytania: [34, 35, 36, 87, 88], svg: ['warstwy', {
+      title: 'Reset MFA przez telefon',
+      alt: 'Dzwoniący zna datę urodzenia.',
+      rows: [{ name: 'data urodzenia', desc: 'do znalezienia w sieci', tag: 'nie dowód', tone: 'no' }, { name: 'przełożony', desc: 'w znanym wątku', tag: 'potwierdza', tone: 'ok' }, { name: 'stare kanały', desc: 'pracownik dostaje wiadomość', tag: 'ostrzegają', tone: 'net' }],
+      note: 'Dane z Internetu mówią, że ktoś szukał.' }] },
+    { plik: 'dziekuje', pytania: [40, 41, 42, 81, 97], svg: ['warstwy', {
+      title: 'Co usłyszy pracownik?',
+      alt: 'Oddzwonił do prawdziwego prezesa.',
+      rows: [{ name: 'nie zawracaj głowy', desc: 'następnym razem nie zadzwoni', tag: 'oszust wygrywa', tone: 'no' }, { name: 'dziękuję', desc: 'zadzwoni znowu', tag: 'firma wygrywa', tone: 'ok' }],
+      note: 'Nagradzaj telefon, nie znalezienie literówki.' }] },
+    { plik: 'haslo', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Hasło, które zna cały czat',
+      alt: 'Tajne słowo zespołu.',
+      rows: [{ name: 'hasło na czacie', desc: 'widzą je też goście', tag: 'nie działa', tone: 'no' }, { name: 'stary numer', desc: 'poza czatem', tag: 'działa', tone: 'ok' }, { name: 'druga osoba', desc: 'nie zna tej historii', tag: 'działa', tone: 'ok' }],
+      note: 'Procedura ma przeżyć wyciek jednej rzeczy.' }] },
+    { plik: 'kandydat', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Pracownik, którego nie ma',
+      alt: 'Rozmowy tylko wideo.',
+      steps: [{ code: 'wideo', lines: ['można', 'podrobić'], tone: 'no' }, { code: 'dokumenty', lines: ['i poprzednia', 'praca'], tone: 'ok' }, { code: 'laptop', lines: ['kto', 'go odbiera?'], tone: 'net' }, { code: 'dostęp', lines: ['małymi', 'krokami'], tone: 'ok' }],
+      note: 'Sprzęt trafia do prawdziwego adresu.' }] },
+    { plik: 'maile', pytania: [49, 50, 51, 96], svg: ['warstwy', {
+      title: '2000 maili, jedna domena',
+      alt: 'Każdy ma inny tekst.',
+      rows: [{ name: 'temat wiadomości', desc: 'zawsze inny', tag: '1%', tone: 'no' }, { name: 'link i domena', desc: 'te same', tag: 'łapie więcej', tone: 'ok' }, { name: 'Reply-To', desc: 'inna niż nadawca', tag: 'sygnał', tone: 'ok' }],
+      note: 'Nowe zdanie jest za darmo, domena nie.' }] },
+    { plik: 'agent', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Szybki, ale w złą stronę',
+      alt: 'Agent obrony bez limitu.',
+      rows: [{ name: 'bez limitu', desc: 'ta sama pomyłka', tag: '80 usług', tone: 'no' }, { name: 'z limitem', desc: 'po kilku pyta człowieka', tag: 'kilka', tone: 'ok' }, { name: 'wyłączony', desc: 'atak ma czas', tag: 'też źle', tone: 'host' }],
+      note: 'Szybkość potrzebuje granic.' }] },
+    { plik: 'podstawy', pytania: [55, 56, 57, 100], svg: ['warstwy', {
+      title: 'Na co wydać 100 000 zł?',
+      alt: 'Kwoty przykładowe.',
+      rows: [{ name: 'klucze i dwie osoby', desc: 'administratorzy i księgowość', tag: '30 000', tone: 'ok' }, { name: 'test kopii', desc: 'czy da się odtworzyć?', tag: '30 000', tone: 'ok' }, { name: 'szybsze łatki', desc: 'usługi publiczne', tag: '20 000', tone: 'ok' }, { name: 'detektor deepfake', desc: 'jeden kanał, myli się', tag: '80 000', tone: 'no' }],
+      note: 'Podstawy działają też bez AI po drugiej stronie.' }] },
+    { plik: 'sprawa', pytania: [58, 59, 60, 79], svg: ['przeplyw', {
+      title: 'Udało się. I co dalej?',
+      alt: 'Oszust próbuje w innym dziale.',
+      steps: [{ code: 'telefon', lines: ['to nie', 'dostawca'], tone: 'no' }, { code: 'ODRZUCONA', lines: ['stan', 'w systemie'], tone: 'host' }, { code: 'SOC', lines: ['sprawa', 'BEC'], tone: 'ok' }, { code: 'firma', lines: ['ostrzeżenie', 'dla innych'], tone: 'ok' }],
+      note: 'Gdy pieniądze wyszły, najpierw bank.' }] },
+    { plik: 'zmiana', pytania: [71, 72, 73, 86], svg: ['przeplyw', {
+      title: 'Nowe konto dostawcy',
+      alt: 'Cztery kroki zamiast jednego pola.',
+      steps: [{ code: 'Gosia', lines: ['wpisuje', 'nowe konto'], tone: 'net' }, { code: 'Bartek', lines: ['dzwoni na', 'stary numer'], tone: 'ok' }, { code: '24 godziny', lines: ['jeszcze', 'nie płać'], tone: 'host' }, { code: 'przelew', lines: ['na nowe', 'konto'], tone: 'ok' }],
+      note: 'Druga osoba nie zna historii oszusta.' }] },
+    { plik: 'liczby', pytania: [68, 69, 70, 74], svg: ['warstwy', {
+      title: 'Trzy liczby, trzy źródła',
+      alt: 'Rok 2025.',
+      rows: [{ name: '22 364', desc: 'zgłoszenia z AI', tag: 'FBI IC3', tone: 'net' }, { name: '893 mln dolarów', desc: 'straty z tych zgłoszeń', tag: 'FBI IC3', tone: 'no' }, { name: '260 783', desc: 'wszystkie incydenty', tag: 'CERT Polska', tone: 'host' }],
+      note: 'Ofiary często nie wiedzą, że użyto AI.' }] },
+    { plik: 'czas', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Atak trwa 4 godziny',
+      alt: 'Alarm, czekanie, odcięcie.',
+      rows: [{ name: 'dziś', desc: '1 h i 5 h i 1 h', tag: '7 h', tone: 'no' }, { name: 'szybszy alarm', desc: '5 min i 5 h i 1 h', tag: '6 h 5 min', tone: 'host' }, { name: 'szybszy analityk', desc: '1 h i 30 min i 1 h', tag: '2,5 h', tone: 'ok' }],
+      note: 'Skracaj najdłuższy odcinek.' }] },
+    { plik: 'telefony', pytania: [83, 84], svg: ['warstwy', {
+      title: 'Ile kosztuje oddzwanianie?',
+      alt: '300 próśb w miesiącu.',
+      rows: [{ name: 'telefony', desc: '9 na 60, czyli 45 na 300', tag: '45', tone: 'net' }, { name: 'czas', desc: '45 razy 6 minut', tag: '4,5 h', tone: 'net' }, { name: 'jedno oszustwo', desc: 'średnia strata', tag: '40 000 zł', tone: 'no' }],
+      note: 'W labie oszustw było dużo więcej niż w życiu.' }] },
+    { plik: 'c2pa', pytania: [80], svg: ['warstwy', {
+      title: 'Plik z podpisem',
+      alt: 'Content Credentials.',
+      rows: [{ name: 'podpis jest', desc: 'wiadomo, skąd plik', tag: 'pomaga', tone: 'ok' }, { name: 'podpisu nie ma', desc: 'tak ma większość plików', tag: 'nic nie mówi', tone: 'host' }],
+      note: 'Podpis mówi o drodze pliku, nie o prawdzie.' }] },
+  ],
 };
