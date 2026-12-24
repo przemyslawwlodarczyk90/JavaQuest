@@ -116,4 +116,126 @@ module.exports = {
       steps: [{ code: 'krok', lines: ['20 minut', 'z poprawką'], tone: 'net' }, { code: 'za długo', lines: ['na listę', 'i dalej'], tone: 'host' }, { code: 'łańcuch', lines: ['wszystkie kroki', 'po kolei'], tone: 'ok' }, { code: 'koniec', lines: ['sprzątanie', 'i terminy'], tone: 'ok' }],
       note: 'Jedna poprawka nie może zjeść reszty.' }] },
   ],
+  '02': [
+    { plik: 'success', pytania: [1, 2, 3, 25, 26, 27, 68, 78], svg: ['warstwy', {
+      title: 'Co znaczy success?',
+      alt: 'Panel Caldery i SIEM.',
+      rows: [{ name: 'success, jest alarm', desc: 'krok działał', tag: 'wykryty', tone: 'ok' }, { name: 'success, brak alarmu', desc: 'krok działał', tag: 'niewykryty', tone: 'no' }, { name: 'błąd', desc: 'krok się nie wykonał', tag: 'brak próby', tone: 'host' }],
+      note: 'Caldera nie wie, co zobaczyła obrona.' }] },
+    { plik: 'tar', pytania: [4, 5, 6, 66, 67, 69], svg: ['warstwy', {
+      title: 'zip, 7z i tar',
+      alt: 'Spakowanie dokumentów.',
+      rows: [{ name: 'reguła na programy', desc: 'zna zip i 7z, a był tar', tag: 'cisza', tone: 'no' }, { name: 'reguła na plik', desc: 'powstał plik .tgz', tag: 'alarm', tone: 'ok' }],
+      note: 'Przed poprawką 3 z 5 technik, po poprawkach 5 z 5.' }] },
+    { plik: 'daty', pytania: [7, 8, 9, 46, 47, 48], svg: ['warstwy', {
+      title: 'Plik z 2020 roku',
+      alt: 'Kto zmienił datę i gdzie?',
+      rows: [{ name: 'autostart', desc: 'program podał starą datę', tag: 'alarm', tone: 'no' }, { name: 'kopia przez rsync', desc: 'zachowuje stare daty', tag: 'cisza', tone: 'ok' }],
+      note: 'Reguła na cały system zasypałaby alarmami.' }] },
+    { plik: 'sprzatanie', pytania: [10, 11, 12, 70, 71, 74, 93], svg: ['przeplyw', {
+      title: 'Finished to nie koniec',
+      alt: 'Co jest na hoście?',
+      steps: [{ code: 'kroki', lines: ['2 pliki', 'i agent'], tone: 'no' }, { code: 'sprzątanie', lines: ['usuwa', '2 pliki'], tone: 'net' }, { code: 'agent', lines: ['nadal', 'pyta'], tone: 'no' }, { code: 'stop', lines: ['zatrzymaj', 'agenta'], tone: 'ok' }],
+      note: 'Sprawdź host, a nie tylko panel.' }] },
+    { plik: 'agent', pytania: [13, 14, 15, 63, 79], svg: ['przeplyw', {
+      title: 'Masz dla mnie polecenie?',
+      alt: 'Agent tydzień po teście.',
+      steps: [{ code: 'agent', lines: ['pyta co', 'kilka sekund'], tone: 'host' }, { code: 'serwer', lines: ['ktoś go', 'przejmuje'], tone: 'no' }, { code: 'polecenie', lines: ['trafia', 'na host'], tone: 'no' }, { code: 'migawka', lines: ['agenta', 'już nie ma'], tone: 'ok' }],
+      note: 'Zapomniany agent to gotowe wejście.' }] },
+    { plik: 'panel', pytania: [16, 17, 18, 72], svg: ['warstwy', {
+      title: 'Kto może wydawać polecenia?',
+      alt: 'Panel Caldery.',
+      rows: [{ name: 'hasło admin, cała firma', desc: 'znają je wszyscy', tag: 'każdy', tone: 'no' }, { name: 'własne hasło, w firmie', desc: 'można je zgadywać', tag: 'ryzyko', tone: 'host' }, { name: 'własne hasło, lokalnie', desc: 'port niewidoczny z firmy', tag: 'tylko Ty', tone: 'ok' }],
+      note: 'Tryb insecure tylko w odciętym labie.' }] },
+    { plik: 'cve', pytania: [19, 20, 21, 73], svg: ['przeplyw', {
+      title: 'Luka w narzędziu do testów',
+      alt: 'Serwer Caldera 4.2.0.',
+      steps: [{ code: 'obcy', lines: ['wysyła', 'żądanie'], tone: 'no' }, { code: 'serwer', lines: ['uruchamia', 'jego kod'], tone: 'no' }, { code: 'agenci', lines: ['słuchają', 'serwera'], tone: 'host' }, { code: 'aktualna', lines: ['wersja', 'przed startem'], tone: 'ok' }],
+      note: 'Lab też trzeba aktualizować.' }] },
+    { plik: 'sandcat', pytania: [22, 23, 24, 77], svg: ['warstwy', {
+      title: 'Co zostaje po zmianie nazwy?',
+      alt: 'Plik agenta ma nową nazwę.',
+      rows: [{ name: 'nazwa sandcat', desc: 'zniknęła', tag: 'cisza', tone: 'no' }, { name: 'odczyt klucza', desc: 'nadal jest', tag: 'alarm', tone: 'ok' }, { name: 'zapis w autostarcie', desc: 'nadal jest', tag: 'alarm', tone: 'ok' }],
+      note: 'Napastnik i tak użyje innego programu.' }] },
+    { plik: 'profil', pytania: [28, 29, 30, 43, 44, 45], svg: ['warstwy', {
+      title: '120 gotowych kroków',
+      alt: 'Przeczytaj, zanim uruchomisz.',
+      rows: [{ name: 'odczytaj nazwę', desc: 'niczego nie zmienia', tag: 'zostaw', tone: 'ok' }, { name: 'zmień zaporę', desc: 'odcina host', tag: 'usuń', tone: 'no' }, { name: 'zakończ java', desc: 'zatrzymuje sklep', tag: 'usuń', tone: 'no' }],
+      note: 'Małe konto agenta ogranicza skutki pomyłki.' }] },
+    { plik: 'izolacja', pytania: [31, 32, 33, 75, 87], svg: ['przeplyw', {
+      title: 'Czy lab jest zamknięty?',
+      alt: 'Trzy próby przed startem.',
+      steps: [{ code: 'trasa', lines: ['nie ma', 'drogi'], tone: 'ok' }, { code: 'DNS', lines: ['nie zna', 'nazw'], tone: 'ok' }, { code: 'curl', lines: ['kod', '000'], tone: 'ok' }, { code: 'foldery', lines: ['wspólne', 'wyłączone'], tone: 'host' }],
+      note: 'Tutaj błąd jest dobrym wynikiem.' }] },
+    { plik: 'dziesiec', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: '10 alarmów i 5 kroków',
+      alt: 'Przykład: każdy krok dwa razy.',
+      rows: [{ name: '5 technik po 2 alarmy', desc: 'policz techniki', tag: '5 z 5', tone: 'ok' }, { name: '1 technika, 10 alarmów', desc: 'cztery bez alarmu', tag: '1 z 5', tone: 'no' }],
+      note: 'Ta sama liczba alarmów, inny wynik.' }] },
+    { plik: 'milczy', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Agent się nie zgłasza',
+      alt: 'Serwer działa.',
+      steps: [{ code: 'log', lines: ['co pisze', 'agent?'], tone: 'net' }, { code: 'adres', lines: ['czy to ten', 'serwer?'], tone: 'host' }, { code: 'procesor', lines: ['czy plik', 'pasuje?'], tone: 'host' }, { code: 'grupa', lines: ['agent', 'na liście'], tone: 'ok' }],
+      note: 'Zacznij od loga agenta.' }] },
+    { plik: 'zakres', pytania: [40, 41, 42, 95, 96], svg: ['warstwy', {
+      title: 'Lab, jeden host, reszta',
+      alt: 'Droga na produkcję.',
+      rows: [{ name: 'lab', desc: 'cały profil', tag: 'jest zgoda', tone: 'ok' }, { name: 'nieważny host', desc: 'kilka odczytów', tag: 'nowa zgoda', tone: 'host' }, { name: 'cała produkcja', desc: 'cały profil', tag: 'nie', tone: 'no' }],
+      note: 'Noc nie zmienia zakresu zgody.' }] },
+    { plik: 'soc', pytania: [49, 50, 51, 91, 92], svg: ['warstwy', {
+      title: 'Kto wie o ćwiczeniu?',
+      alt: 'SOC odizolował host.',
+      rows: [{ name: 'SOC', desc: 'zrobił to, co powinien', tag: 'to też wynik', tone: 'ok' }, { name: 'prowadzący', desc: 'dalej czy stop?', tag: 'decyduje', tone: 'net' }, { name: 'koniec', desc: 'cofnij wyjątki, powiedz SOC', tag: 'znów prawdziwe', tone: 'no' }],
+      note: 'Ktoś musi umieć powiedzieć: to my.' }] },
+    { plik: 'plan', pytania: [52, 53, 54, 76], svg: ['warstwy', {
+      title: 'Czyj to plan?',
+      alt: 'Firma ma Linuksa w chmurze.',
+      rows: [{ name: 'grupa z atakiem na AD', desc: 'nie ma czego atakować', tag: 'odrzuć', tone: 'no' }, { name: 'odczyt klucza SSH', desc: 'masz takie serwery', tag: 'weź', tone: 'ok' }, { name: 'klucz do chmury', desc: 'masz takie konto', tag: 'weź', tone: 'ok' }],
+      note: 'Do jednej techniki wystarczy mały test.' }] },
+    { plik: 'wersja', pytania: [55, 56, 57, 97, 98], svg: ['warstwy', {
+      title: '67% czy 75%?',
+      alt: 'Grudzień: 16 z 24 technik.',
+      rows: [{ name: 'styczeń, 20 technik', desc: '12 wykrytych', tag: '60%', tone: 'host' }, { name: 'grudzień, te same 20', desc: '15 wykrytych', tag: '75%', tone: 'ok' }, { name: 'grudzień, 4 nowe', desc: '1 wykryta', tag: '25%', tone: 'no' }],
+      note: 'Porównuj ten sam zestaw i tę samą wersję.' }] },
+    { plik: 'hasla', pytania: [58, 59, 60, 99], svg: ['warstwy', {
+      title: 'Raport, który sam wycieka',
+      alt: 'Krok wypisał plik konfiguracji.',
+      rows: [{ name: 'prawdziwe hasło', desc: 'trafia do raportu', tag: 'wymień je', tone: 'no' }, { name: 'zmyślone hasło', desc: 'ten sam ślad w logu', tag: 'bez szkody', tone: 'ok' }],
+      note: 'Reguła nie wie, które jest prawdziwe.' }] },
+    { plik: 'slownik', pytania: [61, 64, 65, 80], svg: ['przeplyw', {
+      title: 'Od kroku do operacji',
+      alt: 'Słowa z Caldery.',
+      steps: [{ code: 'zdolność', lines: ['jeden', 'krok'], tone: 'net' }, { code: 'profil', lines: ['kilka', 'kroków'], tone: 'net' }, { code: 'planer', lines: ['wybiera', 'następny'], tone: 'host' }, { code: 'operacja', lines: ['profil', 'na hostach'], tone: 'ok' }],
+      note: 'Zdolność ma numer techniki.' }] },
+    { plik: 'curl', pytania: [81, 82], svg: ['warstwy', {
+      title: 'Obcy skrypt czy znacznik?',
+      alt: 'Ten sam test bez ryzyka.',
+      rows: [{ name: 'pobierz i uruchom', desc: 'jutro może robić co innego', tag: 'obcy kod', tone: 'no' }, { name: 'echo do pliku', desc: 'sh i nowy plik', tag: 'ten sam ślad', tone: 'ok' }],
+      note: 'Zapisz własny znacznik i jego sprzątanie.' }] },
+    { plik: 'granice', pytania: [83, 84, 88], svg: ['warstwy', {
+      title: 'Co naprawdę zatrzyma zły krok?',
+      alt: 'Trzy zabezpieczenia.',
+      rows: [{ name: 'lista zakazanych słów', desc: 'skrypt je ukryje', tag: 'sito', tone: 'host' }, { name: 'małe konto i sieć', desc: 'nie ma dokąd wyjść', tag: 'granica', tone: 'ok' }, { name: 'migawka', desc: 'cofa także nieznane', tag: 'powrót', tone: 'ok' }],
+      note: 'Czytanie poleceń i tak jest potrzebne.' }] },
+    { plik: 'procent', pytania: [85, 86], svg: ['warstwy', {
+      title: 'Osiem kroków, siedem prób',
+      alt: 'Gdzie giną techniki?',
+      rows: [{ name: 'wykonane', desc: '1 z 8 się nie udał', tag: '7', tone: 'net' }, { name: 'zdarzenie', desc: '5 z 7', tag: '71%', tone: 'ok' }, { name: 'alarm', desc: '3 z 7', tag: '43%', tone: 'host' }, { name: 'reakcja', desc: '2 z 7', tag: '29%', tone: 'no' }],
+      note: 'Dwie techniki mają dane, a nie mają reguły.' }] },
+    { plik: 'klucze', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Kto może czytać klucz?',
+      alt: 'Reguła z listą dozwolonych.',
+      rows: [{ name: 'sshd, ssh-agent', desc: 'ich zwykła praca', tag: 'cisza', tone: 'ok' }, { name: 'program wdrożeń', desc: 'sprawdź na prawdziwym', tag: 'cisza', tone: 'ok' }, { name: 'cat, agent, inne', desc: 'nie ma ich na liście', tag: 'alarm', tone: 'no' }],
+      note: 'Nazwa agenta nie ma tu znaczenia.' }] },
+    { plik: 'limit', pytania: [94], svg: ['przeplyw', {
+      title: 'Test, który umie przestać',
+      alt: 'Limit 5 minut.',
+      steps: [{ code: 'start', lines: ['operacja', 'przez API'], tone: 'net' }, { code: 'pytaj', lines: ['czy już', 'koniec?'], tone: 'host' }, { code: 'koniec', lines: ['porównaj', 'z alarmami'], tone: 'ok' }, { code: '5 minut', lines: ['test pada', 'z powodem'], tone: 'no' }],
+      note: 'Bez limitu CI czekałoby do rana.' }] },
+    { plik: 'spray', pytania: [100], svg: ['warstwy', {
+      title: '10 kont, 10 pomyłek',
+      alt: 'Jedno hasło, jeden adres.',
+      rows: [{ name: 'patrz na konto', desc: '1 zła próba', tag: 'zwykła pomyłka', tone: 'host' }, { name: 'patrz na adres', desc: '10 kont w chwilę', tag: 'alarm', tone: 'no' }],
+      note: 'Licz różne konta z jednego adresu.' }] },
+  ],
 };
