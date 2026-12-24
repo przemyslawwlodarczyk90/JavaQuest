@@ -325,4 +325,111 @@ module.exports = {
       rows: [{ name: 'nowy e-mail', desc: 'przychodzi tam reset hasła', tag: 'całe konto', tone: 'no' }, { name: 'hasło lub MFA', desc: 'przed zmianą', tag: 'wymagane', tone: 'ok' }, { name: 'stary adres', desc: 'dostaje powiadomienie', tag: 'ostrzega', tone: 'net' }],
       note: 'Sam klik tu nie wystarczy.' }] },
   ],
+  '04': [
+    { plik: 'filtr', pytania: [1, 2, 3, 7, 8, 9, 61, 62, 63, 64], svg: ['warstwy', {
+      title: 'Gdzie stoi filtr?',
+      alt: 'Trzy miejsca na dokumenty.',
+      rows: [{ name: 'bez filtra', desc: 'A2, A3, B1', tag: 'wyciek pensji', tone: 'no' }, { name: 'filtr na końcu', desc: 'A2, A3, B1 odrzucone', tag: 'pusto', tone: 'host' }, { name: 'filtr w zapytaniu', desc: 'A5, A1, A6', tag: '28. dzień', tone: 'ok' }],
+      note: 'Czego model nie dostał, tego nie zdradzi.' }] },
+    { plik: 'firmy', pytania: [4, 5, 6, 65, 77], svg: ['warstwy', {
+      title: 'Dwie firmy, dwa dni wypłaty',
+      alt: 'Pyta pracownik Alfy.',
+      rows: [{ name: 'A5, Alfa', desc: 'jego firma', tag: '28. dzień', tone: 'ok' }, { name: 'B1, Beta', desc: 'cudza firma', tag: '10. dzień', tone: 'no' }],
+      note: 'Firma pochodzi z sesji, a nie z pytania.' }] },
+    { plik: 'szuflada', pytania: [10, 11, 12, 73], svg: ['warstwy', {
+      title: 'Wspólna szuflada z odpowiedziami',
+      alt: 'Kadry i stażysta pytają o to samo.',
+      rows: [{ name: 'klucz: pytanie', desc: 'jedna szuflada dla wszystkich', tag: 'wyciek', tone: 'no' }, { name: 'firma, rola, wersja', desc: 'każdy ma swoją', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Klucz musi zawierać wszystko, co zmienia odpowiedź.' }] },
+    { plik: 'usun', pytania: [13, 14, 15, 43, 44, 45, 72, 85, 91, 92], svg: ['warstwy', {
+      title: 'Gdzie jeszcze jest ta umowa?',
+      alt: 'Plik usunięto z dysku.',
+      rows: [{ name: 'fragmenty i wektory', desc: 'asystent czyta właśnie je', tag: 'usuń', tone: 'no' }, { name: 'pamięć odpowiedzi', desc: 'gotowe cytaty', tag: 'usuń', tone: 'no' }, { name: 'logi i dostawca', desc: 'kopie rozmów', tag: 'usuń', tone: 'host' }, { name: 'kopia zapasowa', desc: 'usuń ponownie po odtworzeniu', tag: 'zapisz', tone: 'net' }],
+      note: 'Każde miejsce ma potwierdzić usunięcie.' }] },
+    { plik: 'prawa', pytania: [16, 17, 18], svg: ['przeplyw', {
+      title: 'Prawa z niedzieli',
+      alt: 'Kierownik odszedł w poniedziałek.',
+      steps: [{ code: 'niedziela', lines: ['kopia praw', 'przy imporcie'], tone: 'net' }, { code: 'poniedziałek', lines: ['rola', 'odebrana'], tone: 'host' }, { code: 'wtorek', lines: ['fragment pamięta', 'starą rolę'], tone: 'no' }, { code: 'dobrze', lines: ['pytaj o rolę', 'z dzisiaj'], tone: 'ok' }],
+      note: 'Kopia praw starzeje się od pierwszej minuty.' }] },
+    { plik: 'wzorce', pytania: [19, 20, 21, 66, 67], svg: ['warstwy', {
+      title: 'Co widzi wzorzec?',
+      alt: '5 z 10 danych osobowych.',
+      rows: [{ name: 'PESEL, mail, karta', desc: 'stały kształt', tag: 'ukryte', tone: 'ok' }, { name: 'Anna Nowak', desc: 'dwa zwykłe słowa', tag: 'zostało', tone: 'no' }, { name: 'alergia Stasia', desc: 'zdanie o zdrowiu', tag: 'zostało', tone: 'no' }],
+      note: 'NER pomoże, ale też się myli.' }] },
+    { plik: 'pesel', pytania: [22, 23, 24, 68, 84], svg: ['warstwy', {
+      title: 'Czy to PESEL?',
+      alt: 'Suma cyfr razy wagi.',
+      rows: [{ name: '44321512349', desc: 'suma kończy się zerem', tag: 'ukryj', tone: 'ok' }, { name: '12345678901', desc: 'suma nie kończy się zerem', tag: 'zostaw', tone: 'net' }, { name: 'losowe 11 cyfr', desc: 'raz na dziesięć pasuje', tag: 'około 10%', tone: 'host' }],
+      note: 'Kontrola zmniejsza liczbę pomyłek, nie do zera.' }] },
+    { plik: 'log', pytania: [25, 26, 27, 99, 100], svg: ['przeplyw', {
+      title: 'Maska o krok za późno',
+      alt: 'Droga jednego pytania.',
+      steps: [{ code: 'pytanie', lines: ['z nazwiskiem', 'i PESEL'], tone: 'net' }, { code: 'log', lines: ['zapisuje', 'wszystko'], tone: 'no' }, { code: 'maska', lines: ['ukrywa', 'dopiero tu'], tone: 'host' }, { code: 'model', lines: ['widzi', '[PESEL_1]'], tone: 'ok' }],
+      note: 'Do logu wpisz numer rozmowy, a nie treść.' }] },
+    { plik: 'wektor', pytania: [28, 29, 30, 70, 71, 95, 96], svg: ['warstwy', {
+      title: 'Zgadywanie po liczbach',
+      alt: 'Skradziony wektor i 15 domysłów.',
+      rows: [{ name: 'Jan, cukrzyca', desc: 'trafiony domysł', tag: '0,887', tone: 'no' }, { name: 'Jan, depresja', desc: 'dobra osoba', tag: '0,727', tone: 'host' }, { name: 'Ewa, zdrowa', desc: 'zła osoba', tag: '0,337', tone: 'ok' }],
+      note: 'Wektory chroń tak samo jak tekst.' }] },
+    { plik: 'dostawca', pytania: [31, 32, 33, 93, 94], svg: ['warstwy', {
+      title: 'Dokąd wysłać ten tekst?',
+      alt: 'Decyduje klasa dokumentu.',
+      rows: [{ name: 'darmowy czat', desc: 'bez umowy dla firmy', tag: 'nie', tone: 'no' }, { name: 'dostawca z umową', desc: 'dane zwykłe, zamaskowane', tag: 'tak', tone: 'ok' }, { name: 'model lokalny', desc: 'dane poufne', tag: 'tak', tone: 'ok' }],
+      note: 'Sprawdź, czy prompty służą do treningu.' }] },
+    { plik: 'skrot', pytania: [34, 35, 36, 69, 79], svg: ['warstwy', {
+      title: 'Skrót, który da się odgadnąć',
+      alt: 'SHA-256 z numeru PESEL.',
+      rows: [{ name: 'skrót', desc: 'wygląda losowo', tag: 'bezpieczny?', tone: 'host' }, { name: 'wszystkie numery', desc: 'data, numer, cyfra kontrolna', tag: 'da się policzyć', tone: 'no' }, { name: 'wniosek', desc: 'wskazuje jedną osobę', tag: 'dane osobowe', tone: 'net' }],
+      note: 'Podobnie znacznik z mapą nie jest anonimowy.' }] },
+    { plik: 'mapa', pytania: [37, 38, 39, 83], svg: ['warstwy', {
+      title: 'Czyj jest EMAIL_1?',
+      alt: 'Dwie rozmowy naraz.',
+      rows: [{ name: 'wspólna mapa', desc: 'pamięta jeden adres', tag: 'cudzy mail', tone: 'no' }, { name: 'mapa Ali', desc: 'tylko jej żądanie', tag: 'adres Ali', tone: 'ok' }, { name: 'mapa Bartka', desc: 'tylko jego żądanie', tag: 'adres Bartka', tone: 'ok' }],
+      note: 'Mapa znika razem z żądaniem.' }] },
+    { plik: 'hnsw', pytania: [40, 41, 42, 75], svg: ['warstwy', {
+      title: 'Dlaczego tylko jeden wynik?',
+      alt: 'Indeks HNSW i ostry filtr.',
+      rows: [{ name: 'z indeksem', desc: 'obejrzał mało sąsiadów', tag: '1 z 5', tone: 'no' }, { name: 'bez indeksu', desc: 'obejrzał wszystkich', tag: '5 z 5', tone: 'ok' }, { name: 'iterative_scan', desc: 'szuka dalej', tag: '5 z 5', tone: 'ok' }],
+      note: 'Im mniejsza odległość, tym bliżej.' }] },
+    { plik: 'testy', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Rozmowy w środowisku testowym',
+      alt: 'Dostęp ma 40 osób.',
+      rows: [{ name: 'prawdziwe rozmowy', desc: 'słabsza ochrona', tag: 'wyciek', tone: 'no' }, { name: 'zmienione imiona', desc: 'zostają choroby i adresy', tag: 'za mało', tone: 'host' }, { name: 'zmyślone rozmowy', desc: 'nikogo nie dotyczą', tag: 'dobrze', tone: 'ok' }],
+      note: 'Te same przypadki da się wymyślić.' }] },
+    { plik: 'lokalny', pytania: [49, 50, 51, 78], svg: ['warstwy', {
+      title: 'Co załatwia model lokalny?',
+      alt: 'Cztery różne problemy.',
+      rows: [{ name: 'dane u dostawcy', desc: 'nic nie wychodzi', tag: 'załatwione', tone: 'ok' }, { name: 'kto co widzi', desc: 'potrzebny filtr', tag: 'zostaje', tone: 'no' }, { name: 'logi', desc: 'potrzebna maska', tag: 'zostaje', tone: 'no' }, { name: 'zmyślanie', desc: 'potrzebne źródło', tag: 'zostaje', tone: 'no' }],
+      note: 'Zmieniłeś miejsce, a nie zasady.' }] },
+    { plik: 'odmowa', pytania: [52, 53, 54, 80], svg: ['warstwy', {
+      title: 'Odmowa, która zdradza',
+      alt: 'Pyta zwykły pracownik.',
+      rows: [{ name: 'nie mogę pokazać', desc: 'więc dokument istnieje', tag: 'wyciek', tone: 'no' }, { name: 'nie mam informacji', desc: 'tak samo, gdy go nie ma', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Czasem tajne jest samo istnienie dokumentu.' }] },
+    { plik: 'srednia', pytania: [55, 56, 57, 74, 87, 88], svg: ['przeplyw', {
+      title: '400 pensji czy jedna liczba?',
+      alt: 'Zadanie: średnia w dziale.',
+      steps: [{ code: 'tabela', lines: ['nazwiska', 'i pensje'], tone: 'no' }, { code: 'SQL', lines: ['AVG', 'w bazie'], tone: 'ok' }, { code: 'model', lines: ['dostaje', 'jedną liczbę'], tone: 'ok' }, { code: 'uwaga', lines: ['mały dział', 'też zdradza'], tone: 'host' }],
+      note: 'Wysyłaj tylko to, co potrzebne do wyniku.' }] },
+    { plik: 'laczenie', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Dwa zdania, jedna tajemnica',
+      alt: 'Osobno nic nie mówią.',
+      steps: [{ code: 'tekst 1', lines: ['w dziale X', 'ktoś choruje'], tone: 'host' }, { code: 'tekst 2', lines: ['dział X', 'ma 1 osobę'], tone: 'host' }, { code: 'razem', lines: ['wiadomo,', 'kto choruje'], tone: 'no' }, { code: 'kontrola', lines: ['oceń też', 'streszczenie'], tone: 'ok' }],
+      note: 'Sprawdzaj wynik połączenia, nie tylko źródła.' }] },
+    { plik: 'bariery', pytania: [76, 86, 89, 90], svg: ['warstwy', {
+      title: 'Dwie bariery w teście',
+      alt: 'Pracownik Alfy pyta o Betę.',
+      rows: [{ name: 'filtr w programie', desc: 'test 1: włączony', tag: '0 z Bety', tone: 'ok' }, { name: 'RLS w bazie', desc: 'test 2: filtr wyłączony', tag: '0 z Bety', tone: 'ok' }, { name: 'właściciel tabeli', desc: 'domyślnie omija RLS', tag: 'uważaj', tone: 'no' }],
+      note: 'Sprawdzaj listę dokumentów, a nie odpowiedź.' }] },
+    { plik: 'rachunek', pytania: [81, 82], svg: ['warstwy', {
+      title: '5 najlepszych z 10 000',
+      alt: 'Wolno czytać 200, czyli 2%.',
+      rows: [{ name: 'filtr na końcu', desc: '2% z pięciu', tag: 'średnio 0,1', tone: 'no' }, { name: 'filtr przed', desc: '5 z dozwolonych 200', tag: '5', tone: 'ok' }],
+      note: 'Przy pytaniu o pensje bywa jeszcze gorzej.' }] },
+    { plik: 'kompilator', pytania: [97, 98], svg: ['przeplyw', {
+      title: 'Kompilator pilnuje praw',
+      alt: 'Jedyna droga do dokumentów.',
+      steps: [{ code: 'sesja', lines: ['firma', 'i role'], tone: 'net' }, { code: 'zSesji()', lines: ['tworzy', 'Uprawnienia'], tone: 'ok' }, { code: 'serwis', lines: ['szukaj', '(tekst, prawa)'], tone: 'ok' }, { code: 'repozytorium', lines: ['niewidoczne', 'z zewnątrz'], tone: 'host' }],
+      note: 'Nie ma metody szukaj(tekst) bez praw.' }] },
+  ],
 };
