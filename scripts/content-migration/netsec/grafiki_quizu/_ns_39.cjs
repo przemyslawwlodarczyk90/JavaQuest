@@ -116,4 +116,121 @@ module.exports = {
       rows: [{ name: 'ręczny spis', desc: '2 osoby po 5 dni', tag: '5 dni w ciemno', tone: 'no' }, { name: 'SBOM w jednej bazie', desc: 'jedno zapytanie', tag: '15 minut', tone: 'ok' }],
       note: 'Mierz do ostatniej poprawionej usługi.' }] },
   ],
+  '02': [
+    { plik: 'klasa', pytania: [1, 2, 3, 69], svg: ['warstwy', {
+      title: 'Skąd wzięła się ta klasa?',
+      alt: 'Ten sam commit.',
+      rows: [{ name: 'repozytorium', desc: 'Raport', tag: '1 klasa', tone: 'ok' }, { name: 'maszyna główna', desc: 'Raport i Dodatek', tag: '2 klasy', tone: 'no' }, { name: 'maszyna kontrolna', desc: 'Raport', tag: '1 klasa', tone: 'ok' }],
+      note: 'Podpis pliku głównego jest poprawny.' }] },
+    { plik: 'minuta', pytania: [62, 63, 68, 70], svg: ['przeplyw', {
+      title: 'Podmiana na minutę',
+      alt: 'Dlaczego repozytorium jest czyste?',
+      steps: [{ code: 'źródło', lines: ['dobry', 'kod'], tone: 'ok' }, { code: 'budowanie', lines: ['podmiana', 'na chwilę'], tone: 'no' }, { code: 'źródło', lines: ['znów', 'dobre'], tone: 'ok' }, { code: 'podpis', lines: ['na złym', 'pliku'], tone: 'no' }],
+      note: 'Podpis nie wie, co było wcześniej.' }] },
+    { plik: 'roznica', pytania: [4, 5, 6, 85], svg: ['warstwy', {
+      title: 'Różny skrót to jeszcze nie atak',
+      alt: 'Co się różni w środku?',
+      rows: [{ name: 'data plików', desc: 'inna godzina budowania', tag: 'zwykłe', tone: 'ok' }, { name: 'kod klas', desc: 'inna wersja JDK', tag: 'wyrównaj', tone: 'host' }, { name: 'dodatkowa klasa', desc: 'nikt jej nie zna', tag: 'incydent', tone: 'no' }],
+      note: 'Najpierw te same narzędzia.' }] },
+    { plik: 'token', pytania: [7, 8, 72, 73, 81], svg: ['warstwy', {
+      title: '403 wejścia, 400 przepustek',
+      alt: 'Porównanie dwóch dzienników.',
+      rows: [{ name: 'chmura', desc: 'logowania tokenem', tag: '403', tone: 'net' }, { name: 'IdP', desc: 'wydane tokeny', tag: '400', tone: 'net' }, { name: 'x1, x2, x3', desc: 'nikt ich nie wydał', tag: '3', tone: 'no' }],
+      note: 'Podrobione albo zgubiono log.' }] },
+    { plik: 'klucz', pytania: [9, 49, 50, 51, 88], svg: ['warstwy', {
+      title: 'Stary klucz musi umrzeć',
+      alt: 'Komu ufa chmura?',
+      rows: [{ name: 'sam nowy certyfikat', desc: 'stary nadal jest na liście', tag: 'stary działa', tone: 'no' }, { name: 'stary usunięty', desc: 'token starym kluczem', tag: 'odmowa', tone: 'ok' }],
+      note: 'Sprawdź to próbą, nie datą.' }] },
+    { plik: 'trzydziesci', pytania: [10, 11, 12, 74], svg: ['warstwy', {
+      title: 'Z 3 zrobiło się 33',
+      alt: 'Zniknęło 30 wpisów IdP.',
+      rows: [{ name: '30 tokenów', desc: 'z godzin przerwy', tag: 'brak logu', tone: 'host' }, { name: '3 tokeny', desc: 'spoza przerwy', tag: 'podejrzane', tone: 'no' }],
+      note: 'Brak logów ukrywa prawdziwy problem.' }] },
+    { plik: 'telefon', pytania: [13, 14, 15, 67], svg: ['przeplyw', {
+      title: 'Czy to Twój telefon?',
+      alt: 'Drugi telefon w MFA.',
+      steps: [{ code: 'noc', lines: ['nowy', 'telefon'], tone: 'host' }, { code: 'pytanie', lines: ['rozmowa', 'z pracownikiem'], tone: 'net' }, { code: 'nie', lines: ['to nie', 'jego'], tone: 'no' }, { code: 'konto', lines: ['zbadaj', 'całe'], tone: 'ok' }],
+      note: 'Tak zaczęło się wykrycie w FireEye.' }] },
+    { plik: 'cisza', pytania: [16, 17, 18, 66], svg: ['przeplyw', {
+      title: 'Test 15 minut, cisza 12 dni',
+      alt: 'Jak ominięto test?',
+      steps: [{ code: '0-15 min', lines: ['test', 'zielony'], tone: 'ok' }, { code: 'do 14 dni', lines: ['program', 'czeka'], tone: 'host' }, { code: 'dzień 12', lines: ['pyta', 'nowe domeny'], tone: 'no' }, { code: 'alarm', lines: ['działa', 'stale'], tone: 'ok' }],
+      note: 'Oglądaj DNS od dnia instalacji.' }] },
+    { plik: 'ci', pytania: [19, 20, 21, 79], svg: ['warstwy', {
+      title: 'Od PR do produkcji',
+      alt: 'Gdzie leży klucz?',
+      rows: [{ name: 'CI z kluczem SSH', desc: 'kod z PR sięgnie po klucz', tag: 'produkcja', tone: 'no' }, { name: 'osobny krok wdrożenia', desc: 'po zgodzie, krótki token', tag: 'kontrola', tone: 'ok' }],
+      note: 'CI wykonuje cudzy kod z pluginów.' }] },
+    { plik: 'piec', pytania: [22, 23, 24, 77], svg: ['przeplyw', {
+      title: 'Pięć miesięcy przed łatą',
+      alt: 'Co się działo w tym czasie?',
+      steps: [{ code: 'dzień 0', lines: ['zła wersja', 'zainstalowana'], tone: 'no' }, { code: 'miesiące', lines: ['konta, chmura', 'sekrety'], tone: 'host' }, { code: 'łata', lines: ['drzwi', 'zamknięte'], tone: 'ok' }, { code: 'badanie', lines: ['od dnia 0', 'a nie od łaty'], tone: 'net' }],
+      note: 'Łata nie cofa tego, co już zrobiono.' }] },
+    { plik: 'dwoje', pytania: [25, 26, 27, 83], svg: ['warstwy', {
+      title: 'Dwie maszyny, jeden klucz',
+      alt: 'Czy to naprawdę niezależne?',
+      rows: [{ name: 'Celina i Celina', desc: 'jedno przejęte konto', tag: 'oba złe', tone: 'no' }, { name: 'Celina i Marek', desc: 'trzeba przejąć dwa konta', tag: 'trudniej', tone: 'ok' }],
+      note: 'Liczą się osoby, nie nazwy serwerów.' }] },
+    { plik: 'maka', pytania: [28, 29, 30, 78], svg: ['warstwy', {
+      title: 'Zgodne i złe',
+      alt: 'Wspólny kompilator.',
+      rows: [{ name: 'jeden zły kompilator', desc: 'oba pliki takie same', tag: 'nie widać', tone: 'no' }, { name: 'dwa źródła narzędzi', desc: 'różnica się pokaże', tag: 'widać', tone: 'ok' }, { name: 'zły kod w Gicie', desc: 'oba pliki takie same', tag: 'czyta człowiek', tone: 'host' }],
+      note: 'Zgodność nie znaczy: dobrze.' }] },
+    { plik: 'aktualizacje', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Bać się aktualizacji?',
+      alt: 'Dwa różne ryzyka.',
+      rows: [{ name: 'nigdy', desc: 'znane luki zostają', tag: 'groźne', tone: 'no' }, { name: 'od razu wszędzie', desc: 'zła wersja trafi do każdego', tag: 'groźne', tone: 'no' }, { name: 'etapami', desc: 'kilka maszyn i kontrola', tag: 'rozsądne', tone: 'ok' }],
+      note: 'Sprawdzaj też pochodzenie pliku.' }] },
+    { plik: 'hasla', pytania: [34, 35, 36, 91, 92], svg: ['warstwy', {
+      title: 'Jeden program, 400 haseł',
+      alt: 'Gdy przejmą serwer nadzoru.',
+      rows: [{ name: 'jedno konto do sieci', desc: 'otwiera wszystko', tag: '400 urządzeń', tone: 'no' }, { name: 'konto na oddział', desc: 'otwiera jeden oddział', tag: 'mniej szkody', tone: 'ok' }],
+      note: 'Mierz czas odcięcia ostatniego konta.' }] },
+    { plik: 'podpis', pytania: [37, 38, 39, 40, 41, 42, 76, 89], svg: ['warstwy', {
+      title: 'Kto trzyma pieczątkę?',
+      alt: 'Podpis i zapis pochodzenia.',
+      rows: [{ name: 'skrypt projektu', desc: 'zmieni go każdy PR', tag: 'cudza ręka', tone: 'no' }, { name: 'platforma', desc: 'zapisuje, co zbudowano', tag: 'pochodzenie', tone: 'ok' }, { name: 'osobna usługa', desc: 'podpisuje po kontroli', tag: 'podpis', tone: 'ok' }],
+      note: 'Projekt może poprosić, nie decydować.' }] },
+    { plik: 'retencja', pytania: [43, 44, 45, 95], svg: ['przeplyw', {
+      title: 'Logi krótsze niż atak',
+      alt: '160 dni i 30 dni.',
+      steps: [{ code: 'dzień 0', lines: ['atak', 'początek'], tone: 'no' }, { code: 'dni 0-130', lines: ['logów', 'już nie ma'], tone: 'no' }, { code: 'dni 130-160', lines: ['logi', 'są'], tone: 'ok' }, { code: 'dziś', lines: ['raport', 'mówi o luce'], tone: 'net' }],
+      note: 'Zapisz w raporcie, czego nie widać.' }] },
+    { plik: 'osiemnascie', pytania: [46, 47, 48, 64, 65], svg: ['warstwy', {
+      title: 'Kto był naprawdę celem?',
+      alt: 'Trzy różne pytania.',
+      rows: [{ name: 'miał zatrutą wersję', desc: 'pobrał aktualizację', tag: 'ok. 18 000', tone: 'host' }, { name: 'napastnik poszedł dalej', desc: 'wybrane firmy i urzędy', tag: 'ok. 100 i 9', tone: 'no' }],
+      note: 'Wersja to początek pytania, nie odpowiedź.' }] },
+    { plik: 'data', pytania: [52, 53, 54, 71, 97, 98], svg: ['warstwy', {
+      title: 'Kiedy dwa JAR-y są równe?',
+      alt: 'Powtarzalne budowanie.',
+      rows: [{ name: 'stała data', desc: 'outputTimestamp', tag: 'potrzebne', tone: 'ok' }, { name: 'stałe wersje', desc: 'JDK, Maven, pluginy', tag: 'potrzebne', tone: 'ok' }, { name: 'SNAPSHOT', desc: 'jutro może być inny', tag: 'psuje', tone: 'no' }, { name: 'ścieżka w pliku', desc: 'inny katalog ją pokaże', tag: 'psuje', tone: 'no' }],
+      note: 'Potem każda różnica coś znaczy.' }] },
+    { plik: 'edr', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Szybciej, ale po ciemku',
+      alt: 'Agent na serwerze CI.',
+      rows: [{ name: 'wyłączony', desc: 'nikt nic nie widzi', tag: 'brak alarmu', tone: 'no' }, { name: 'włączony', desc: 'próbny proces widać', tag: 'do 5 minut', tone: 'ok' }],
+      note: 'Wyjątek ma mieć właściciela i datę.' }] },
+    { plik: 'oauth', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Hasło nowe, dostęp stary',
+      alt: 'Aplikacja czyta skrzynki.',
+      rows: [{ name: 'nowe hasła osób', desc: 'aplikacja ma własny klucz', tag: 'czyta dalej', tone: 'no' }, { name: 'zgoda usunięta', desc: 'klucz nic nie otwiera', tag: 'koniec', tone: 'ok' }],
+      note: 'Po ataku przejrzyj nowe zgody.' }] },
+    { plik: 'trzeci', pytania: [86, 90], svg: ['warstwy', {
+      title: 'Dwa głosy przeciw jednemu',
+      alt: 'Po co trzecie budowanie?',
+      rows: [{ name: 'maszyna 1', desc: '02a1...', tag: 'inny', tone: 'no' }, { name: 'maszyna 2', desc: '8198...', tag: 'taki sam', tone: 'ok' }, { name: 'maszyna 3', desc: '8198...', tag: 'taki sam', tone: 'ok' }],
+      note: 'Przy dwóch wynikach nie wiesz, który jest zły.' }] },
+    { plik: 'uczenie', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Czego uczy się alarm?',
+      alt: '30 dni obserwacji serwera.',
+      rows: [{ name: 'atak już trwa', desc: 'uznasz go za zwykły ruch', tag: 'cisza', tone: 'no' }, { name: 'lista dozwolonych', desc: 'reszta nie przejdzie', tag: 'blokada', tone: 'ok' }],
+      note: 'Alarm mówi po fakcie, lista zatrzymuje.' }] },
+    { plik: 'runner', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Co zostaje po zadaniu?',
+      alt: 'Mały zespół, małe koszty.',
+      rows: [{ name: 'stała maszyna', desc: 'wczorajszy plik nadal jest', tag: 'zostaje', tone: 'no' }, { name: 'świeży runner', desc: 'zaczyna od zera', tag: 'znika', tone: 'ok' }, { name: 'token OIDC', desc: 'na jedno zadanie', tag: 'wygasa', tone: 'ok' }],
+      note: 'Stały klucz działa do wykrycia wycieku.' }] },
+  ],
 };
