@@ -706,4 +706,121 @@ module.exports = {
       rows: [{ name: 'authorized_keys', desc: '120 × 800', tag: '96 000', tone: 'no' }, { name: 'certyfikaty SSH', desc: 'jedno CA na serwerach', tag: '800', tone: 'ok' }],
       note: 'Odejście osoby: nie wydajesz następnego certyfikatu.' }] },
   ],
+  '07': [
+    { plik: 'naglowek', pytania: [1, 2, 3, 65, 66, 83, 84], svg: ['warstwy', {
+      title: 'Czy to naprawdę szef?',
+      alt: 'X-Forwarded-Email: szef.',
+      rows: [{ name: 'przez proxy', desc: 'proxy wpisze prawdziwą osobę', tag: 'alice', tone: 'ok' }, { name: 'wprost do panelu', desc: 'nikt nagłówka nie poprawi', tag: '„szef”', tone: 'no' }, { name: 'panel sprawdza token', desc: 'podpisu nie da się wpisać', tag: '401', tone: 'ok' }],
+      note: 'Wyślij taki nagłówek wprost i zobacz, co się stanie.' }] },
+    { plik: 'siec', pytania: [4, 5, 6, 61, 62, 63], svg: ['warstwy', {
+      title: 'Co widać po zalogowaniu?',
+      alt: 'Potrzebny jest tylko panel.',
+      rows: [{ name: 'VPN', desc: 'panel, baza, SSH', tag: '3 usługi', tone: 'no' }, { name: 'ZTNA', desc: 'samo proxy', tag: '1 usługa', tone: 'ok' }],
+      note: 'Baza, której nie widać, nie da się zaatakować.' }] },
+    { plik: 'bob', pytania: [7, 8, 9, 64, 87], svg: ['przeplyw', {
+      title: 'Dlaczego Bob nie wszedł?',
+      alt: 'Hasło było dobre.',
+      steps: [{ code: 'kto to?', lines: ['Bob,', 'hasło dobre'], tone: 'ok' }, { code: 'czy wolno?', lines: ['nie ma go', 'na liście'], tone: 'no' }, { code: 'odpowiedź', lines: ['403, znam Cię,', 'ale nie'], tone: 'no' }, { code: 'dalej', lines: ['wniosek', 'do właściciela'], tone: 'net' }],
+      note: '401 znaczy „nie wiem, kim jesteś”.' }] },
+    { plik: 'sesja', pytania: [10, 11, 12, 86, 91, 92], svg: ['warstwy', {
+      title: 'Jak długo ma dostęp złodziej?',
+      alt: 'Kradzież o 11:00.',
+      rows: [{ name: 'sesja 30 dni', desc: 'do końca sesji', tag: 'tygodnie', tone: 'no' }, { name: 'sesja 8 h od 9:00', desc: 'do 17:00', tag: '6 godzin', tone: 'host' }, { name: 'odświeżanie co 10 min', desc: 'zgłoszenie 11:30', tag: '40 minut', tone: 'ok' }],
+      note: 'Z tych 40 minut 30 zajęło zgłoszenie.' }] },
+    { plik: 'awaryjne', pytania: [13, 14, 15, 74, 89, 90], svg: ['przeplyw', {
+      title: 'SSO nie działa. Kto wejdzie?',
+      alt: 'Konto na czarną godzinę.',
+      steps: [{ code: 'w środku', lines: ['pracują, aż', 'sesja minie'], tone: 'ok' }, { code: 'nowi', lines: ['nie wejdą', 'wcale'], tone: 'no' }, { code: 'konsola', lines: ['też chce', 'SSO'], tone: 'no' }, { code: 'break-glass', lines: ['klucz z sejfu', 'i alarm'], tone: 'ok' }],
+      note: 'Próbuj raz na kwartał, że klucz nadal działa.' }] },
+    { plik: 'koncentrator', pytania: [16, 17, 18, 78], svg: ['przeplyw', {
+      title: 'Łatka po ośmiu miesiącach',
+      alt: 'VPN stoi w internecie.',
+      steps: [{ code: 'dziura', lines: ['znana', 'wszystkim'], tone: 'no' }, { code: 'łatka', lines: ['zamyka', 'dziurę'], tone: 'ok' }, { code: 'ślady', lines: ['czy ktoś', 'już wszedł?'], tone: 'host' }, { code: 'hasła', lines: ['zmień', 'wszystkie'], tone: 'ok' }],
+      note: 'Łatka nie wyprosi kogoś, kto jest już w środku.' }] },
+    { plik: 'phish', pytania: [19, 20, 21, 73], svg: ['przeplyw', {
+      title: 'Dobre hasło, dobry kod, zły człowiek',
+      alt: 'Fałszywa strona.',
+      steps: [{ code: 'człowiek', lines: ['wpisuje', 'hasło i kod'], tone: 'net' }, { code: 'fałszywa', lines: ['przekazuje', 'dalej'], tone: 'no' }, { code: 'napastnik', lines: ['ma', 'sesję'], tone: 'no' }, { code: 'passkey', lines: ['tu', 'milczy'], tone: 'ok' }],
+      note: 'Passkey zna adres prawdziwej strony.' }] },
+    { plik: 'nazwa', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Czy to na pewno ZTNA?',
+      alt: 'Sprawdź z laptopa.',
+      rows: [{ name: 'ping do wszystkiego', desc: 'to VPN z nową nazwą', tag: 'za szeroko', tone: 'no' }, { name: 'skan: 1 aplikacja', desc: 'naprawdę ZTNA', tag: 'dobrze', tone: 'ok' }],
+      note: 'Liczy się, dokąd laptop sięga, a nie nazwa.' }] },
+    { plik: 'serwisant', pytania: [25, 26, 27, 79], svg: ['przeplyw', {
+      title: 'Tydzień pracy, dwa lata dostępu',
+      alt: 'Konto z zewnątrz.',
+      steps: [{ code: 'zlecenie', lines: ['tydzień', 'pracy'], tone: 'net' }, { code: 'konto', lines: ['zostało', 'na zawsze'], tone: 'no' }, { code: 'naprawa', lines: ['termin', 'przy zakładaniu'], tone: 'ok' }, { code: 'koniec', lines: ['wygasa', 'samo'], tone: 'ok' }],
+      note: 'Nikt nie musi pamiętać, żeby je zamknąć.' }] },
+    { plik: 'most', pytania: [28, 29, 30, 52, 53, 54, 72], svg: ['warstwy', {
+      title: 'Dzielić ruch czy nie?',
+      alt: 'Split tunnel.',
+      rows: [{ name: 'prywatny laptop', desc: 'jeden koniec w domu, drugi w firmie', tag: 'most', tone: 'no' }, { name: 'służbowy, wideo prosto', desc: 'centrala nie wozi filmów', tag: 'dobrze', tone: 'ok' }, { name: 'wszystko przez firmę', desc: 'film jedzie dwa razy', tag: 'pełne łącze', tone: 'host' }],
+      note: 'Prywatnemu daj samą przeglądarkę.' }] },
+    { plik: 'wyloguj', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Wylogowany, a jednak w środku',
+      alt: 'Dwie sesje.',
+      steps: [{ code: 'panel', lines: ['sesja', 'skasowana'], tone: 'ok' }, { code: 'dostawca', lines: ['sesja', 'trwa'], tone: 'no' }, { code: 'klik', lines: ['„znam Cię,', 'wchodź”'], tone: 'no' }, { code: 'naprawa', lines: ['wyloguj', 'też tam'], tone: 'ok' }],
+      note: 'To wylogowanie nazywa się RP-initiated logout.' }] },
+    { plik: 'domena', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Kto może wejść do panelu admina?',
+      alt: 'Dwie reguły.',
+      rows: [{ name: 'email-domain', desc: 'każdy pracownik, też stażysta', tag: 'cała firma', tone: 'no' }, { name: 'grupa panel-admins', desc: 'kilka znanych osób', tag: 'kilka osób', tone: 'ok' }],
+      note: 'Sprawdź zwykłym kontem, ma dostać 403.' }] },
+    { plik: 'shadow', pytania: [37, 38, 39, 67, 68, 69, 95, 96], svg: ['warstwy', {
+      title: 'Które narzędzie do czego?',
+      alt: 'SWG, CASB, ZTNA, SD-WAN.',
+      rows: [{ name: 'strony w internecie', desc: 'zły link', tag: 'SWG', tone: 'net' }, { name: 'pliki w chmurze', desc: 'prywatny dysk pracownika', tag: 'CASB z DLP', tone: 'net' }, { name: 'jedna aplikacja firmy', desc: 'partner i jego panel', tag: 'ZTNA', tone: 'ok' }, { name: 'łącza oddziałów', desc: '30 sklepów', tag: 'SD-WAN', tone: 'host' }],
+      note: 'Trzy pierwsze to SSE, a wszystkie razem SASE.' }] },
+    { plik: 'token', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'Zalogowany, a dostaje 401',
+      alt: 'Zgubiony token.',
+      steps: [{ code: 'człowiek', lines: ['loguje się', 'dobrze'], tone: 'ok' }, { code: 'proxy', lines: ['nie podaje', 'tokenu'], tone: 'no' }, { code: 'aplikacja', lines: ['„kto to?”', '401'], tone: 'no' }, { code: 'naprawa', lines: ['przekaż', 'token'], tone: 'ok' }],
+      note: 'Nie wyłączaj kontroli w aplikacji.' }] },
+    { plik: 'aud', pytania: [43, 44, 45, 75, 76], svg: ['warstwy', {
+      title: 'Dla kogo jest ten token?',
+      alt: 'aud = panel.',
+      rows: [{ name: 'panel', desc: 'aud się zgadza', tag: '200', tone: 'ok' }, { name: 'płatności, sam podpis', desc: 'podpis jest dobry', tag: '200, błąd', tone: 'no' }, { name: 'płatności, też aud', desc: 'nie dla mnie', tag: '401', tone: 'ok' }],
+      note: 'Bilet do kina nie wpuszcza do teatru.' }] },
+    { plik: 'postura', pytania: [46, 47, 48, 77], svg: ['warstwy', {
+      title: 'Kogo pytać o zdrowie laptopa?',
+      alt: 'Host jest zarażony.',
+      rows: [{ name: 'laptop', desc: '„EDR działa”', tag: 'kłamie', tone: 'no' }, { name: 'chmura EDR', desc: 'widzi alarm', tag: 'odetnij', tone: 'ok' }, { name: 'atestacja TPM', desc: 'inny system niż zwykle', tag: 'odetnij', tone: 'ok' }],
+      note: 'Chory nie wystawia sobie świadectwa.' }] },
+    { plik: 'wynos', pytania: [49, 50, 51, 85], svg: ['warstwy', {
+      title: 'Wolno wejść. A wynieść wszystko?',
+      alt: 'System kadr.',
+      rows: [{ name: 'zwykły dzień', desc: '30 rekordów', tag: 'normalnie', tone: 'ok' }, { name: 'dziś', desc: '12 000 rekordów', tag: 'alarm', tone: 'no' }, { name: 'po naprawie', desc: 'eksport do 200', tag: 'limit', tone: 'ok' }],
+      note: '30 to przykład. Sprawdź, ile ta osoba bierze zwykle.' }] },
+    { plik: 'kto', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Kto oglądał panel 3 marca?',
+      alt: 'Dwa dzienniki.',
+      rows: [{ name: 'log proxy', desc: 'alice, laptop, zgoda', tag: 'kto', tone: 'ok' }, { name: 'log aplikacji', desc: 'adres proxy, strona /admin', tag: 'co', tone: 'host' }, { name: 'traceId', desc: 'ten sam w obu', tag: 'łączy', tone: 'net' }],
+      note: 'Osobę bierz z tokenu, a nie z nagłówka.' }] },
+    { plik: 'biuro', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Czy adres mówi, kto to?',
+      alt: 'Sala konferencyjna.',
+      rows: [{ name: 'pracownik', desc: 'adres z biura', tag: 'wchodzi', tone: 'ok' }, { name: 'gość z kablem', desc: 'też adres z biura', tag: 'wchodzi', tone: 'no' }, { name: 'zawsze logowanie', desc: 'gość widzi formularz', tag: 'odmowa', tone: 'ok' }],
+      note: 'Adres mówi, gdzie ktoś siedzi.' }] },
+    { plik: 'rachunek', pytania: [81, 82], svg: ['warstwy', {
+      title: 'Ile dróg jest na zapas?',
+      alt: '300 osób, 180 serwerów, 5 portów.',
+      rows: [{ name: 'VPN', desc: '300 × 180 × 5', tag: '270 000', tone: 'no' }, { name: 'potrzebne', desc: '300 × 4', tag: '1200', tone: 'ok' }],
+      note: '270 000 : 1200 = 225 razy mniej.' }] },
+    { plik: 'role', pytania: [70, 71, 88], svg: ['warstwy', {
+      title: 'Kto decyduje, a kto otwiera?',
+      alt: 'Zero trust, SP 800-207.',
+      rows: [{ name: 'PDP', desc: 'czyta zasady i mówi „tak” lub „nie”', tag: 'decyduje', tone: 'net' }, { name: 'PEP', desc: 'stoi przy drzwiach', tag: 'otwiera', tone: 'ok' }],
+      note: 'W labie PEP to oauth2-proxy.' }] },
+    { plik: 'erp', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Co da się schować za proxy?',
+      alt: 'Wyjście z VPN.',
+      rows: [{ name: 'strona WWW', desc: 'proxy przed stroną', tag: 'łatwo', tone: 'ok' }, { name: 'SSH', desc: 'pośrednik z nagraniem', tag: 'średnio', tone: 'host' }, { name: 'klient ERP', desc: 'łączy się wprost z bazą', tag: 'trudno', tone: 'no' }],
+      note: 'Po przeniesieniu zamknij starą drogę.' }] },
+    { plik: 'srodek', pytania: [80, 97, 98, 99, 100], svg: ['przeplyw', {
+      title: 'Czego ZTNA nie widzi?',
+      alt: 'Włamanie do panelu.',
+      steps: [{ code: 'Alice', lines: ['przez proxy', 'do panelu'], tone: 'ok' }, { code: 'panel', lines: ['ma dziurę,', 'jest przejęty'], tone: 'no' }, { code: 'baza', lines: ['proxy tego', 'nie widzi'], tone: 'no' }, { code: 'segmentacja', lines: ['panel sięga', 'tylko do portu'], tone: 'ok' }],
+      note: 'Wejścia pilnuje ZTNA, a środka zapory.' }] },
+  ],
 };
