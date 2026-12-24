@@ -847,4 +847,91 @@ module.exports = {
       rows: [{ name: 'jedno konto', desc: 'sklep, płatności, magazyn', tag: 'trzy zespoły', tone: 'no' }, { name: 'konto na zespół', desc: 'test i produkcja razem', tag: 'jeden zespół', tone: 'host' }, { name: 'zespół i środowisko', desc: 'test osobno', tag: 'jeden test', tone: 'ok' }],
       note: 'Granica konta działa nawet przy źle napisanej polityce.' }] },
   ],
+  '10': [
+    { plik: 'historia', pytania: [1, 2, 3, 61, 70, 71, 89, 98], svg: ['przeplyw', {
+      title: 'Usunięty, ale nie zniknął',
+      alt: 'Klucz w gicie.',
+      steps: [{ code: '9:12', lines: ['commit', 'z kluczem'], tone: 'no' }, { code: '10:47', lines: ['plik', 'usunięty'], tone: 'host' }, { code: '11:03', lines: ['klucz', 'użyty'], tone: 'no' }, { code: 'historia', lines: ['skan znajduje', 'oba wpisy'], tone: 'ok' }],
+      note: 'Najpierw unieważnij klucz, potem czyść historię.' }] },
+    { plik: 'kimjestem', pytania: [4, 5, 6, 37, 38, 39], svg: ['warstwy', {
+      title: 'Kto pyta „kim jestem?”',
+      alt: 'Jeden klucz, dwa miejsca.',
+      rows: [{ name: '10.24.8.40', desc: 'pipeline ze swoim SDK', tag: 'jak co dzień', tone: 'ok' }, { name: '203.0.113.77', desc: 'aws-cli, zaczyna od „kim jestem?”', tag: 'obcy', tone: 'no' }],
+      note: 'Podpis programu można podrobić, adres dużo trudniej.' }] },
+    { plik: 'przesiadka', pytania: [7, 8, 9, 43, 44, 45, 72, 75, 82, 85, 86], svg: ['przeplyw', {
+      title: 'Przesiadka na lepszy bilet',
+      alt: 'AssumeRole.',
+      steps: [{ code: 'klucz CI', lines: ['AKIA…,', 'niewiele może'], tone: 'host' }, { code: 'AssumeRole', lines: ['wydaje bilet', 'ASIA…'], tone: 'no' }, { code: 'EKS', lines: ['accessKeyId', 'ten sam ASIA'], tone: 'no' }, { code: 'klucz wyłączony', lines: ['bilet', 'działa dalej'], tone: 'no' }],
+      note: 'Po numerze biletu połączysz CloudTrail z audytem klastra.' }] },
+    { plik: 'sekrety', pytania: [10, 11, 12, 22, 23, 24, 55, 56, 57, 69], svg: ['warstwy', {
+      title: 'O co pytał w klastrze?',
+      alt: 'Audyt EKS.',
+      rows: [{ name: 'get db-credentials', desc: '200, zmień hasło bazy', tag: 'ujawnione', tone: 'no' }, { name: 'get platnosci', desc: '200, zmień klucz operatora', tag: 'ujawnione', tone: 'no' }, { name: 'list secrets, klaster', desc: '403', tag: 'nie widział', tone: 'ok' }, { name: 'create pods', desc: '403', tag: 'nie wszedł', tone: 'ok' }],
+      note: 'Sprzątanie samego AWS zostawia te hasła ważne.' }] },
+    { plik: 'drzwi', pytania: [31, 32, 33, 67, 68, 81, 64, 65], svg: ['warstwy', {
+      title: 'Trzema drzwiami',
+      alt: 'Ocena wycieku.',
+      rows: [{ name: 'pliki z S3', desc: '230 × 120 rekordów', tag: '27 600', tone: 'host' }, { name: 'kopia bazy', desc: 'cała tabela klientów', tag: '48 213', tone: 'no' }, { name: 'sekrety', desc: 'hasło bazy i klucz płatności', tag: '2', tone: 'no' }],
+      note: 'Do zgłoszenia idzie cała baza, bo była w obcych rękach.' }] },
+    { plik: 'snapshot', pytania: [16, 17, 18, 46, 47, 48, 66, 73, 78, 91, 92, 97], svg: ['przeplyw', {
+      title: 'Baza wyszła bez połączenia',
+      alt: 'Udostępniony snapshot.',
+      steps: [{ code: 'kopia', lines: ['jest,', 'jeszcze w domu'], tone: 'host' }, { code: 'atrybut restore', lines: ['obce konto', 'może odtworzyć'], tone: 'no' }, { code: 'obce konto', lines: ['cała baza', 'u siebie'], tone: 'no' }, { code: 'logi bazy', lines: ['nikt się', 'nie łączył'], tone: 'no' }],
+      note: 'Najpierw zapisz, komu i kiedy oddano, potem cofnij i kasuj.' }] },
+    { plik: 'siec', pytania: [13, 14, 15, 76, 79], svg: ['warstwy', {
+      title: 'Skradziony bilet poza budynkiem',
+      alt: 'aws:SourceVpce.',
+      rows: [{ name: 'aplikacja z VPC', desc: 'przez endpoint', tag: 'czyta', tone: 'ok' }, { name: 'bilet z internetu', desc: 'bez warunku', tag: '230 plików', tone: 'no' }, { name: 'bilet z internetu', desc: 'z warunkiem', tag: 'odmowa', tone: 'ok' }],
+      note: 'Każdy odczyt był dozwolony, więc nic nie zaprotestowało.' }] },
+    { plik: 'zegar', pytania: [19, 20, 21, 62, 63, 83, 84, 93, 99], svg: ['przeplyw', {
+      title: 'Kto podniósł słuchawkę?',
+      alt: 'Minuty od pierwszego użycia.',
+      steps: [{ code: '0', lines: ['klucz', 'użyty'], tone: 'no' }, { code: '16', lines: ['alert, waga 5', 'nikt'], tone: 'host' }, { code: '41', lines: ['alert, waga 8', 'późno'], tone: 'host' }, { code: '47', lines: ['baza', 'oddana'], tone: 'no' }],
+      note: 'Reakcja na pierwszy alert dałaby 31 minut zapasu.' }] },
+    { plik: 'operator', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Cudza firma, Twój klucz',
+      alt: 'Operator płatności.',
+      rows: [{ name: 'Twoje logi', desc: 'klucz przeczytano', tag: 'tylko tyle', tone: 'host' }, { name: 'logi operatora', desc: 'co nim zrobiono', tag: 'zapytaj', tone: 'ok' }, { name: 'blokada', desc: 'starego klucza po ich stronie', tag: 'zadzwoń', tone: 'ok' }],
+      note: 'AWS nie wie nic o operacjach u operatora.' }] },
+    { plik: 'odmowy', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Nieudane też mówi',
+      alt: 'Odmowy w dzienniku.',
+      rows: [{ name: 'ListRoles', desc: 'AccessDenied o 11:04', tag: 'rozgląda się', tone: 'host' }, { name: 'CreateAccessKey', desc: 'AccessDenied o 11:07', tag: 'chce zostać', tone: 'no' }, { name: 'list secrets', desc: '403 o 11:12', tag: 'chce więcej', tone: 'no' }],
+      note: 'Zakazy zadziałały i zostawiły ślad.' }] },
+    { plik: 'termin', pytania: [34, 35, 36, 77, 87, 100], svg: ['przeplyw', {
+      title: '72 godziny od kiedy?',
+      alt: 'Zgłoszenie do UODO.',
+      steps: [{ code: 'atak', lines: ['zegar', 'jeszcze stoi'], tone: 'net' }, { code: 'stwierdzenie', lines: ['zegar', 'rusza'], tone: 'host' }, { code: 'do 72 h', lines: ['zgłoszenie,', 'co wiadomo'], tone: 'ok' }, { code: 'potem', lines: ['dosyłasz', 'resztę'], tone: 'ok' }],
+      note: 'Tydzień analizy to 168 godzin.' }] },
+    { plik: 'swoj', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Ta sama rola, dwie osoby',
+      alt: 'Kto jest swój?',
+      rows: [{ name: 'sklep/2.3.0', desc: 'adres z VPC', tag: 'aplikacja', tone: 'ok' }, { name: 'aws-cli z Kali', desc: 'adres z internetu', tag: 'złodziej', tone: 'no' }],
+      note: 'Podpis z nazwą aplikacji oszczędza w incydencie godziny.' }] },
+    { plik: 'zapis', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Co przeczytał?',
+      alt: 'Zapis odczytów.',
+      rows: [{ name: 'bez data events', desc: 'trzeba przyjąć wszystko', tag: 'nie wiadomo', tone: 'no' }, { name: 'z data events', desc: 'policzone', tag: '230 plików', tone: 'ok' }],
+      note: 'Włącz je dla bucketów z danymi osobowymi.' }] },
+    { plik: 'bilet', pytania: [52, 53, 54, 80, 94], svg: ['warstwy', {
+      title: 'Klucz czy bilet?',
+      alt: 'Logowanie CI.',
+      rows: [{ name: 'klucz w pliku', desc: 'bez daty końca', tag: 'wyciekł', tone: 'no' }, { name: 'klucz w sekretach', desc: 'dalej bez daty końca', tag: 'może wyciec', tone: 'host' }, { name: 'OIDC', desc: 'jedno uruchomienie', tag: 'nie ma czego', tone: 'ok' }],
+      note: 'Czego nie ma w pliku, tego nikt nie zgubi.' }] },
+    { plik: 'wniosek', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Kto i do kiedy?',
+      alt: 'Wnioski z raportu.',
+      rows: [{ name: '„poprawić ochronę”', desc: 'nikt, nigdy', tag: 'nic', tone: 'no' }, { name: 'OIDC dla CI', desc: 'Ola, do 15 stycznia', tag: 'zadanie', tone: 'ok' }],
+      note: 'Zadanie dla wszystkich zwykle nie ma nikogo.' }] },
+    { plik: 'piec', pytania: [74, 90], svg: ['warstwy', {
+      title: 'Pięć okazji, żeby go zatrzymać',
+      alt: 'Ocena w labie.',
+      rows: [{ name: 'AssumeRole', desc: 'adres runnerów w trust policy', tag: 'odmowa', tone: 'ok' }, { name: 'GetObject z internetu', desc: 'aws:SourceVpce', tag: 'odmowa', tone: 'ok' }, { name: 'oddanie snapshotu', desc: 'SCP', tag: 'odmowa', tone: 'ok' }, { name: 'CreateDBSnapshot', desc: 'mniejsza rola', tag: 'odmowa', tone: 'ok' }, { name: 'eksport przez rolę', desc: 'mniejsza rola', tag: 'odmowa', tone: 'ok' }],
+      note: 'Każda z osobna by wystarczyła, a nie było żadnej.' }] },
+    { plik: 'dziennik', pytania: [95, 96], svg: ['warstwy', {
+      title: 'Gdzie o to zapytać?',
+      alt: 'Dodatkowe źródła.',
+      rows: [{ name: 'kto otworzył repo?', desc: 'dziennik organizacji', tag: 'GitHub', tone: 'net' }, { name: 'kto pytał o KMS?', desc: 'zdarzenia Decrypt', tag: 'CloudTrail', tone: 'net' }, { name: 'kto się logował?', desc: 'logi uwierzytelnienia', tag: 'baza', tone: 'net' }],
+      note: 'Jedno źródło nigdy nie zna całej historii.' }] },
+  ],
 };
