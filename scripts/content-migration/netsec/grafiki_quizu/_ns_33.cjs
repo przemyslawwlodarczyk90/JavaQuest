@@ -452,4 +452,116 @@ module.exports = {
       rows: [{ name: 'konto i użytkownik', desc: 'zgadzają się', tag: 'sprawdzi', tone: 'ok' }, { name: 'planowana zmiana', desc: 'Active na Inactive', tag: 'wypisze', tone: 'ok' }, { name: 'prawo do zmiany', desc: 'polecenia nie wysłano', tag: 'nie wykaże', tone: 'no' }],
       note: 'Pełną próbę zrób na koncie testowym.' }] },
   ],
+  '05': [
+    { plik: 'szesc', pytania: [1, 2, 3, 4, 7, 63, 64, 67, 81], svg: ['warstwy', {
+      title: 'Co zostaje po każdym poleceniu?',
+      alt: 'Obcy proces i jego ślady.',
+      rows: [{ name: 'odłączenie sieci', desc: 'proces, dysk, tmpfs, logi', tag: 'wszystko', tone: 'ok' }, { name: 'docker pause', desc: 'proces i dysk; tmpfs trudno odczytać', tag: 'prawie', tone: 'host' }, { name: 'docker stop', desc: 'dysk i logi', tag: 'bez pamięci', tone: 'host' }, { name: 'docker restart', desc: 'dysk i logi', tag: 'bez pamięci', tone: 'host' }, { name: 'docker rm -f', desc: 'nic', tag: 'pusto', tone: 'no' }],
+      note: 'Kontakt z oszustem ustał po każdym z nich.' }] },
+    { plik: 'gdzielogi', pytania: [5, 6, 78, 84], svg: ['warstwy', {
+      title: 'Kontener usunięty. Gdzie szukać?',
+      alt: 'Po docker rm -f.',
+      rows: [{ name: 'docker logs', desc: 'kontenera już nie ma', tag: 'nic', tone: 'no' }, { name: 'centralny serwer logów', desc: 'kopia sprzed usunięcia', tag: 'jest', tone: 'ok' }, { name: 'inne instancje', desc: 'ten sam ślad', tag: 'sprawdź', tone: 'ok' }],
+      note: 'Usuwaj dopiero po sprawdzeniu kopii przez drugą osobę.' }] },
+    { plik: 'pauza', pytania: [8, 9, 10, 11, 12, 68, 83], svg: ['przeplyw', {
+      title: 'Najpierw odczyt, potem pauza',
+      alt: 'Kolejność z labu.',
+      steps: [{ code: '0,2 s', lines: ['sieć', 'odłączona'], tone: 'ok' }, { code: '0,4 s', lines: ['procesy i tmpfs', 'zapisane'], tone: 'ok' }, { code: 'pauza', lines: ['exec już', 'nie działa'], tone: 'host' }, { code: '2,9 s', lines: ['pliki i logi', 'skopiowane'], tone: 'ok' }],
+      note: 'Odwrotna kolejność utrudni odczyt tmpfs.' }] },
+    { plik: 'export', pytania: [13, 14, 15, 65, 73, 74], svg: ['warstwy', {
+      title: 'Czego nie ma w eksporcie?',
+      alt: 'Cztery miejsca, cztery kopie.',
+      rows: [{ name: 'warstwa zapisu', desc: 'docker export', tag: 'jest', tone: 'ok' }, { name: 'tmpfs', desc: 'docker exec, przed pauzą', tag: 'osobno', tone: 'no' }, { name: 'wolumeny', desc: 'kopia wolumenu', tag: 'osobno', tone: 'no' }, { name: 'konfiguracja', desc: 'docker inspect', tag: 'osobno', tone: 'host' }],
+      note: 'Export nie ostrzega o brakach.' }] },
+    { plik: 'wraca', pytania: [16, 17, 18, 62], svg: ['przeplyw', {
+      title: 'Zabity proces wraca',
+      alt: 'Godzina po pkill.',
+      steps: [{ code: 'pkill', lines: ['proces', 'znika'], tone: 'ok' }, { code: 'zadanie', lines: ['nadal', 'istnieje'], tone: 'no' }, { code: 'godzina', lines: ['uruchamia', 'program'], tone: 'no' }, { code: 'proces', lines: ['znów', 'działa'], tone: 'no' }],
+      note: 'Usuń to, co go uruchamia, a nie sam proces.' }] },
+    { plik: 'token', pytania: [19, 20, 21, 69, 70, 71, 86], svg: ['warstwy', {
+      title: 'Nowy program, stary token',
+      alt: 'Dwie próby po wymianie.',
+      rows: [{ name: 'stary token', desc: 'ma dostać odmowę', tag: '401', tone: 'ok' }, { name: 'nowy token', desc: 'ma działać', tag: '200', tone: 'ok' }, { name: 'stary daje 200', desc: 'oszust nadal ma dostęp', tag: 'błąd', tone: 'no' }],
+      note: 'Serwer sprawdza token, a nie wiek kontenera.' }] },
+    { plik: 'kierunek', pytania: [22, 23, 24, 76], svg: ['warstwy', {
+      title: 'Drzwi wejściowe i wyjściowe',
+      alt: 'Pod usunięty z Service.',
+      rows: [{ name: 'klient do poda', desc: 'Service już go nie wskazuje', tag: 'zatrzymane', tone: 'ok' }, { name: 'pod do internetu', desc: 'Service tego nie pilnuje', tag: 'płynie', tone: 'no' }, { name: 'NetworkPolicy egress', desc: 'ogranicza ruch wychodzący', tag: 'zatrzymuje', tone: 'ok' }],
+      note: 'Sprawdź próbą połączenia z wnętrza poda.' }] },
+    { plik: 'stare', pytania: [25, 26, 27, 93, 94], svg: ['warstwy', {
+      title: 'Reguła jest, a połączenie trwa',
+      alt: 'Co zrobi NetworkPolicy?',
+      rows: [{ name: 'nowe połączenie', desc: 'sprawdzane przy nawiązaniu', tag: 'odmowa', tone: 'ok' }, { name: 'otwarte połączenie', desc: 'zależy od dodatku sieciowego', tag: 'może trwać', tone: 'host' }, { name: 'dodatek bez obsługi', desc: 'polityka jest tylko plikiem', tag: 'brak blokady', tone: 'no' }],
+      note: 'Zmierz licznik bajtów po włączeniu.' }] },
+    { plik: 'kanal', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Kto jeszcze widzi dowody?',
+      alt: 'Sieć dochodzeniowa.',
+      rows: [{ name: 'zespół IR', desc: 'zbiera pamięć i pliki', tag: 'wchodzi', tone: 'ok' }, { name: 'oszust', desc: 'mógłby zmienić dowody', tag: 'odmowa', tone: 'no' }, { name: 'internet', desc: 'proces nie może się łączyć', tag: 'odmowa', tone: 'no' }],
+      note: 'Próbę wejścia zrób także spoza zespołu.' }] },
+    { plik: 'sesja', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Konto wyłączone, sesja trwa',
+      alt: 'Proces nie loguje się ponownie.',
+      steps: [{ code: '09:00', lines: ['sesja', 'wydana'], tone: 'net' }, { code: '09:20', lines: ['konto', 'wyłączone'], tone: 'ok' }, { code: '09:30', lines: ['stary token', 'działa'], tone: 'no' }, { code: 'odmowa', lines: ['dla starych', 'sesji'], tone: 'ok' }],
+      note: 'Sprawdź starym tokenem, a nie w panelu.' }] },
+    { plik: 'dwiewazne', pytania: [34, 35, 36, 72], svg: ['warstwy', {
+      title: 'Jedna nazwa, dwa kontenery',
+      alt: 'Polecenie docker stop javaquest.',
+      rows: [{ name: 'SRV-04, 4e71…', desc: 'zajęty przez oszusta', tag: 'zatrzymaj', tone: 'no' }, { name: 'SRV-07, 9b20…', desc: 'zdrowy, ta sama nazwa', tag: 'zostaw', tone: 'ok' }],
+      note: 'Podaj pełny ID, host i usługę.' }] },
+    { plik: 'prune', pytania: [37, 38, 39, 75], svg: ['warstwy', {
+      title: 'Sprzątanie całego hosta',
+      alt: 'docker system prune z opcją --volumes.',
+      rows: [{ name: 'stary kontener', desc: 'chciałeś go usunąć', tag: 'znika', tone: 'host' }, { name: 'baza innego projektu', desc: 'akurat zatrzymana', tag: 'może zniknąć', tone: 'no' }, { name: 'rm z podanym ID', desc: 'tylko ten jeden', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Najpierw wypisz, co zniknie.' }] },
+    { plik: 'inspect', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Sekret w pliku konfiguracji',
+      alt: 'Co zawiera inspect.json?',
+      rows: [{ name: 'oryginał', desc: 'TOKEN jawnie', tag: 'magazyn dowodów', tone: 'no' }, { name: 'kopia robocza', desc: 'TOKEN zasłonięty', tag: 'zgłoszenie', tone: 'ok' }, { name: 'token', desc: 'widziało go wiele osób', tag: 'wymień', tone: 'host' }],
+      note: 'Usunięcie załącznika nie cofa pobranych kopii.' }] },
+    { plik: 'obraz', pytania: [43, 44, 45, 85], svg: ['przeplyw', {
+      title: 'Ten sam obraz, ta sama dziura',
+      alt: 'Pięć minut po powrocie.',
+      steps: [{ code: 'stary obraz', lines: ['nowy', 'kontener'], tone: 'host' }, { code: '5 minut', lines: ['oszust', 'znów wchodzi'], tone: 'no' }, { code: 'poprawka', lines: ['nowy obraz', 'inny skrót'], tone: 'ok' }, { code: 'test wejścia', lines: ['luka już', 'nie działa'], tone: 'ok' }],
+      note: 'Test zdrowia 200 nie wykrywa luki.' }] },
+    { plik: 'zasieg', pytania: [46, 47, 48, 87, 88], svg: ['warstwy', {
+      title: 'Odciąć kontener czy cały host?',
+      alt: 'Na hoście działa wiele usług.',
+      rows: [{ name: 'brak dostępu do hosta', desc: 'reszta usług działa dalej', tag: 'kontener', tone: 'ok' }, { name: 'miał docker.sock', desc: 'mógł przejąć wszystko obok', tag: 'cały host', tone: 'no' }, { name: 'pozostałe usługi', desc: 'sprawdź i przygotuj przeniesienie', tag: 'plan', tone: 'host' }],
+      note: 'Cenę blokady poznaj przed jej włączeniem.' }] },
+    { plik: 'szyfruje', pytania: [49, 50, 51, 79, 82], svg: ['warstwy', {
+      title: 'Gdy pliki właśnie giną',
+      alt: 'Ransomware na udziale.',
+      rows: [{ name: 'odetnij udział', desc: 'pliki przestają ginąć', tag: 'najpierw', tone: 'ok' }, { name: 'zrzut 64 GB', desc: 'w tym czasie giną dane', tag: 'za późno', tone: 'no' }, { name: 'wpis w dzienniku', desc: 'czego nie zebrano i dlaczego', tag: 'potem', tone: 'net' }],
+      note: 'Samo odcięcie internetu nie chroni zamontowanego katalogu.' }] },
+    { plik: 'magazyn', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Dowód w rękach oszusta',
+      alt: 'Gdzie zapisać kopię?',
+      rows: [{ name: 'zajęty host', desc: 'oszust zmieni plik i skrót', tag: 'źle', tone: 'no' }, { name: 'inny folder na nim', desc: 'te same uprawnienia', tag: 'źle', tone: 'no' }, { name: 'osobne konto', desc: 'oszust nie ma dostępu', tag: 'dobrze', tone: 'ok' }],
+      note: 'Skrót trzymaj na innym systemie niż plik.' }] },
+    { plik: 'root', pytania: [55, 56, 57, 77], svg: ['warstwy', {
+      title: 'Nowy obraz, za duże prawa',
+      alt: 'Próba zapisu pliku systemowego.',
+      rows: [{ name: 'root', desc: 'zapis się udaje', tag: 'groźne', tone: 'no' }, { name: 'użytkownik 65534', desc: 'odmowa zapisu', tag: 'dobrze', tone: 'ok' }, { name: 'dysk tylko do odczytu', desc: 'odmowa nawet dla root', tag: 'dobrze', tone: 'ok' }],
+      note: 'Sprawdzaj działający kontener, a nie Dockerfile.' }] },
+    { plik: 'flota', pytania: [58, 59, 60, 80, 95, 96], svg: ['warstwy', {
+      title: 'Jedna czysta, osiem nieznanych',
+      alt: 'Ten sam obraz i te same sekrety.',
+      rows: [{ name: '1 instancja', desc: 'sprawdzona', tag: 'czysta', tone: 'ok' }, { name: '8 instancji', desc: 'nikt nie patrzył', tag: 'nie wiadomo', tone: 'no' }, { name: 'wspólny cel i sekret', desc: 'jedna blokada dla wszystkich', tag: 'odetnij', tone: 'ok' }],
+      note: 'Plik obecny w obrazie nie musi być zły.' }] },
+    { plik: 'czas', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Który czas się liczy?',
+      alt: 'Pomiar z labu.',
+      rows: [{ name: 'sieć odłączona', desc: 'szkoda przestaje rosnąć', tag: '0,2 s', tone: 'ok' }, { name: 'dowody zapisane', desc: 'można zatrzymać proces', tag: '2,9 s', tone: 'net' }, { name: 'nowa usługa', desc: 'klienci wracają', tag: '6,1 s', tone: 'net' }],
+      note: 'W firmie dojdą zgody, duże dane i poprawka luki.' }] },
+    { plik: 'obejscie', pytania: [97, 98, 99, 100], svg: ['warstwy', {
+      title: 'Klienci chcą kupować',
+      alt: 'Bezpieczne obejście.',
+      rows: [{ name: 'nowa instancja', desc: 'poprawka i nowe sekrety', tag: '5% ruchu', tone: 'ok' }, { name: 'import plików', desc: 'tędy wszedł oszust', tag: 'wyłączony', tone: 'host' }, { name: 'zajęta instancja', desc: 'nawet na pięć minut', tag: 'zakazana', tone: 'no' }],
+      note: 'Ruch zwiększaj etapami i patrz na błędy.' }] },
+    { plik: 'stany', pytania: [61, 91, 92], svg: ['warstwy', {
+      title: 'Kiedy wolno usunąć kontener?',
+      alt: 'Wszystkie warunki muszą być spełnione.',
+      rows: [{ name: 'dane ulotne', desc: 'zapisane', tag: 'tak', tone: 'ok' }, { name: 'dowody', desc: 'sprawdziła je druga osoba', tag: 'tak', tone: 'ok' }, { name: 'dostępy', desc: 'odwołane, także wcześniej', tag: 'tak', tone: 'ok' }, { name: 'nowa usługa', desc: 'działa', tag: 'tak', tone: 'ok' }],
+      note: 'Konto odwołuj od razu, bez czekania na kopie.' }] },
+  ],
 };
