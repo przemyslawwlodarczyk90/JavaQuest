@@ -1375,4 +1375,111 @@ module.exports = {
       rows: [{ name: 'zwykły klient', desc: 'kilka zdań', tag: '1 KB', tone: 'ok' }, { name: 'ktoś, kto sprawdza', desc: 'coraz większe', tag: '1, 5, 50 MB', tone: 'no' }],
       note: 'Rosnące rozmiary z jednego adresu to szukanie granicy.' }] },
   ],
+  '14': [
+    { plik: 'schemat', pytania: [1, 2, 3, 61, 79, 89, 90, 97], svg: ['warstwy', {
+      title: 'Ukryta mapa nie zamyka drzwi',
+      alt: 'Introspekcja.',
+      rows: [{ name: 'introspekcja', desc: 'cały schemat, 15 typów', tag: 'wyłącz', tone: 'no' }, { name: 'kod aplikacji', desc: 'widać w nim zapytania', tag: 'nie ukryjesz', tone: 'host' }, { name: 'limity i właściciel', desc: 'działają, nawet gdy zna mapę', tag: 'to chroni', tone: 'ok' }],
+      note: 'Pytanie o __schema na produkcji to ktoś, kto rysuje mapę.' }] },
+    { plik: 'glebokosc', pytania: [4, 5, 6, 64], svg: ['przeplyw', {
+      title: 'Klient, jego zamówienia, ich klient…',
+      alt: 'Zapytanie w kółko.',
+      steps: [{ code: 'customer', lines: ['poziom', '1'], tone: 'ok' }, { code: 'orders', lines: ['poziom', '2'], tone: 'ok' }, { code: 'customer', lines: ['poziom', '3'], tone: 'host' }, { code: '… orders', lines: ['poziom', '18'], tone: 'no' }],
+      note: 'Limit 6 odmówi, zanim ruszy baza.' }] },
+    { plik: 'pole', pytania: [7, 8, 9, 75, 81], svg: ['warstwy', {
+      title: 'Szuflady za jednymi drzwiami',
+      alt: 'Zapytanie Alice o Boba.',
+      rows: [{ name: '/graphql', desc: 'zalogowana', tag: 'wchodzi', tone: 'ok' }, { name: 'name', desc: 'imię może zobaczyć każdy', tag: 'Bob', tone: 'ok' }, { name: 'email bez kontroli', desc: 'nikt nie pyta, czyj', tag: 'bob@…', tone: 'no' }, { name: 'email z kontrolą', desc: 'nie Twój', tag: 'null', tone: 'ok' }],
+      note: 'Adres jest jeden, więc pilnuj pól.' }] },
+    { plik: 'alias', pytania: [10, 11, 12, 62, 63, 76, 99], svg: ['warstwy', {
+      title: 'Jedna koperta, 51 listów',
+      alt: 'Aliasy.',
+      rows: [{ name: 'licznik żądań', desc: 'p0: login, p1: login, … p50', tag: 'widzi 1', tone: 'no' }, { name: 'licznik logowań', desc: 'p0: login, p1: login, … p50', tag: 'widzi 51', tone: 'ok' }],
+      note: 'Licz to, co groźne, a nie koperty.' }] },
+    { plik: 'cswsh', pytania: [13, 14, 15, 67, 68, 85, 86], svg: ['przeplyw', {
+      title: 'Obca strona dzwoni jako Bob',
+      alt: 'CSWSH.',
+      steps: [{ code: 'evil.example', lines: ['new WebSocket', 'do sklepu'], tone: 'no' }, { code: 'przeglądarka', lines: ['dokłada', 'ciasteczko Boba'], tone: 'host' }, { code: 'bez kontroli', lines: ['wpuszczony', 'jako Bob'], tone: 'no' }, { code: 'z kontrolą', lines: ['Origin obcy:', 'odmowa'], tone: 'ok' }],
+      note: 'SameSite pomaga, ale Origin sprawdzaj i tak.' }] },
+    { plik: 'wejscie', pytania: [16, 17, 18, 66], svg: ['warstwy', {
+      title: 'Sprawdzony raz, przy wejściu',
+      alt: 'WebSocket.',
+      rows: [{ name: 'wejście', desc: 'token Alice', tag: 'wpuszczona', tone: 'ok' }, { name: 'sub:1', desc: 'jej zamówienia', tag: '10 i 11', tone: 'ok' }, { name: 'sub:2 bez kontroli', desc: 'zamówienia Boba', tag: '12', tone: 'no' }, { name: 'sub:2 z kontrolą', desc: 'nie jej', tag: 'odmowa', tone: 'ok' }],
+      note: 'Połączenie trwa godzinami, a próśb jest wiele.' }] },
+    { plik: 'grpc', pytania: [19, 20, 21, 22, 23, 24, 28, 29, 30, 69, 70, 73, 74, 82, 100], svg: ['warstwy', {
+      title: 'Cztery pytania w gRPC',
+      alt: 'Każda warstwa pyta o co innego.',
+      rows: [{ name: 'TLS', desc: 'czy ktoś podsłuchuje?', tag: 'szyfr', tone: 'ok' }, { name: 'mTLS', desc: 'jaki to program?', tag: 'certyfikat', tone: 'ok' }, { name: 'interceptor', desc: 'jaki to człowiek?', tag: 'token', tone: 'ok' }, { name: 'usługa', desc: 'czy to jego zamówienie?', tag: 'właściciel', tone: 'ok' }],
+      note: 'Żadna warstwa nie odpowie na pytanie innej.' }] },
+    { plik: 'ca', pytania: [25, 26, 27, 91, 92], svg: ['warstwy', {
+      title: 'Kto wystawił ten dowód?',
+      alt: 'Certyfikat klienta.',
+      rows: [{ name: 'nasze CA', desc: 'kasa 12, clientAuth', tag: 'wchodzi', tone: 'ok' }, { name: 'sam sobie', desc: 'ten sam napis, obcy podpis', tag: 'odmowa', tone: 'no' }, { name: 'publiczne CA', desc: 'da każdemu, kto ma domenę', tag: 'odmowa', tone: 'no' }],
+      note: 'InsecureTrustManagerFactory przyjmie wszystkie trzy.' }] },
+    { plik: 'rozmiar', pytania: [31, 32, 33, 71, 72], svg: ['warstwy', {
+      title: 'Ile waży zwykła wiadomość?',
+      alt: 'Limit w gRPC.',
+      rows: [{ name: 'zamówienie', desc: 'zwykle', tag: 'kilka KB', tone: 'ok' }, { name: 'nasz limit', desc: 'z zapasem', tag: '64 KiB', tone: 'ok' }, { name: 'atak', desc: 'wiadomość z labu', tag: '3 MB', tone: 'no' }, { name: 'domyślny limit', desc: 'przepuści atak', tag: '4 MiB', tone: 'host' }],
+      note: 'Brak ustawienia to też ustawienie.' }] },
+    { plik: 'torba', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Dołożyć czy podmienić torbę?',
+      alt: 'GraphQLContext.',
+      steps: [{ code: 'framework', lines: ['wkłada', 'ustawienia'], tone: 'ok' }, { code: 'Map', lines: ['nowa torba,', 'stara znika'], tone: 'no' }, { code: 'introspekcja', lines: ['działa', 'inaczej'], tone: 'host' }, { code: 'put', lines: ['dokłada', 'do starej'], tone: 'ok' }],
+      note: 'Plik z ustawieniami był dobry, dlatego trudno to znaleźć.' }] },
+    { plik: 'deadline', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Ile czekać?',
+      alt: 'Deadline w gRPC.',
+      steps: [{ code: 'klient', lines: ['czekam', 'najwyżej 5 s'], tone: 'net' }, { code: 'serwer', lines: ['wie o tym', 'od początku'], tone: 'net' }, { code: '5 s', lines: ['klient', 'rezygnuje'], tone: 'host' }, { code: 'serwer', lines: ['też może', 'przerwać'], tone: 'ok' }],
+      note: 'gRPC sam nie ustawia żadnego limitu.' }] },
+    { plik: 'refleksja', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Usługo, co umiesz?',
+      alt: 'gRPC reflection.',
+      rows: [{ name: 'na biurku', desc: 'grpcurl list pomaga', tag: 'zostaw', tone: 'ok' }, { name: 'na produkcji', desc: 'pomaga też obcym', tag: 'wyłącz', tone: 'no' }],
+      note: 'To introspekcja, tylko w gRPC.' }] },
+    { plik: 'bilet', pytania: [43, 44, 45, 88], svg: ['przeplyw', {
+      title: 'Bilet stracił ważność, widz siedzi',
+      alt: 'Otwarte połączenie.',
+      steps: [{ code: '9:00', lines: ['bilet ważny,', 'wchodzi'], tone: 'ok' }, { code: '10:00', lines: ['bilet', 'nieważny'], tone: 'host' }, { code: '17:00', lines: ['nadal', 'słucha'], tone: 'no' }, { code: 'jak trzeba', lines: ['10:00:', 'rozłącz'], tone: 'ok' }],
+      note: 'Krótsza sesja sama nikogo nie rozłączy.' }] },
+    { plik: 'lista', pytania: [46, 47, 48, 65, 83, 84], svg: ['warstwy', {
+      title: 'Jedno pole czy dziesięć tysięcy?',
+      alt: 'Koszt listy.',
+      rows: [{ name: 'domyślnie', desc: 'orders to jedno pole', tag: 'koszt 1', tone: 'no' }, { name: 'orders(first: 20)', desc: '20 razy po jednym', tag: 'koszt 20', tone: 'ok' }, { name: 'first: 10000', desc: 'ponad limit 60', tag: 'odmowa', tone: 'ok' }],
+      note: 'Limit poziomów nie widzi szerokich list.' }] },
+    { plik: 'blad', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: '200, a w środku błąd',
+      alt: 'Odpowiedź GraphQL.',
+      rows: [{ name: 'kod HTTP', desc: '200', tag: 'myli', tone: 'host' }, { name: 'errors, extensions', desc: 'SELECT * FROM klienci…', tag: 'wyciek', tone: 'no' }, { name: 'po poprawce', desc: '„Coś poszło nie tak”', tag: 'dobrze', tone: 'ok' }],
+      note: 'Patrz na treść, bo kod prawie zawsze będzie 200.' }] },
+    { plik: 'stomp', pytania: [52, 53, 54, 93, 94], svg: ['warstwy', {
+      title: 'Kto słyszy ten kanał?',
+      alt: 'STOMP.',
+      rows: [{ name: '/user/queue/…', desc: 'jedna osoba', tag: 'bezpieczny', tone: 'ok' }, { name: '/topic/orders.2', desc: 'każdy, kto nasłuchuje', tag: 'pytaj, czyje', tone: 'host' }, { name: '/topic/admin', desc: 'reguła: rola ADMIN', tag: 'pilnowany', tone: 'host' }, { name: 'cała reszta', desc: 'denyAll', tag: 'zamknięta', tone: 'ok' }],
+      note: 'Reguły HTTP pilnują adresów, a nie kanałów.' }] },
+    { plik: 'wss', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Jedna litera s',
+      alt: 'ws:// i wss://',
+      rows: [{ name: 'https://sklep', desc: 'strona', tag: 'szyfrowana', tone: 'ok' }, { name: 'ws://sklep/ws', desc: 'rozmowa i token', tag: 'każdy czyta', tone: 'no' }, { name: 'wss://sklep/ws', desc: 'rozmowa i token', tag: 'szyfrowana', tone: 'ok' }],
+      note: 'Kłódka przy stronie nie mówi nic o połączeniu ws.' }] },
+    { plik: 'drzwi', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Troje drzwi, te same pytania',
+      alt: 'Zestaw testów.',
+      rows: [{ name: 'REST', desc: 'kto, czyje, ile', tag: 'sprawdzone', tone: 'ok' }, { name: 'GraphQL', desc: 'kto, czyje, ile', tag: 'pominięte', tone: 'no' }, { name: 'gRPC, WebSocket', desc: 'kto, czyje, ile', tag: 'pominięte', tone: 'no' }],
+      note: 'Procent pokrycia kodu tego nie pokaże.' }] },
+    { plik: 'lista2', pytania: [77], svg: ['przeplyw', {
+      title: 'Pytania tylko z listy',
+      alt: 'Persisted queries.',
+      steps: [{ code: 'budowanie', lines: ['aplikacja', 'zapisuje pytania'], tone: 'ok' }, { code: 'lista', lines: ['a1: zamówienia', 'b2: profil'], tone: 'net' }, { code: 'klient', lines: ['wysyła', 'a1'], tone: 'ok' }, { code: 'obcy', lines: ['własne pytanie:', 'odmowa'], tone: 'ok' }],
+      note: 'Działa, gdy wszyscy klienci są Twoi.' }] },
+    { plik: 'jvm', pytania: [78, 95, 96], svg: ['warstwy', {
+      title: 'Jeden wyłącznik na całą Javę',
+      alt: 'Dwa testy.',
+      rows: [{ name: 'test 1', desc: 'introspekcja włączona', tag: 'włącza', tone: 'ok' }, { name: 'test 2', desc: 'introspekcja wyłączona', tag: 'gasi wszystkim', tone: 'host' }, { name: 'osobne JVM', desc: 'każdy ma swój', tag: 'bez kłótni', tone: 'ok' }],
+      note: 'Sprawdzaj odpowiedź, a nie wpis w pliku.' }] },
+    { plik: 'kody', pytania: [87, 98, 80], svg: ['warstwy', {
+      title: 'Co mówi kod gRPC?',
+      alt: 'Kody w monitoringu.',
+      rows: [{ name: 'UNAUTHENTICATED', desc: 'nie wiem, kim jesteś', tag: 'brak tokenu', tone: 'host' }, { name: 'PERMISSION_DENIED', desc: 'znam Cię, nie wolno', tag: 'seria: atak', tone: 'no' }, { name: 'RESOURCE_EXHAUSTED', desc: 'za dużo', tag: 'seria: atak', tone: 'no' }, { name: 'UNAVAILABLE', desc: 'nie ma połączenia', tag: 'raczej awaria', tone: 'net' }],
+      note: 'Kto pyta, powie certyfikat, a nie treść wiadomości.' }] },
+  ],
 };
