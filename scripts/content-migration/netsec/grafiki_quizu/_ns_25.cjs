@@ -382,4 +382,106 @@ module.exports = {
       rows: [{ name: 'GuardDuty', desc: 'coś złego się dzieje', tag: 'zagrożenia', tone: 'net' }, { name: 'Config', desc: 'ustawienie jest złe', tag: 'CSPM', tone: 'net' }, { name: 'Security Hub', desc: 'zbiera to razem', tag: 'panel', tone: 'net' }, { name: 'Defender for Cloud', desc: 'to wszystko w Azure', tag: 'CSPM i CWPP', tone: 'net' }],
       note: 'Dwie chmury połącz w jednym SIEM.' }] },
   ],
+  '05': [
+    { plik: 'gwiazdka', pytania: [1, 2, 3, 61, 62, 81], svg: ['warstwy', {
+      title: 'Miał pobrać partner',
+      alt: 'Eksport klientów.',
+      rows: [{ name: 'Principal: "*"', desc: 'polityka wpuszcza cały świat', tag: '1200 danych', tone: 'no' }, { name: 'trudna nazwa', desc: 'ktoś ją przeczyta w logu', tag: 'jak wyżej', tone: 'no' }, { name: 'BPA i link na 15 min', desc: 'wchodzi ten, kto ma bilet', tag: 'partner', tone: 'ok' }],
+      note: 'KRYTYCZNE to otwarte drzwi i dane wrażliwe naraz.' }] },
+    { plik: 'naklejki', pytania: [4, 5, 6, 74, 75, 76, 83, 84], svg: ['warstwy', {
+      title: 'Regulamin i naklejki',
+      alt: 'Polityka i ACL.',
+      rows: [{ name: 'polityka', desc: 'prywatna', tag: 'wygląda dobrze', tone: 'ok' }, { name: 'ACL na pliku', desc: '„dla wszystkich”', tag: 'jest publiczny', tone: 'no' }, { name: 'IgnorePublicAcls', desc: 'naklejki bez znaczenia', tag: 'prywatny', tone: 'ok' }, { name: 'BucketOwnerEnforced', desc: 'naklejek nie ma wcale', tag: 'prywatny', tone: 'ok' }],
+      note: 'BlockPublicAcls zatrzymuje tylko nowe naklejki, a stare zostawia.' }] },
+    { plik: 'kopia', pytania: [7, 8, 9, 63, 64], svg: ['warstwy', {
+      title: 'Wpuścić czy wysłać?',
+      alt: 'Konto z kopią zapasową.',
+      rows: [{ name: 's3:* dla konta', desc: 'może też skasować oryginał', tag: 'WYSOKIE', tone: 'no' }, { name: 'replikacja', desc: 'kopia jedzie do nich', tag: 'bez wejścia', tone: 'ok' }, { name: 'Object Lock', desc: 'nikt nie skasuje przed czasem', tag: 'bezpieczne', tone: 'ok' }],
+      note: 'Naprawa eksportu nie ruszyła kopii zapasowej.' }] },
+    { plik: 'bilet', pytania: [10, 11, 12, 67, 89, 90], svg: ['przeplyw', {
+      title: 'Bilet bez nazwiska',
+      alt: 'Presigned URL.',
+      steps: [{ code: 'klient', lines: ['loguje się', 'w sklepie'], tone: 'ok' }, { code: 'backend', lines: ['czy to jego', 'faktura?'], tone: 'ok' }, { code: 'bilet', lines: ['jeden plik,', '15 minut'], tone: 'ok' }, { code: 'ktoś inny', lines: ['po godzinie:', '403'], tone: 'no' }],
+      note: 'Z rolą link gaśnie razem z jej sesją, nawet przed czasem.' }] },
+    { plik: 'podpis', pytania: [13, 14, 15, 65, 66], svg: ['warstwy', {
+      title: 'Co mówi 403?',
+      alt: 'Podpis SigV4.',
+      rows: [{ name: 'ten sam link', desc: 'podpis i czas się zgadzają', tag: '200', tone: 'ok' }, { name: 'zmieniona nazwa pliku', desc: 'podpis jest na inny plik', tag: 'DoesNotMatch', tone: 'no' }, { name: 'ten sam, po czasie', desc: 'podpis dobry, bilet stary', tag: 'AccessDenied', tone: 'host' }],
+      note: 'Podpis obejmuje metodę, bucket, plik i czas.' }] },
+    { plik: 'sejf', pytania: [16, 17, 18, 79, 93], svg: ['warstwy', {
+      title: 'Sejf, który sam się otwiera',
+      alt: 'Rola z s3:GetObject.',
+      rows: [{ name: 'SSE-S3', desc: 'S3 otwiera każdemu z prawem do pliku', tag: 'wchodzi', tone: 'no' }, { name: 'SSE-KMS', desc: 'brakuje zgody na klucz', tag: 'odmowa', tone: 'ok' }, { name: 'złodziej dysku', desc: 'nie ma żadnego klucza', tag: 'odmowa', tone: 'ok' }],
+      note: 'KMS zapisze też każde użycie klucza.' }] },
+    { plik: 'najemca', pytania: [19, 20, 21, 68, 99, 100], svg: ['przeplyw', {
+      title: 'Jeden ruch i cisza',
+      alt: 'Crypto-shredding.',
+      steps: [{ code: 'najemca A', lines: ['ma własny', 'klucz'], tone: 'ok' }, { code: 'jego dane', lines: ['5 bucketów', 'i 30 kopii'], tone: 'net' }, { code: 'wyłącz klucz', lines: ['Disabled-', 'Exception'], tone: 'no' }, { code: 'dane A', lines: ['wszędzie', 'szum'], tone: 'ok' }],
+      note: 'Nie obejmie tego, co wcześniej wyszło odszyfrowane.' }] },
+    { plik: 'okno', pytania: [22, 23, 24, 69], svg: ['przeplyw', {
+      title: 'Czas na zmianę zdania',
+      alt: 'Usuwanie klucza KMS.',
+      steps: [{ code: 'zlecenie', lines: ['ktoś planuje', 'usunięcie'], tone: 'no' }, { code: 'alarm', lines: ['ScheduleKey-', 'Deletion'], tone: 'host' }, { code: '7–30 dni', lines: ['można', 'odwołać'], tone: 'ok' }, { code: 'potem', lines: ['dane', 'przepadły'], tone: 'no' }],
+      note: 'Lab poprosił o 3 dni i dostał odmowę.' }] },
+    { plik: 'przypadek', pytania: [25, 26, 27, 70, 71, 72, 73, 85, 86, 95], svg: ['warstwy', {
+      title: 'Ile pasuje przypadkiem?',
+      alt: 'Losowe liczby w logach.',
+      rows: [{ name: 'karty, Luhn', desc: '1 cyfra kontrolna, 10 możliwości', tag: '29 z 300, 9,7%', tone: 'host' }, { name: 'PESEL', desc: 'suma i jeszcze dobra data', tag: '18 z 900, 2%', tone: 'host' }, { name: 'słowo „pesel” obok', desc: 'liczy się też otoczenie', tag: 'dużo mniej', tone: 'ok' }],
+      note: 'Prawdziwy eksport dał 400 z 400.' }] },
+    { plik: 'log', pytania: [28, 29, 30, 96], svg: ['przeplyw', {
+      title: 'Jak PESEL trafia do logu?',
+      alt: 'toString().',
+      steps: [{ code: 'kod', lines: ['log.info', '(klient)'], tone: 'host' }, { code: 'toString()', lines: ['bierze', 'wszystkie pola'], tone: 'no' }, { code: 'log', lines: ['czyta go', 'pół firmy'], tone: 'no' }, { code: 'maska i test', lines: ['440*****458', 'w logu'], tone: 'ok' }],
+      note: 'Test szuka PESEL-i w logu przy każdej zmianie.' }] },
+    { plik: 'cdn', pytania: [31, 32, 33, 77, 98], svg: ['przeplyw', {
+      title: 'Sklep z ladą',
+      alt: 'CloudFront z OAC.',
+      steps: [{ code: 'gość', lines: ['prosi', 'o obrazek'], tone: 'net' }, { code: 'CloudFront', lines: ['podaje', 'przez ladę'], tone: 'ok' }, { code: 'OAC', lines: ['tylko on', 'ma wejście'], tone: 'ok' }, { code: 'bucket', lines: ['zamknięty', 'dla gości'], tone: 'ok' }],
+      note: 'Plik wrzucony tam przez pomyłkę nie jest jeszcze w internecie.' }] },
+    { plik: 'goscie', pytania: [34, 35, 36, 91], svg: ['warstwy', {
+      title: 'Kto był w środku?',
+      alt: 'Odczyty plików.',
+      rows: [{ name: 'bez zapisu', desc: 'przyjmij, że wzięli wszystko', tag: 'najgorzej', tone: 'no' }, { name: 'data events', desc: 'ANONYMOUS_PRINCIPAL i adres', tag: 'wiadomo kto', tone: 'ok' }, { name: 'włączone dziś', desc: 'wczoraj zostaje puste', tag: 'za późno', tone: 'host' }],
+      note: 'Zwykły CloudTrail notuje zmiany ustawień, a nie pobrania.' }] },
+    { plik: 'zamek', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Zamek całego budynku',
+      alt: 'BPA na koncie.',
+      rows: [{ name: 'ktoś go zdjął', desc: 'drzwi pilnuje już tylko regulamin', tag: 'ryzyko', tone: 'no' }, { name: 'Config', desc: 'widzi zdjęty zamek', tag: 'i zakłada', tone: 'ok' }, { name: 'SCP', desc: 'nie pozwala go zdjąć', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Mail do admina ktoś przeczyta dopiero rano.' }] },
+    { plik: 'droga', pytania: [40, 41, 42, 80, 82], svg: ['warstwy', {
+      title: 'Plik leży i plik jedzie',
+      alt: 'Dwa szyfrowania.',
+      rows: [{ name: 'SSE', desc: 'plik leży na dysku', tag: 'chroni', tone: 'ok' }, { name: 'SSE, a ruch po HTTP', desc: 'plik jedzie jawnie', tag: 'nie chroni', tone: 'no' }, { name: 'Deny bez TLS', desc: 'S3 odmówi takiej jazdy', tag: 'chroni', tone: 'ok' }],
+      note: 'Certyfikat Twojej strony nie dotyczy S3.' }] },
+    { plik: 'hak', pytania: [43, 44, 45, 87, 88], svg: ['warstwy', {
+      title: 'Kto trzyma klucz?',
+      alt: 'Polityka klucza KMS.',
+      rows: [{ name: 'całe konto', desc: 'klucz wisi na korytarzu', tag: 'każdy', tone: 'no' }, { name: 'administrator', desc: 'pilnuje, ale nie czyta danych', tag: 'zarządza', tone: 'ok' }, { name: 'aplikacja', desc: 'używa tylko przez S3', tag: 'odszyfruje', tone: 'ok' }],
+      note: 'Jedna przejęta rola wtedy nie wystarczy.' }] },
+    { plik: 'upload', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Plik z przeglądarki',
+      alt: 'Presigned POST.',
+      steps: [{ code: 'klucz w JS', lines: ['widzi go', 'każdy gość'], tone: 'no' }, { code: 'backend', lines: ['klucz zostaje', 'na serwerze'], tone: 'ok' }, { code: 'bilet', lines: ['jeden plik,', 'do 5 MB'], tone: 'ok' }, { code: 'S3', lines: ['przyjmuje', 'albo 403'], tone: 'ok' }],
+      note: 'Zaciemnienie kodu wydłuży szukanie klucza o minutę.' }] },
+    { plik: 'boczne', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Boczne drzwi',
+      alt: 'Punkt dostępu.',
+      rows: [{ name: 'bucket', desc: 'od frontu zamknięty', tag: 'wygląda dobrze', tone: 'ok' }, { name: 'punkt z internetu', desc: 'własny regulamin, zapomniany', tag: 'otwarte', tone: 'no' }, { name: 'punkt z VPC', desc: 'tylko z Waszej sieci', tag: 'zamknięte', tone: 'ok' }],
+      note: 'Tajny adres punktu nie jest zabezpieczeniem.' }] },
+    { plik: 'szum', pytania: [52, 53, 54, 94], svg: ['warstwy', {
+      title: '„Nic nie znalazłem”',
+      alt: 'Macie i szyfrowanie.',
+      rows: [{ name: 'SSE-S3, SSE-KMS', desc: 'S3 otworzy skanerowi', tag: 'przeczyta', tone: 'ok' }, { name: 'szyfruje aplikacja', desc: 'skaner widzi szum', tag: '0 trafień', tone: 'no' }, { name: 'opis przed szyfrem', desc: 'aplikacja zna treść', tag: 'tag', tone: 'ok' }],
+      note: 'Zero trafień nie znaczy, że danych nie ma.' }] },
+    { plik: 'spis', pytania: [55, 56, 57, 78, 97], svg: ['warstwy', {
+      title: 'Bucket, o którym nikt nie wiedział',
+      alt: 'Inwentaryzacja.',
+      rows: [{ name: 'pamięć zespołu', desc: 'sięga kilku miesięcy', tag: 'luki', tone: 'no' }, { name: 'Storage Lens', desc: 'wszystkie regiony', tag: 'co jest', tone: 'ok' }, { name: 'Access Analyzer', desc: 'co otwarte dla obcych', tag: 'co groźne', tone: 'ok' }, { name: 'Macie i tagi', desc: 'co jest w środku', tag: 'co ważne', tone: 'ok' }],
+      note: 'Jednorazowy spis zestarzeje się przy następnym teście.' }] },
+    { plik: 'uodo', pytania: [58, 59, 60, 92], svg: ['przeplyw', {
+      title: 'Zegar 72 godzin',
+      alt: 'RODO.',
+      steps: [{ code: 'odkrycie', lines: ['zegar', 'rusza'], tone: 'no' }, { code: 'ocena', lines: ['ile osób,', 'jakie dane'], tone: 'host' }, { code: 'do 72 h', lines: ['zgłoszenie', 'do UODO'], tone: 'ok' }, { code: 'duże ryzyko', lines: ['wiadomość', 'do ludzi'], tone: 'ok' }],
+      note: 'Skasowanie pliku nie kasuje obowiązku.' }] },
+  ],
 };
