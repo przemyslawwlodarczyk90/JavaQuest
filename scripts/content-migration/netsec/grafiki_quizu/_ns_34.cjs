@@ -564,4 +564,116 @@ module.exports = {
       rows: [{ name: 'serwer', desc: '03:22', tag: 'sporny', tone: 'host' }, { name: 'sieć', desc: '02:22', tag: 'sporny', tone: 'host' }, { name: 'zaufana usługa', desc: 'niezależny czas', tag: 'rozstrzyga', tone: 'ok' }],
       note: 'Bez niego pewna jest tylko kolejność.' }] },
   ],
+  '06': [
+    { plik: 'nazwa', pytania: [1, 2, 3, 4, 5, 6, 66, 67, 68, 99], svg: ['warstwy', {
+      title: 'Nazwa myli w obie strony',
+      alt: 'Szukany plik ma 1760 bajtów.',
+      rows: [{ name: 'jq-03 i jq-07', desc: 'kopia-agent, 1760 bajtów', tag: 'to ten plik', tone: 'ok' }, { name: 'jq-15', desc: 'kopia-agent, ale 39 bajtów', tag: 'fałszywy alarm', tone: 'host' }, { name: 'jq-11', desc: 'fontcache, 1760 bajtów', tag: 'pominięty', tone: 'no' }],
+      note: 'Skrót wskazał jq-03, jq-07 i jq-11.' }] },
+    { plik: 'trzystany', pytania: [7, 8, 9, 71, 74, 81, 82, 89, 93], svg: ['warstwy', {
+      title: '19 odpowiedzi z 20',
+      alt: 'Trzy stany zamiast dwóch.',
+      rows: [{ name: 'trafienie', desc: 'jq-03, jq-07, jq-11', tag: '3', tone: 'no' }, { name: 'brak trafienia', desc: 'szukano i nie znaleziono', tag: '16', tone: 'ok' }, { name: 'brak odpowiedzi', desc: 'jq-20 był wyłączony', tag: '1', tone: 'host' }],
+      note: 'Po włączeniu jq-20 okazał się czwartym trafieniem.' }] },
+    { plik: 'spozniony', pytania: [10, 11, 12, 69, 70], svg: ['przeplyw', {
+      title: 'Host sam odbiera zadanie',
+      alt: 'jq-20 po włączeniu.',
+      steps: [{ code: 'start', lines: ['odpowiada', '19 z 20'], tone: 'net' }, { code: 'jq-20', lines: ['włącza', 'się'], tone: 'host' }, { code: 'zadanie', lines: ['klient pyta', 'serwer'], tone: 'ok' }, { code: 'wynik', lines: ['20 z 20,', '4 trafienia'], tone: 'no' }],
+      note: 'To późna odpowiedź, a nie nowe włamanie.' }] },
+    { plik: 'rozmiar', pytania: [13, 14, 15, 72, 94], svg: ['warstwy', {
+      title: 'Najpierw tani warunek',
+      alt: 'Jak nie zatrzymać serwera?',
+      rows: [{ name: 'rozmiar 1760', desc: 'zapisany w opisie pliku', tag: 'bez czytania', tone: 'ok' }, { name: 'skrót', desc: 'trzeba przeczytać cały plik', tag: 'tylko kilka', tone: 'ok' }, { name: 'skrót wszystkiego', desc: 'odczyt prawie całego dysku', tag: 'serwer zwalnia', tone: 'no' }],
+      note: 'Dodaj limit czasu i procesora.' }] },
+    { plik: 'bajt', pytania: [16, 17, 18, 73, 85, 86, 88], svg: ['warstwy', {
+      title: 'Jeden bajt ukrywa plik',
+      alt: 'Skrót i zachowanie.',
+      rows: [{ name: 'ten sam plik', desc: '23d6490f...', tag: 'trafienie', tone: 'ok' }, { name: 'plik i 1 bajt', desc: 'zupełnie inny skrót', tag: 'brak trafienia', tone: 'no' }, { name: 'zadanie cron', desc: 'nadal uruchamia coś z /var/tmp', tag: 'trafienie', tone: 'ok' }],
+      note: 'Szukaj też tego, co plik robi.' }] },
+    { plik: 'zakres', pytania: [19, 20, 21, 91, 92], svg: ['warstwy', {
+      title: 'Zbierz tyle, ile wymaga pytanie',
+      alt: 'Pytanie: gdzie jest ten plik?',
+      rows: [{ name: 'historia 20 osób', desc: 'strony, które ktoś odwiedzał', tag: 'za dużo', tone: 'no' }, { name: 'szukanie po skrócie', desc: 'bez prywatnych danych', tag: 'najpierw', tone: 'ok' }, { name: 'host z trafieniem', desc: 'kilka godzin wokół zdarzenia', tag: 'potem', tone: 'net' }],
+      note: 'Mniejsza paczka jest też szybsza.' }] },
+    { plik: 'audyt', pytania: [22, 23, 24, 97, 98], svg: ['warstwy', {
+      title: 'Kto uruchomił polowanie?',
+      alt: 'Wpis w dzienniku audytu.',
+      rows: [{ name: 'konto zespol', desc: 'zna je pięć osób', tag: 'nie wiadomo', tone: 'no' }, { name: 'konto celina', desc: 'jedna osoba', tag: 'wiadomo', tone: 'ok' }, { name: 'kopia w SIEM', desc: 'operator jej nie zmieni', tag: 'bezpieczna', tone: 'ok' }],
+      note: 'Pojedyncze zebrania są na liście flows hosta.' }] },
+    { plik: 'panel', pytania: [25, 26, 27, 78], svg: ['przeplyw', {
+      title: 'Jeden panel, cała flota',
+      alt: 'Dlaczego to cel numer jeden?',
+      steps: [{ code: 'internet', lines: ['widzi', 'panel'], tone: 'no' }, { code: 'jedno hasło', lines: ['odgadnięte', 'lub skradzione'], tone: 'no' }, { code: 'panel', lines: ['prawa', 'administratora'], tone: 'host' }, { code: '20 hostów', lines: ['przejęte', 'razem'], tone: 'no' }],
+      note: 'Panel za VPN, z SSO i MFA.' }] },
+    { plik: 'api', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Administrator bez prawa do API',
+      alt: 'PermissionDenied: ANY_QUERY',
+      rows: [{ name: 'rola administrator', desc: 'panel działa', tag: 'API: nie', tone: 'host' }, { name: 'rola api', desc: 'zapytania skryptu', tag: 'API: tak', tone: 'ok' }, { name: 'wszystkie role', desc: 'wyciek klucza daje wszystko', tag: 'za dużo', tone: 'no' }],
+      note: 'Skryptowi daj tylko to, czego używa.' }] },
+    { plik: 'kape', pytania: [31, 32, 33, 64, 65, 95, 96], svg: ['przeplyw', {
+      title: 'KAPE pracuje w dwóch krokach',
+      alt: 'C: badany dysk, E: nośnik.',
+      steps: [{ code: 'C:', lines: ['Prefetch,', 'rejestr'], tone: 'net' }, { code: 'target', lines: ['kopiuje', 'na E:'], tone: 'ok' }, { code: 'module', lines: ['czyta', 'kopię'], tone: 'ok' }, { code: 'CSV', lines: ['tabela', 'na E:'], tone: 'ok' }],
+      note: 'Sam target nie zrobi tabeli.' }] },
+    { plik: 'blokada', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Plik SYSTEM jest zajęty',
+      alt: 'Trzy sposoby kopiowania.',
+      rows: [{ name: 'zwykłe copy', desc: 'Windows używa pliku', tag: 'odmowa', tone: 'no' }, { name: 'odczyt z dysku', desc: 'omija blokadę pliku', tag: 'działa', tone: 'ok' }, { name: 'kopia VSS', desc: 'stan z jednej chwili', tag: 'działa', tone: 'ok' }],
+      note: 'Potem sprawdź, czy parser czyta kopię.' }] },
+    { plik: 'licencja', pytania: [37, 38, 39, 79], svg: ['warstwy', {
+      title: 'Darmowy nie znaczy: do pracy',
+      alt: 'KAPE i umowa.',
+      rows: [{ name: 'nauka w domu', desc: 'darmowa licencja', tag: 'można', tone: 'ok' }, { name: 'płatne zlecenie', desc: 'użycie komercyjne', tag: 'nie można', tone: 'no' }, { name: 'Enterprise', desc: 'licencja od Kroll', tag: 'można', tone: 'ok' }],
+      note: 'Program zadziała tak samo, umowa nie.' }] },
+    { plik: 'wersja', pytania: [40, 41, 42, 80], svg: ['warstwy', {
+      title: 'Artefakt się przeprowadził',
+      alt: 'Zestaw triage dla Windows.',
+      rows: [{ name: 'przed 0.75', desc: 'wbudowany', tag: 'jest od razu', tone: 'ok' }, { name: 'od 0.75', desc: 'Windows.Triage.Targets', tag: 'zaimportuj', tone: 'host' }, { name: 'numer wersji', desc: 'zapisz przy imporcie', tag: 'powtórzysz', tone: 'net' }],
+      note: 'To zmiana wydania, a nie awaria.' }] },
+    { plik: 'offline', pytania: [43, 44, 45, 77], svg: ['przeplyw', {
+      title: 'Serwer bez sieci',
+      alt: 'Offline collector.',
+      steps: [{ code: 'zgoda', lines: ['i lista', 'artefaktów'], tone: 'net' }, { code: 'nośnik', lines: ['jeden', 'program'], tone: 'ok' }, { code: 'zbieranie', lines: ['zaszyfrowane', 'archiwum'], tone: 'ok' }, { code: 'analiza', lines: ['sprawdź', 'skrót'], tone: 'ok' }],
+      note: 'Badanego hosta nie podłączaj dla wygody.' }] },
+    { plik: 'usuniety', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Najpierw paczka, potem usuwanie',
+      alt: 'Obcy plik na serwerze.',
+      steps: [{ code: 'plik', lines: ['treść, czas,', 'właściciel'], tone: 'net' }, { code: 'paczka', lines: ['kopia', 'i skrót'], tone: 'ok' }, { code: 'usunięcie', lines: ['dopiero', 'teraz'], tone: 'ok' }, { code: 'odwrotnie', lines: ['nie ma', 'czego badać'], tone: 'no' }],
+      note: 'Skasowany dowód znika razem z odpowiedziami.' }] },
+    { plik: 'test', pytania: [49, 50, 51, 87, 90], svg: ['warstwy', {
+      title: 'Czy pytanie w ogóle działa?',
+      alt: 'Pięć próbek na hoście testowym.',
+      rows: [{ name: 'próbka w /var/tmp', desc: 'właściwy plik', tag: '1 wiersz', tone: 'ok' }, { name: 'próbka jako fontcache', desc: 'inna nazwa, ta sama treść', tag: '1 wiersz', tone: 'ok' }, { name: 'inna treść', desc: 'ta sama nazwa', tag: '0 wierszy', tone: 'ok' }, { name: 'próbka w /home', desc: 'poza wzorcem', tag: '0 wierszy', tone: 'host' }],
+      note: 'Zero z floty liczy się dopiero po takim teście.' }] },
+    { plik: 'spis', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Host, o którym nikt nie wiedział',
+      alt: 'Spis i klienci.',
+      rows: [{ name: 'spis', desc: 'lista firmy', tag: 'nie ma go', tone: 'host' }, { name: 'Velociraptor', desc: 'klient odpowiada', tag: 'jest', tone: 'net' }, { name: 'właściciel', desc: 'kto go postawił i kiedy?', tag: 'wyjaśnij', tone: 'no' }],
+      note: 'Zapomniany serwer rzadko dostaje poprawki.' }] },
+    { plik: 'logi', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Cisza z zeszłego tygodnia',
+      alt: 'Limit pliku logu.',
+      rows: [{ name: 'tydzień temu', desc: 'wpisy już zastąpiono', tag: 'nie wiadomo', tone: 'no' }, { name: 'od wtorku', desc: 'najstarszy zachowany wpis', tag: 'są dane', tone: 'ok' }],
+      note: 'Napisz w raporcie, od kiedy sięga log.' }] },
+    { plik: 'paczka', pytania: [58, 59, 60, 61, 75, 76], svg: ['warstwy', {
+      title: 'Paczka czy cały dysk?',
+      alt: 'Jeden host z labu.',
+      rows: [{ name: 'triage', desc: 'pliki z listy', tag: '8247 bajtów', tone: 'ok' }, { name: 'pliki na dysku', desc: 'wszystko, co istnieje', tag: '159 MB', tone: 'net' }, { name: 'pełny obraz', desc: 'także skasowane dane', tag: 'cały dysk', tone: 'host' }],
+      note: 'Skasowanego pliku w paczce nie będzie.' }] },
+    { plik: 'czas', pytania: [83, 84], svg: ['warstwy', {
+      title: '20 dysków czy 4?',
+      alt: '100 GB każdy, łącze 125 MB na sekundę.',
+      rows: [{ name: '20 dysków', desc: '2000 GB', tag: '4,4 godziny', tone: 'no' }, { name: '4 dyski', desc: '400 GB', tag: '53 minuty', tone: 'ok' }, { name: '4 paczki', desc: '33 kB', tag: 'chwila', tone: 'ok' }],
+      note: 'Triage wybiera, które dyski warto kopiować.' }] },
+    { plik: 'slownik', pytania: [62, 63], svg: ['warstwy', {
+      title: 'Pytanie, host, flota',
+      alt: 'Słowa z Velociraptora.',
+      rows: [{ name: 'VQL', desc: 'język pytania', tag: 'co', tone: 'net' }, { name: 'flow', desc: 'jedno zebranie z jednego hosta', tag: '1 host', tone: 'ok' }, { name: 'hunt', desc: 'to samo pytanie wszędzie', tag: 'wiele hostów', tone: 'ok' }],
+      note: 'Hunt tworzy flow na każdym hoście.' }] },
+    { plik: 'koniec', pytania: [100], svg: ['warstwy', {
+      title: 'Czy na pewno posprzątane?',
+      alt: 'To samo polowanie po usunięciu.',
+      rows: [{ name: '0 trafień, 12 z 20', desc: 'ośmiu hostów nie sprawdzono', tag: 'za wcześnie', tone: 'no' }, { name: '0 trafień, 20 z 20', desc: 'odpowiedzieli wszyscy', tag: 'dobrze', tone: 'ok' }],
+      note: 'Zapytaj też o zadania cron.' }] },
+  ],
 };
