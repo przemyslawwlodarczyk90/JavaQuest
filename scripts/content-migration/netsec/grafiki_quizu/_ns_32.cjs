@@ -728,4 +728,111 @@ module.exports = {
       rows: [{ name: 'indeks 0', desc: 'pierwszy', tag: 'dobry', tone: 'ok' }, { name: 'indeks 1023', desc: 'ostatni', tag: 'dobry', tone: 'ok' }, { name: 'indeks 1024', desc: 'za końcem', tag: 'cudze miejsce', tone: 'no' }],
       note: 'Czytaj najwyżej 1023 bajty.' }] },
   ],
+  '08': [
+    { plik: 'szanse', pytania: [61, 62, 63, 68, 81, 82], svg: ['warstwy', {
+      title: 'Ile czasu zostało do pożaru?',
+      alt: 'Szyfrowanie zaczęło się o 03:52.',
+      rows: [{ name: 'czwartek 22:10', desc: 'obce logowanie przez VPN', tag: '2 dni i 5 h', tone: 'ok' }, { name: 'niedziela 00:20', desc: 'wysyłka 64 GB', tag: '3 h 32 min', tone: 'net' }, { name: 'niedziela 02:10', desc: 'ochrona wyłączona', tag: '1 h 41 min', tone: 'host' }, { name: 'niedziela 03:40', desc: 'kopie skasowane', tag: '12 min', tone: 'no' }],
+      note: 'Wczesny alarm dla człowieka, późny dla automatu.' }] },
+    { plik: 'skaner', pytania: [1, 2, 3, 87, 98], svg: ['warstwy', {
+      title: 'Skaner dzwoni z domu',
+      alt: 'Konto svc_skan.',
+      rows: [{ name: 'co powinno robić', desc: 'skanować dokumenty w biurze', tag: 'zwyczajne', tone: 'ok' }, { name: '22:10', desc: 'VPN', tag: 'obcy człowiek', tone: 'no' }, { name: 'w nocy', desc: 'wysłało 64 GB', tag: 'obcy człowiek', tone: 'no' }],
+      note: 'Konto urządzenia nie potrzebuje VPN.' }] },
+    { plik: 'pytania', pytania: [4, 5, 6, 25, 26, 27, 78, 88], svg: ['warstwy', {
+      title: 'Szybki i cierpliwy',
+      alt: 'Siedem poleceń rozpoznania.',
+      rows: [{ name: 'co minutę', desc: 'reguła: 5 w 10 minut', tag: 'alarm', tone: 'ok' }, { name: 'co 47 minut', desc: 'reguła: 5 w 10 minut', tag: 'cisza', tone: 'no' }, { name: 'co 47 minut', desc: 'druga: 5 w ciągu doby', tag: 'notatka', tone: 'host' }],
+      note: 'Dwie reguły: jedna budzi, druga zostawia zadanie.' }] },
+    { plik: 'boczne', pytania: [7, 8, 9], svg: ['przeplyw', {
+      title: 'Boczne drzwi',
+      alt: 'Nieznane zdalne sterowanie.',
+      steps: [{ code: 'VPN', lines: ['główne', 'wejście'], tone: 'host' }, { code: '01:20', lines: ['boczne', 'drzwi'], tone: 'no' }, { code: 'VPN', lines: ['zamknięty', 'przez Was'], tone: 'ok' }, { code: 'oszust', lines: ['wchodzi', 'bokiem'], tone: 'no' }],
+      note: 'Program spoza listy nie powinien ruszyć.' }] },
+    { plik: 'ciezarowka', pytania: [10, 11, 12, 64, 65, 75], svg: ['warstwy', {
+      title: 'Najpierw wywozi, potem podpala',
+      alt: 'Dwa kłopoty naraz.',
+      rows: [{ name: 'zaszyfrowane pliki', desc: 'kopia je odda', tag: 'da się', tone: 'ok' }, { name: '64 GB u oszusta', desc: 'kopia tego nie cofnie', tag: 'nie da się', tone: 'no' }],
+      note: 'Ustal, co wyszło, bo trzeba kogoś zawiadomić.' }] },
+    { plik: 'cisza', pytania: [13, 14, 15, 55, 56, 57], svg: ['przeplyw', {
+      title: 'Strażnicy milkną po kolei',
+      alt: 'EDR wyłączany co 9 sekund.',
+      steps: [{ code: '02:10:00', lines: ['host 1', 'milczy'], tone: 'no' }, { code: '02:10:09', lines: ['host 2', 'milczy'], tone: 'no' }, { code: '02:10:18', lines: ['host 3', 'milczy'], tone: 'no' }, { code: 'centrala', lines: ['dzwoni do', 'dyżurnego'], tone: 'ok' }],
+      note: 'Ping odpowiada, choć strażnika już nie ma.' }] },
+    { plik: 'jednoslowo', pytania: [16, 17, 18, 19, 20, 21, 66, 67, 69, 70], svg: ['warstwy', {
+      title: 'Jedno słowo różnicy',
+      alt: 'Polecenie vssadmin delete shadows.',
+      rows: [{ name: '/oldest', desc: 'co środę, jedna kopia', tag: 'porządki', tone: 'ok' }, { name: '/all', desc: 'wszystkie, na 22 hostach', tag: 'atak', tone: 'no' }],
+      note: 'Reguła na samo vssadmin myli te dwa.' }] },
+    { plik: 'noz', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Nóż w kuchni',
+      alt: 'To samo rclone.',
+      rows: [{ name: 'laptop programisty', desc: '3 GB dla klienta, za zgodą', tag: 'praca', tone: 'ok' }, { name: 'SRV-02 w nocy', desc: '64 GB do nowego celu', tag: 'alarm', tone: 'no' }],
+      note: 'Pytaj kto, dokąd i ile, a nie czym.' }] },
+    { plik: 'nasz', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Program nasz, ręce obce',
+      alt: 'Narzędzie pomocy zdalnej.',
+      rows: [{ name: 'dział pomocy', desc: 'laptop i zgłoszenie', tag: 'zwyczajne', tone: 'ok' }, { name: 'svc_skan', desc: 'serwer, bez zgłoszenia', tag: 'alarm', tone: 'no' }],
+      note: 'Lista programów nie mówi, kto ich używa.' }] },
+    { plik: 'pierwszy', pytania: [31, 32, 33, 97], svg: ['warstwy', {
+      title: 'Pierwszego dnia wszyscy są nowi',
+      alt: 'Reguła szukająca nowych celów.',
+      rows: [{ name: 'dzień 1', desc: 'kopia zapasowa: 187 GB', tag: 'fałszywy alarm', tone: 'host' }, { name: 'po 14 dniach', desc: 'kopia jest znana', tag: 'cisza', tone: 'ok' }, { name: 'SRV-02', desc: 'inne konto, inny host', tag: 'alarm', tone: 'no' }],
+      note: 'Wyjątek opisz w całości, nie samym adresem.' }] },
+    { plik: 'dom', pytania: [34, 35, 36, 71, 80, 90], svg: ['warstwy', {
+      title: 'Zapasowy klucz w tym samym domu',
+      alt: 'Kto może skasować kopie?',
+      rows: [{ name: 'ta sama domena', desc: 'administrator domeny', tag: 'skasuje', tone: 'no' }, { name: 'osobne konto', desc: 'inne hasło', tag: 'trudniej', tone: 'host' }, { name: 'niezmienna', desc: 'nikt przed terminem', tag: 'zostaje', tone: 'ok' }],
+      note: 'Serwer niech tylko dokłada, bez kasowania.' }] },
+    { plik: 'zielone', pytania: [37, 38, 39, 72, 100], svg: ['warstwy', {
+      title: 'Zielone światło na pustym pudełku',
+      alt: 'Czy kopia działa?',
+      rows: [{ name: 'zadanie wykonane', desc: 'plik zapisany', tag: 'nie wiadomo', tone: 'host' }, { name: 'odtworzona baza', desc: 'wiersze się zgadzają', tag: 'działa', tone: 'ok' }],
+      note: 'Odtwarzaj co tydzień, a nie raz na zawsze.' }] },
+    { plik: 'wrocil', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'Posprzątane, a klucz ma złodziej',
+      alt: 'Druga runda szyfrowania.',
+      steps: [{ code: 'niedziela', lines: ['serwery', 'odtworzone'], tone: 'ok' }, { code: 'konto', lines: ['oszust', 'nadal ma'], tone: 'no' }, { code: 'GPO', lines: ['zadanie', 'zostało'], tone: 'no' }, { code: 'poniedziałek', lines: ['znowu', 'zaszyfrowane'], tone: 'no' }],
+      note: 'Najpierw zamknij wejścia, potem odtwarzaj.' }] },
+    { plik: 'straszy', pytania: [43, 44, 45, 95, 96], svg: ['warstwy', {
+      title: 'Niczego nie zepsuł, tylko ukradł',
+      alt: 'Wymuszenie bez szyfrowania.',
+      rows: [{ name: 'systemy', desc: 'działają', tag: 'całe', tone: 'ok' }, { name: 'trzy dokumenty', desc: 'prawdziwe', tag: 'wyciekły', tone: 'no' }, { name: 'hasła w plikach', desc: 'unieważnij', tag: 'wymień', tone: 'host' }],
+      note: 'Zawiadom prawnika, klientów i urząd.' }] },
+    { plik: 'telefon', pytania: [46, 47, 48, 77, 83, 84], svg: ['warstwy', {
+      title: 'Telefon odebrany za późno',
+      alt: '22 hosty, 40 plików na sekundę.',
+      rows: [{ name: 'automat po 30 s', desc: '26 400 plików', tag: '13,3%', tone: 'ok' }, { name: 'po 60 s', desc: '52 800 plików', tag: '26,7%', tone: 'host' }, { name: 'po 225 s', desc: 'wszystkie', tag: '100%', tone: 'no' }, { name: 'człowiek po 10 min', desc: 'już po wszystkim', tag: '100%', tone: 'no' }],
+      note: 'Na końcu zdąży tylko automat.' }] },
+    { plik: 'granice', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Automat też potrzebuje granic',
+      alt: 'Kogo wolno odciąć?',
+      rows: [{ name: 'zwykły komputer', desc: 'od razu', tag: 'odetnij', tone: 'ok' }, { name: 'kontroler domeny', desc: 'zatrzyma całą firmę', tag: 'zadzwoń', tone: 'host' }, { name: 'ponad 50 naraz', desc: 'coś jest nie tak', tag: 'zadzwoń', tone: 'host' }],
+      note: 'Zostaw przycisk do cofnięcia.' }] },
+    { plik: 'kanarek', pytania: [52, 53, 54, 79, 91, 92], svg: ['warstwy', {
+      title: 'Kto ruszył pułapkę?',
+      alt: 'Zmiany w ciągu minuty.',
+      rows: [{ name: 'kanarek i 1 plik', desc: 'ktoś zajrzał', tag: 'sprawdź', tone: 'net' }, { name: 'budowanie projektu', desc: 'setki plików, znany proces', tag: 'zwyczajne', tone: 'ok' }, { name: 'kanarek i 500', desc: 'różne pliki, jedno konto', tag: 'rozłącz', tone: 'no' }],
+      note: 'Licz różne pliki, a nie zapisy.' }] },
+    { plik: 'wtyczka', pytania: [58, 59, 60, 76], svg: ['warstwy', {
+      title: 'Kabel sieciowy czy zasilanie?',
+      alt: 'Zaszyfrowany komputer.',
+      rows: [{ name: 'odetnij sieć', desc: 'pamięć zostaje', tag: 'najlepiej', tone: 'ok' }, { name: 'wyłącz prąd', desc: 'klucz i ślady znikają', tag: 'ostateczność', tone: 'host' }, { name: 'sformatuj', desc: 'dowody znikają', tag: 'nie teraz', tone: 'no' }],
+      note: 'W pamięci może być klucz do plików.' }] },
+    { plik: 'dwalata', pytania: [73, 74, 89], svg: ['warstwy', {
+      title: 'Ile stracisz, a ile postoisz?',
+      alt: 'RPO i RTO.',
+      rows: [{ name: 'RPO', desc: 'ile danych przepadnie', tag: 'wstecz', tone: 'net' }, { name: 'RTO', desc: 'ile firma będzie stała', tag: 'do przodu', tone: 'net' }, { name: 'WAL na bieżąco', desc: 'przepada kilka minut', tag: 'RPO 1 h', tone: 'ok' }, { name: 'kopia nocna', desc: 'przepada do 24 godzin', tag: 'za dużo', tone: 'no' }],
+      note: 'RAID nie chroni przed skasowaniem.' }] },
+    { plik: 'celnosc', pytania: [85, 86], svg: ['warstwy', {
+      title: '22 dobre, 12 na darmo',
+      alt: '34 trafienia reguły vssadmin.',
+      rows: [{ name: 'z ataku', desc: 'jeden dzień', tag: '22', tone: 'ok' }, { name: 'zwykła praca', desc: 'przez 14 dni', tag: '12', tone: 'host' }, { name: 'celność', desc: '22 z 34', tag: '64,7%', tone: 'net' }],
+      note: 'W spokojnym miesiącu zostaną same pomyłki.' }] },
+    { plik: 'dwanascie', pytania: [93, 94, 99], svg: ['przeplyw', {
+      title: 'Dwanaście minut',
+      alt: 'Od 03:40 do 03:52.',
+      steps: [{ code: '03:40', lines: ['odetnij', 'hosty'], tone: 'no' }, { code: '03:41', lines: ['zablokuj', 'adm_domeny'], tone: 'no' }, { code: '03:42', lines: ['odetnij', 'kopie'], tone: 'host' }, { code: '03:43', lines: ['telefon', 'do dyżurnego'], tone: 'net' }],
+      note: 'Opis próbki poczeka. Ćwicz to na hoście testowym.' }] },
+  ],
 };
