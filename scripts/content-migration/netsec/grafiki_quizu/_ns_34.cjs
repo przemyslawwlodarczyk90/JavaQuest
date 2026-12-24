@@ -676,4 +676,121 @@ module.exports = {
       rows: [{ name: '0 trafień, 12 z 20', desc: 'ośmiu hostów nie sprawdzono', tag: 'za wcześnie', tone: 'no' }, { name: '0 trafień, 20 z 20', desc: 'odpowiedzieli wszyscy', tag: 'dobrze', tone: 'ok' }],
       note: 'Zapytaj też o zadania cron.' }] },
   ],
+  '07': [
+    { plik: 'deleted', pytania: [1, 2, 3, 61, 62], svg: ['przeplyw', {
+      title: 'Program bez pliku',
+      alt: 'Proces 121, kopia-agent.',
+      steps: [{ code: 'start', lines: ['program', 'działa'], tone: 'net' }, { code: 'rm', lines: ['znika', 'nazwa'], tone: 'host' }, { code: '/proc/121/exe', lines: ['treść', 'nadal jest'], tone: 'ok' }, { code: 'kill, restart', lines: ['treść', 'znika'], tone: 'no' }],
+      note: 'Skopiuj program, zanim zatrzymasz proces.' }] },
+    { plik: 'apt', pytania: [4, 5, 6, 80], svg: ['warstwy', {
+      title: 'Ten sam napis, dwie historie',
+      alt: '(deleted) przy procesie.',
+      rows: [{ name: 'po aktualizacji', desc: 'stara wersja z pakietu', tag: 'uruchom ponownie', tone: 'ok' }, { name: '/var/tmp/.cache', desc: 'obcy program, prawa roota', tag: 'zabezpiecz', tone: 'no' }],
+      note: 'O ocenie decydują miejsce, czas i treść.' }] },
+    { plik: 'data', pytania: [7, 8, 9, 63, 64, 65], svg: ['warstwy', {
+      title: 'Kto zapisał tę datę?',
+      alt: '/etc/cron.d/sysstat-old',
+      rows: [{ name: 'mtime', desc: '2025-03-01, touch', tag: 'podrobiona', tone: 'no' }, { name: 'ctime', desc: '2026-12-18, jądro', tag: 'prawdziwa', tone: 'ok' }, { name: 'birth', desc: '2026-12-18, jądro', tag: 'prawdziwa', tone: 'ok' }],
+      note: 'touch nie ustawi ctime na dowolny dzień.' }] },
+    { plik: 'find', pytania: [10, 11, 12, 66], svg: ['warstwy', {
+      title: 'Dwa pytania, dwa wyniki',
+      alt: 'Szukanie nowych plików w /etc.',
+      rows: [{ name: 'find -newermt', desc: 'patrzy na mtime', tag: '0 trafień', tone: 'no' }, { name: 'find -newerct', desc: 'patrzy na ctime', tag: '1 trafienie', tone: 'ok' }],
+      note: 'Sprawdź pytanie na podłożonym pliku.' }] },
+    { plik: 'historia', pytania: [13, 14, 15, 67, 68, 87, 88], svg: ['warstwy', {
+      title: 'Historia zna tylko jedną sesję',
+      alt: 'Konto deploy.',
+      rows: [{ name: 'sesja 1', desc: 'zapisane polecenia', tag: '5', tone: 'ok' }, { name: 'sesja 2', desc: 'unset HISTFILE', tag: '0', tone: 'no' }, { name: 'czasy plików', desc: 'cron, usługa, who, log', tag: 'reszta zmian', tone: 'net' }],
+      note: 'Brakujące polecenia opisz jako lukę.' }] },
+    { plik: 'zero', pytania: [16, 17, 18, 91, 92], svg: ['warstwy', {
+      title: 'Dlaczego auth.log jest pusty?',
+      alt: 'Porównaj z auth.log.1.',
+      rows: [{ name: 'rotacja', desc: 'auth.log.1 kończy się teraz', tag: 'bez przerwy', tone: 'ok' }, { name: 'czyszczenie', desc: 'auth.log.1 kończy się 3 dni temu', tag: 'luka', tone: 'no' }, { name: 'inny serwer', desc: 'kopia logów', tag: 'cała historia', tone: 'net' }],
+      note: 'Rozmiar 0 pasuje do obu przypadków.' }] },
+    { plik: 'gz', pytania: [19, 20, 21, 58, 59, 60, 69, 100], svg: ['warstwy', {
+      title: 'Adres był w pliku .gz',
+      alt: 'Szukanie obcego adresu.',
+      rows: [{ name: 'grep auth.log*', desc: 'spakowanego nie przeczyta', tag: '0 plików', tone: 'no' }, { name: 'zgrep auth.log*', desc: 'rozpakuje w locie', tag: '1 plik', tone: 'ok' }, { name: 'auth.log.2.gz', desc: 'logowanie hasłem', tag: '9 dni temu', tone: 'host' }],
+      note: 'Początek sprawy przesuwa się o 9 dni.' }] },
+    { plik: 'dpkg', pytania: [22, 23, 24, 70], svg: ['warstwy', {
+      title: 'Program inny niż w pakiecie',
+      alt: 'dpkg -V coreutils',
+      rows: [{ name: '??5??????', desc: 'inna suma kontrolna', tag: 'zmieniony', tone: 'no' }, { name: 'kopia who', desc: 'dowód, co ukrywało', tag: 'najpierw', tone: 'net' }, { name: 'plik z pakietu', desc: 'przywrócenie', tag: 'potem', tone: 'ok' }],
+      note: 'Root mógł zmienić także bazę pakietów.' }] },
+    { plik: 'who', pytania: [25, 26, 27, 71], svg: ['warstwy', {
+      title: 'Dwa polecenia się nie zgadzają',
+      alt: 'Obca sesja SSH.',
+      rows: [{ name: 'who z serwera', desc: 'podmienione', tag: 'nic nie widzi', tone: 'no' }, { name: 'ss', desc: 'połączenie otwarte', tag: 'jest', tone: 'host' }, { name: 'własne narzędzie', desc: 'z czystego nośnika', tag: 'jest', tone: 'ok' }],
+      note: 'Nie pytaj oszukanego programu drugi raz.' }] },
+    { plik: 'fd', pytania: [28, 29, 30, 72], svg: ['przeplyw', {
+      title: 'Restart zabrałby listę',
+      alt: 'Plik lista.txt, 250 wierszy.',
+      steps: [{ code: '/proc/121/fd', lines: ['numer 3', '(deleted)'], tone: 'host' }, { code: 'cp fd/3', lines: ['kopia', 'na inny dysk'], tone: 'ok' }, { code: 'sha256sum', lines: ['skrót', 'kopii'], tone: 'ok' }, { code: 'restart', lines: ['teraz', 'można'], tone: 'net' }],
+      note: 'Skasowany plik żyje tyle, co proces.' }] },
+    { plik: 'warstwa', pytania: [31, 32, 33, 75, 93], svg: ['warstwy', {
+      title: 'Co znika z kontenerem?',
+      alt: 'docker rm',
+      rows: [{ name: 'warstwa zapisu', desc: 'wszystkie zmiany w plikach', tag: 'znika', tone: 'no' }, { name: 'obraz', desc: 'stan z początku', tag: 'zostaje', tone: 'ok' }, { name: 'wolumeny', desc: 'export ich nie zawiera', tag: 'kopiuj osobno', tone: 'host' }, { name: 'logi w SIEM', desc: 'poza kontenerem', tag: 'zostają', tone: 'ok' }],
+      note: 'Najpierw diff i export, potem usuwanie.' }] },
+    { plik: 'diff', pytania: [34, 35, 36, 76, 77, 96], svg: ['warstwy', {
+      title: 'Trzy litery docker diff',
+      alt: 'Co sprawdzić najpierw?',
+      rows: [{ name: 'A', desc: 'sysstat-old, fontcache.service', tag: 'dodany', tone: 'no' }, { name: 'C', desc: '/usr/bin/who', tag: 'zmieniony', tone: 'no' }, { name: 'D', desc: 'plik z obrazu usunięto', tag: 'skasowany', tone: 'host' }],
+      note: 'Cron i usługa przywracają program po restarcie.' }] },
+    { plik: 'przejsciowy', pytania: [37, 38, 39, 95], svg: ['przeplyw', {
+      title: 'Plik, którego diff nie widzi',
+      alt: 'kopia-agent w kontenerze.',
+      steps: [{ code: 'obraz', lines: ['nie ma', 'pliku'], tone: 'net' }, { code: 'w trakcie', lines: ['był', 'i działał'], tone: 'no' }, { code: 'teraz', lines: ['nie ma', 'pliku'], tone: 'net' }, { code: 'docker diff', lines: ['bez', 'różnicy'], tone: 'host' }],
+      note: 'Szukaj go w /proc i w logu Falco.' }] },
+    { plik: 'environ', pytania: [40, 41, 42, 78, 94], svg: ['przeplyw', {
+      title: 'Hasło w załączniku',
+      alt: 'Co zrobić po wklejeniu environ?',
+      steps: [{ code: 'zgłoszenie', lines: ['czyta je', 'wiele osób'], tone: 'no' }, { code: 'lista', lines: ['kto mógł', 'zobaczyć?'], tone: 'net' }, { code: 'hasło', lines: ['wymień', 'na nowe'], tone: 'ok' }, { code: 'załącznik', lines: ['ogranicz', 'dostęp'], tone: 'ok' }],
+      note: 'inspect.json też ma te zmienne.' }] },
+    { plik: 'atime', pytania: [43, 44, 45, 73, 85], svg: ['przeplyw', {
+      title: 'Badanie zostawia czas odczytu',
+      alt: 'Bodyfile najpierw, treść potem.',
+      steps: [{ code: 'bodyfile', lines: ['zapisz', 'czasy'], tone: 'ok' }, { code: 'sha256sum', lines: ['czyta', 'pliki'], tone: 'net' }, { code: 'atime', lines: ['dzisiejsza', 'godzina'], tone: 'host' }, { code: 'odwrotnie', lines: ['stary czas', 'przepadł'], tone: 'no' }],
+      note: 'W labie cat zmienił atime o 4 sekundy.' }] },
+    { plik: 'journal', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Dziennik, który znika sam',
+      alt: 'journald po restarcie.',
+      rows: [{ name: 'brak /var/log/journal', desc: 'dziennik w pamięci', tag: 'pusty', tone: 'no' }, { name: 'z /var/log/journal', desc: 'dziennik na dysku', tag: 'zostaje', tone: 'ok' }, { name: 'kopia w SIEM', desc: 'na innym serwerze', tag: 'zostaje', tone: 'ok' }],
+      note: 'Pusty dziennik nie zawsze jest czyszczeniem.' }] },
+    { plik: 'restart', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Zabity proces wraca',
+      alt: 'Usługa fontcache.',
+      steps: [{ code: 'kill', lines: ['proces', 'znika'], tone: 'host' }, { code: 'systemd', lines: ['Restart=always', 'widzi brak'], tone: 'net' }, { code: 'start', lines: ['nowy', 'proces'], tone: 'no' }, { code: 'disable --now', lines: ['już', 'nie wraca'], tone: 'ok' }],
+      note: 'Plik jednostki skopiuj przed wyłączeniem.' }] },
+    { plik: 'uac', pytania: [52, 53, 54, 74, 97, 98], svg: ['warstwy', {
+      title: 'Paczka z UAC',
+      alt: 'Lab: 340 wpisów w 42,9 s.',
+      rows: [{ name: 'czas', desc: 'rośnie z liczbą plików', tag: 'sprawdź w teście', tone: 'host' }, { name: 'uac.log', desc: 'kroki i błędy', tag: 'czy pełna?', tone: 'net' }, { name: 'SHA-256', desc: 'przed i po przeniesieniu', tag: 'czy ta sama?', tone: 'ok' }],
+      note: 'Duży rozmiar nie znaczy, że paczka jest cała.' }] },
+    { plik: 'ctime', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Nowy ctime, stara treść',
+      alt: 'Plik aplikacji po wdrożeniu.',
+      rows: [{ name: 'chown', desc: 'zmienia opis pliku', tag: 'nowy ctime', tone: 'host' }, { name: 'treść', desc: 'nikt jej nie ruszył', tag: 'stary mtime', tone: 'ok' }, { name: 'skrót', desc: 'taki sam jak w wydaniu', tag: 'zgodny', tone: 'ok' }],
+      note: 'ctime nie jest też datą utworzenia.' }] },
+    { plik: 'hex', pytania: [81, 82, 90], svg: ['warstwy', {
+      title: 'Adres czytany od tyłu',
+      alt: '0200007F:20FB, stan 01',
+      rows: [{ name: '02 00 00 7F', desc: 'od końca: 7F 00 00 02', tag: '127.0.0.2', tone: 'ok' }, { name: '20FB', desc: '8192 + 240 + 11', tag: 'port 8443', tone: 'ok' }, { name: '01', desc: 'ESTABLISHED', tag: 'otwarte', tone: 'net' }],
+      note: 'Portu nie odwracaj.' }] },
+    { plik: 'starsza', pytania: [83, 84, 86, 89], svg: ['warstwy', {
+      title: 'Która kolejność jest dziwna?',
+      alt: 'mtime i czas utworzenia.',
+      rows: [{ name: 'mtime po birth', desc: 'ktoś poprawił plik', tag: 'zwykłe', tone: 'ok' }, { name: 'mtime przed birth', desc: 'cp -p, tar, pakiet', tag: 'możliwe', tone: 'host' }, { name: 'mtime przed birth', desc: 'touch i zadanie z /var/tmp', tag: 'podejrzane', tone: 'no' }],
+      note: 'Rozstrzyga treść i pochodzenie pliku.' }] },
+    { plik: 'wyciek', pytania: [79], svg: ['przeplyw', {
+      title: 'Dane właśnie wychodzą',
+      alt: 'Co najpierw?',
+      steps: [{ code: 'odetnij sieć', lines: ['wyciek', 'stoi'], tone: 'no' }, { code: '/proc', lines: ['proces', 'nadal żyje'], tone: 'ok' }, { code: 'kopia', lines: ['program', 'i lista'], tone: 'ok' }, { code: 'obraz', lines: ['spokojnie', 'na końcu'], tone: 'net' }],
+      note: 'Odcięcie sieci zwykle nie zabija procesu.' }] },
+    { plik: 'odnowa', pytania: [99], svg: ['warstwy', {
+      title: 'Pięć znanych zmian i reszta',
+      alt: 'Oszust miał prawa roota.',
+      rows: [{ name: 'cron, usługa, who', desc: 'znalezione', tag: 'usuniesz', tone: 'ok' }, { name: 'szósta zmiana', desc: 'może ukryta', tag: 'nie wiadomo', tone: 'no' }, { name: 'nowy serwer', desc: 'czysty obraz, nowe hasła', tag: 'pewny', tone: 'ok' }],
+      note: 'Dane przywróć sprzed pierwszego logowania.' }] },
+  ],
 };
