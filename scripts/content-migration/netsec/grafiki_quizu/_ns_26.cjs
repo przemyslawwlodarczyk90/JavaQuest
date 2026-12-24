@@ -178,4 +178,91 @@ module.exports = {
       rows: [{ name: 'Accepted', desc: 'event.outcome', tag: 'success', tone: 'ok' }, { name: 'for deploy', desc: 'user.name', tag: 'deploy', tone: 'ok' }, { name: 'sshd[…]', desc: 'process.name', tag: 'sshd', tone: 'ok' }],
       note: 'Failed dałoby w tym samym polu failure.' }] },
   ],
+  '03': [
+    { plik: 'ssh', pytania: [1, 2, 3, 64, 67, 68, 79], svg: ['warstwy', {
+      title: 'Pomyłka czy automat?',
+      alt: 'Reguły SSH w Wazuh.',
+      rows: [{ name: '5710', desc: 'jedna próba, konta nie ma', tag: 'poziom 5', tone: 'host' }, { name: '5712', desc: '8 takich prób w 2 minuty', tag: 'poziom 10', tone: 'no' }, { name: 'bez haseł', desc: 'logowanie tylko kluczem', tag: 'koniec zabawy', tone: 'ok' }],
+      note: 'Człowiek myli hasło, a nie wymyśla dziesięciu kont.' }] },
+    { plik: 'skan', pytania: [4, 5, 6, 65, 69], svg: ['warstwy', {
+      title: 'Obchodzi budynek i sprawdza okna',
+      alt: 'Skan strony.',
+      rows: [{ name: 'jeden błąd 404', desc: 'zepsuty link', tag: 'poziom 5', tone: 'host' }, { name: '14 błędów w 90 s', desc: '.env, .git, wp-login', tag: 'poziom 10', tone: 'no' }],
+      note: 'Aplikacja może o tym nie wiedzieć, bo odpowiedział nginx.' }] },
+    { plik: 'przejecie', pytania: [10, 11, 12, 13, 14, 15, 40, 63, 81, 83, 84, 97], svg: ['przeplyw', {
+      title: 'Jeden włamywacz, sześć alertów',
+      alt: '203.0.113.50 w labie.',
+      steps: [{ code: '22:33:02', lines: ['skan', 'strony'], tone: 'host' }, { code: '22:33:04', lines: ['zgaduje', 'SSH'], tone: 'no' }, { code: '22:33:10', lines: ['zgaduje', 'w sklepie'], tone: 'no' }, { code: '22:33:12', lines: ['wszedł', 'jako test'], tone: 'no' }],
+      note: 'Seria pomyłek i nagle sukces to najgorszy z tych sygnałów.' }] },
+    { plik: 'nazwa', pytania: [16, 17, 18, 19, 20, 21, 66, 71, 75, 87, 91], svg: ['warstwy', {
+      title: 'Reguła czeka na coś, co nie przyjdzie',
+      alt: 'Nazwy pól i wartości.',
+      rows: [{ name: 'same_source_ip', desc: 'szuka srcip, a jest source.ip', tag: 'cisza', tone: 'no' }, { name: 'failed', desc: 'szuka failed, a jest failure', tag: 'cisza', tone: 'no' }, { name: 'wazuh-logtest', desc: 'pokaże pola z jednej linii', tag: 'widać różnicę', tone: 'ok' }],
+      note: 'Obie reguły wyglądają na działające, bo nikt nie słyszy ciszy.' }] },
+    { plik: 'regresja', pytania: [22, 23, 24, 46, 47, 48, 88], svg: ['przeplyw', {
+      title: 'Jedno słowo i reguła głuchnie',
+      alt: 'Test reguł w CI.',
+      steps: [{ code: 'v1', lines: ['action:', 'logowanie'], tone: 'ok' }, { code: 'v2', lines: ['action:', 'login'], tone: 'no' }, { code: 'reguła', lines: ['0', 'trafień'], tone: 'no' }, { code: 'test w CI', lines: ['zatrzyma', 'v2'], tone: 'ok' }],
+      note: 'Zła składnia reguły zatrzyma za to całą centralę.' }] },
+    { plik: 'poziomy', pytania: [28, 29, 30, 61, 62, 76, 89, 90], svg: ['warstwy', {
+      title: 'Co ma dzwonić?',
+      alt: '51 alertów w labie.',
+      rows: [{ name: 'poziom 3 do 6', desc: 'materiał do korelacji', tag: '43', tone: 'net' }, { name: 'poziom 8', desc: 'zmiana konfiguracji', tag: '1', tone: 'host' }, { name: 'poziom 10 i 13', desc: 'do ludzi', tag: '7', tone: 'no' }],
+      note: 'Gdy wszystko dzwoni tak samo, nic nie dzwoni.' }] },
+    { plik: 'spraying', pytania: [7, 8, 9, 31, 32, 33, 70, 85, 86], svg: ['warstwy', {
+      title: 'Dwa sposoby zgadywania',
+      alt: 'Kogo liczy reguła?',
+      rows: [{ name: 'wiele haseł, 1 konto', desc: '5 pomyłek w 2 minuty', tag: 'T1110.001', tone: 'no' }, { name: '1 hasło, wiele kont', desc: 'po jednej pomyłce na konto', tag: 'T1110.003', tone: 'no' }, { name: 'reguła na spraying', desc: 'ten sam adres, różne konta', tag: 'godzina', tone: 'ok' }],
+      note: 'W drugim żadne konto nie przekroczy progu.' }] },
+    { plik: 'partner', pytania: [34, 35, 36, 77, 95, 96], svg: ['warstwy', {
+      title: 'Automat nie zna partnera',
+      alt: 'Active response.',
+      rows: [{ name: 'skaner', desc: 'blokada od razu', tag: 'dobrze', tone: 'ok' }, { name: 'partner', desc: 'dużo błędów po zmianie hasła', tag: 'źle', tone: 'no' }, { name: 'sieć CDN', desc: 'za adresem tysiące stron', tag: 'źle', tone: 'no' }, { name: 'lista wyjątków', desc: 'i data ważności wpisów', tag: 'potrzebna', tone: 'ok' }],
+      note: 'Ważne adresy niech blokuje człowiek.' }] },
+    { plik: 'trzyzgl', pytania: [37, 38, 39, 74, 92], svg: ['przeplyw', {
+      title: 'Trzy zgłoszenia, jeden człowiek',
+      alt: 'Korelacja źródeł.',
+      steps: [{ code: 'nginx', lines: ['srcip', '203.0.113.50'], tone: 'no' }, { code: 'sshd', lines: ['srcip', '203.0.113.50'], tone: 'no' }, { code: 'sklep', lines: ['source.ip', '203.0.113.50'], tone: 'no' }, { code: 'po zmianie', lines: ['jedno pole', 'jeden incydent'], tone: 'ok' }],
+      note: 'Nazwy pól ujednolić przed SIEM, raz dla wszystkich.' }] },
+    { plik: 'lista', pytania: [41, 42, 72, 73], svg: ['warstwy', {
+      title: 'Lista złych adresów',
+      alt: 'CDB w Wazuh.',
+      rows: [{ name: 'match_key', desc: 'dokładnie taki napis', tag: 'jeden adres', tone: 'host' }, { name: 'address_match_key', desc: 'rozumie też 203.0.113.0/24', tag: 'cała sieć', tone: 'ok' }, { name: 'stara lista', desc: 'adres zmienił właściciela', tag: 'fałszywy alarm', tone: 'no' }],
+      note: 'Lista ma się odświeżać sama.' }] },
+    { plik: 'attack', pytania: [43, 44, 45, 98], svg: ['warstwy', {
+      title: 'Co umiemy wykryć?',
+      alt: 'Pokrycie ATT&CK.',
+      rows: [{ name: 'T1110', desc: '100202, 5712, 5763', tag: 'jest', tone: 'ok' }, { name: 'T1078', desc: '100203', tag: 'jest', tone: 'ok' }, { name: 'T1048', desc: 'nikt nie pilnuje', tag: 'puste', tone: 'no' }],
+      note: 'Puste pola mówią, co robić dalej.' }] },
+    { plik: 'zasoby', pytania: [25, 26, 27, 78, 99, 100], svg: ['warstwy', {
+      title: 'Ile to potrzebuje?',
+      alt: '2000 zdarzeń na sekundę po 600 B.',
+      rows: [{ name: 'surowe', desc: 'jeden dzień', tag: '103,7 GB', tone: 'host' }, { name: 'indeks i kopia', desc: 'jeden dzień', tag: '249 GB', tone: 'no' }, { name: '90 dni', desc: 'wszystko pod ręką', tag: '22,4 TB', tone: 'no' }, { name: 'mniej szumu', desc: 'stare do archiwum', tag: 'dużo mniej', tone: 'ok' }],
+      note: 'Indeks bez pamięci odrzuca dane po cichu.' }] },
+    { plik: 'wszystko', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: '„Zbierzmy wszystko”',
+      alt: 'Koszt SIEM.',
+      rows: [{ name: 'pytanie na początku', desc: 'co chcemy wykryć?', tag: 'wiadomo, co brać', tone: 'ok' }, { name: 'zbieranie na zapas', desc: 'może się przyda', tag: 'rachunek', tone: 'no' }],
+      note: 'Zwykle jedno gadatliwe źródło płaci za resztę.' }] },
+    { plik: 'tekst', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Tekst czy JSON?',
+      alt: 'Logi aplikacji.',
+      rows: [{ name: 'Zalogowano: anna', desc: 'regex na ten układ słów', tag: 'działa dziś', tone: 'host' }, { name: 'Witaj, anna', desc: 'ten sam regex', tag: 'pola puste', tone: 'no' }, { name: 'JSON', desc: 'gotowy dekoder', tag: 'zawsze działa', tone: 'ok' }],
+      note: 'JSON nie potrzebuje ani jednego wzorca.' }] },
+    { plik: 'fim', pytania: [58, 59, 60, 80, 82], svg: ['warstwy', {
+      title: 'Dopisana linijka w /etc',
+      alt: 'FIM w agencie Wazuh.',
+      rows: [{ name: 'logi', desc: 'o edycji pliku milczą', tag: 'nic', tone: 'no' }, { name: 'FIM (syscheck)', desc: 'plik się zmienił', tag: 'alarm', tone: 'ok' }, { name: 'SCA', desc: 'czy ustawienia są dobre', tag: 'inne pytanie', tone: 'net' }],
+      note: 'Pilnuj /etc i katalogów aplikacji, a nie całego dysku.' }] },
+    { plik: 'kiedy', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Od razu czy co minutę?',
+      alt: 'Kiedy SIEM liczy.',
+      rows: [{ name: 'Wazuh 4.x', desc: 'ocenia linię, gdy przychodzi', tag: 'od razu', tone: 'ok' }, { name: 'Elastic, Sentinel', desc: 'pyta co kilka minut', tag: 'z opóźnieniem', tone: 'host' }, { name: 'threshold', desc: 'ile razy w oknie', tag: 'jak frequency', tone: 'net' }],
+      note: 'EQL sequence pilnuje kolejności, a nie liczby.' }] },
+    { plik: 'wlasciciel', pytania: [55, 56, 57], svg: ['przeplyw', {
+      title: 'Alert bez adresata',
+      alt: 'Właściciel zasobu.',
+      steps: [{ code: 'alert', lines: ['web-01,', 'poziom 10'], tone: 'no' }, { code: 'CMDB', lines: ['czyj?', 'zespol-sklep'], tone: 'ok' }, { code: 'SIEM', lines: ['dopisuje', 'właściciela'], tone: 'ok' }, { code: 'zespół', lines: ['dostaje', 'od razu'], tone: 'ok' }],
+      note: 'Alert do wszystkich nie ma właściciela.' }] },
+  ],
 };
