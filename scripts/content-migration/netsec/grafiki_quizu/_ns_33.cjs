@@ -783,4 +783,116 @@ module.exports = {
       rows: [{ name: 'suma kwot', desc: 'kwoty były takie same', tag: 'zgodna', tone: 'host' }, { name: 'liczba wierszy', desc: 'minus jeden, plus jeden', tag: 'zgodna', tone: 'host' }, { name: 'różne numery', desc: 'jednego brakuje', tag: '22 999', tone: 'no' }],
       note: 'Trzy sprawdzenia wykryją to, czego nie widzi jedno.' }] },
   ],
+  '08': [
+    { plik: 'dwoch', pytania: [1, 2, 3, 61, 62, 66, 72], svg: ['warstwy', {
+      title: 'Podobna liczba, dwie różne sprawy',
+      alt: 'Masowe klonowanie d07 i d15.',
+      rows: [{ name: 'd07: 38 projektów', desc: '36 nowych, brak zgłoszenia', tag: 'zbadaj', tone: 'no' }, { name: 'd15: 24 projekty', desc: 'przegląd SEC-118', tag: 'uczciwe', tone: 'ok' }],
+      note: 'Pytaj o zgłoszenie, rolę i dalszą wysyłkę.' }] },
+    { plik: 'wyjatek', pytania: [4, 5, 6, 91], svg: ['warstwy', {
+      title: 'Jak wąski ma być wyjątek?',
+      alt: 'Alarm: 20 repozytoriów dziennie.',
+      rows: [{ name: 'próg 50 dla wszystkich', desc: 'd07 z 38 też nie wywoła alarmu', tag: 'za szeroko', tone: 'no' }, { name: 'd15 zawsze wolny', desc: 'także po końcu przeglądu', tag: 'za szeroko', tone: 'no' }, { name: 'd15, SEC-118, do piątku', desc: 'jeden cel i termin', tag: 'dobrze', tone: 'ok' }],
+      note: 'Zgoda ma zakres i datę końca.' }] },
+    { plik: 'status', pytania: [7, 8, 9, 71, 80, 84], svg: ['warstwy', {
+      title: 'Odejście to nie zdarzenie',
+      alt: 'Trzy osoby odchodzą z firmy.',
+      rows: [{ name: 'd12', desc: 'nic nietypowego', tag: 'bez sprawy', tone: 'ok' }, { name: 'd19', desc: 'nic nietypowego', tag: 'bez sprawy', tone: 'ok' }, { name: 'd07', desc: 'konkretne pobrania i wysyłka', tag: 'sprawa', tone: 'no' }],
+      note: 'Oceniaj czyny, a nie status w kadrach.' }] },
+    { plik: 'pudelko', pytania: [10, 11, 12, 58, 59, 60, 63, 64, 82], svg: ['warstwy', {
+      title: 'Znasz wagę, a nie zawartość',
+      alt: 'Wysyłka 3,1 GB.',
+      rows: [{ name: 'cel i rozmiar', desc: 'log proxy', tag: 'wiadomo', tone: 'ok' }, { name: 'zawartość', desc: 'skrót lub lista plików', tag: 'nie wiadomo', tone: 'host' }, { name: 'zamiar', desc: 'w logach go nie ma', tag: 'nie wiadomo', tone: 'host' }],
+      note: 'Pobrano 4,3 GB, wysłano 3,1. Różnicę też wyjaśnij.' }] },
+    { plik: 'szescgodzin', pytania: [13, 14, 65, 78, 79], svg: ['przeplyw', {
+      title: 'Konto zamknięte, dostęp otwarty',
+      alt: 'Hasło aplikacji git-desktop.',
+      steps: [{ code: '16.12 19:57', lines: ['nowe hasło', 'aplikacji'], tone: 'host' }, { code: '17.12 15:00', lines: ['konto SSO', 'wyłączone'], tone: 'ok' }, { code: '17.12 21:00', lines: ['hasło nadal', 'działa'], tone: 'no' }, { code: 'r10', lines: ['pobrany', '22 MB'], tone: 'no' }],
+      note: 'SSO zamyka tylko jedne drzwi.' }] },
+    { plik: 'drzwi', pytania: [15, 37, 38, 39, 69, 70], svg: ['warstwy', {
+      title: 'Ile drzwi trzeba zamknąć?',
+      alt: 'Każdy sposób dostępu ma własny sekret.',
+      rows: [{ name: 'SSO', desc: 'konto wyłączone', tag: '401', tone: 'ok' }, { name: 'PAT', desc: 'odwołaj osobno', tag: '401', tone: 'ok' }, { name: 'klucz SSH', desc: 'usuń osobno', tag: 'odmowa', tone: 'ok' }, { name: 'hasło aplikacji', desc: 'zapomniane', tag: '200', tone: 'no' }],
+      note: 'Po odejściu wypróbuj każde z nich.' }] },
+    { plik: 'ktoto', pytania: [16, 17, 18, 93, 94], svg: ['warstwy', {
+      title: 'Czyje konto, a czyje ręce?',
+      alt: 'Pobranie z nieznanego urządzenia.',
+      rows: [{ name: 'sekret', desc: 'należał do d07', tag: 'z logu', tone: 'ok' }, { name: 'urządzenie', desc: 'nikt go nie zna', tag: 'z logu', tone: 'ok' }, { name: 'osoba', desc: 'd07 albo ktoś, kto ma sekret', tag: 'nie wiadomo', tone: 'host' }],
+      note: 'Odwołaj sekret od razu, a osoby jeszcze nie wskazuj.' }] },
+    { plik: 'kanal', pytania: [19, 20, 21, 74], svg: ['warstwy', {
+      title: 'Kto musi o tym wiedzieć?',
+      alt: 'Podejrzenie wobec pracownika.',
+      rows: [{ name: 'wszyscy, 140 osób', desc: 'niepotwierdzone oskarżenie', tag: 'szkoda', tone: 'no' }, { name: 'zespół sprawy', desc: 'IR, prawnik, kadry', tag: 'potrzebne', tone: 'ok' }, { name: 'właściciel projektu', desc: 'tylko pytanie o zgodę', tag: 'część', tone: 'net' }],
+      note: 'Przeczytanej wiadomości nie da się cofnąć.' }] },
+    { plik: 'zakres', pytania: [22, 23, 24, 89], svg: ['warstwy', {
+      title: 'Najmniejsze potrzebne sprawdzenie',
+      alt: 'Pytanie: czy wysłano kod?',
+      rows: [{ name: 'log wysyłki', desc: 'służbowe dane', tag: 'najpierw', tone: 'ok' }, { name: 'skrót jednej paczki', desc: 'bez otwierania innych plików', tag: 'potem', tone: 'ok' }, { name: 'cały prywatny dysk', desc: 'zdjęcia, listy, rodzina', tag: 'nie wolno', tone: 'no' }],
+      note: 'Zakres zatwierdza prawnik przed startem.' }] },
+    { plik: 'pomylka', pytania: [25, 26, 27, 67], svg: ['warstwy', {
+      title: 'Trzech różnych insiderów',
+      alt: 'Skąd bierze się szkoda?',
+      rows: [{ name: 'złośliwy', desc: 'kradnie świadomie', tag: 'zamiar', tone: 'no' }, { name: 'nieostrożny', desc: 'wysyła do złej osoby', tag: 'pomyłka', tone: 'host' }, { name: 'przejęty', desc: 'kontem steruje ktoś obcy', tag: 'kradzież konta', tone: 'net' }],
+      note: 'Dane wyciekają w każdym z trzech wypadków.' }] },
+    { plik: 'urlop', pytania: [28, 29, 30, 86], svg: ['warstwy', {
+      title: 'Konto pracuje, właściciel na plaży',
+      alt: 'Kto kopiuje projekty?',
+      rows: [{ name: 'właściciel', desc: 'laptop został w biurze', tag: 'raczej nie', tone: 'ok' }, { name: 'obca sesja', desc: 'nieznany adres i urządzenie', tag: 'podejrzana', tone: 'no' }, { name: 'co robić?', desc: 'odetnij konto, zadzwoń do osoby', tag: 'teraz', tone: 'net' }],
+      note: 'Odcięcie konta nie jest oskarżeniem.' }] },
+    { plik: 'dlp', pytania: [31, 32, 33, 68], svg: ['warstwy', {
+      title: '900 blokad i żadnego wycieku',
+      alt: 'Na co patrzy reguła DLP?',
+      rows: [{ name: 'samo słowo', desc: 'jest też w publicznych plikach', tag: 'za szeroko', tone: 'no' }, { name: 'dane klientów', desc: 'do klienta przez umówiony kanał', tag: 'przepuść', tone: 'ok' }, { name: 'dane klientów', desc: 'na prywatny dysk', tag: 'zatrzymaj', tone: 'host' }],
+      note: 'Dane, droga i okoliczności razem.' }] },
+    { plik: 'laptop', pytania: [34, 35, 36, 76, 88, 100], svg: ['przeplyw', {
+      title: 'Laptop, zanim go wyczyścisz',
+      alt: 'Bezpieczna kolejność.',
+      steps: [{ code: 'odbiór', lines: ['kto i', 'kiedy'], tone: 'net' }, { code: 'zgoda', lines: ['prawnik', 'określa zakres'], tone: 'net' }, { code: 'kopia', lines: ['i jej', 'skrót'], tone: 'ok' }, { code: 'czyszczenie', lines: ['dopiero', 'na końcu'], tone: 'host' }],
+      note: 'Odwrotnej kolejności nie da się naprawić.' }] },
+    { plik: 'wspolne', pytania: [40, 41, 42, 87], svg: ['warstwy', {
+      title: 'Hasło zostaje w głowie',
+      alt: 'Odejście d07.',
+      rows: [{ name: 'konto d07', desc: 'zamknięte', tag: 'odmowa', tone: 'ok' }, { name: 'hasło admina testów', desc: 'to samo co wczoraj', tag: 'działa', tone: 'no' }, { name: 'nowe hasło', desc: 'stare już nie pasuje', tag: 'odmowa', tone: 'ok' }],
+      note: 'Spisz wspólne hasła, które osoba znała.' }] },
+    { plik: 'historia', pytania: [43, 44, 45, 73, 95, 96], svg: ['warstwy', {
+      title: 'Usunięte z pliku, nie z historii',
+      alt: 'Eksport 800 adresów klientów.',
+      rows: [{ name: 'obecny commit', desc: 'pliku już nie ma', tag: '0 adresów', tone: 'ok' }, { name: 'stary commit', desc: 'plik nadal jest', tag: '800 adresów', tone: 'no' }, { name: 'każdy klon', desc: 'zawiera całą historię', tag: '800 adresów', tone: 'no' }],
+      note: 'W raporcie podaj liczbę, a nie listę.' }] },
+    { plik: 'konkurencja', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Otworzył publiczny projekt',
+      alt: 'Czy to dowód?',
+      rows: [{ name: 'wejście na stronę', desc: 'może wejść każdy', tag: 'nie', tone: 'ok' }, { name: 'podobny pomysł', desc: 'mógł powstać osobno', tag: 'słaby', tone: 'host' }, { name: 'ten sam unikalny kod', desc: 'porównanie legalnych danych', tag: 'mocny', tone: 'no' }],
+      note: 'Nie wchodź po dowód na cudze konto.' }] },
+    { plik: 'ci', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Automat pod nazwiskiem człowieka',
+      alt: 'Kto zrobił masowe pobranie?',
+      rows: [{ name: 'nazwa w logu', desc: 'programista', tag: 'myli', tone: 'host' }, { name: 'adres', desc: 'serwer CI', tag: 'prawda', tone: 'ok' }, { name: 'osobne konto CI', desc: 'widać od razu, kto działa', tag: 'napraw', tone: 'net' }],
+      note: 'Automat nie powinien używać konta osoby.' }] },
+    { plik: 'noc', pytania: [52, 53, 54, 92], svg: ['warstwy', {
+      title: 'Druga w nocy to za mało',
+      alt: 'Kiedy budzić zespół?',
+      rows: [{ name: 'nocne pobranie', desc: 'dyżur albo inna strefa', tag: 'nie budź', tone: 'ok' }, { name: '38 projektów', desc: 'może mieć zgłoszenie', tag: 'sprawdź', tone: 'host' }, { name: '38 nowych bez zgody', desc: 'nocą, z wysyłką poza firmę', tag: 'budź', tone: 'no' }],
+      note: 'Jedna cecha to pytanie, kilka to sprawa.' }] },
+    { plik: 'wypowiedzenie', pytania: [55, 56, 57, 97, 98], svg: ['warstwy', {
+      title: 'Wypowiedzenie i dostępy',
+      alt: 'Co odebrać i kiedy?',
+      rows: [{ name: 'prawo eksportu', desc: 'już niepotrzebne', tag: 'od razu', tone: 'host' }, { name: 'zwykłe projekty', desc: 'przekazanie zadań', tag: 'do końca umowy', tone: 'ok' }, { name: 'wszystko', desc: '30 minut po końcu pracy', tag: 'na koniec', tone: 'no' }],
+      note: 'Potwierdzone zagrożenie ma osobną, pilną drogę.' }] },
+    { plik: 'os', pytania: [81], svg: ['przeplyw', {
+      title: 'Jeden wieczór d07',
+      alt: 'Fakty z logów, 16 grudnia.',
+      steps: [{ code: '19:10', lines: ['początek', 'klonowania'], tone: 'net' }, { code: '19:47', lines: ['koniec,', '37 minut'], tone: 'net' }, { code: '19:57', lines: ['hasło', 'aplikacji'], tone: 'host' }, { code: '20:08', lines: ['wysyłka', '3,1 GB'], tone: 'no' }],
+      note: 'Kolejność to fakt, a powód to pytanie.' }] },
+    { plik: 'hipotezy', pytania: [75, 85, 90, 99], svg: ['warstwy', {
+      title: 'Trzy wyjaśnienia, trzy dowody',
+      alt: 'Skąd wysyłka?',
+      rows: [{ name: 'd07 wysłał kod', desc: 'zawartość paczki', tag: 'sprawdź', tone: 'no' }, { name: 'laptop był przejęty', desc: 'obce sesje i programy', tag: 'sprawdź', tone: 'host' }, { name: 'była zgoda', desc: 'zgłoszenie, właściciel projektu', tag: 'sprawdź', tone: 'ok' }],
+      note: 'Czego nie ustalisz, to napisz wprost.' }] },
+    { plik: 'mocny', pytania: [83], svg: ['warstwy', {
+      title: 'Jak mocny jest sygnał?',
+      alt: 'Ile jest uczciwych wyjaśnień?',
+      rows: [{ name: 'użycie USB', desc: 'wiele, na przykład zgoda', tag: 'słaby', tone: 'ok' }, { name: 'masowe klony', desc: 'kilka, na przykład przegląd', tag: 'średni', tone: 'host' }, { name: 'token po końcu umowy', desc: 'prawie żadnego', tag: 'mocny', tone: 'no' }],
+      note: 'Przy mocnym odwołaj dostęp od razu.' }] },
+  ],
 };
