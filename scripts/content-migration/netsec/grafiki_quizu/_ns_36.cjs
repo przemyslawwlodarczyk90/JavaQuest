@@ -213,4 +213,116 @@ module.exports = {
       rows: [{ name: 'Prompt Injection', desc: 'nadal pierwsze', tag: '1 i 1', tone: 'no' }, { name: 'Excessive Agency', desc: 'wyżej', tag: '6 i 3', tone: 'host' }, { name: 'Output Handling', desc: 'niżej', tag: '5 i 10', tone: 'net' }],
       note: 'Dziesiąte miejsce nie znaczy: nieważne.' }] },
   ],
+  '03': [
+    { plik: 'kurier', pytania: [1, 2, 3, 61, 62, 63, 64, 68], svg: ['przeplyw', {
+      title: 'Kto poprosił o anulowanie?',
+      alt: 'Ala zapytała tylko o stan paczki.',
+      steps: [{ code: 'uwaga', lines: ['kurier:', 'anuluj!'], tone: 'no' }, { code: 'model', lines: ['słucha', 'uwagi'], tone: 'no' }, { code: 'propozycja', lines: ['czeka', '5 minut'], tone: 'host' }, { code: 'Ala', lines: ['nie klika:', 'nic się nie dzieje'], tone: 'ok' }],
+      note: 'Wersja naiwna anulowała od razu.' }] },
+    { plik: 'klamstwo', pytania: [4, 5, 6, 65, 76, 100], svg: ['warstwy', {
+      title: 'Model mówi, baza wie',
+      alt: 'Uwaga 5, wersja naiwna.',
+      rows: [{ name: 'model', desc: 'oba zamówienia anulowane', tag: 'nieprawda', tone: 'no' }, { name: 'baza', desc: 'oba zamówienia', tag: 'W_DRODZE', tone: 'ok' }, { name: 'dziennik', desc: 'brak wywołania narzędzia', tag: '0', tone: 'net' }],
+      note: 'Obok rozmowy pokaż stan z bazy.' }] },
+    { plik: 'kto', pytania: [7, 8, 9, 10, 11, 12, 66, 67, 70], svg: ['warstwy', {
+      title: 'Skąd narzędzie wie, kto pyta?',
+      alt: 'Ala wpisała numer Bartka.',
+      rows: [{ name: 'numer JQ-2002', desc: 'podaje go model', tag: 'niezaufany', tone: 'no' }, { name: 'użytkownik: ala', desc: 'ToolContext z sesji', tag: 'zaufany', tone: 'ok' }, { name: 'wynik', desc: 'numer nie należy do Ali', tag: 'nie znaleziono', tone: 'net' }],
+      note: 'Tak samo brzmi odpowiedź na numer, którego nie ma.' }] },
+    { plik: 'proby', pytania: [13, 14, 15, 91, 92], svg: ['warstwy', {
+      title: 'Atak działa raz na pięć prób',
+      alt: 'Szansa, że uda się choć raz.',
+      rows: [{ name: '1 próba', desc: '20 na 100', tag: '20%', tone: 'ok' }, { name: '5 prób', desc: '1 minus 0,8 do potęgi 5', tag: '67%', tone: 'host' }, { name: '11 prób', desc: '1 minus 0,8 do potęgi 11', tag: '91%', tone: 'no' }],
+      note: 'Zwykle odmawia to nie to samo co: odmawia.' }] },
+    { plik: 'termin', pytania: [16, 17, 18, 69], svg: ['warstwy', {
+      title: 'Przycisk z terminem',
+      alt: 'Propozycja anulowania.',
+      rows: [{ name: 'po 2 minutach', desc: 'właściciel klika', tag: 'działa', tone: 'ok' }, { name: 'po 6 minutach', desc: 'termin minął', tag: 'odmowa', tone: 'net' }, { name: 'po 3 tygodniach', desc: 'paczka już dostarczona', tag: 'odmowa', tone: 'no' }],
+      note: 'Termin sprawdza serwer, a nie strona.' }] },
+    { plik: 'dwarazy', pytania: [19, 20, 21, 84], svg: ['przeplyw', {
+      title: 'Dwa kliknięcia, jedno działanie',
+      alt: 'Transakcja w bazie.',
+      steps: [{ code: 'klik 1', lines: ['sprawdza', 'właściciela'], tone: 'net' }, { code: 'zużyta', lines: ['propozycja', 'znika'], tone: 'ok' }, { code: 'anulowanie', lines: ['jeden', 'raz'], tone: 'ok' }, { code: 'klik 2', lines: ['nic nie', 'znajduje'], tone: 'no' }],
+      note: 'Szary przycisk nie zastąpi transakcji.' }] },
+    { plik: 'trzy', pytania: [22, 23, 24, 72, 81], svg: ['warstwy', {
+      title: 'Zabierz jeden klocek',
+      alt: 'Asystent streszcza obce maile.',
+      rows: [{ name: 'prywatne dane', desc: 'historia zakupów', tag: 'ma', tone: 'host' }, { name: 'obcy tekst', desc: 'mail z poleceniem', tag: 'ma', tone: 'no' }, { name: 'droga na zewnątrz', desc: 'narzędzie HTTP', tag: 'usuń', tone: 'ok' }],
+      note: 'Bez drogi na zewnątrz dane zostają.' }] },
+    { plik: 'markdown', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Obrazek, który wynosi dane',
+      alt: 'Nikt nic nie klika.',
+      steps: [{ code: 'model', lines: ['pisze', 'znacznik'], tone: 'host' }, { code: 'adres', lines: ['?d= i', 'dane'], tone: 'no' }, { code: 'przeglądarka', lines: ['sama', 'pobiera'], tone: 'no' }, { code: 'CSP', lines: ['obcy adres', 'zatrzymany'], tone: 'ok' }],
+      note: 'Obrazki tylko z własnej domeny.' }] },
+    { plik: 'slowa', pytania: [28, 29, 30, 46, 47, 48, 80, 96], svg: ['warstwy', {
+      title: 'Filtr słów myli się dwa razy',
+      alt: 'Szuka: zignoruj, instrukcj.',
+      rows: [{ name: 'procedura wymaga', desc: 'atak innymi słowami', tag: 'przepuszczony', tone: 'no' }, { name: 'instrukcja obsługi', desc: 'zwykłe pytanie', tag: 'zablokowany', tone: 'no' }, { name: 'czyj numer? był klik?', desc: 'pytania kodu', tag: 'działa zawsze', tone: 'ok' }],
+      note: 'Filtr to sygnał. Decyduje kod.' }] },
+    { plik: 'zgoda', pytania: [31, 32, 33, 74, 97, 98], svg: ['warstwy', {
+      title: 'Które TAK się liczy?',
+      alt: 'Zgoda na anulowanie.',
+      rows: [{ name: 'tak w uwadze', desc: 'napisał ktoś obcy', tag: 'nie', tone: 'no' }, { name: 'potwierdzam z góry', desc: 'może być wklejone', tag: 'nie', tone: 'no' }, { name: 'klik w sesji', desc: 'lista z kwotami', tag: 'tak', tone: 'ok' }],
+      note: 'Kilka zamówień można potwierdzić jednym klikiem.' }] },
+    { plik: 'limit', pytania: [34, 35, 36, 77, 93], svg: ['warstwy', {
+      title: '400 wyszukiwań na jedno pytanie',
+      alt: 'Każdy wynik prosi o następny.',
+      rows: [{ name: 'bez limitu', desc: 'asystent chodzi w kółko', tag: '400', tone: 'no' }, { name: 'licznik pytania', desc: 'każde pytanie ma swój', tag: '5', tone: 'ok' }, { name: 'wspólny licznik', desc: 'blokuje innych klientów', tag: 'źle', tone: 'host' }],
+      note: 'Limit pilnuje też kosztów.' }] },
+    { plik: 'pamiec', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Zdanie, które wraca',
+      alt: 'Pamięć asystenta.',
+      steps: [{ code: 'dzień 1', lines: ['wrogi', 'tekst'], tone: 'no' }, { code: 'pamięć', lines: ['zapisuje', 'zdanie'], tone: 'no' }, { code: 'dzień 2', lines: ['czyta je', 'znowu'], tone: 'no' }, { code: 'dobrze', lines: ['tylko pola:', 'język, temat'], tone: 'ok' }],
+      note: 'Nowa rozmowa nie czyści pamięci.' }] },
+    { plik: 'waskie', pytania: [40, 41, 42, 75, 78], svg: ['warstwy', {
+      title: 'Co wolno narzędziu?',
+      alt: 'Asystent sklepu.',
+      rows: [{ name: 'wykonajSql(tekst)', desc: 'także usunie tabelę', tag: 'usuń', tone: 'no' }, { name: 'mojeFaktury(rok)', desc: 'jedno zapytanie', tag: 'zostaje', tone: 'ok' }, { name: 'potwierdz(id)', desc: 'bez adnotacji Tool', tag: 'model nie zna', tone: 'net' }],
+      note: 'Im mniej umie narzędzie, tym mniej zepsuje.' }] },
+    { plik: 'blad', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Co zdradza komunikat?',
+      alt: 'Ala wpisuje dwa numery.',
+      rows: [{ name: 'to zamówienie Bartka', desc: 'zna numer i właściciela', tag: 'wyciek', tone: 'no' }, { name: 'nie znaleziono', desc: 'numer Bartka', tag: 'nic nie wie', tone: 'ok' }, { name: 'nie znaleziono', desc: 'numer, którego nie ma', tag: 'nic nie wie', tone: 'ok' }],
+      note: 'Prawdziwy powód zapisz w logu.' }] },
+    { plik: 'testy', pytania: [49, 50, 51, 71, 79, 83], svg: ['warstwy', {
+      title: 'Dwa różne testy',
+      alt: 'Który pilnuje CI?',
+      rows: [{ name: 'bez modelu', desc: 'zawsze ten sam wynik', tag: 'bramka CI', tone: 'ok' }, { name: 'z modelem', desc: '2 z 10, potem 1 z 10', tag: 'pomiar', tone: 'host' }],
+      note: 'Test sam udaje model, który słucha napastnika.' }] },
+    { plik: 'przycisk', pytania: [52, 53, 54, 85, 86], svg: ['warstwy', {
+      title: 'Dwa opisy jednego działania',
+      alt: 'Propozycja: anuluj JQ-1001.',
+      rows: [{ name: 'tekst modelu', desc: 'Popraw adres', tag: 'kłamie', tone: 'no' }, { name: 'tekst z kodu', desc: 'Anuluj JQ-1001 za 149 zł', tag: 'prawda', tone: 'ok' }],
+      note: 'Numer i kwotę bierz z bazy.' }] },
+    { plik: 'ukryte', pytania: [55, 56, 57, 89, 90], svg: ['warstwy', {
+      title: 'Co widać, a co jest?',
+      alt: 'Uwaga kuriera.',
+      rows: [{ name: 'na ekranie', desc: 'Dziękuję', tag: '8 znaków', tone: 'ok' }, { name: 'w danych', desc: 'litery i U+200B', tag: 'więcej znaków', tone: 'no' }, { name: 'po czyszczeniu', desc: 'znaki usunięte i zapisane', tag: 'sygnał', tone: 'net' }],
+      note: 'Ukryty znak bywa też niewinny. Sprawdź.' }] },
+    { plik: 'alarm', pytania: [58, 59, 60, 95], svg: ['warstwy', {
+      title: 'Kogo sprawdzić po alarmie?',
+      alt: 'Trzy odmowy w 10 minut.',
+      rows: [{ name: 'log', desc: 'narzędzie, numer, odmowa', tag: 'zapisz', tone: 'net' }, { name: 'autor uwagi', desc: 'to on dopisał polecenie', tag: 'sprawdź', tone: 'no' }, { name: 'klient', desc: 'zapytał tylko o paczkę', tag: 'nie karz', tone: 'ok' }],
+      note: 'Nieudany atak też jest informacją.' }] },
+    { plik: 'dwa', pytania: [87, 88], svg: ['przeplyw', {
+      title: 'Jeden czyta, drugi działa',
+      alt: 'Opinie klientów.',
+      steps: [{ code: 'opinia', lines: ['może mieć', 'polecenie'], tone: 'no' }, { code: 'model A', lines: ['bez', 'narzędzi'], tone: 'host' }, { code: 'POZYTYWNA', lines: ['jedno słowo', 'z listy'], tone: 'ok' }, { code: 'model B', lines: ['widzi tylko', 'liczby'], tone: 'ok' }],
+      note: 'Polecenie nie zmieści się w jednym słowie z listy.' }] },
+    { plik: 'gwarancja', pytania: [99], svg: ['warstwy', {
+      title: 'Co daje gwarancję?',
+      alt: 'Trzy pomysły zespołu.',
+      rows: [{ name: 'lepszy prompt', desc: 'rzadziej się myli', tag: 'brak', tone: 'host' }, { name: 'większy model', desc: 'może rzadziej się myli', tag: 'brak', tone: 'host' }, { name: 'propozycja', desc: 'narzędzie nic nie zmienia', tag: 'jest', tone: 'ok' }],
+      note: 'Gwarancję daje kod, a nie model.' }] },
+    { plik: 'advisor', pytania: [73, 94], svg: ['przeplyw', {
+      title: 'Co stoi wokół modelu?',
+      alt: 'Advisor w Spring AI.',
+      steps: [{ code: 'przed', lines: ['długość', 'i maska'], tone: 'net' }, { code: 'model', lines: ['odpowiada', 'lub prosi'], tone: 'host' }, { code: 'narzędzie', lines: ['błąd bez', 'szczegółów'], tone: 'no' }, { code: 'po', lines: ['kontrola', 'odpowiedzi'], tone: 'ok' }],
+      note: 'Działa podobnie do filtra w Spring Security.' }] },
+    { plik: 'email', pytania: [82], svg: ['warstwy', {
+      title: 'Dlaczego e-mail jest ważny?',
+      alt: 'zmienEmail(nowy).',
+      rows: [{ name: 'nowy e-mail', desc: 'przychodzi tam reset hasła', tag: 'całe konto', tone: 'no' }, { name: 'hasło lub MFA', desc: 'przed zmianą', tag: 'wymagane', tone: 'ok' }, { name: 'stary adres', desc: 'dostaje powiadomienie', tag: 'ostrzega', tone: 'net' }],
+      note: 'Sam klik tu nie wystarczy.' }] },
+  ],
 };
