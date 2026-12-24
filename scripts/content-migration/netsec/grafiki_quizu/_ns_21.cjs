@@ -1408,4 +1408,121 @@ module.exports = {
       rows: [{ name: 'biblioteka Javy', desc: 'aplikacja jej używa', tag: 'najpierw', tone: 'no' }, { name: 'openssl', desc: 'JDK ma własny TLS', tag: 'potem', tone: 'host' }, { name: 'distroless', desc: 'curl i powłoki nie ma', tag: 'znika większość', tone: 'ok' }],
       note: 'Wyłączony skaner zostawi dziury i zabierze listę.' }] },
   ],
+  '13': [
+    { plik: 'ukosnik', pytania: [1, 2, 3, 65, 83, 84], svg: ['przeplyw', {
+      title: 'Co robi jeden brakujący ukośnik?',
+      alt: '/static../app.env.',
+      steps: [{ code: 'adres', lines: ['/static', '../app.env'], tone: 'net' }, { code: 'odcina', lines: ['/static,', 'zostaje ../'], tone: 'host' }, { code: 'dokleja', lines: ['/srv/www/', 'static/../'], tone: 'no' }, { code: 'wynik', lines: ['/srv/www/', 'app.env'], tone: 'no' }],
+      note: 'Poprawka: location /static/. Plik i tak trzymaj poza WWW.' }] },
+    { plik: 'xuser', pytania: [4, 5, 6, 81], svg: ['przeplyw', {
+      title: 'Jedno żądanie do 1204 kart',
+      alt: 'X-User: admin.',
+      steps: [{ code: 'ktokolwiek', lines: ['wpisuje', 'admin'], tone: 'no' }, { code: 'brzeg', lines: ['podaje', 'dalej'], tone: 'host' }, { code: 'panel', lines: ['„skoro', 'tak mówisz”'], tone: 'no' }, { code: 'naprawa', lines: ['token', 'z podpisem'], tone: 'ok' }],
+      note: 'Nagłówek pisze ten, kto wysyła.' }] },
+    { plik: 'strefy', pytania: [7, 8, 9, 22, 23, 24, 66], svg: ['warstwy', {
+      title: 'Kto może dojść do bazy?',
+      alt: 'Router z regułami i bez.',
+      rows: [{ name: 'internet', desc: 'przed: tak', tag: 'po: nie', tone: 'no' }, { name: 'brzeg', desc: 'przed: tak', tag: 'po: nie', tone: 'no' }, { name: 'aplikacja', desc: 'przed: tak', tag: 'po: tak', tone: 'ok' }],
+      note: 'Domyślna odmowa zamknęła 6 ustaleń z 12.' }] },
+    { plik: 'falszywy', pytania: [10, 11, 12, 62, 63, 87], svg: ['warstwy', {
+      title: 'Zero ryzyk. Sukces?',
+      alt: 'Dwie próby w labie.',
+      rows: [{ name: 'pierwsza', desc: 'ryzyka 0/12, funkcje 3/5', tag: 'nie działa', tone: 'no' }, { name: 'druga', desc: 'ryzyka 0/12, funkcje 5/5', tag: 'sukces', tone: 'ok' }],
+      note: 'Wyłączony system też nie ma otwartych drzwi.' }] },
+    { plik: 'przed', pytania: [13, 14, 15, 61, 64, 88], svg: ['warstwy', {
+      title: 'Czy ta sonda coś widzi?',
+      alt: 'Test na złym systemie.',
+      rows: [{ name: 'nic nie znalazła', desc: 'a dziura jest', tag: 'zepsuta sonda', tone: 'no' }, { name: 'znalazła 12 z 12', desc: 'widzi wszystko, co znamy', tag: 'można ufać', tone: 'ok' }],
+      note: 'Czujnik dymu też sprawdza się dymem.' }] },
+    { plik: 'dwoje', pytania: [16, 17, 18, 67], svg: ['warstwy', {
+      title: 'Pokój z dwojgiem drzwi',
+      alt: 'Panel administratora.',
+      rows: [{ name: '404 na brzegu', desc: 'z internetu nie wejdziesz', tag: 'osłona', tone: 'host' }, { name: 'z sieci brzegu', desc: 'wprost do panelu', tag: 'otwarte', tone: 'no' }, { name: 'token w panelu', desc: 'każdą drogą to samo pytanie', tag: 'naprawa', tone: 'ok' }],
+      note: 'Zadaj to samo pytanie z każdej strefy.' }] },
+    { plik: 'c2', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Do kogo dzwoni aplikacja?',
+      alt: 'Port 4443.',
+      steps: [{ code: 'aplikacja', lines: ['dzwoni', 'na zewnątrz'], tone: 'no' }, { code: 'proces', lines: ['który', 'i jak często?'], tone: 'host' }, { code: 'reguła', lines: ['tylko', 'do bazy'], tone: 'ok' }, { code: 'licznik', lines: ['ile razy', 'próbowano'], tone: 'net' }],
+      note: 'Zablokowanie jednego adresu starczy do następnego.' }] },
+    { plik: 'raport', pytania: [25, 26, 27, 72, 91, 92], svg: ['warstwy', {
+      title: 'Co wolno właścicielowi?',
+      alt: '„Usuńcie to z raportu”.',
+      rows: [{ name: 'wymazać', desc: 'ryzyko i tak zostaje', tag: 'nie', tone: 'no' }, { name: 'przyjąć', desc: 'podpis, powód, data', tag: 'tak', tone: 'ok' }, { name: 'naprawić', desc: 'często poniżej 1000 zł', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Pokaż mu, ile kosztuje tańsza ochrona.' }] },
+    { plik: 'klucz', pytania: [28, 29, 30, 69], svg: ['warstwy', {
+      title: 'Czy wystarczy zamknąć drzwi?',
+      alt: 'Hasło leżało na widoku 2 lata.',
+      rows: [{ name: 'luka zamknięta', desc: 'nikt nowy nie pobierze', tag: 'połowa', tone: 'host' }, { name: 'hasło bez zmian', desc: 'kto miał, ten ma', tag: 'dalej działa', tone: 'no' }, { name: 'hasło nowe', desc: 'stare odrzucone', tag: 'koniec', tone: 'ok' }],
+      note: 'Potem zajrzyj do logów.' }] },
+    { plik: 'incydent', pytania: [31, 32, 33, 70, 74, 93, 94], svg: ['przeplyw', {
+      title: '„Można było” czy „ktoś to zrobił”?',
+      alt: 'GET app.env, kod 200.',
+      steps: [{ code: '8 listopada', lines: ['ktoś pobrał', 'plik'], tone: 'no' }, { code: 'baza', lines: ['kto się', 'logował?'], tone: 'host' }, { code: 'brak logów', lines: ['nie można', 'wykluczyć'], tone: 'no' }, { code: '72 godziny', lines: ['ocena', 'naruszenia'], tone: 'net' }],
+      note: 'Dzisiejsza łatka nie zmienia listopada.' }] },
+    { plik: 'odbiorcy', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Kto co chce wiedzieć?',
+      alt: 'Jeden przegląd, trzy teksty.',
+      rows: [{ name: 'dyrekcja', desc: 'skutek, stan, niewiadome, decyzja', tag: 'pół strony', tone: 'ok' }, { name: 'administrator', desc: 'reguły i kolejność', tag: 'szczegóły', tone: 'net' }, { name: 'programista', desc: 'token, konto, sekrety', tag: 'szczegóły', tone: 'net' }],
+      note: '60 stron konfiguracji to brak odpowiedzi.' }] },
+    { plik: 'droga', pytania: [37, 38, 39, 77, 82, 85], svg: ['warstwy', {
+      title: 'Od czego zacząć?',
+      alt: 'Droga do kart pacjentów.',
+      rows: [{ name: 'alias i otwarta baza', desc: 'hasło, a potem wejście', tag: 'dziś', tone: 'no' }, { name: 'panel i X-User', desc: 'jedno żądanie', tag: 'dziś', tone: 'no' }, { name: 'wersja w nagłówku', desc: 'nikogo nie wpuści', tag: 'potem', tone: 'ok' }],
+      note: 'Narysuj drogę, a kolejność sama się ułoży.' }] },
+    { plik: 'root', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Ile daje ta sama luka?',
+      alt: 'Dziura w bibliotece.',
+      rows: [{ name: 'UID 0', desc: 'wszystko w systemie', tag: 'cały dom', tone: 'no' }, { name: 'UID 65534', desc: 'tylko pliki aplikacji', tag: 'jeden pokój', tone: 'ok' }],
+      note: 'Sprawdź w /proc/PID/status, a nie w konfiguracji.' }] },
+    { plik: 'limit', pytania: [43, 44, 45, 68], svg: ['warstwy', {
+      title: 'Ile z 40 żądań przejdzie?',
+      alt: 'Wszystkie w jednej chwili.',
+      rows: [{ name: 'bez limitu', desc: 'każde', tag: '40', tone: 'no' }, { name: '5 na sekundę, burst 10', desc: '1 i 10 zapasu', tag: '11', tone: 'ok' }],
+      note: 'Pozostałe 29 dostaje 429.' }] },
+    { plik: 'http', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Logowanie z hotelu',
+      alt: 'Port 80.',
+      steps: [{ code: 'http://', lines: ['hasło', 'otwarcie'], tone: 'no' }, { code: '301', lines: ['idź', 'na https'], tone: 'host' }, { code: 'HSTS', lines: ['przeglądarka', 'pamięta'], tone: 'ok' }, { code: 'potem', lines: ['od razu', 'https'], tone: 'ok' }],
+      note: 'Certyfikat był, tylko nikt nie kazał go użyć.' }] },
+    { plik: 'kierunek', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Kto zaczął rozmowę?',
+      alt: 'Aplikacja i baza.',
+      rows: [{ name: 'aplikacja do bazy', desc: 'pytanie', tag: 'zwykła praca', tone: 'ok' }, { name: 'baza do aplikacji', desc: 'SSH na port 22', tag: 'po co?', tone: 'no' }],
+      note: 'Baza odpowiada, ale nigdy nie dzwoni pierwsza.' }] },
+    { plik: 'dryf', pytania: [52, 53, 54, 80], svg: ['przeplyw', {
+      title: 'Jak „na chwilę” trwa miesiąc',
+      alt: 'Reguła z czasu awarii.',
+      steps: [{ code: 'raport', lines: ['SSH', 'zamknięte'], tone: 'ok' }, { code: 'awaria', lines: ['reguła', 'na chwilę'], tone: 'host' }, { code: 'miesiąc', lines: ['dalej', 'otwarte'], tone: 'no' }, { code: 'test co noc', lines: ['alarm', 'rano'], tone: 'ok' }],
+      note: 'Wyjątek ma mieć datę i sam znikać.' }] },
+    { plik: 'wniosek', pytania: [55, 56, 57, 79], svg: ['warstwy', {
+      title: 'Co wolno napisać na końcu?',
+      alt: 'Zbadano 12 rzeczy.',
+      rows: [{ name: '„system bezpieczny”', desc: 'a trzynasta?', tag: 'za dużo', tone: 'no' }, { name: '„12 zamkniętych”', desc: 'i lista tego, czego nie badano', tag: 'uczciwie', tone: 'ok' }],
+      note: 'Lista niezbadanych jest tak samo ważna.' }] },
+    { plik: 'etapy', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Która zmiana zepsuła rejestrację?',
+      alt: 'Dziesięć naraz.',
+      steps: [{ code: 'zmiana 1', lines: ['test', '5/5'], tone: 'ok' }, { code: 'zmiana 2', lines: ['test', '5/5'], tone: 'ok' }, { code: 'zmiana 3', lines: ['test', '4/5'], tone: 'no' }, { code: 'cofnij 3', lines: ['i już', 'wiadomo'], tone: 'ok' }],
+      note: 'Wszystko naraz: nie wiadomo, od czego zacząć.' }] },
+    { plik: 'stride', pytania: [76, 89, 90], svg: ['warstwy', {
+      title: 'Sześć pytań do jednego połączenia',
+      alt: 'STRIDE, brzeg i aplikacja.',
+      rows: [{ name: 'Spoofing', desc: 'ktoś udaje brzeg', tag: 'mTLS, podpis', tone: 'no' }, { name: 'Tampering', desc: 'ktoś zmienia treść', tag: 'TLS', tone: 'no' }, { name: 'Repudiation', desc: '„to nie ja”', tag: 'dziennik', tone: 'host' }, { name: 'I, D, E', desc: 'wyciek, zalew, awans', tag: 'limity, role', tone: 'net' }],
+      note: 'To lista pytań, a nie wyników.' }] },
+    { plik: 'dni', pytania: [86, 97, 98], svg: ['warstwy', {
+      title: 'Ile to potrwa?',
+      alt: '12 ustaleń.',
+      rows: [{ name: 'strefy', desc: '2 dni, zamyka 6', tag: '3 na dzień', tone: 'ok' }, { name: 'token', desc: '3 dni, zamyka 2', tag: '0,67 na dzień', tone: 'host' }, { name: 'cztery drobne', desc: '4 × 0,5 = 2 dni, zamyka 4', tag: '2 na dzień', tone: 'net' }],
+      note: 'Razem 7 dni. Token jest wolny, ale chroni dane, więc dziś 404.' }] },
+    { plik: 'adr', pytania: [75, 95, 96], svg: ['warstwy', {
+      title: 'Dlaczego baza nie ma internetu?',
+      alt: 'ADR, zapis decyzji.',
+      rows: [{ name: 'zysk', desc: 'danych nie da się wynieść', tag: 'po co', tone: 'ok' }, { name: 'koszt', desc: 'łatki trzeba przywieźć', tag: 'ile kosztuje', tone: 'host' }, { name: 'kopie', desc: 'zabiera je serwer kopii', tag: 'jak działa', tone: 'net' }],
+      note: 'Za rok nikt nie zapyta, kto to wymyślił.' }] },
+    { plik: 'zgoda', pytania: [99, 100], svg: ['warstwy', {
+      title: 'Co wolno sprawdzać?',
+      alt: 'Własny projekt w domu.',
+      rows: [{ name: 'własny komputer', desc: 'dane zmyślone', tag: 'wolno', tone: 'ok' }, { name: 'cudzy, ze zgodą', desc: 'na piśmie, z zakresem', tag: 'wolno', tone: 'ok' }, { name: 'cudzy, bez zgody', desc: 'wygląda jak atak', tag: 'nie wolno', tone: 'no' }],
+      note: '8 ryzyk i 4 funkcje, bo wyłączony też jest „bezpieczny”.' }] },
+  ],
 };
