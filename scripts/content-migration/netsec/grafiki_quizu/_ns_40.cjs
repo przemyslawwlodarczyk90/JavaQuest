@@ -920,4 +920,116 @@ module.exports = {
       steps: [{ code: 'kopia', lines: ['sprzed', 'godziny'], tone: 'ok' }, { code: 'pomoc', lines: ['zgłoś', 'awarię'], tone: 'net' }, { code: 'hash', lines: ['ten sam', 'co wcześniej'], tone: 'ok' }, { code: 'dalej', lines: ['następne', 'pytanie'], tone: 'net' }],
       note: 'Kopia tylko tam, gdzie wolno.' }] },
   ],
+  '09': [
+    { plik: 'git', pytania: [1, 16, 65], svg: ['przeplyw', {
+      title: 'Git pamięta wszystko',
+      alt: 'Hasło w commicie.',
+      steps: [{ code: 'commit 1', lines: ['hasło', 'w pliku'], tone: 'no' }, { code: 'commit 2', lines: ['usuń', 'hasło'], tone: 'host' }, { code: 'widok', lines: ['pliku', 'czysto'], tone: 'ok' }, { code: 'git log -p', lines: ['hasło', 'nadal jest'], tone: 'no' }],
+      note: 'Każdy klon ma całą historię.' }] },
+    { plik: 'reakcja', pytania: [2, 3, 18, 78, 87], svg: ['przeplyw', {
+      title: 'Najpierw zamek, potem miotła',
+      alt: 'Klucz był publiczny 3 godziny.',
+      steps: [{ code: 'unieważnij', lines: ['stary', 'dostaje odmowę'], tone: 'ok' }, { code: 'sprawdź', lines: ['kto go', 'użył?'], tone: 'net' }, { code: 'znajdź', lines: ['forki, CI', 'i logi'], tone: 'host' }, { code: 'wyczyść', lines: ['historię', 'na końcu'], tone: 'host' }],
+      note: 'Czyszczenie nie odbierze klucza złodziejowi.' }] },
+    { plik: 'kopie', pytania: [17, 88], svg: ['warstwy', {
+      title: 'Gdzie jeszcze jest to hasło?',
+      alt: 'Cztery kopie.',
+      rows: [{ name: 'stare commity', desc: 'w Twoim repo', tag: 'historia', tone: 'no' }, { name: 'forki i klony', desc: 'na cudzych dyskach', tag: 'poza zasięgiem', tone: 'no' }, { name: 'CI', desc: 'zmienna w logu', tag: 'artefakty', tone: 'host' }],
+      note: 'Dlatego zawsze wymieniasz klucz.' }] },
+    { plik: 'pcap', pytania: [4, 5, 6, 91, 92], svg: ['warstwy', {
+      title: 'Nowy napis, ten sam list',
+      alt: 'Plik ruch.pcap z pracy.',
+      rows: [{ name: 'nazwa pliku', desc: 'ruch-demo.pcap', tag: 'zmieniona', tone: 'host' }, { name: 'w środku', desc: 'adresy, strony, tokeny', tag: 'bez zmian', tone: 'no' }, { name: 'własny ruch', desc: 'skrypt tworzy go od zera', tag: 'publikuj', tone: 'ok' }],
+      note: 'Każdy może uruchomić skrypt jeszcze raz.' }] },
+    { plik: 'readme', pytania: [7, 29, 30, 67, 86], svg: ['warstwy', {
+      title: 'Pięć części README',
+      alt: 'Czytelnik ma minutę.',
+      rows: [{ name: 'problem i wynik', desc: 'pierwsze trzy zdania', tag: 'góra', tone: 'ok' }, { name: 'jak uruchomić', desc: 'Java 25, ./mvnw test', tag: 'polecenie', tone: 'net' }, { name: 'ograniczenia', desc: 'tu nie zadziała', tag: 'uczciwie', tone: 'host' }, { name: 'nauka', desc: 'co mnie zdziwiło', tag: 'Ty', tone: 'ok' }],
+      note: 'Po minucie ma umieć powiedzieć, o czym to jest.' }] },
+    { plik: 'procent', pytania: [10, 11, 12, 79, 85], svg: ['warstwy', {
+      title: '100% z ilu?',
+      alt: 'Trzy opisy tej samej reguły.',
+      rows: [{ name: '100%', desc: 'nie wiadomo z ilu', tag: 'nie wierzę', tone: 'no' }, { name: '8 z 8', desc: 'widać małą próbę', tag: 'lepiej', tone: 'host' }, { name: '8 z 8, 2 fałszywe', desc: 'na 120 zdarzeniach', tag: 'ufam', tone: 'ok' }],
+      note: 'Reguła krzycząca zawsze też złapie osiem.' }] },
+    { plik: 'czysty', pytania: [8, 9, 25, 26, 27, 69], svg: ['warstwy', {
+      title: 'U mnie działa',
+      alt: 'Trzy próby.',
+      rows: [{ name: 'u autora', desc: 'C:/Users/Jan', tag: 'działa', tone: 'ok' }, { name: 'u kolegi', desc: 'nie ma takiego katalogu', tag: 'pada', tone: 'no' }, { name: 'CI', desc: 'puste biurko za każdym razem', tag: 'prawda', tone: 'net' }],
+      note: 'Ścieżka względna działa u każdego.' }] },
+    { plik: 'lab16', pytania: [19, 20, 21, 70, 89, 90], svg: ['warstwy', {
+      title: 'Co się zmieści w 16 GB?',
+      alt: 'Najpierw pytanie, potem maszyny.',
+      rows: [{ name: 'pliki CSV', desc: 'arkusz albo Python', tag: 'bez VM', tone: 'ok' }, { name: 'reguła w Javie', desc: '2-4 GB', tag: 'bez VM', tone: 'ok' }, { name: 'małe AD', desc: 'dwie maszyny, 6-8 GB', tag: 'wyłącz Docker', tone: 'host' }, { name: 'pięć Windowsów', desc: 'za dużo na raz', tag: 'nie', tone: 'no' }],
+      note: 'Lab ma dać odpowiedź, a nie wyglądać.' }] },
+    { plik: 'podatna', pytania: [22, 23, 24, 72], svg: ['warstwy', {
+      title: 'Kto wejdzie do Twojego labu?',
+      alt: 'Podatna maszyna.',
+      rows: [{ name: 'publiczny adres', desc: 'automaty, potem ktoś obcy', tag: 'przejęta', tone: 'no' }, { name: 'sieć wewnętrzna', desc: 'tylko Ty', tag: 'bezpiecznie', tone: 'ok' }, { name: 'nagranie w repo', desc: 'rekruter widzi wynik', tag: 'wystarczy', tone: 'ok' }],
+      note: 'Atak z Twojego adresu to Twój kłopot.' }] },
+    { plik: 'dwie_strony', pytania: [49, 50, 51, 73], svg: ['warstwy', {
+      title: 'Zamurowane drzwi też chronią',
+      alt: 'Test twardej aplikacji.',
+      rows: [{ name: 'atak', desc: 'odmowa', tag: 'dobrze', tone: 'ok' }, { name: 'zwykły klient', desc: 'też odmowa', tag: 'awaria', tone: 'no' }, { name: 'zwykły klient', desc: 'kupuje', tag: 'dobrze', tone: 'ok' }],
+      note: 'Pokaż oba testy obok siebie.' }] },
+    { plik: 'kurs', pytania: [13, 14, 15, 93, 94], svg: ['warstwy', {
+      title: 'Co pokazuje Ciebie?',
+      alt: 'Dwa projekty.',
+      rows: [{ name: 'kopia kursu', desc: 'sto osób ma to samo', tag: 'nic', tone: 'no' }, { name: 'wielki SIEM', desc: 'bez testu, nie wiadomo co', tag: 'trudno ocenić', tone: 'host' }, { name: 'reguła, 80 wierszy', desc: 'problem, test i wynik', tag: 'na górę', tone: 'ok' }],
+      note: 'Z wielkiego wytnij jeden działający kawałek.' }] },
+    { plik: 'ai', pytania: [34, 35, 36, 76], svg: ['warstwy', {
+      title: 'AI pisała, a kto rozumie?',
+      alt: 'Pytanie na rozmowie.',
+      rows: [{ name: 'ukryte', desc: 'dlaczego ten test?', tag: 'cisza', tone: 'no' }, { name: 'opisane', desc: 'szkic AI, 3 błędy poprawione', tag: 'rozmowa', tone: 'ok' }],
+      note: 'Opowiedz, co by się stało bez tego testu.' }] },
+    { plik: 'dane', pytania: [37, 38, 39, 52, 53, 54, 68], svg: ['warstwy', {
+      title: 'Czyje to jest?',
+      alt: 'Zanim opublikujesz.',
+      rows: [{ name: 'własne, wymyślone', desc: 'niczyje dane', tag: 'publikuj', tone: 'ok' }, { name: 'cudze z licencją', desc: 'da się ją wskazać', tag: 'podaj źródło', tone: 'net' }, { name: 'znalezione', desc: 'nie wiadomo skąd', tag: 'nie', tone: 'no' }, { name: 'kod bez licencji', desc: 'widać, ale nie wolno użyć', tag: 'wybierz', tone: 'host' }],
+      note: 'Brak licencji nie znaczy: bierz.' }] },
+    { plik: 'telefon', pytania: [40, 41, 42, 75, 82, 100], svg: ['warstwy', {
+      title: 'Co widać bez przewijania?',
+      alt: 'Profil na telefonie.',
+      rows: [{ name: '1. detekcja', desc: 'pasuje do oferty', tag: 'przypięta', tone: 'ok' }, { name: '2. narzędzie', desc: 'działa u innych', tag: 'przypięte', tone: 'ok' }, { name: '3. raport', desc: 'pokazuje myślenie', tag: 'przypięty', tone: 'ok' }, { name: '37 ćwiczeń', desc: 'może leżeć niżej', tag: 'archiwum', tone: 'host' }],
+      note: 'Najlepszy na dole to projekt, którego nie ma.' }] },
+    { plik: 'stary', pytania: [43, 44, 45, 99], svg: ['warstwy', {
+      title: 'Porzucony czy skończony?',
+      alt: 'Trzy lata bez zmian.',
+      rows: [{ name: 'bez opisu', desc: 'nikt nie wie', tag: 'porzucony?', tone: 'host' }, { name: 'jedno zdanie', desc: 'sprawdzony, rozwój zakończony', tag: 'skończony', tone: 'ok' }, { name: 'sztuczne commity', desc: 'widać z daleka', tag: 'nie rób tego', tone: 'no' }],
+      note: 'Młotek sprzed trzech lat też działa.' }] },
+    { plik: 'writeup', pytania: [46, 47, 48, 74], svg: ['warstwy', {
+      title: 'Wynik z tyłu książki',
+      alt: 'Opis CTF.',
+      rows: [{ name: 'sama flaga', desc: 'bez obliczeń', tag: 'nic nie mówi', tone: 'no' }, { name: 'dowód', desc: 'co Cię naprowadziło', tag: 'droga', tone: 'ok' }, { name: 'pomyłka', desc: 'gdzie zabłądziłeś', tag: 'to zaleta', tone: 'ok' }, { name: 'wniosek', desc: 'jedna nauka', tag: 'na koniec', tone: 'net' }],
+      note: 'Najpierw sprawdź, czy wolno publikować.' }] },
+    { plik: 'ioc', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Adres, którego nie da się kliknąć',
+      alt: 'Zapis bezpieczny.',
+      rows: [{ name: 'https://zla.example', desc: 'jeden zły ruch', tag: 'klikalny', tone: 'no' }, { name: 'hxxps://zla[.]example', desc: 'nadal czytelny', tag: 'bezpieczny', tone: 'ok' }, { name: 'zrzut i kod', desc: 'tam też bywa adres', tag: 'sprawdź', tone: 'host' }],
+      note: 'Specjalista zamieni to z powrotem.' }] },
+    { plik: 'hash', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Zaznacz hash myszką',
+      alt: 'Raport z labu.',
+      rows: [{ name: 'na obrazku', desc: '64 znaki do przepisania', tag: 'pomyłka', tone: 'no' }, { name: 'jako tekst', desc: 'kopiuj i szukaj', tag: 'działa', tone: 'ok' }, { name: 'podpis', desc: 'co widać i skąd', tag: 'zrozumiałe', tone: 'net' }],
+      note: 'Obrazek jest dodatkiem do tekstu.' }] },
+    { plik: 'lab', pytania: [61, 62, 63, 64], svg: ['warstwy', {
+      title: 'Dwie wersje portfolio',
+      alt: 'Wynik programu z lekcji.',
+      rows: [{ name: 'blokady', desc: '3, potem 0', tag: 'groźne', tone: 'no' }, { name: 'braki w opisie', desc: '18, potem 0', tag: 'nieczytelne', tone: 'host' }, { name: 'projekty', desc: '3, potem 5', tag: 'po 7 z 7', tone: 'ok' }],
+      note: 'Blokada szkodzi, brak tylko nie pomaga.' }] },
+    { plik: 'skaner', pytania: [77, 83, 84, 97, 98], svg: ['warstwy', {
+      title: 'Co mówi skaner sekretów?',
+      alt: 'Plik app.yml.',
+      rows: [{ name: 'hasło wpisane', desc: 'wiersz 2', tag: 'możliwy sekret', tone: 'no' }, { name: 'odwołanie', desc: 'klucz jest w sejfie', tag: 'pomija', tone: 'ok' }, { name: 'raport', desc: 'plik i wiersz, bez wartości', tag: 'bezpieczny', tone: 'net' }, { name: 'dziwna nazwa', desc: 'skaner jej nie zna', tag: 'przegapi', tone: 'host' }],
+      note: 'Zero trafień to nie gwarancja.' }] },
+    { plik: 'sesja', pytania: [95, 96], svg: ['warstwy', {
+      title: 'Pierwsza reguła się myliła',
+      alt: '120 zdarzeń, 8 ataków.',
+      rows: [{ name: 'zmiana kraju', desc: 'VPN też zmienia kraj', tag: '19 fałszywych', tone: 'no' }, { name: '+ klucz urządzenia', desc: 'i ważne działanie', tag: '2 fałszywe', tone: 'ok' }, { name: 'komputer ofiary', desc: 'wygląda dokładnie jak ona', tag: 'nie wykryje', tone: 'host' }],
+      note: 'Opowiedz o pomyłce, a potem o decyzji.' }] },
+    { plik: 'biblioteka', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Strażak w łatwopalnym hełmie',
+      alt: 'Stara biblioteka w projekcie.',
+      rows: [{ name: 'SBOM', desc: 'co jest w środku?', tag: 'lista', tone: 'net' }, { name: 'skan', desc: 'co ma dziurę?', tag: 'wynik', tone: 'host' }, { name: 'użycie', desc: 'czy Twój kod jej dotyka?', tag: 'pośpiech', tone: 'no' }, { name: 'koniec', desc: 'nowa wersja albo opis', tag: 'gotowe', tone: 'ok' }],
+      note: 'Milczenie wygląda jak niewiedza.' }] },
+  ],
 };
