@@ -1,7 +1,7 @@
 // Nanosi poprawki jednej lekcji z opisu scripts/upgrade/poprawki/_01_00.cjs. Mozna powtarzac: wynik jest ten sam.
 //   node scripts/upgrade/lekcja.cjs _01/00
 // Opis: {
-//   teoria:  [{ naglowek, tekst?, kod?, grafika?: { plik, svg: [wzorzec, dane] } }],
+//   teoria:  [{ naglowek, nowyNaglowek?, tekst?, kod?, grafika?: { plik, svg: [wzorzec, dane] } }],
 //   zadania: { nr: { prompt?, hint?, solution? } },
 //   zamiany: [[stare, nowe]],
 //   quiz:    { nr: { q?, kod?, A?, B?, C?, D?, ok?, w? } },          w = wyjasnienie, ok = poprawna litera
@@ -26,8 +26,9 @@ function rysuj({ plik, svg: [wzorzec, dane] }) {
   return { image, imageAlt: dane.alt };
 }
 for (const t of opis.teoria || []) {
-  const pasuje = lesson.theory.filter((x) => x.heading === t.naglowek);
+  const pasuje = lesson.theory.filter((x) => x.heading === t.naglowek || (t.nowyNaglowek && x.heading === t.nowyNaglowek));
   if (pasuje.length !== 1) throw Error(`Naglowek teorii pasuje ${pasuje.length} razy: ${t.naglowek}`);
+  if (t.nowyNaglowek) pasuje[0].heading = t.nowyNaglowek;
   if (t.tekst) pasuje[0].body = t.tekst;
   if (t.kod) pasuje[0].code = t.kod;
   if (t.grafika) Object.assign(pasuje[0], rysuj(t.grafika));
