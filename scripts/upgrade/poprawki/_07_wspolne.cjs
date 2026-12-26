@@ -66,4 +66,20 @@ ${wciecie(body, 8)}
 `;
 // Q(poprawna litera, pytanie, [A, B, C, D], wyjasnienie, kod?, sp?)
 const Q = (ok, q, o, w, kod, sp) => ({ q, A: o[0], B: o[1], C: o[2], D: o[3], ok, w, ...(kod ? { kod } : {}), ...(sp ? { sp } : {}) });
-module.exports = { imp, wciecie, main, G, Q, serwlet, SERWER, S_IMP, SV, RQ, RS, SE, SCF, LI, AL, MAP, LHM, AI, CF, CDL };
+// klient do zadan z trescia i naglowkami
+const CALL = `static HttpResponse<String> call(Server server, String method, String path, String body, String... headers)
+        throws IOException, InterruptedException {
+    HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + server.tomcat.getConnector().getLocalPort() + path))
+            .method(method, HttpRequest.BodyPublishers.ofString(body));
+    if (headers.length > 0) request.headers(headers);
+    return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
+}
+
+`;
+const wc = (n, t) => t.split('\n').map(x => x ? ' '.repeat(n) + x : x).join('\n');
+// klasa serwletu z dowolnymi skladowymi: do zadan i do quizu
+const KL = (nazwa, skladowe) => `static class ${nazwa} extends HttpServlet {\n${wc(4, skladowe)}\n}\n\n`;
+const metoda = (nazwa, body, rzuca = 'IOException') => `@Override\nprotected void ${nazwa}(HttpServletRequest request, HttpServletResponse response)${rzuca ? ' throws ' + rzuca : ''} {\n${wc(4, body)}\n}`;
+const GK = (skladowe, adres = '/a') => `// adres: ${adres}\nclass PageServlet extends HttpServlet {\n${wc(4, skladowe)}\n}`;
+const PR = body => 'import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n' + wc(8, body) + '\n    }\n}';
+module.exports = { CALL, KL, metoda, GK, PR, imp, wciecie, main, G, Q, serwlet, SERWER, S_IMP, SV, RQ, RS, SE, SCF, LI, AL, MAP, LHM, AI, CF, CDL };
