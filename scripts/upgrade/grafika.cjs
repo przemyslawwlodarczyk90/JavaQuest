@@ -130,4 +130,37 @@ function udzialy({ title, alt, rows, note }) {
   return svg(W, H, alt, b + foot(H, note));
 }
 
-module.exports = { skala, osCzasu, pamiec, rozbior, przeplyw, warstwy, udzialy };
+// Tabele bazy obok siebie. tables: [{ name, cols, rows, tone?, mark?: { nrWiersza: ton }, cell?: { 'wiersz,kolumna': ton } }]; arrow: napis nad strzalka miedzy tabelami.
+function tabele({ title, alt, tables, arrow, note }) {
+  const GAP = tables.length > 1 ? Math.max(60, arrow ? arrow.length * 7.4 + 16 : 0) : 0, R = 34, TOP = 88;
+  const wag = tables.map((t) => t.cols.map((c, k) => Math.max(String(c).length, ...t.rows.map((r) => String(r[k]).length)) + 2.5));
+  const suma = wag.flat().reduce((a, b) => a + b, 0), jed = Math.min(16, (840 - GAP * (tables.length - 1)) / suma);
+  if (jed < 7.6) throw Error('Za szerokie tabele: ' + title);
+  const H = TOP + (Math.max(...tables.map((t) => t.rows.length)) + 1) * R + 54;
+  let b = head(title), x = 30;
+  tables.forEach((t, n) => {
+    const szer = wag[n].map((w) => w * jed), W1 = szer.reduce((a, c) => a + c, 0), [col, fill] = tone(t.tone || 'net');
+    b += text(x, TOP - 10, t.name, { size: 14, bold: true, fill: col }) + box(x, TOP, W1, R, fill, col, 4);
+    [t.cols, ...t.rows].forEach((r, i) => {
+      const y = TOP + i * R, m = t.mark && t.mark[i - 1];
+      if (i) { const [mc, mf] = tone(m); b += box(x, y, W1, R, m ? mf : C.white || '#ffffff', m ? mc : C.line || '#d9d2c5', 2); }
+      let cx = x;
+      r.forEach((v, k) => {
+        const z = i && t.cell && t.cell[`${i - 1},${k}`];
+        if (z) { const [zc, zf] = tone(z); b += box(cx + 3, y + 3, szer[k] - 6, R - 6, zf, zc, 3); }
+        b += text(cx + 10, y + 22, String(v), { size: 13.5, bold: !i, mono: !!i, fill: C.ink });
+        cx += szer[k];
+      });
+    });
+    x += W1;
+    if (n < tables.length - 1) {
+      const y = TOP + R * 1.5; // wysokosc pierwszego wiersza
+      b += line(x + 8, y, x + GAP - 6, y, { arrow: true });
+      if (arrow) b += text(x + GAP / 2 - 2, y - 12, arrow, { size: 12, bold: true, anchor: 'middle' });
+      x += GAP;
+    }
+  });
+  return svg(W, H, alt, b + foot(H, note));
+}
+
+module.exports = { skala, osCzasu, pamiec, rozbior, przeplyw, warstwy, udzialy, tabele };
