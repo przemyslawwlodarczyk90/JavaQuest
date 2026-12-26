@@ -123,4 +123,12 @@ const FILTR_IMP = ['jakarta.servlet.Filter', 'jakarta.servlet.FilterChain', 'jak
 const FM = (body) => `@Override\nprotected void doFilter(HttpServletRequest request, HttpServletResponse response, FilterChain chain)\n        throws IOException, ServletException {\n${wciecie(body, 4)}\n}`;
 const FL = (name, body, pola) => `static class ${name} extends HttpFilter {\n${wciecie((pola ? pola + '\n\n' : '') + FM(body), 4)}\n}\n\n`;
 
-module.exports = { FILTR, FILTR_IMP, FM, FL, BROWSER, CALL, KL, metoda, GK, PR, imp, wciecie, main, G, Q, serwlet, SERWER, S_IMP, SV, RQ, RS, SE, SCF, LI, AL, MAP, LHM, AI, CF, CDL };
+// importy dobierane po nazwach klas uzytych w rozwiazaniu (poza tekstami blokowymi)
+const ZNANE = [...new Set([...S_IMP, ...FILTR_IMP, ...['AsyncContext', 'DispatcherType', 'RequestDispatcher', 'ServletContext', 'ServletContextEvent', 'ServletContextListener', 'MultipartConfigElement', 'ServletRequestEvent', 'ServletRequestListener', 'ServletOutputStream', 'WriteListener'].map(x => 'jakarta.servlet.' + x),
+  ...['Cookie', 'HttpSession', 'HttpSessionEvent', 'HttpSessionListener', 'HttpServletRequestWrapper', 'HttpServletResponseWrapper', 'Part'].map(x => 'jakarta.servlet.http.' + x),
+  ...['ByteArrayInputStream', 'ByteArrayOutputStream', 'InputStream', 'OutputStream', 'PrintWriter', 'StringWriter', 'UncheckedIOException'].map(x => 'io.' + x), 'net.CookieManager', 'net.URLDecoder', 'net.URLEncoder', 'nio.charset.StandardCharsets', 'nio.file.StandardCopyOption', 'security.MessageDigest', 'security.NoSuchAlgorithmException', 'time.Clock', 'time.Duration', 'time.Instant',
+  ...['ArrayDeque', 'ArrayList', 'Arrays', 'Collections', 'Deque', 'EventListener', 'HashMap', 'HashSet', 'HexFormat', 'LinkedHashMap', 'List', 'Map', 'Optional', 'Set', 'TreeMap', 'UUID', 'function.Consumer', 'function.Function', 'regex.Matcher', 'regex.Pattern', 'stream.Collectors', 'zip.ZipEntry', 'zip.ZipInputStream', 'zip.ZipOutputStream',
+    'concurrent.CompletableFuture', 'concurrent.ConcurrentHashMap', 'concurrent.CountDownLatch', 'concurrent.TimeUnit', 'concurrent.atomic.AtomicBoolean', 'concurrent.atomic.AtomicInteger', 'concurrent.atomic.AtomicLong'].map(x => 'util.' + x)])];
+const auto = (kod, dodatkowe = []) => { const t = kod.replace(/"""[\s\S]*?"""/g, '').replace(/"(\\.|[^"\\\n])*"/g, '""').replace(/\/\/.*/g, ''); return imp(...ZNANE.filter(z => new RegExp(`(?<![.\\w])${z.split('.').pop()}\\b`).test(t)), ...dodatkowe) + kod; };
+
+module.exports = { auto, FILTR, FILTR_IMP, FM, FL, BROWSER, CALL, KL, metoda, GK, PR, imp, wciecie, main, G, Q, serwlet, SERWER, S_IMP, SV, RQ, RS, SE, SCF, LI, AL, MAP, LHM, AI, CF, CDL };
