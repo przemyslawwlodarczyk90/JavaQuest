@@ -82,7 +82,11 @@ const tab = (nazwa, kolumny, wiersze) => {
   };
 };
 // S('B', pytanie, opcje, wyjasnienie, 'SELECT …', [tabele], sp)
-const S = (l, q, o, w, kod, tabele = [], sp = {}) => Q(l, q, o, w, tabele.map(t => t.opis).join('') + kod, { sql: 1, przed: tabele.map(t => t.sql).join('') + (sp.przed || ''), ...Object.fromEntries(Object.entries(sp).filter(([k]) => k !== 'przed')) });
+// polecenia z sp.przed (transakcja, widok, indeks) uczen musi widziec w kodzie; ukryte zostaja tylko wtedy, gdy sp.kod podaje osobny program do sprawdzenia
+const S = (l, q, o, w, kod, tabele = [], sp = {}) => {
+  const { przed = '', ...reszta } = sp, widoczne = przed && !sp.kod ? przed.trim().replace(/;(?=\S)/g, ';\n') + '\n' : '';
+  return Q(l, q, o, w, tabele.map(t => t.opis).join('') + widoczne + kod, { sql: 1, przed: tabele.map(t => t.sql).join('') + (sp.kod ? przed : ''), ...reszta });
+};
 // jak S, ale pytanie dotyczy bledu: opcja poprawna opisuje blad
 const B = (l, q, o, w, kod, tabele = [], sp = {}) => S(l, q, o, w, kod, tabele, { co: 'blad', ...sp });
 
