@@ -104,4 +104,23 @@ static class Browser {
 }
 
 `;
-module.exports = { BROWSER, CALL, KL, metoda, GK, PR, imp, wciecie, main, G, Q, serwlet, SERWER, S_IMP, SV, RQ, RS, SE, SCF, LI, AL, MAP, LHM, AI, CF, CDL };
+// rejestracja filtra w embedded Tomcat i klasa filtra
+const FILTR = `// kolejność wywołań tej metody = kolejność filtrów
+static void filter(Server server, String name, Filter filter, String... patterns) {
+    FilterDef definition = new FilterDef();
+    definition.setFilterName(name);
+    definition.setFilter(filter);
+    server.context.addFilterDef(definition);
+    FilterMap map = new FilterMap();
+    map.setFilterName(name);
+    for (String pattern : patterns) map.addURLPattern(pattern);
+    server.context.addFilterMap(map);
+}
+
+`;
+const FILTR_IMP = ['jakarta.servlet.Filter', 'jakarta.servlet.FilterChain', 'jakarta.servlet.ServletException', 'jakarta.servlet.http.HttpFilter',
+  'org.apache.tomcat.util.descriptor.web.FilterDef', 'org.apache.tomcat.util.descriptor.web.FilterMap'];
+const FM = (body) => `@Override\nprotected void doFilter(HttpServletRequest request, HttpServletResponse response, FilterChain chain)\n        throws IOException, ServletException {\n${wciecie(body, 4)}\n}`;
+const FL = (name, body, pola) => `static class ${name} extends HttpFilter {\n${wciecie((pola ? pola + '\n\n' : '') + FM(body), 4)}\n}\n\n`;
+
+module.exports = { FILTR, FILTR_IMP, FM, FL, BROWSER, CALL, KL, metoda, GK, PR, imp, wciecie, main, G, Q, serwlet, SERWER, S_IMP, SV, RQ, RS, SE, SCF, LI, AL, MAP, LHM, AI, CF, CDL };
