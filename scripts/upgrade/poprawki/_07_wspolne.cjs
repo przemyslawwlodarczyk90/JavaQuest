@@ -82,4 +82,26 @@ const KL = (nazwa, skladowe) => `static class ${nazwa} extends HttpServlet {\n${
 const metoda = (nazwa, body, rzuca = 'IOException') => `@Override\nprotected void ${nazwa}(HttpServletRequest request, HttpServletResponse response)${rzuca ? ' throws ' + rzuca : ''} {\n${wc(4, body)}\n}`;
 const GK = (skladowe, adres = '/a') => `// adres: ${adres}\nclass PageServlet extends HttpServlet {\n${wc(4, skladowe)}\n}`;
 const PR = body => 'import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n' + wc(8, body) + '\n    }\n}';
-module.exports = { CALL, KL, metoda, GK, PR, imp, wciecie, main, G, Q, serwlet, SERWER, S_IMP, SV, RQ, RS, SE, SCF, LI, AL, MAP, LHM, AI, CF, CDL };
+// klient z ciasteczkami; wymaga importu net.CookieManager
+const BROWSER = `// jak przeglądarka: sam odsyła ciasteczka
+static class Browser {
+    final CookieManager cookies = new CookieManager();
+    private final HttpClient http = HttpClient.newBuilder().cookieHandler(cookies).build();
+    private final String base;
+
+    Browser(Server server) {
+        base = "http://localhost:" + server.tomcat.getConnector().getLocalPort();
+    }
+
+    HttpResponse<String> send(String method, String path) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(base + path)).method(method, HttpRequest.BodyPublishers.noBody()).build();
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    String get(String path) throws IOException, InterruptedException {
+        return send("GET", path).body();
+    }
+}
+
+`;
+module.exports = { BROWSER, CALL, KL, metoda, GK, PR, imp, wciecie, main, G, Q, serwlet, SERWER, S_IMP, SV, RQ, RS, SE, SCF, LI, AL, MAP, LHM, AI, CF, CDL };
