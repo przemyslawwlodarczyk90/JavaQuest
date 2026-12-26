@@ -30,7 +30,7 @@ for (const t of opis.teoria || []) {
   if (pasuje.length !== 1) throw Error(`Naglowek teorii pasuje ${pasuje.length} razy: ${t.naglowek}`);
   if (t.nowyNaglowek) pasuje[0].heading = t.nowyNaglowek;
   if (t.tekst) pasuje[0].body = t.tekst;
-  if (t.kod) pasuje[0].code = t.kod;
+  if (t.kod !== undefined) pasuje[0].code = t.kod || null; // kod: '' usuwa stary kod, np. zastapiony grafika
   if (t.grafika) Object.assign(pasuje[0], rysuj(t.grafika));
 }
 for (const [nr, z] of Object.entries(opis.zadania || {})) {
