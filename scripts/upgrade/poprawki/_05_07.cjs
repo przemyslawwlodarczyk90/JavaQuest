@@ -3,7 +3,9 @@ const imp = (...n) => n.length ? [...new Set(n)].sort().map(x => `import java.${
 const main = (body, wyj = 'InterruptedException') => `public static void main(String[] args)${wyj ? ' throws ' + wyj : ''} {\n${body.split('\n').map(x => x ? '    ' + x : x).join('\n')}\n}`;
 const M = (klasy, main) => 'import java.util.*;\n\npublic class Main {\n' + (klasy ? klasy.split('\n').map(x => x ? '    ' + x : x).join('\n') + '\n\n' : '') + '    public static void main(String[] args) throws Exception {\n' + main.split('\n').map(x => x ? '        ' + x : x).join('\n') + '\n    }\n}';
 const COUNTER = `static class Counter {
-    int value = 0;
+    // volatile nie usuwa wyścigu. Bez niego JIT może skleić wiele ++ w jedno
+    // dodawanie i błąd rzadziej widać.
+    volatile int value = 0;
 
     void increment() {
         value++; // odczyt, dodanie, zapis
