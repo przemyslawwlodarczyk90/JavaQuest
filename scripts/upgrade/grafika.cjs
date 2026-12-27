@@ -155,7 +155,7 @@ function tabele({ title, alt, tables, arrow, note }) {
     x += W1;
     if (n < tables.length - 1) {
       const y = TOP + R * 1.5; // wysokosc pierwszego wiersza
-      b += line(x + 8, y, x + GAP - 6, y, { arrow: true });
+      if (arrow !== false) b += line(x + 8, y, x + GAP - 6, y, { arrow: true }); // arrow: false = tabele do porownania, a nie przed i po
       if (arrow) b += text(x + GAP / 2 - 2, y - 12, arrow, { size: 12, bold: true, anchor: 'middle' });
       x += GAP;
     }

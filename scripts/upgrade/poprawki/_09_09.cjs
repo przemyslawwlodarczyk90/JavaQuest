@@ -55,7 +55,7 @@ UPDATE linki SET uzyty = TRUE WHERE kod = ? AND NOT uzyty AND wazny_do > ?
 
 -- wynik 0 znaczy: warunek nie był spełniony` },
     { naglowek: 'Dlaczego i jak sprawdzać wynik executeUpdate()', nowyNaglowek: 'Jak ginie zmiana', tekst: 'Oboje odczytali ten sam stan i oboje zapisali „swój”:', grafika: { plik: 'narzedzie', svg: ['tabele', { title: 'Licznik stoi na 10. Ala i Olek dodają po 1',
-      alt: 'Odczyt i zapis w Javie: oboje czytają 10 i zapisują 11, jedna zmiana ginie. UPDATE licznik = licznik + 1 daje 12.',
+      alt: 'Odczyt i zapis w Javie: oboje czytają 10 i zapisują 11, jedna zmiana ginie. UPDATE licznik = licznik + 1 daje 12.', arrow: false,
       tables: [{ name: 'odczytaj, dodaj, zapisz', cols: ['Ala', 'Olek', 'w bazie'], rows: [['czyta 10', '', '10'], ['', 'czyta 10', '10'], ['zapisuje 11', '', '11'], ['', 'zapisuje 11', '11']], cell: { '3,2': 'no' }, tone: 'no' }, { name: 'SET n = n + 1', cols: ['Ala', 'Olek', 'w bazie'], rows: [['+1', '', '11'], ['', '+1', '12']], cell: { '1,2': 'ok' }, tone: 'ok' }], note: 'Miało być 12. Po lewej zmiana Ali zniknęła bez śladu.' }] } },
     { naglowek: 'Dopasowany wiersz to nie to samo, co zmieniona wartość', nowyNaglowek: 'Praktyka: wersja wiersza', tekst: 'Formularz trzyma numer wersji, którą ktoś widział:', kod: `UPDATE klienci
 SET telefon = ?, adres = ?, wersja = wersja + 1
@@ -676,7 +676,7 @@ System.out.println(texts(connection, "SELECT nr || ' ' || zmiana FROM historia")
       alt: 'Pierwszy UPDATE z warunkiem sztuk co najmniej 1 zmienia jeden wiersz, drugi czeka, a potem zmienia zero.',
       tables: [{ name: 'SET sztuk = sztuk - 1 WHERE sztuk >= 1', cols: ['krok', 'Ala', 'Olek', 'sztuk'], rows: [['1', 'UPDATE', '', '1'], ['2', '', 'czeka na Alę', '1'], ['3', 'commit, wynik 1', '', '0'], ['4', '', 'wynik 0', '0']], cell: { '2,1': 'ok', '1,2': 'host', '3,2': 'no' } }], note: 'Po czekaniu baza sprawdza warunek jeszcze raz, już dla zera sztuk.' }] },
     { plik: 'q-zakleszczenie', pytania: [37, 38, 39], svg: ['tabele', { title: 'Dwa przelewy w przeciwne strony',
-      alt: 'Bez kolejności każdy trzyma jedno konto i czeka na drugie. Od mniejszego numeru drugi przelew czeka na starcie i nic się nie blokuje.',
+      alt: 'Bez kolejności każdy trzyma jedno konto i czeka na drugie. Od mniejszego numeru drugi przelew czeka na starcie i nic się nie blokuje.', arrow: false,
       tables: [{ name: 'jak popadnie', cols: ['1 → 2', '2 → 1'], rows: [['trzyma konto 1', 'trzyma konto 2'], ['czeka na 2', 'czeka na 1']], cell: { '1,0': 'no', '1,1': 'no' }, tone: 'no' }, { name: 'od mniejszego numeru', cols: ['1 → 2', '2 → 1'], rows: [['trzyma konto 1', 'czeka na 1'], ['trzyma konto 2', 'czeka na 1'], ['commit', 'rusza']], cell: { '2,0': 'ok', '2,1': 'ok' }, tone: 'ok' }], note: 'Po lewej baza przerwie jedną transakcję. Powtórz ją od początku.' }] },
     { plik: 'q-stare', pytania: [13, 18, 47], svg: ['tabele', { title: 'SET cena = sztuk, sztuk = cena',
       alt: 'Przed zmianą cena 4 i sztuk 10. Obie prawe strony czytają stary wiersz, więc po zmianie cena to 10, a sztuk 4.',
