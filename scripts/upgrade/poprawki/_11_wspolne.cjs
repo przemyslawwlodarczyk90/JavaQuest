@@ -36,4 +36,12 @@ static class Project implements AutoCloseable { // katalog tymczasowy, znika po 
 const IMP = ['java.io.IOException', 'java.nio.file.Files', 'java.nio.file.Path', 'java.util.ArrayList', 'java.util.Comparator', 'java.util.List', 'java.util.stream.Stream'];
 // B(tresc main, klocki, importy): program z klasa Project
 const B = (body, klocki = '', importy = []) => w.A(PROJECT + klocki, body, 'Exception', [...IMP, ...importy]);
-module.exports = { ...w, PROJECT, IMP, B };
+// PR(pliki, polecenia): rozwiazanie bedace calym projektem; sprawdza je narzedzie projekt.cjs
+const PR = (pliki, polecenia) => Object.entries(pliki).map(([n, t]) => `=== ${n} ===\n${t.trim()}\n\n`).join('') + `=== polecenia ===\n${polecenia.trim()}`;
+const wc = (t, n = 4) => t.trim().split('\n').map(l => l && ' '.repeat(n) + l).join('\n');
+const xml = (tresc, atrybuty = 'default="start"') => `<project ${atrybuty}>\n${wc(tresc)}\n</project>`;
+// AX(tresc build.xml, polecenia, inne pliki, atrybuty project)
+const AX = (tresc, polecenia, pliki = {}, atrybuty) => PR({ 'build.xml': xml(tresc, atrybuty), ...pliki }, polecenia);
+// AN: pytanie z build.xml sprawdzane prawdziwym Antem (napisy echo = poprawna opcja albo sp.ocz)
+const AN = (l, q, o, w, tresc, sp = {}) => module.exports.Q(l, q, o, w, xml(tresc, sp.atr), { ant: 1, ...sp });
+module.exports = { PR, xml, AX, AN, ...w, PROJECT, IMP, B };
