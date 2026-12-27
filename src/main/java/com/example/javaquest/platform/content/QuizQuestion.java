@@ -7,13 +7,14 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 /** Pytanie quizowe ABCD lekcji, z wyjasnieniem pokazywanym po udzieleniu odpowiedzi. */
 @Entity
-@Table(name = "quiz_questions")
+@Table(name = "quiz_questions", indexes = @Index(name = "quiz_questions_lesson", columnList = "lesson_id, sort_order"))
 public class QuizQuestion {
 
     @Id

@@ -9,13 +9,14 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 /** Jeden blok teorii lekcji (patrz {@link ContentBlockType}). */
 @Entity
-@Table(name = "content_blocks")
+@Table(name = "content_blocks", indexes = @Index(name = "content_blocks_lesson", columnList = "lesson_id, sort_order"))
 public class ContentBlock {
 
     @Id
