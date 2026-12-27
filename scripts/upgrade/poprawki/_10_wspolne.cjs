@@ -45,7 +45,26 @@ static long number(Connection connection, String sql, Object... values) { // jed
 }
 
 `;
+// DB i do tego odczyt listy przez RowMapper
+const QUERY = DB + `interface RowMapper<T> {
+    T map(ResultSet row) throws SQLException;
+}
+
+static <T> List<T> query(Connection connection, String sql, RowMapper<T> mapper, Object... values) { // jedyna pętla po wynikach
+    try (PreparedStatement statement = connection.prepareStatement(sql)) {
+        bind(statement, values);
+        try (ResultSet row = statement.executeQuery()) {
+            List<T> result = new ArrayList<>();
+            while (row.next()) result.add(mapper.map(row));
+            return result;
+        }
+    } catch (SQLException e) {
+        throw new DataException("Błąd odczytu, kod " + e.getSQLState(), e);
+    }
+}
+
+`;
 const ind = b => b.split('\n').map(l => l ? '    ' + l : l).join('\n');
 /** Rekord z jednym polem connection i metodami DAO; impl np. ' implements UserDao'. */
 const dao = (name, body, impl = '') => `record ${name}(Connection connection)${impl} {\n${ind(body)}\n}\n\n`;
-module.exports = { ...base, DB, dao, ind };
+module.exports = { ...base, DB, QUERY, dao, ind };
