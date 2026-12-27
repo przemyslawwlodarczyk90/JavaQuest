@@ -32,7 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * z API zgadza sie z plikiem JSON, a quiz losuje 20 pytan. Odrebna H2 w pamieci, bez Dockera i poczty.
  */
 @SpringBootTest(classes = JavaQuestApplication.class, properties = {
-        "spring.datasource.url=jdbc:h2:mem:ocp_course_api;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:h2:nioMemLZF:ocp_course_api;DB_CLOSE_DELAY=-1",
         "spring.flyway.enabled=false",
         "spring.autoconfigure.exclude="
                 + "org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration,"

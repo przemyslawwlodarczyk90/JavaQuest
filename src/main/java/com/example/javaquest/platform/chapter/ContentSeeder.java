@@ -1,28 +1,17 @@
 package com.example.javaquest.platform.chapter;
 
-import jakarta.annotation.PostConstruct;
-import org.springframework.context.annotation.DependsOn;
 import org.springframework.stereotype.Component;
 
 /**
- * Zasila baze danych platformy lista rozdzialow/lekcji z {@link ChapterSeedData} przy
- * kazdym starcie aplikacji. Synchronizacja po slugach zachowuje identyfikatory, aktualizuje
- * metadane i dodaje brakujace wpisy. Nie usuwa lekcji powiazanych z materialami uzytkownikow.
+ * Zasila baze danych platformy lista rozdzialow/lekcji z {@link ChapterSeedData}. Synchronizacja po
+ * slugach zachowuje identyfikatory, aktualizuje metadane i dodaje brakujace wpisy. Nie usuwa lekcji
+ * powiazanych z materialami uzytkownikow.
  *
- * <p>Celowo {@code @PostConstruct}, NIE {@code ApplicationRunner} - ApplicationRunner uruchamia
- * sie PO starcie wbudowanego serwera (Tomcat zaczyna przyjmowac polaczenia w
- * {@code finishRefresh()}, ApplicationRunnery dopiero PO nim), co dawalo realne, widoczne dla
- * uzytkownika opoznienie ("lekcja w przygotowaniu") tuz po starcie backendu. @PostConstruct
- * wykonuje sie podczas inicjalizacji beanow (PRZED uruchomieniem serwera), wiec baza jest w pelni
- * zasilona, zanim ktokolwiek moze wyslac pierwsze zapytanie.
- *
- * <p>MUSI wystartowac PRZED {@link com.example.javaquest.platform.content.LessonContentLoader},
- * ktory zaklada, ze rozdzialy/lekcje juz istnieja w bazie - wymuszone przez
- * {@code @DependsOn("contentSeeder")} na tamtej klasie.
+ * <p>Wywolywany przez {@code ContentRefresher} tylko po zmianie tresci, w jednej transakcji z jej
+ * wczytaniem i zawsze PRZED {@code LessonContentLoader}, ktory zaklada, ze lekcje juz sa w bazie.
  */
 @Component
-@DependsOn({"contentReset", "courseTrackConstraintSync"})
-class ContentSeeder {
+public class ContentSeeder {
 
     private final ChapterRepository chapterRepository;
     private final LessonRepository lessonRepository;
@@ -32,8 +21,7 @@ class ContentSeeder {
         this.lessonRepository = lessonRepository;
     }
 
-    @PostConstruct
-    void seed() {
+    public void seed() {
         var chapters = new java.util.HashMap<String, Chapter>();
         for (Chapter chapter : chapterRepository.findAllByOrderBySortOrderAsc()) {
             chapters.put(chapter.getSlug(), chapter);

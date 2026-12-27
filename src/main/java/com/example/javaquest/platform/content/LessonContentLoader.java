@@ -26,13 +26,13 @@ import org.springframework.transaction.annotation.Transactional;
  * dla ksztaltu pliku. Dziala dla KAZDEJ lekcji juz zasilonej przez
  * {@link com.example.javaquest.platform.chapter.ContentSeeder}.
  *
- * <p>Wywolywana przez {@link ContentBootstrap} ({@code @PostConstruct}), NIE uruchamiana tutaj
+ * <p>Wywolywana przez {@link ContentRefresher} (tylko po zmianie tresci), NIE uruchamiana tutaj
  * bezposrednio jako {@code @PostConstruct}/{@code ApplicationRunner} - {@code @Transactional}
  * ponizej dziala TYLKO, gdy ta metoda jest wywolywana Z ZEWNATRZ, przez proxy AOP wygenerowany
  * dla tego beana. Samo-wywolanie {@code @PostConstruct} na tym samym obiekcie omija proxy (Spring
  * tworzy proxy transakcyjne DOPIERO po zakonczeniu inicjalizacji beana, wiec {@code @PostConstruct}
  * wykonywalby sie na "surowym" obiekcie, bez transakcji) - stad osobny, malutki
- * {@code ContentBootstrap}, ktory wstrzykuje TEN bean (dostaje juz gotowy proxy) i wywoluje
+ * {@code ContentRefresher}, ktory wstrzykuje TEN bean (dostaje juz gotowy proxy) i wywoluje
  * {@link #load()} z zewnatrz.
  */
 @Component

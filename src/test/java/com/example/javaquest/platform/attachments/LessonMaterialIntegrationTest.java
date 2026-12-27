@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(classes=JavaQuestApplication.class, properties={
-        "spring.datasource.url=jdbc:h2:mem:lesson_materials;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:h2:nioMemLZF:lesson_materials;DB_CLOSE_DELAY=-1",
         "spring.flyway.enabled=false",
         "platform.attachments.max-bytes=32",
         "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration,"
@@ -71,10 +71,9 @@ class LessonMaterialIntegrationTest {
                 .header("Authorization", auth(alice))).andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
 
-        // The same initialization sequence as on a subsequent application startup.
-        org.springframework.test.util.ReflectionTestUtils.invokeMethod(context.getBean("contentReset"), "reset");
+        // The same initialization sequence as on startup after the course content has changed.
+        jdbc.update("update content_state set fingerprint = 'stara'");
         jdbc.update("update lessons set title = ? where id = ?", "Stary tytuł", lessonId);
-        org.springframework.test.util.ReflectionTestUtils.invokeMethod(context.getBean("contentSeeder"), "seed");
         org.springframework.test.util.ReflectionTestUtils.invokeMethod(context.getBean("contentBootstrap"), "init");
 
         var restored = lessons.findByChapterSlugAndSlug("_01_fundamentals", "00_JavaPlatformBasics").orElseThrow();

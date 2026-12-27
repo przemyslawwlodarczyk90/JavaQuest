@@ -33,12 +33,18 @@ class CourseTrackConstraintSync {
     void sync() {
         recreate("chapters", "track", Arrays.stream(CourseTrack.values()).map(Enum::name));
         // Ten sam problem dotyczy content_blocks.type - nowe typy blokow (np. CODE_JSX/CODE_TSX toru React)
-        // bylyby odrzucane. Bloki i tak sa kasowane przy kazdym starcie (ContentReset), wiec to bezpieczne.
+        // bylyby odrzucane. Bloki o typie usunietym z enuma zablokowalyby nowe ograniczenie, a nowa tresc i tak
+        // ich nie uzywa (zmiana plikow = ponowne wczytanie), wiec znikaja od razu.
+        jdbcTemplate.update("DELETE FROM content_blocks WHERE type NOT IN (" + quoted(Arrays.stream(ContentBlockType.values()).map(Enum::name)) + ")");
         recreate("content_blocks", "type", Arrays.stream(ContentBlockType.values()).map(Enum::name));
     }
 
+    private static String quoted(Stream<String> values) {
+        return values.map(value -> "'" + value + "'").collect(Collectors.joining(", "));
+    }
+
     private void recreate(String table, String column, Stream<String> values) {
-        String allowed = values.map(value -> "'" + value + "'").collect(Collectors.joining(", "));
+        String allowed = quoted(values);
         String name = table + "_" + column + "_check";
         jdbcTemplate.execute("ALTER TABLE " + table + " DROP CONSTRAINT IF EXISTS " + name);
         jdbcTemplate.execute("ALTER TABLE " + table + " ADD CONSTRAINT " + name + " CHECK (" + column + " IN (" + allowed + "))");

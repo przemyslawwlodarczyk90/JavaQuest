@@ -44,6 +44,7 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @SpringBootTest(classes = {JavaQuestApplication.class, QuizMasteryIntegrationTest.ClockConfig.class},
         properties = {
+                "spring.datasource.url=jdbc:h2:nioMemLZF:quiz_mastery;DB_CLOSE_DELAY=-1",
                 "spring.flyway.enabled=false",
                 "spring.autoconfigure.exclude="
                         + "org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration,"

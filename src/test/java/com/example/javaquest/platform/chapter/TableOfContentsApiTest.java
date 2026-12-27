@@ -19,7 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Spis tresci toru: publiczny, jednym zapytaniem, z polskimi tytulami lekcji w kolejnosci kursu. */
 @SpringBootTest(classes = JavaQuestApplication.class, properties = {
-        "spring.datasource.url=jdbc:h2:mem:toc_api;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:h2:nioMemLZF:toc_api;DB_CLOSE_DELAY=-1",
         "spring.flyway.enabled=false",
         "spring.autoconfigure.exclude="
                 + "org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration,"

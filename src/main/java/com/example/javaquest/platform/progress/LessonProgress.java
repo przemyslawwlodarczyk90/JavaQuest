@@ -19,8 +19,7 @@ import jakarta.persistence.UniqueConstraint;
  * = lekcja ukonczona; odznaczenie kasuje wiersz.
  *
  * <p>Lekcja jest identyfikowana slugami (rozdzial + lekcja), a NIE kluczem obcym do tabeli "lessons":
- * {@link com.example.javaquest.platform.content.ContentReset} odtwarza tabele tresci przy kazdym starcie
- * (nowe id), wiec klucz obcy do nich by sie rozsypal, a postep uzytkownika ma przetrwac restart.
+ * lekcje usuniete z planu kursu znikaja z tabeli, a postep uzytkownika ma przetrwac kazda zmiane tresci.
  */
 @Entity
 @Table(name = "lesson_progress", uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "chapter_slug", "lesson_slug"}))

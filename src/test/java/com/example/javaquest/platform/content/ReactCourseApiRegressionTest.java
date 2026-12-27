@@ -27,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Tor React: rozdzialy i lekcje z ChapterSeedData zgadzaja sie z plikami tresci. */
 @SpringBootTest(classes = JavaQuestApplication.class, properties = {
-        "spring.datasource.url=jdbc:h2:mem:react_course_api;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:h2:nioMemLZF:react_course_api;DB_CLOSE_DELAY=-1",
         "spring.flyway.enabled=false",
         "spring.autoconfigure.exclude="
                 + "org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration,"

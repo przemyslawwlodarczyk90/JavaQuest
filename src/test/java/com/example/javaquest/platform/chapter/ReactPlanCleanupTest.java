@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** Lekcje i rozdzialy toru REACT usuniete z planu znikaja z bazy przy kolejnym zasiewie. */
 @SpringBootTest(classes = JavaQuestApplication.class, properties = {
-        "spring.datasource.url=jdbc:h2:mem:react_plan_cleanup;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:h2:nioMemLZF:react_plan_cleanup;DB_CLOSE_DELAY=-1",
         "spring.flyway.enabled=false",
         "spring.autoconfigure.exclude="
                 + "org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration,"
