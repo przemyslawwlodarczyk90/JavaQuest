@@ -61,7 +61,7 @@ evicted modules: shop#low;1.0 by [shop#low;2.0]` },
     { naglowek: 'Podsumowanie', nowyNaglowek: 'Podsumowanie', tekst: 'Opisz biblioteki w `ivy.xml` ze stałymi wersjami, pobierz przez `resolve`, skopiuj przez `retrieve` z `sync`. Gdy coś nie pasuje, zacznij od drzewa zależności.',
       grafika: { plik: 'narzedzie', svg: ['tabele', { title: 'Jaki zapis wersji wybrać?',
         alt: 'Stała wersja 1.1 zawsze daje to samo. Zakres 1.+ daje najnowszą 1.x, a latest.integration najnowszą w ogóle, więc wynik zmienia się z dnia na dzień.',
-        tables: [{ name: 'w repozytorium: 1.0, 1.1, 2.0', cols: ['rev', 'dziś', 'gdy wyjdzie 1.2 i 3.0', 'do wydania?'], rows: [['1.1', '1.1', '1.1', 'tak'], ['1.+', '1.1', '1.2', 'nie'], ['latest.integration', '2.0', '3.0', 'nie']], cell: { '0,2': 'ok', '0,3': 'ok', '1,2': 'host', '1,3': 'no', '2,2': 'no', '2,3': 'no' } }], note: 'Ivy pamięta poprzedni wynik, więc nową wersję najpierw zobaczy CI. Aktualizuj świadomie: zmień numer, uruchom testy, zapisz commit.' }] } },
+        tables: [{ name: 'w repozytorium: 1.0, 1.1, 2.0', cols: ['rev', 'dziś', 'gdy wyjdzie 1.2 i 3.0', 'do wydania?'], rows: [['1.1', '1.1', '1.1', 'tak'], ['1.+', '1.1', '1.2', 'nie'], ['latest.integration', '2.0', '3.0', 'nie']], cell: { '0,2': 'ok', '0,3': 'ok', '1,2': 'host', '1,3': 'no', '2,2': 'no', '2,3': 'no' } }], note: 'U ciebie Ivy pamięta stary wynik, więc nową wersję pierwszy zobaczy CI.' }] } },
   ],
   zamiany: [], zostawUkosniki: true,
   zadania: {
