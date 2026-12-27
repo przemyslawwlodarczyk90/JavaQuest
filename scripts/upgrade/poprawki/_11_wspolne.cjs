@@ -44,4 +44,17 @@ const xml = (tresc, atrybuty = 'default="start"') => `<project ${atrybuty}>\n${w
 const AX = (tresc, polecenia, pliki = {}, atrybuty) => PR({ 'build.xml': xml(tresc, atrybuty), ...pliki }, polecenia);
 // AN: pytanie z build.xml sprawdzane prawdziwym Antem (napisy echo = poprawna opcja albo sp.ocz)
 const AN = (l, q, o, w, tresc, sp = {}) => module.exports.Q(l, q, o, w, xml(tresc, sp.atr), { ant: 1, ...sp });
-module.exports = { PR, xml, AX, AN, ...w, PROJECT, IMP, B };
+// pom({ aid, gid, ver, pack, deps: ['grupa:nazwa:wersja:zakres'], props: {}, build: 'xml', extra: 'xml', java: 25 | 0 })
+const pom = (o = {}) => {
+  const p = { ...(o.java === 0 ? {} : { 'maven.compiler.release': o.java || 25 }), ...(o.enc === 0 ? {} : { 'project.build.sourceEncoding': 'UTF-8' }), ...o.props };
+  const d = x => { if (x.startsWith('<')) return x; const [g, a, v, s, t] = x.split(':'); return `<dependency>\n    <groupId>${g}</groupId>\n    <artifactId>${a}</artifactId>${v ? `\n    <version>${v}</version>` : ''}${t ? `\n    <type>${t}</type>` : ''}${s ? `\n    <scope>${s}</scope>` : ''}\n</dependency>`; };
+  return ['<project xmlns="http://maven.apache.org/POM/4.0.0">', '    <modelVersion>4.0.0</modelVersion>', ...(o.parent ? [wc(o.parent, 4)] : []), ...(o.gid === 0 ? [] : [`    <groupId>${o.gid || 'shop'}</groupId>`]), `    <artifactId>${o.aid || 'app'}</artifactId>`, ...(o.ver === 0 ? [] : [`    <version>${o.ver || '1.0'}</version>`]), ...(o.pack ? [`    <packaging>${o.pack}</packaging>`] : []),
+    ...(Object.keys(p).length ? ['    <properties>', ...Object.entries(p).map(([k, v]) => `        <${k}>${v}</${k}>`), '    </properties>'] : []), ...(o.extra ? [wc(o.extra, 4)] : []),
+    ...(o.deps ? ['    <dependencies>', ...o.deps.map(x => wc(d(x), 8)), '    </dependencies>'] : []), ...(o.build ? ['    <build>', wc(o.build, 8), '    </build>'] : []), '</project>'].join('\n');
+};
+const plugin = (aid, conf = '', ver = '', gid = '', exe = '') => `<plugin>${gid ? `\n    <groupId>${gid}</groupId>` : ''}\n    <artifactId>${aid}</artifactId>${ver ? `\n    <version>${ver}</version>` : ''}${conf ? `\n    <configuration>\n${wc(conf, 8)}\n    </configuration>` : ''}${exe ? `\n    <executions>\n${wc(exe, 8)}\n    </executions>` : ''}\n</plugin>`;
+const plugins = (...x) => `<plugins>\n${wc(x.join('\n'), 4)}\n</plugins>`;
+const JUNIT = 'org.junit.jupiter:junit-jupiter:5.12.2:test';
+// MX(opcje pom albo gotowy tekst, polecenia, inne pliki)
+const MX = (o, polecenia, pliki = {}) => PR({ 'pom.xml': typeof o === 'string' ? o : pom(o), ...pliki }, polecenia);
+module.exports = { pom, plugin, plugins, JUNIT, MX, PR, xml, AX, AN, ...w, PROJECT, IMP, B };
