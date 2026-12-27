@@ -34,12 +34,16 @@ class AuthService {
     private final MailService mailService;
     private final String baseUrl;
     private final boolean confirmationRequired;
+    private final boolean registrationEnabled;
+    private final LoginAttemptLimiter loginAttemptLimiter;
 
     AuthService(UserRepository userRepository, ConfirmationTokenRepository tokenRepository,
                 PasswordResetTokenRepository passwordResetTokenRepository,
                 PasswordEncoder passwordEncoder, JwtService jwtService, MailService mailService,
+                LoginAttemptLimiter loginAttemptLimiter,
                 @Value("${app.base-url}") String baseUrl,
-                @Value("${app.mail.confirmation-required:true}") boolean confirmationRequired) {
+                @Value("${app.mail.confirmation-required:true}") boolean confirmationRequired,
+                @Value("${app.registration.enabled:true}") boolean registrationEnabled) {
         this.userRepository = userRepository;
         this.tokenRepository = tokenRepository;
         this.passwordResetTokenRepository = passwordResetTokenRepository;
@@ -48,6 +52,8 @@ class AuthService {
         this.mailService = mailService;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.confirmationRequired = confirmationRequired;
+        this.registrationEnabled = registrationEnabled;
+        this.loginAttemptLimiter = loginAttemptLimiter;
     }
 
     /**
@@ -68,6 +74,9 @@ class AuthService {
      */
     @Transactional
     boolean register(String firstName, String lastName, String rawEmail, String rawPassword) {
+        if (!registrationEnabled) {
+            throw AuthException.registrationDisabled();
+        }
         String email = normalize(rawEmail);
         String passwordHash = passwordEncoder.encode(rawPassword);
 
@@ -148,10 +157,13 @@ class AuthService {
 
     /** Ten sam komunikat dla zlego e-maila i zlego hasla - nie zdradza, ktore konta istnieja. */
     @Transactional(readOnly = true)
-    AuthController.AuthResponse login(String rawEmail, String rawPassword) {
-        User user = userRepository.findByEmail(normalize(rawEmail))
+    AuthController.AuthResponse login(String rawEmail, String rawPassword, String clientAddress) {
+        String email = normalize(rawEmail);
+        loginAttemptLimiter.attempt(clientAddress, email);
+        User user = userRepository.findByEmail(email)
                 .filter(candidate -> passwordEncoder.matches(rawPassword, candidate.getPassword()))
                 .orElseThrow(AuthException::invalidCredentials);
+        loginAttemptLimiter.passwordAccepted(clientAddress, email);
         if (!user.isEnabled()) {
             throw AuthException.accountNotActivated();
         }

@@ -1,6 +1,7 @@
 package com.example.javaquest.platform.auth;
 
 import com.example.javaquest.platform.user.User;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -85,8 +86,9 @@ class AuthController {
     }
 
     @PostMapping("/login")
-    AuthResponse login(@Valid @RequestBody LoginRequest request) {
-        return authService.login(request.email(), request.password());
+    AuthResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
+        // Adres klienta, a nie proxy: server.forward-headers-strategy w javaquest-platform.properties.
+        return authService.login(request.email(), request.password(), http.getRemoteAddr());
     }
 
     // Ten sam komunikat ZAWSZE, niezaleznie czy konto istnieje/jest aktywne - patrz javadoc

@@ -28,6 +28,15 @@ class AuthException extends RuntimeException {
         return new AuthException(HttpStatus.UNAUTHORIZED, "Nieprawidłowy e-mail lub hasło.", null);
     }
 
+    static AuthException tooManyLoginAttempts() {
+        return new AuthException(HttpStatus.TOO_MANY_REQUESTS,
+                "Zbyt wiele nieudanych prób logowania. Spróbuj ponownie później.", null);
+    }
+
+    static AuthException registrationDisabled() {
+        return new AuthException(HttpStatus.FORBIDDEN, "Rejestracja nowych kont jest wyłączona.", null);
+    }
+
     static AuthException accountNotActivated() {
         return new AuthException(HttpStatus.FORBIDDEN,
                 "Konto nie zostało jeszcze aktywowane - kliknij link z maila powitalnego.", null);
