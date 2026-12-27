@@ -13,12 +13,13 @@ import org.springframework.web.bind.annotation.GetMapping;
  * <p>Mapowania SA jawnie wypisane (nie ogolny "/**") - zeby nigdy przypadkiem nie
  * przeslonic "/api/**" (REST API platformy) ani "/actuator/**". Dopisuj tu KAZDA nowa
  * trase najwyzszego poziomu dodawana w "frontend/src/App.jsx" (tez ekrany logowania:
- * /logowanie, /rejestracja i /potwierdz - ta ostatnia to cel linku z maila powitalnego).
+ * /potwierdz i /reset-hasla to cele linkow z maili). Pilnuje tego JavaQuestApplicationTests.
  */
 @Controller
 class SpaFallbackController {
 
-    @GetMapping({"/rozdzial/**", "/logowanie", "/rejestracja", "/potwierdz", "/js", "/linux", "/sieci", "/krytyczne", "/spis-tresci"})
+    @GetMapping({"/rozdzial/**", "/logowanie", "/rejestracja", "/potwierdz", "/zapomniane-haslo", "/reset-hasla",
+            "/js", "/react", "/linux", "/ocp", "/sieci", "/krytyczne", "/powtorki", "/spis-tresci"})
     String forwardToIndex() {
         return "forward:/index.html";
     }
