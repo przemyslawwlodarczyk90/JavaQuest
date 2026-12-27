@@ -119,7 +119,10 @@ public class JavaQuestApplication {
                 // zaaplikowac NIEZWIAZANE migracje z src/main/resources/db/migration na naszej bazie -
                 // ta platforma ma WLASNY schemat tworzony przez Hibernate (ddl-auto=update).
                 // Baza, Hibernate, SMTP i JWT: javaquest-platform.properties (PlatformPropertiesConfig).
-                .properties("spring.flyway.enabled=false")
+                // Multipart: Gateway MVC (zaleznosc lekcji) ma EnvironmentPostProcessor, ktory ustawia
+                // "false", gdy nikt nie podal wartosci - wtedy zalaczniki koncza sie bledem 500. Musi byc
+                // tutaj, bo @PropertySource (javaquest-platform.properties) laduje sie za pozno.
+                .properties("spring.flyway.enabled=false", "spring.servlet.multipart.enabled=true")
                 .run(args);
     }
 
