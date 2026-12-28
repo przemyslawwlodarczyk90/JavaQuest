@@ -57,4 +57,16 @@ const plugins = (...x) => `<plugins>\n${wc(x.join('\n'), 4)}\n</plugins>`;
 const JUNIT = 'org.junit.jupiter:junit-jupiter:5.12.2:test';
 // MX(opcje pom albo gotowy tekst, polecenia, inne pliki)
 const MX = (o, polecenia, pliki = {}) => PR({ 'pom.xml': typeof o === 'string' ? o : pom(o), ...pliki }, polecenia);
-module.exports = { pom, plugin, plugins, JUNIT, MX, PR, xml, AX, AN, ...w, PROJECT, IMP, B };
+// gradle({ plugins: ['application', 'id:wersja'], deps: ['implementation g:a:v'], main, group, ver, test: 1, repo: 0, extra }): build.gradle.kts
+const gradle = (o = {}) => {
+  const bl = (n, x) => `${n} {\n${wc(x.join('\n'))}\n}`;
+  const dep = x => { if (!/^\w+ [^ ]+$/.test(x)) return x; const [k, d] = x.split(' '); return `${k}(${d.startsWith(':') ? `project("${d}")` : `"${d}"`})`; };
+  const deps = [...(o.deps || []).map(dep), ...(o.test ? ['testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")', 'testRuntimeOnly("org.junit.platform:junit-platform-launcher")'] : [])];
+  return [bl('plugins', (o.plugins || ['java']).map(p => p.includes(':') ? `id("${p.split(':')[0]}") version "${p.split(':')[1]}"` : p.includes('-') ? `\`${p}\`` : p)),
+    ...(o.group || o.ver ? [[o.group && `group = "${o.group}"`, o.ver && `version = "${o.ver}"`].filter(Boolean).join('\n')] : []),
+    ...((deps.length && o.repo !== 0) || o.repo ? [bl('repositories', [o.repo || 'mavenCentral()'])] : []), ...(deps.length ? [bl('dependencies', deps)] : []),
+    ...(o.main ? [bl('application', [`mainClass = "${o.main}"`])] : []), ...(o.test ? [bl('tasks.test', ['useJUnitPlatform()'])] : []), ...(o.extra ? [o.extra] : [])].join('\n\n');
+};
+// GX(opcje gradle albo gotowy tekst, polecenia, inne pliki)
+const GX = (o, polecenia, pliki = {}) => PR({ 'settings.gradle.kts': 'rootProject.name = "app"', ...(o ? { 'build.gradle.kts': typeof o === 'string' ? o : gradle(o) } : {}), ...pliki }, polecenia);
+module.exports = { gradle, GX, pom, plugin, plugins, JUNIT, MX, PR, xml, AX, AN, ...w, PROJECT, IMP, B };
