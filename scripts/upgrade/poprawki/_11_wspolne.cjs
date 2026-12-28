@@ -69,4 +69,47 @@ const gradle = (o = {}) => {
 };
 // GX(opcje gradle albo gotowy tekst, polecenia, inne pliki)
 const GX = (o, polecenia, pliki = {}) => PR({ 'settings.gradle.kts': 'rootProject.name = "app"', ...(o ? { 'build.gradle.kts': typeof o === 'string' ? o : gradle(o) } : {}), ...pliki }, polecenia);
-module.exports = { gradle, GX, pom, plugin, plugins, JUNIT, MX, PR, xml, AX, AN, ...w, PROJECT, IMP, B };
+// REPO: male repozytorium HTTP do cwiczen z publikowania
+const REPO = { 'Repo.java': `import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
+
+public class Repo { // małe repozytorium do nauki: użytkownik ania, hasło tajne
+    public static void main(String[] args) throws Exception {
+        String login = "Basic " + Base64.getEncoder().encodeToString("ania:tajne".getBytes());
+        HttpServer server = HttpServer.create(new InetSocketAddress("localhost", Integer.parseInt(args[0])), 0);
+        server.createContext("/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            Path file = Path.of("server" + path);
+            byte[] body = exchange.getRequestBody().readAllBytes();
+            boolean changeable = path.contains("SNAPSHOT") || path.contains("maven-metadata");
+            byte[] answer = new byte[0];
+            int code;
+            if (path.equals("/ready") || path.equals("/stop")) {
+                code = 200;
+            } else if (!login.equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                exchange.getResponseHeaders().add("WWW-Authenticate", "Basic realm=repo");
+                code = 401;
+            } else if (!exchange.getRequestMethod().equals("PUT")) {
+                code = Files.isRegularFile(file) ? 200 : 404;
+                answer = code == 200 ? Files.readAllBytes(file) : answer;
+            } else if (Files.exists(file) && !changeable) {
+                code = 400; // wydania nie wolno nadpisać
+            } else {
+                Files.createDirectories(file.getParent());
+                Files.write(file, body);
+                code = 201;
+            }
+            exchange.sendResponseHeaders(code, answer.length == 0 ? -1 : answer.length);
+            exchange.getResponseBody().write(answer);
+            exchange.close();
+            if (path.equals("/stop")) {
+                server.stop(0);
+            }
+        });
+        server.start();
+    }
+}` };
+module.exports = { REPO, gradle, GX, pom, plugin, plugins, JUNIT, MX, PR, xml, AX, AN, ...w, PROJECT, IMP, B };

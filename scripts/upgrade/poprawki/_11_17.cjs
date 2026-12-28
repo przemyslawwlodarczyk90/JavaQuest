@@ -1,5 +1,5 @@
 // 11/17 Maven: publikowanie: deploy, distributionManagement, SNAPSHOT i wydanie, settings.xml, zrodla, javadoc, podpis GPG, Maven Central, lustro, -U, flatten, powtarzalny JAR
-const { MX, PR, pom, plugin, plugins, Q } = require('./_11_wspolne.cjs');
+const { REPO, MX, PR, pom, plugin, plugins, Q } = require('./_11_wspolne.cjs');
 const M = 'src/main/java/';
 const wc = (t, n) => t.split('\n').map(x => x && ' '.repeat(n) + x).join('\n');
 const PRICE = { [M + 'shop/Price.java']: `package shop;
@@ -43,48 +43,6 @@ const META = `<name>price</name>
     <connection>scm:git:https://github.com/przyklad/price.git</connection>
     <url>https://github.com/przyklad/price</url>
 </scm>`;
-const REPO = { 'Repo.java': `import com.sun.net.httpserver.HttpServer;
-import java.net.InetSocketAddress;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Base64;
-
-public class Repo { // małe repozytorium do nauki: użytkownik ania, hasło tajne
-    public static void main(String[] args) throws Exception {
-        String login = "Basic " + Base64.getEncoder().encodeToString("ania:tajne".getBytes());
-        HttpServer server = HttpServer.create(new InetSocketAddress("localhost", Integer.parseInt(args[0])), 0);
-        server.createContext("/", exchange -> {
-            String path = exchange.getRequestURI().getPath();
-            Path file = Path.of("server" + path);
-            byte[] body = exchange.getRequestBody().readAllBytes();
-            boolean changeable = path.contains("SNAPSHOT") || path.contains("maven-metadata");
-            byte[] answer = new byte[0];
-            int code;
-            if (path.equals("/ready") || path.equals("/stop")) {
-                code = 200;
-            } else if (!login.equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
-                exchange.getResponseHeaders().add("WWW-Authenticate", "Basic realm=repo");
-                code = 401;
-            } else if (!exchange.getRequestMethod().equals("PUT")) {
-                code = Files.isRegularFile(file) ? 200 : 404;
-                answer = code == 200 ? Files.readAllBytes(file) : answer;
-            } else if (Files.exists(file) && !changeable) {
-                code = 400; // wydania nie wolno nadpisać
-            } else {
-                Files.createDirectories(file.getParent());
-                Files.write(file, body);
-                code = 201;
-            }
-            exchange.sendResponseHeaders(code, answer.length == 0 ? -1 : answer.length);
-            exchange.getResponseBody().write(answer);
-            exchange.close();
-            if (path.equals("/stop")) {
-                server.stop(0);
-            }
-        });
-        server.start();
-    }
-}` };
 const settings = (id = 'firma', extra = '') => ({ 'settings.xml': `<settings>\n    <servers>\n        <server>\n            <id>${id}</id>\n            <username>\${env.REPO_USER}</username>\n            <password>\${env.REPO_PASSWORD}</password>\n        </server>\n    </servers>${extra}\n</settings>` });
 const START = p => `(java Repo.java ${p} > repo.log 2>&1 &)      # małe repozytorium, w drugim terminalu\ncurl -s --retry 40 --retry-delay 1 --retry-connrefused localhost:${p}/ready\nexport REPO_USER=ania REPO_PASSWORD=tajne`;
 const STOP = p => `curl -s localhost:${p}/stop`;
