@@ -2,20 +2,20 @@
 const { Q } = require('./_08_wspolne.cjs');
 const wc = (t, n = 4) => t.split('\n').map(l => l && ' '.repeat(n) + l).join('\n');
 const PAKIETY = {
-  'jakarta.persistence': 'Entity Id GeneratedValue GenerationType Table Column ManyToOne OneToMany OneToOne ManyToMany JoinColumn JoinTable Transient Enumerated EnumType Convert AttributeConverter Converter Embeddable Embedded EmbeddedId IdClass AttributeOverride CollectionTable CascadeType FetchType FlushModeType MappedSuperclass Inheritance InheritanceType DiscriminatorColumn DiscriminatorValue Version LockModeType NamedQuery SequenceGenerator TableGenerator ElementCollection OrderBy OrderColumn MapsId Basic Lob UniqueConstraint Index EntityManager EntityManagerFactory EntityTransaction EntityGraph Cacheable PrePersist PreUpdate PostLoad PersistenceException OptimisticLockException NoResultException NonUniqueResultException EntityNotFoundException PessimisticLockException TransactionRequiredException NamedEntityGraph NamedAttributeNode NamedSubgraph EntityExistsException PostPersist PostUpdate PreRemove PostRemove EntityListeners LockTimeoutException NamedQueries Tuple TypedQuery StoredProcedureQuery ParameterMode',
+  'jakarta.persistence': 'SqlResultSetMapping ConstructorResult ColumnResult NamedNativeQuery Entity Id GeneratedValue GenerationType Table Column ManyToOne OneToMany OneToOne ManyToMany JoinColumn JoinTable Transient Enumerated EnumType Convert AttributeConverter Converter Embeddable Embedded EmbeddedId IdClass AttributeOverride CollectionTable CascadeType FetchType FlushModeType MappedSuperclass Inheritance InheritanceType DiscriminatorColumn DiscriminatorValue Version LockModeType NamedQuery SequenceGenerator TableGenerator ElementCollection OrderBy OrderColumn MapsId Basic Lob UniqueConstraint Index EntityManager EntityManagerFactory EntityTransaction EntityGraph Cacheable PrePersist PreUpdate PostLoad PersistenceException OptimisticLockException NoResultException NonUniqueResultException EntityNotFoundException PessimisticLockException TransactionRequiredException NamedEntityGraph NamedAttributeNode NamedSubgraph EntityExistsException PostPersist PostUpdate PreRemove PostRemove EntityListeners LockTimeoutException NamedQueries Tuple TypedQuery StoredProcedureQuery ParameterMode',
   'jakarta.transaction': 'Synchronization',
   'org.hibernate': 'FlushMode JDBCException Session SessionFactory Transaction Hibernate HibernateException InstantiationException MappingException LazyInitializationException NonUniqueObjectException ObjectNotFoundException StaleObjectStateException StatelessSession TransactionException',
   'org.hibernate.graph': 'GraphSemantic',
   'org.hibernate.query': 'Order Page SelectionQuery MutationQuery SemanticException SyntaxException IllegalSelectQueryException IllegalMutationQueryException KeyedPage KeyedResultList NativeQuery',
   'org.hibernate.query.sqm': 'UnknownEntityException PathElementException',
-  'jakarta.persistence.criteria': 'CriteriaBuilder CriteriaQuery CriteriaUpdate CriteriaDelete Root Predicate Join JoinType Subquery Expression Path',
+  'jakarta.persistence.criteria': 'CriteriaBuilder CriteriaQuery CriteriaUpdate CriteriaDelete Root Predicate Join JoinType Subquery Expression',
   'jakarta.persistence.metamodel': 'StaticMetamodel SingularAttribute',
   'org.hibernate.query.criteria': 'HibernateCriteriaBuilder JpaCriteriaQuery JpaRoot',
   'org.hibernate.cfg': 'AvailableSettings Configuration',
   'org.hibernate.stat': 'Statistics',
   'org.hibernate.exception': 'ConstraintViolationException DataException SQLGrammarException',
   'org.hibernate.annotations': 'Check ColumnDefault DynamicUpdate BatchSize OnDelete OnDeleteAction IdGeneratorType JdbcTypeCode NaturalId SoftDelete UuidGenerator Fetch FetchMode',
-  'org.hibernate.type': 'SqlTypes',
+  'org.hibernate.type': 'SqlTypes StandardBasicTypes',
   'org.hibernate.service': 'ServiceRegistry',
   'org.hibernate.boot.registry': 'StandardServiceRegistryBuilder',
   'org.hibernate.engine.spi': 'SessionFactoryImplementor SharedSessionContractImplementor',
