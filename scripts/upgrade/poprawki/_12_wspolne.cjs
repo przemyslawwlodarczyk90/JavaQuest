@@ -2,9 +2,9 @@
 const { Q } = require('./_08_wspolne.cjs');
 const wc = (t, n = 4) => t.split('\n').map(l => l && ' '.repeat(n) + l).join('\n');
 const PAKIETY = {
-  'jakarta.persistence': 'Entity Id GeneratedValue GenerationType Table Column ManyToOne OneToMany OneToOne ManyToMany JoinColumn JoinTable Transient Enumerated EnumType Convert AttributeConverter Converter Embeddable Embedded EmbeddedId IdClass AttributeOverride CascadeType FetchType FlushModeType MappedSuperclass Inheritance InheritanceType DiscriminatorColumn DiscriminatorValue Version LockModeType NamedQuery SequenceGenerator TableGenerator ElementCollection OrderBy OrderColumn MapsId Basic Lob UniqueConstraint Index EntityManager EntityManagerFactory EntityTransaction EntityGraph Cacheable PrePersist PreUpdate PostLoad PersistenceException OptimisticLockException NoResultException NonUniqueResultException EntityNotFoundException PessimisticLockException TransactionRequiredException',
+  'jakarta.persistence': 'Entity Id GeneratedValue GenerationType Table Column ManyToOne OneToMany OneToOne ManyToMany JoinColumn JoinTable Transient Enumerated EnumType Convert AttributeConverter Converter Embeddable Embedded EmbeddedId IdClass AttributeOverride CollectionTable CascadeType FetchType FlushModeType MappedSuperclass Inheritance InheritanceType DiscriminatorColumn DiscriminatorValue Version LockModeType NamedQuery SequenceGenerator TableGenerator ElementCollection OrderBy OrderColumn MapsId Basic Lob UniqueConstraint Index EntityManager EntityManagerFactory EntityTransaction EntityGraph Cacheable PrePersist PreUpdate PostLoad PersistenceException OptimisticLockException NoResultException NonUniqueResultException EntityNotFoundException PessimisticLockException TransactionRequiredException',
   'jakarta.transaction': 'Synchronization',
-  'org.hibernate': 'FlushMode JDBCException Session SessionFactory Transaction Hibernate HibernateException LazyInitializationException NonUniqueObjectException ObjectNotFoundException StaleObjectStateException StatelessSession TransactionException',
+  'org.hibernate': 'FlushMode JDBCException Session SessionFactory Transaction Hibernate HibernateException InstantiationException MappingException LazyInitializationException NonUniqueObjectException ObjectNotFoundException StaleObjectStateException StatelessSession TransactionException',
   'org.hibernate.cfg': 'AvailableSettings Configuration',
   'org.hibernate.stat': 'Statistics',
   'org.hibernate.exception': 'ConstraintViolationException DataException SQLGrammarException',
@@ -16,7 +16,7 @@ const PAKIETY = {
   'java.sql': 'Connection DriverManager PreparedStatement ResultSet Statement SQLException',
   'java.util': 'ArrayList Arrays Comparator HashMap HashSet LinkedHashMap List Map Objects Optional Properties Set UUID',
   'java.util.function': 'Consumer Function Supplier',
-  'java.math': 'BigDecimal',
+  'java.math': 'BigDecimal RoundingMode',
   'java.io': 'IOException Reader Serializable',
   'java.lang.annotation': 'Retention RetentionPolicy',
   'org.hibernate.id': 'IdentifierGenerator',
