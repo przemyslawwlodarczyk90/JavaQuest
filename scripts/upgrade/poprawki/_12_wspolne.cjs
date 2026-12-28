@@ -8,7 +8,7 @@ const PAKIETY = {
   'org.hibernate.cfg': 'AvailableSettings Configuration',
   'org.hibernate.stat': 'Statistics',
   'org.hibernate.exception': 'ConstraintViolationException DataException SQLGrammarException',
-  'org.hibernate.annotations': 'Check ColumnDefault DynamicUpdate IdGeneratorType JdbcTypeCode NaturalId SoftDelete UuidGenerator',
+  'org.hibernate.annotations': 'Check ColumnDefault DynamicUpdate BatchSize IdGeneratorType JdbcTypeCode NaturalId SoftDelete UuidGenerator',
   'org.hibernate.type': 'SqlTypes',
   'org.hibernate.service': 'ServiceRegistry',
   'org.hibernate.boot.registry': 'StandardServiceRegistryBuilder',
