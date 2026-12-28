@@ -2,7 +2,7 @@
 const { Q } = require('./_08_wspolne.cjs');
 const wc = (t, n = 4) => t.split('\n').map(l => l && ' '.repeat(n) + l).join('\n');
 const PAKIETY = {
-  'jakarta.persistence': 'Cacheable NamedQueries NamedQuery NamedNativeQuery QueryHint SqlResultSetMapping ConstructorResult ColumnResult Entity Id GeneratedValue GenerationType Table Column ManyToOne OneToMany OneToOne ManyToMany JoinColumn JoinTable Transient Enumerated EnumType Convert AttributeConverter Converter Embeddable Embedded EmbeddedId IdClass AttributeOverride CollectionTable CascadeType FetchType FlushModeType MappedSuperclass Inheritance InheritanceType DiscriminatorColumn DiscriminatorValue Version LockModeType SequenceGenerator TableGenerator ElementCollection OrderBy OrderColumn MapsId Basic Lob UniqueConstraint Index EntityManager EntityManagerFactory EntityTransaction EntityGraph PrePersist PreUpdate PostLoad PersistenceException OptimisticLockException NoResultException NonUniqueResultException EntityNotFoundException PessimisticLockException TransactionRequiredException NamedEntityGraph NamedAttributeNode NamedSubgraph EntityExistsException PostPersist PostUpdate PreRemove PostRemove EntityListeners LockTimeoutException Tuple TypedQuery StoredProcedureQuery ParameterMode',
+  'jakarta.persistence': 'LockModeType Version OptimisticLockException Cacheable NamedQueries NamedQuery NamedNativeQuery QueryHint SqlResultSetMapping ConstructorResult ColumnResult Entity Id GeneratedValue GenerationType Table Column ManyToOne OneToMany OneToOne ManyToMany JoinColumn JoinTable Transient Enumerated EnumType Convert AttributeConverter Converter Embeddable Embedded EmbeddedId IdClass AttributeOverride CollectionTable CascadeType FetchType FlushModeType MappedSuperclass Inheritance InheritanceType DiscriminatorColumn DiscriminatorValue SequenceGenerator TableGenerator ElementCollection OrderBy OrderColumn MapsId Basic Lob UniqueConstraint Index EntityManager EntityManagerFactory EntityTransaction EntityGraph PrePersist PreUpdate PostLoad PersistenceException NoResultException NonUniqueResultException EntityNotFoundException PessimisticLockException TransactionRequiredException NamedEntityGraph NamedAttributeNode NamedSubgraph EntityExistsException PostPersist PostUpdate PreRemove PostRemove EntityListeners LockTimeoutException Tuple TypedQuery StoredProcedureQuery ParameterMode',
   'jakarta.transaction': 'Synchronization',
   'org.hibernate': 'CacheMode DuplicateMappingException QueryParameterException FlushMode JDBCException Session SessionFactory Transaction Hibernate HibernateException InstantiationException MappingException LazyInitializationException NonUniqueObjectException ObjectNotFoundException StaleObjectStateException StatelessSession TransactionException',
   'org.hibernate.graph': 'GraphSemantic',
@@ -14,7 +14,7 @@ const PAKIETY = {
   'org.hibernate.cfg': 'AvailableSettings Configuration',
   'org.hibernate.stat': 'Statistics',
   'org.hibernate.exception': 'ConstraintViolationException DataException SQLGrammarException',
-  'org.hibernate.annotations': 'Cache CacheConcurrencyStrategy Check ColumnDefault DynamicUpdate BatchSize OnDelete OnDeleteAction IdGeneratorType JdbcTypeCode NaturalId SoftDelete UuidGenerator Fetch FetchMode',
+  'org.hibernate.annotations': 'OptimisticLock OptimisticLocking OptimisticLockType Cache CacheConcurrencyStrategy Check ColumnDefault DynamicUpdate BatchSize OnDelete OnDeleteAction IdGeneratorType JdbcTypeCode NaturalId SoftDelete UuidGenerator Fetch FetchMode',
   'org.hibernate.type': 'SqlTypes StandardBasicTypes',
   'org.hibernate.service': 'ServiceRegistry',
   'org.hibernate.boot.registry': 'StandardServiceRegistryBuilder',
@@ -23,6 +23,7 @@ const PAKIETY = {
   'java.sql': 'Connection DriverManager PreparedStatement ResultSet Statement SQLException',
   'java.util': 'TreeMap NoSuchElementException ArrayList Arrays Base64 Comparator EnumSet HashMap HashSet LinkedHashMap List Map Objects Optional Properties Set UUID',
   'java.util.stream': 'Stream',
+  'java.util.concurrent.atomic': 'AtomicInteger',
   'java.util.function': 'Consumer Function Supplier',
   'java.math': 'BigDecimal RoundingMode',
   'java.io': 'IOException Reader Serializable',
