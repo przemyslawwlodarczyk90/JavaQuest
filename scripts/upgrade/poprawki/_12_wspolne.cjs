@@ -4,16 +4,19 @@ const wc = (t, n = 4) => t.split('\n').map(l => l && ' '.repeat(n) + l).join('\n
 const PAKIETY = {
   'jakarta.persistence': 'Entity Id GeneratedValue GenerationType Table Column ManyToOne OneToMany OneToOne ManyToMany JoinColumn JoinTable Transient Enumerated EnumType Convert AttributeConverter Converter Embeddable Embedded EmbeddedId IdClass AttributeOverride CascadeType FetchType MappedSuperclass Inheritance InheritanceType DiscriminatorColumn DiscriminatorValue Version LockModeType NamedQuery SequenceGenerator TableGenerator ElementCollection OrderBy OrderColumn MapsId Basic Lob UniqueConstraint Index EntityManager EntityManagerFactory EntityTransaction EntityGraph Cacheable PrePersist PreUpdate PostLoad PersistenceException OptimisticLockException NoResultException NonUniqueResultException EntityNotFoundException',
   'org.hibernate': 'Session SessionFactory Transaction Hibernate HibernateException LazyInitializationException StaleObjectStateException StatelessSession',
-  'org.hibernate.cfg': 'Configuration',
+  'org.hibernate.cfg': 'AvailableSettings Configuration',
   'org.hibernate.stat': 'Statistics',
   'org.hibernate.service': 'ServiceRegistry',
   'org.hibernate.boot.registry': 'StandardServiceRegistryBuilder',
   'org.hibernate.engine.spi': 'SessionFactoryImplementor',
   'java.util.concurrent': 'CountDownLatch ExecutorService Executors Future TimeUnit',
   'java.sql': 'Connection DriverManager PreparedStatement ResultSet Statement SQLException',
-  'java.util': 'ArrayList Arrays Comparator HashMap HashSet LinkedHashMap List Map Objects Optional Set UUID',
+  'java.util': 'ArrayList Arrays Comparator HashMap HashSet LinkedHashMap List Map Objects Optional Properties Set UUID',
   'java.util.function': 'Consumer Function Supplier',
   'java.math': 'BigDecimal',
+  'java.io': 'IOException Reader',
+  'java.nio.file': 'Files Path',
+  'org.h2.jdbcx': 'JdbcDataSource',
   'java.time': 'Duration Instant LocalDate LocalDateTime',
 };
 const importy = kod => {
