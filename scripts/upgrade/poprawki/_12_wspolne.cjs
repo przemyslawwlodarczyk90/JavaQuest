@@ -2,12 +2,12 @@
 const { Q } = require('./_08_wspolne.cjs');
 const wc = (t, n = 4) => t.split('\n').map(l => l && ' '.repeat(n) + l).join('\n');
 const PAKIETY = {
-  'jakarta.persistence': 'Entity Id GeneratedValue GenerationType Table Column ManyToOne OneToMany OneToOne ManyToMany JoinColumn JoinTable Transient Enumerated EnumType Convert AttributeConverter Converter Embeddable Embedded EmbeddedId IdClass AttributeOverride CascadeType FetchType MappedSuperclass Inheritance InheritanceType DiscriminatorColumn DiscriminatorValue Version LockModeType NamedQuery SequenceGenerator TableGenerator ElementCollection OrderBy OrderColumn MapsId Basic Lob UniqueConstraint Index EntityManager EntityManagerFactory EntityTransaction EntityGraph Cacheable PrePersist PreUpdate PostLoad PersistenceException OptimisticLockException NoResultException NonUniqueResultException EntityNotFoundException',
-  'org.hibernate': 'JDBCException Session SessionFactory Transaction Hibernate HibernateException LazyInitializationException NonUniqueObjectException StaleObjectStateException StatelessSession',
+  'jakarta.persistence': 'Entity Id GeneratedValue GenerationType Table Column ManyToOne OneToMany OneToOne ManyToMany JoinColumn JoinTable Transient Enumerated EnumType Convert AttributeConverter Converter Embeddable Embedded EmbeddedId IdClass AttributeOverride CascadeType FetchType FlushModeType MappedSuperclass Inheritance InheritanceType DiscriminatorColumn DiscriminatorValue Version LockModeType NamedQuery SequenceGenerator TableGenerator ElementCollection OrderBy OrderColumn MapsId Basic Lob UniqueConstraint Index EntityManager EntityManagerFactory EntityTransaction EntityGraph Cacheable PrePersist PreUpdate PostLoad PersistenceException OptimisticLockException NoResultException NonUniqueResultException EntityNotFoundException',
+  'org.hibernate': 'FlushMode JDBCException Session SessionFactory Transaction Hibernate HibernateException LazyInitializationException NonUniqueObjectException ObjectNotFoundException StaleObjectStateException StatelessSession',
   'org.hibernate.cfg': 'AvailableSettings Configuration',
   'org.hibernate.stat': 'Statistics',
   'org.hibernate.exception': 'ConstraintViolationException DataException SQLGrammarException',
-  'org.hibernate.annotations': 'Check ColumnDefault DynamicUpdate IdGeneratorType SoftDelete UuidGenerator',
+  'org.hibernate.annotations': 'Check ColumnDefault DynamicUpdate IdGeneratorType NaturalId SoftDelete UuidGenerator',
   'org.hibernate.service': 'ServiceRegistry',
   'org.hibernate.boot.registry': 'StandardServiceRegistryBuilder',
   'org.hibernate.engine.spi': 'SessionFactoryImplementor SharedSessionContractImplementor',
