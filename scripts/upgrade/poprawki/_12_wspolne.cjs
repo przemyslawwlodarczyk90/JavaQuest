@@ -22,6 +22,7 @@ const PAKIETY = {
   'java.util.concurrent': 'CountDownLatch CyclicBarrier Callable ExecutorService Executors Future TimeUnit',
   'java.sql': 'Connection DriverManager PreparedStatement ResultSet Statement SQLException',
   'java.util': 'TreeMap NoSuchElementException ArrayList Arrays Base64 Comparator EnumSet HashMap HashSet LinkedHashMap List Map Objects Optional Properties Set UUID',
+  'java.util.stream': 'Stream',
   'java.util.function': 'Consumer Function Supplier',
   'java.math': 'BigDecimal RoundingMode',
   'java.io': 'IOException Reader Serializable',
