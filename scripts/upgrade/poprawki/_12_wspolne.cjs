@@ -3,9 +3,11 @@ const { Q } = require('./_08_wspolne.cjs');
 const wc = (t, n = 4) => t.split('\n').map(l => l && ' '.repeat(n) + l).join('\n');
 const PAKIETY = {
   'jakarta.persistence': 'Entity Id GeneratedValue GenerationType Table Column ManyToOne OneToMany OneToOne ManyToMany JoinColumn JoinTable Transient Enumerated EnumType Convert AttributeConverter Converter Embeddable Embedded EmbeddedId IdClass AttributeOverride CascadeType FetchType MappedSuperclass Inheritance InheritanceType DiscriminatorColumn DiscriminatorValue Version LockModeType NamedQuery SequenceGenerator TableGenerator ElementCollection OrderBy OrderColumn MapsId Basic Lob UniqueConstraint Index EntityManager EntityManagerFactory EntityTransaction EntityGraph Cacheable PrePersist PreUpdate PostLoad PersistenceException OptimisticLockException NoResultException NonUniqueResultException EntityNotFoundException',
-  'org.hibernate': 'Session SessionFactory Transaction Hibernate HibernateException LazyInitializationException StaleObjectStateException StatelessSession',
+  'org.hibernate': 'JDBCException Session SessionFactory Transaction Hibernate HibernateException LazyInitializationException StaleObjectStateException StatelessSession',
   'org.hibernate.cfg': 'AvailableSettings Configuration',
   'org.hibernate.stat': 'Statistics',
+  'org.hibernate.exception': 'ConstraintViolationException DataException SQLGrammarException',
+  'org.hibernate.annotations': 'Check ColumnDefault',
   'org.hibernate.service': 'ServiceRegistry',
   'org.hibernate.boot.registry': 'StandardServiceRegistryBuilder',
   'org.hibernate.engine.spi': 'SessionFactoryImplementor',
@@ -30,7 +32,7 @@ const PRODUCT = E('Product', 'String name;\nint price;', 'String name, int price
 const FACTORY = (o = {}) => `static SessionFactory factory(Class<?>... entities) {
     Configuration configuration = new Configuration()
             .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
-            .setProperty("hibernate.hbm2ddl.auto", "create")${o.sql ? '\n            .setProperty("hibernate.show_sql", "true")' : ''}${Object.entries(o.props || {}).map(([k, v]) => `\n            .setProperty("${k}", "${v}")`).join('')};
+            .setProperty("hibernate.hbm2ddl.auto", "${(o.props || {})['hibernate.hbm2ddl.auto'] || 'create'}")${o.sql ? '\n            .setProperty("hibernate.show_sql", "true")' : ''}${Object.entries(o.props || {}).filter(([k]) => k !== 'hibernate.hbm2ddl.auto').map(([k, v]) => `\n            .setProperty("${k}", "${v}")`).join('')};
     for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
     return configuration.buildSessionFactory();
 }`;
