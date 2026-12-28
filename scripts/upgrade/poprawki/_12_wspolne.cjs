@@ -14,7 +14,7 @@ const PAKIETY = {
   'org.hibernate.cfg': 'AvailableSettings Configuration',
   'org.hibernate.stat': 'Statistics',
   'org.hibernate.exception': 'ConstraintViolationException DataException SQLGrammarException',
-  'org.hibernate.annotations': 'OptimisticLock OptimisticLocking OptimisticLockType Cache CacheConcurrencyStrategy Check ColumnDefault DynamicUpdate BatchSize OnDelete OnDeleteAction IdGeneratorType JdbcTypeCode NaturalId SoftDelete UuidGenerator Fetch FetchMode',
+  'org.hibernate.annotations': 'Check OptimisticLock OptimisticLocking OptimisticLockType Cache CacheConcurrencyStrategy ColumnDefault DynamicUpdate BatchSize OnDelete OnDeleteAction IdGeneratorType JdbcTypeCode NaturalId SoftDelete UuidGenerator Fetch FetchMode',
   'org.hibernate.type': 'SqlTypes StandardBasicTypes',
   'org.hibernate.service': 'ServiceRegistry',
   'org.hibernate.boot.registry': 'StandardServiceRegistryBuilder',
@@ -56,7 +56,7 @@ const FACTORY = (o = {}) => `static SessionFactory factory(Class<?>... entities)
 }`;
 // H(klasy, tresc main, { ent: ['Product'], sql: 1, props, klocki, ex }): caly plik Main.java
 const H = (klasy, body, o = {}) => {
-  const ent = o.ent || [...klasy.matchAll(/@Entity\n(?:@.*\n)*(?:final )?class (\w+)/g)].map(x => x[1]);
+  const ent = o.ent || [...klasy.matchAll(/@Entity\n(?:@.*\n)*(?:final |abstract )?class (\w+)/g)].map(x => x[1]);
   const main = o.goly ? body : `try (SessionFactory factory = factory(${ent.map(x => x + '.class').join(', ')})) {\n${wc(body)}\n}`;
   const kod = `${klasy ? klasy + '\n\n' : ''}public class Main {\n${o.goly ? '' : wc(FACTORY(o)) + '\n\n'}${o.klocki ? wc(o.klocki) + '\n\n' : ''}    public static void main(String[] args)${o.ex ? ' throws ' + o.ex : ''} {\n${wc(main, 8)}\n    }\n}`;
   return `${importy(kod)}\n\n${kod}`;
