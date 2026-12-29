@@ -76,6 +76,26 @@ for (const g of opis.grafiki || []) {
     Object.assign(lesson.quiz[nr - 1], pola);
   }
 }
+// Etap N1: rozwiniecia/_01_00.cjs poglebia gotowa lekcje: { teoria: { nr: { h?, t?, k? } }, w: { nr: wyjasnienie }, o: { nr: { litera: bledna opcja } }, q: { nr: pytanie } }
+const plikRozw = path.join(__dirname, 'rozwiniecia', `${ch}_${le}.cjs`);
+if (fs.existsSync(plikRozw)) {
+  const r = require(plikRozw);
+  for (const [nr, t] of Object.entries(r.teoria || {})) {
+    const s = lesson.theory[nr - 1];
+    if (!s) throw Error('Brak sekcji teorii ' + nr);
+    if (t.h) s.heading = t.h;
+    if (t.t) s.body = t.t;
+    if (t.k !== undefined) s.code = t.k || null;
+  }
+  for (const [nr, w] of Object.entries(r.w || {})) lesson.quiz[nr - 1].explanation = w;
+  for (const [nr, q] of Object.entries(r.q || {})) lesson.quiz[nr - 1].question = q;
+  for (const [nr, o] of Object.entries(r.o || {})) {
+    const q = lesson.quiz[nr - 1];
+    if (o[q.correct] && q.code) throw Error('Poprawna opcja pytania z kodem jest sprawdzana w opisie, nie tutaj: ' + nr);
+    Object.assign(q.options, o);
+    if (new Set(Object.values(q.options)).size !== 4) throw Error('Powtorzona opcja w pytaniu ' + nr);
+  }
+}
 let out = JSON.stringify(lesson, null, 2) + (raw.endsWith('\n') ? '\n' : '');
 if (raw.includes('\r\n')) out = out.replace(/\n/g, '\r\n');
 if (out !== raw) fs.writeFileSync(file, out);

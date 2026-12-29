@@ -26,6 +26,9 @@ function measure(id) {
     zadania: (lesson.exercises || []).length,
     pytania: quiz.length,
     powtorzone: quiz.length - new Set(quiz.map((q) => q.question + '\0' + (q.code || ''))).size,
+    wyjasnienie: Math.round(quiz.reduce((a, q) => a + (q.explanation || '').length, 0) / n),
+    skape: quiz.filter((q) => (q.explanation || '').length < 70).length,
+    teoria: theory.reduce((a, t) => a + (t.body || '').length, 0),
     krotkie: quiz.filter((q) => (q.explanation || '').length < 35).length,
     znaki: (words.match(/[ąćęłńóśźż]/gi) || []).length / (words.length || 1) * 100,
     litera: quiz.length ? Math.max(...Object.values(letters)) / n * 100 : 0,
@@ -53,6 +56,14 @@ const between = (a, b) => (d) => /^_\d\d_/.test(d) && +d.slice(1, 3) >= a && +d.
 const starts = (p) => (d) => d.startsWith(p);
 const fileContains = (file, needle) => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes(needle);
 
+// Etap J1 skracal lekcje zamiast je wzbogacac (2026-12-29). norma.json: dlugosc teorii przed J1.
+const NORMA = JSON.parse(fs.readFileSync(path.join(__dirname, 'norma.json'), 'utf8'));
+const DEPTH = [
+  (m) => (m.pytania && m.wyjasnienie < 130 ? `średnie wyjaśnienie ${m.wyjasnienie} z 130 znaków` : ''),
+  (m) => (m.skape ? `wyjaśnienia poniżej 70 znaków: ${m.skape}` : ''),
+  (m, id) => { const min = Math.round(Math.min((NORMA[id] || 0) * 0.85, 4500)); return m.teoria < min ? `teoria ${m.teoria} z ${min} znaków` : ''; },
+];
+
 const STAGES = [
   { id: 'S1', name: 'Sieci: rozwinięcie krótkich wyjaśnień', dirs: starts('_ns_'), checks: [short, files] },
   { id: 'A1', name: 'Aplikacja: formatowanie tekstu i grafika w wyjaśnieniu quizu', app: [
@@ -62,6 +73,7 @@ const STAGES = [
   ] },
   { id: 'S2', name: 'Sieci: grafiki w wyjaśnieniach', dirs: starts('_ns_'), manual: true,
     checks: [files, (m) => (m.grafikiQuiz < 3 ? `grafiki w quizie: ${m.grafikiQuiz} z 3` : '')] },
+  { id: 'N1', name: 'Java 01–13: naprawa skróconych lekcji', dirs: between(1, 13), only: (id) => state.J1?.[id] <= '2026-12-29', checks: [...PACKAGE, ...DEPTH], manual: true, reverse: true },
   { id: 'J1', name: 'Java 01–31: pakiet jakości', dirs: between(1, 31), checks: PACKAGE, manual: true },
   { id: 'J2', name: 'Java 32–41: pakiet jakości i pełna objętość', dirs: between(32, 41), checks: [volume, ...PACKAGE], manual: true },
   { id: 'L1', name: 'Linux: pakiet jakości', dirs: starts('_lx_'), checks: PACKAGE, manual: true },
@@ -72,9 +84,10 @@ const STAGES = [
 
 const state = fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, 'utf8')) : {};
 const done = (stage, id) => Boolean(state[stage.id]?.[id]);
-const lessons = (stage) => fs.readdirSync(ROOT).filter((d) => stage.dirs(d)).sort()
-  .flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.json')).sort().map((f) => `${d}/${f.slice(0, -5)}`));
-const gaps = (stage, id) => stage.checks.map((c) => c(measure(id))).filter(Boolean);
+const lessons = (stage) => (stage.reverse ? (x) => x.reverse() : (x) => x)(fs.readdirSync(ROOT).filter((d) => stage.dirs(d)).sort())
+  .flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.json')).sort().map((f) => `${d}/${f.slice(0, -5)}`)).filter((id) => !stage.only || stage.only(id));
+// J1: lekcje zamkniete przed naprawa przechodza przez N1, nowe musza miec pelna glebie od razu.
+const gaps = (stage, id) => [...stage.checks, ...(stage.id === 'J1' && !done(stage, id) ? DEPTH : [])].map((c) => c(measure(id), id)).filter(Boolean);
 // manual: tresc moze byc poprawna w pomiarze, ale lekcje trzeba jeszcze przeczytac i oznaczyc.
 const missing = (stage, id) => {
   const g = gaps(stage, id);
