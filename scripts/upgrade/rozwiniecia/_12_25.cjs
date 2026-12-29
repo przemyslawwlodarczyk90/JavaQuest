@@ -147,7 +147,7 @@ module.exports = {
     33: '409 Conflict mówi: dane się zmieniły, wczytaj je i spróbuj ponownie. 500 oznaczałby awarię serwera, a tu wszystko zadziałało tak, jak powinno.',
     34: 'Powtarzanie ma być na zewnątrz transakcji, a nie w środku. Inaczej druga próba użyje sesji ze starymi danymi. Sprawdź to testem, bo o kolejności decyduje konfiguracja.',
     35: 'Rollback cofa bazę, ale nie wysłaną wiadomość. Wyślij ją dopiero po udanym commit, bo wtedy operacja już się nie powtórzy.',
-    36: 'Numer bez wersji wygląda podejrzanie: obiekt nie mógł pochodzić z bazy. Zwykle oznacza to formularz, który nie odesłał wersji. Popraw formularz, a nie encję.',
+    36: 'Numer bez wersji wygląda podejrzanie: obiekt nie mógł pochodzić z bazy. Zwykle oznacza to formularz, który nie odesłał wersji. Tak jest przy id nadawanym przez bazę.',
     37: 'Puste wersje w starych wierszach sprawią kłopot przy pierwszej zmianie. Ustaw kolumnę jako not null z wartością 0. Indeks na niej jest niepotrzebny.',
     38: 'Umowa musi obowiązywać wszystkich, którzy piszą do tabeli. Baza sprawdza tylko warunek z twojego UPDATE. Skrypt powinien mieć set version = version + 1.',
     39: 'Wersja pilnuje wiersza, który już istnieje, a tu powstają dwa nowe. Jedyną pewną ochroną jest ograniczenie UNIQUE. Wcześniejsze sprawdzenie w Javie nie wystarczy.',
