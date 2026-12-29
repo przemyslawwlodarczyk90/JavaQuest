@@ -140,7 +140,7 @@ module.exports = {
     41: 'Biblioteka JSON idzie za każdym polem: albo krąży bez końca, albo trafia na niewczytaną listę. Zamiast encji zwróć rekord, w którym jest imię i lista tytułów. Sam wybierzesz, co widać.',
     42: 'Lista w toString wysyła zapytanie, a razem z Book tworzy pętlę. Nawet books.size() wczytuje wszystko. Zwykłe pole jest zawsze gotowe, także po zamknięciu sesji.',
     43: 'Indeks dostaje sam klucz główny i kolumny z UNIQUE. Bez indeksu szukanie pracowników działu i usuwanie działu czytają całą tabelę. Najlepiej dodać go w tej samej migracji co klucz.',
-    44: 'optional = false dodało NOT NULL do kolumny department_id, a Hibernate sprawdza to jeszcze przed wysłaniem. Pracownik bez działu nigdy nie powstanie. Do tego służy zapisanie reguły w mapowaniu.',
+    44: 'optional = false dodało NOT NULL do kolumny department_id, więc baza odrzuca wiersz bez działu i transakcja się cofa. Pustego działu nikt nie utworzy. Do tego służy zapisanie reguły w mapowaniu.',
     45: 'Klucz obcy chroni przed pracownikiem wskazującym na nieistniejący dział. Hibernate niczego sam nie zeruje. Najpierw przenieś pracowników, a potem usuń pusty dział.',
     46: 'W dziale 1 są Ala i Olek. Warunek na numerze działu używa kolumny department_id, bez złączenia i bez wczytywania pracowników. Tak licz zawsze, gdy potrzebujesz samej liczby.',
     47: 'Jedno polecenie dla tysięcy wierszy zamiast tysięcy UPDATE. Pamiętaj, że obiekty w sesji o nim nie wiedzą, więc wykonaj je na początku albo wywołaj potem clear.',
