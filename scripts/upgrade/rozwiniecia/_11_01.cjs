@@ -128,7 +128,7 @@ module.exports = {
     44: 'Dodaj --main-class przy tworzeniu JAR. W Mavenie i Gradle ustawia się to w pliku projektu. Sama nazwa klasy Main nic Javie nie mówi.',
     45: 'To zwykły ZIP. Zajrzyj poleceniem jar --list --file app.jar. Javy tam nie ma, dlatego klient musi ją mieć u siebie.',
     46: 'U ciebie były na classpath, a u klienta ich nie ma. Spring Boot buduje JAR razem z bibliotekami. Bez tego musisz je dostarczyć osobno.',
-    47: 'Ant powstał w 2000 roku, a Gradle dopiero kilka lat po tym systemie. Plik build.xml opisuje w nim każdy krok, więc zacznij od przeczytania go.',
+    47: 'Ant powstał w 2000 roku, a Gradle jest młodszy niż ten system. Plik build.xml opisuje w nim każdy krok, więc zacznij od przeczytania go.',
     48: 'Daje to swobodę, ale każdy projekt wygląda inaczej i trzeba go czytać od nowa. Oba używają XML i oba tworzą JAR, więc nie w tym różnica.',
     49: 'Google przygotowuje wtyczkę do Gradle, a Android Studio z niej korzysta. Maven jest za to częstszy w aplikacjach serwerowych w firmach.',
     50: 'Pojęcia są wspólne: zależności, zakresy, testy, pakowanie. Różni się zapis. Znając jedno, w drugim odnajdziesz się w dzień lub dwa.',
