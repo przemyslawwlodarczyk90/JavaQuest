@@ -135,3 +135,78 @@ module.exports = {
     100: 'Przy każdym <> i NOT IN pomyśl o wierszach z brakami, bo to one znikają po cichu. Zero to wartość, a NULL jej brak. Znak równości nigdy nie znajdzie pustych.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: trzy osoby i osiem pytań', t: 'Ala ma rabat 10, Ewa 0, a Olek nie ma wpisanego żadnego. Pytamy o nich na osiem sposobów.\n\n1. **`= 10` i `<> 10`** razem powinny dać wszystkich. Dają dwie osoby. Olek odpadł w obu pytaniach, bo odpowiedź brzmiała „nie wiadomo”.\n2. **`= NULL`** nie znajduje nikogo. **`IS NULL`** znajduje Olka.\n3. **`IS DISTINCT FROM 10`** traktuje brak jak zwykłą inną wartość, więc Olek wraca.\n4. **`COUNT(*)`** liczy wiersze, a **`COUNT(rabat)`** tylko wpisane wartości.\n5. **`AVG`** dzieli przez dwa, a nie przez trzy. Gdy brak ma znaczyć zero, napisz to wprost przez `COALESCE`.\n6. **`NOT IN` z pustą wartością** wyrzuca wszystkich.\n\nZasada: przy każdym zaprzeczeniu zapytaj, co stanie się z Olkiem.', k: String.raw`import java.sql.*;
+
+static List<String> pytaj(Statement s, String sql) throws SQLException {
+    List<String> wynik = new ArrayList<>();
+    try (ResultSet r = s.executeQuery(sql)) {
+        while (r.next()) wynik.add(r.getString(1));
+    }
+    return wynik;
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:braki"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE osoby (imie VARCHAR(20), rabat INT)");
+    s.execute("INSERT INTO osoby VALUES ('Ala', 10), ('Ewa', 0), ('Olek', NULL)");
+    for (String warunek : List.of("rabat = 10", "rabat <> 10", "rabat = NULL", "rabat IS NULL",
+            "rabat IS DISTINCT FROM 10", "rabat NOT IN (5, NULL)")) {
+        System.out.println(warunek + ": " + pytaj(s, "SELECT imie FROM osoby WHERE " + warunek + " ORDER BY imie"));
+    }
+    System.out.println("COUNT(*) i COUNT(rabat): " + pytaj(s, "SELECT COUNT(*) || ' i ' || COUNT(rabat) FROM osoby"));
+    System.out.println("średnia równa 5: " + pytaj(s, "SELECT AVG(rabat) = 5 FROM osoby"));
+}
+// rabat = 10: [Ala]
+// rabat <> 10: [Ewa]
+// rabat = NULL: []
+// rabat IS NULL: [Olek]
+// rabat IS DISTINCT FROM 10: [Ewa, Olek]
+// rabat NOT IN (5, NULL): []
+// COUNT(*) i COUNT(rabat): [3 i 2]
+// średnia równa 5: [TRUE]`,
+    grafika: { plik: 't-trzy-osoby', svg: ['tabele', { title: 'Odpowiedzi dla trzech osób', alt: 'Tabela pięciu warunków dla Ali z rabatem 10, Ewy z rabatem 0 i Olka bez rabatu. Przy równe 10 i różne od 10 odpowiedź dla Olka brzmi nie wiadomo. IS NULL i IS DISTINCT FROM dają dla niego tak.', note: 'WHERE przepuszcza tylko „tak”.', tables: [{ name: 'Warunek na rabacie', cols: ['warunek', 'Ala: 10', 'Ewa: 0', 'Olek: NULL'], rows: [['= 10', 'tak', 'nie', 'nie wiadomo'], ['<> 10', 'nie', 'tak', 'nie wiadomo'], ['= NULL', 'nie wiadomo', 'nie wiadomo', 'nie wiadomo'], ['IS NULL', 'nie', 'nie', 'tak'], ['IS DISTINCT FROM 10', 'nie', 'tak', 'tak']], cell: { '0,1': 'ok', '0,3': 'host', '1,2': 'ok', '1,3': 'host', '2,1': 'host', '2,2': 'host', '2,3': 'host', '3,3': 'ok', '4,2': 'ok', '4,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: wiek, którego nikt nie podał', t: 'Program sprawdza, komu wolno kupić bilet na film od 18 lat. Mamy trzy przypadki: dorosły, dziecko i osoba, która wieku nie wpisała.\n\n1. **Zła wersja** czyta `getInt()`. Olek dostaje odmowę, bo program myśli, że ma 0 lat. Nikt tego nie zgłosi, dopóki Olek nie napisze skargi.\n2. **Dobra wersja** czyta `Integer` i ma trzy odpowiedzi, a nie dwie.\n3. **`Decyzja`** jest osobną metodą, więc wszystkie przypadki widać obok siebie.\n4. **Średni wiek** liczy baza i pomija braki. Obok pokazujemy, ilu osób dotyczy. Średnia bez tej informacji potrafi wprowadzić w błąd.\n5. **Zapis braku.** `setObject(…, null)` wpisuje `NULL`, a nie zero.', k: String.raw`import java.sql.*;
+
+static String decyzja(Integer wiek) {
+    if (wiek == null) return "zapytaj o wiek";
+    return wiek >= 18 ? "bilet" : "odmowa";
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:kino"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE widzowie (imie VARCHAR(20) NOT NULL, wiek INT)");
+    Map<String, Integer> dane = new TreeMap<>();
+    dane.put("Ala", 30);
+    dane.put("Ewa", 12);
+    dane.put("Olek", null);
+    try (PreparedStatement p = c.prepareStatement("INSERT INTO widzowie VALUES (?, ?)")) {
+        for (var w : dane.entrySet()) {
+            p.setString(1, w.getKey());
+            p.setObject(2, w.getValue());
+            p.executeUpdate();
+        }
+    }
+    try (ResultSet r = s.executeQuery("SELECT imie, wiek FROM widzowie ORDER BY imie")) {
+        while (r.next()) {
+            String zle = decyzja(r.getInt("wiek"));                       // brak zmienia się w 0
+            String dobrze = decyzja(r.getObject("wiek", Integer.class));  // brak zostaje brakiem
+            System.out.println(r.getString("imie") + ": getInt " + zle + ", getObject " + dobrze);
+        }
+    }
+    try (ResultSet r = s.executeQuery("SELECT AVG(wiek) AS sr, COUNT(wiek) AS ile, COUNT(*) AS razem FROM widzowie")) {
+        r.next();
+        System.out.println("średni wiek " + Math.round(r.getDouble("sr")) + ", podało "
+                + r.getInt("ile") + " z " + r.getInt("razem"));
+    }
+    try (ResultSet r = s.executeQuery("SELECT SUM(wiek) FROM widzowie WHERE imie = 'nikt'")) {
+        r.next();
+        System.out.println("suma z niczego: " + r.getObject(1));
+    }
+}
+// Ala: getInt bilet, getObject bilet
+// Ewa: getInt odmowa, getObject odmowa
+// Olek: getInt odmowa, getObject zapytaj o wiek
+// średni wiek 21, podało 2 z 3
+// suma z niczego: null` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Dwa raporty, które powinny się uzupełniać, nie dają całości.** Wiersze z `NULL` odpadły w obu.\n- **`NOT IN` zwraca pustą listę.** W liście jest pusta wartość.\n- **Wiek 0, cena 0, stan 0.** Odczyt przez `getInt()`.\n- **`NullPointerException` w zwykłym `int x = …`.** Pusty `Integer` trafił do `int`.\n- **Imię i nazwisko całe puste.** Połączono teksty przez `||`, a jednej części brakuje.\n- **Suma jest `NULL` zamiast 0.** Nie było żadnych wierszy. Dodaj `COALESCE`.\n- **`null value in column … violates not-null constraint`.** Nie podano wymaganej wartości albo wpisano `NULL` mimo `DEFAULT`.' },
+];

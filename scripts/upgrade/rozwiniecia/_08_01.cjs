@@ -144,3 +144,67 @@ module.exports = {
     100: 'O dysk, kolejność czytania i blokady martwi się ona, a nie Ty. W następnych lekcjach nauczysz się zadawać coraz lepsze pytania. Pamięć programu zostaw na dane potrzebne przez chwilę.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: co zostaje po zamknięciu', t: 'Dwa razy robimy to samo: tworzymy tabelę, zapisujemy buty, zamykamy połączenie i łączymy się ponownie. Różni się tylko jedno słowo w adresie.\n\n1. **`mem`**: baza żyje, dopóki ktoś jest połączony. Po zamknięciu znika razem z tabelą, więc drugie połączenie widzi pustą bazę. Stąd komunikat o braku tabeli.\n2. **`file`**: H2 zapisuje dane do pliku. Drugie połączenie otwiera ten sam plik i znajduje buty.\n3. **Plik na dysku** ma końcówkę `.mv.db`. Tworzy go sama baza, nie musisz go wcześniej zakładać.\n4. **Kod błędu** `42S04` to krótki opis kłopotu wspólny dla wielu programów: „nie ma takiej tabeli”. Kod jest pewniejszy niż tekst komunikatu, bo tekst zmienia się między wersjami i językami.', k: String.raw`import java.sql.*;
+
+static String sprawdz(String adres) throws SQLException {
+    try (Connection c = DriverManager.getConnection(adres); Statement s = c.createStatement()) {
+        s.execute("CREATE TABLE buty (nazwa VARCHAR(40))");
+        s.execute("INSERT INTO buty VALUES ('kalosze')");
+    }                                                         // połączenie zamknięte
+    try (Connection c = DriverManager.getConnection(adres); Statement s = c.createStatement();
+         ResultSet r = s.executeQuery("SELECT nazwa FROM buty")) {
+        r.next();
+        return "są " + r.getString("nazwa");
+    } catch (SQLException e) {
+        return "błąd " + e.getSQLState();
+    }
+}
+
+Path folder = Files.createTempDirectory("sklep");
+System.out.println("mem:  " + sprawdz("jdbc:h2:mem:sklep"));
+System.out.println("file: " + sprawdz("jdbc:h2:file:" + folder.resolve("sklep").toAbsolutePath()));
+try (Stream<Path> pliki = Files.list(folder)) {
+    System.out.println("na dysku: " + pliki.map(p -> p.getFileName().toString()).toList());
+}
+// mem:  błąd 42S04
+// file: są kalosze
+// na dysku: [sklep.mv.db]`,
+    grafika: { plik: 't-co-przetrwa', svg: ['tabele', { title: 'Co przetrwa', alt: 'Tabela czterech adresów bazy. Zwykłe mem znika po zamknięciu ostatniego połączenia. mem z DB_CLOSE_DELAY znika po końcu programu. file przetrwa ponowne uruchomienie, ale nie awarię dysku. Osobny serwer także przetrwa ponowne uruchomienie.', note: 'Awarię dysku przetrwa tylko kopia zapasowa w innym miejscu.', tables: [{ name: 'Cztery adresy', cols: ['adres', 'zamknięte połączenie', 'koniec programu', 'awaria dysku'], rows: [['h2:mem', 'znika', 'znika', 'znika'], ['h2:mem;DB_CLOSE_DELAY=-1', 'zostaje', 'znika', 'znika'], ['h2:file', 'zostaje', 'zostaje', 'znika'], ['postgresql', 'zostaje', 'zostaje', 'znika']], cell: { '0,1': 'no', '0,2': 'no', '0,3': 'no', '1,1': 'ok', '1,2': 'no', '1,3': 'no', '2,1': 'ok', '2,2': 'ok', '2,3': 'no', '3,1': 'ok', '3,2': 'ok', '3,3': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: lista zakupów', t: 'Wracamy do listy zakupów z początku lekcji. Program dodaje rzeczy, odhacza kupione i liczy, ile jeszcze wydasz. Wszystkie pięć poleceń ze ściągi jest tu użyte naprawdę.\n\n1. **Tabela** ma trzy informacje o rzeczy: nazwę, cenę i to, czy jest już w koszyku.\n2. **Metoda `zmien`** wykonuje każde polecenie, które coś zmienia, i oddaje liczbę ruszonych wierszy. Zero to ważna wiadomość: masła nie było na liście.\n3. **Znaki `?`** oddzielają wartości od polecenia. Dlatego rzecz o nazwie `sok \'100%\'` nie psuje zapytania, choć ma w środku cudzysłowy.\n4. **Sumę liczy baza**, a nie pętla w Javie.\n5. **`ORDER BY`** daje stałą kolejność na liście.', k: String.raw`import java.sql.*;
+
+static int zmien(Connection c, String sql, Object... wartosci) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < wartosci.length; i++) p.setObject(i + 1, wartosci[i]);   // numery od 1
+        return p.executeUpdate();
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:zakupy")) {
+    zmien(c, "CREATE TABLE zakupy (nazwa VARCHAR(40) PRIMARY KEY, cena INT, kupione BOOLEAN DEFAULT FALSE)");
+    for (var rzecz : Map.of("chleb", 6, "ser", 14, "sok '100%'", 9).entrySet()) {
+        zmien(c, "INSERT INTO zakupy (nazwa, cena) VALUES (?, ?)", rzecz.getKey(), rzecz.getValue());
+    }
+    System.out.println("odhaczone: " + zmien(c, "UPDATE zakupy SET kupione = TRUE WHERE nazwa = ?", "chleb"));
+    System.out.println("odhaczone: " + zmien(c, "UPDATE zakupy SET kupione = TRUE WHERE nazwa = ?", "masło"));
+
+    try (Statement s = c.createStatement();
+         ResultSet r = s.executeQuery("SELECT nazwa, cena FROM zakupy WHERE NOT kupione ORDER BY nazwa")) {
+        while (r.next()) System.out.println("- " + r.getString("nazwa") + ", " + r.getInt("cena") + " zł");
+    }
+    try (Statement s = c.createStatement();
+         ResultSet r = s.executeQuery("SELECT SUM(cena) AS razem FROM zakupy WHERE NOT kupione")) {
+        r.next();
+        System.out.println("zostało do wydania: " + r.getInt("razem") + " zł");
+    }
+    System.out.println("usunięte: " + zmien(c, "DELETE FROM zakupy WHERE kupione"));
+}
+// odhaczone: 1
+// odhaczone: 0
+// - ser, 14 zł
+// - sok '100%', 9 zł
+// zostało do wydania: 23 zł
+// usunięte: 1` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **`No suitable driver found`.** Brakuje biblioteki bazy albo w adresie jest literówka.\n- **`Table "BUTY" not found`.** Baza `mem` już zniknęła albo druga ma inną nazwę.\n- **`Column "kalosze" not found`.** Tekst jest w podwójnym cudzysłowie, a powinien być w pojedynczym.\n- **Po restarcie nie ma danych.** W adresie jest `mem`.\n- **`Connection refused`.** Serwer bazy nie działa albo ma inny port.\n- **`password authentication failed`.** Serwer działa, złe jest hasło lub nazwa użytkownika.\n- **Zmieniły się wszystkie wiersze.** W `UPDATE` zabrakło `WHERE`.' },
+];

@@ -140,3 +140,108 @@ module.exports = {
     100: 'Dobrze dobrany typ to mniej sprawdzania w kodzie i raporty, które się zgadzają. VARCHAR przyjmie wszystko, także bzdury. REAL i pieniądze to najdroższa z tych pomyłek.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: cztery ciche pomyłki', t: 'Żadne z tych pytań nie kończy się błędem. Każde daje inny wynik, zależnie od typu.\n\n1. **Ułamki.** `DOUBLE` daje sumę z ogonkiem, `DECIMAL` równe 0.30.\n2. **Kolejność.** Tekst porównuje się znak po znaku, a `1` stoi przed `9`. Dlatego „10” wyprzedza „9”.\n3. **Dzielenie.** Dwie liczby całkowite dają całkowitą. Wystarczy kropka po jednej stronie.\n4. **Koniec miesiąca.** Data bez godziny oznacza północ na początku dnia. `BETWEEN` do 31 maja kończy się więc, zanim ten dzień naprawdę się zacznie. Wieczorne zamówienie znika z raportu.\n\nTakich pomyłek nie wyłapie kompilator. Wyłapie je test, w którym jest grosz, liczba dwucyfrowa i ostatni dzień miesiąca.', k: String.raw`import java.sql.*;
+
+static List<String> pytaj(Statement s, String sql) throws SQLException {
+    List<String> wynik = new ArrayList<>();
+    try (ResultSet r = s.executeQuery(sql)) {
+        while (r.next()) wynik.add(r.getString(1));
+    }
+    return wynik;
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:typy"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE kwoty (a DOUBLE PRECISION, b DOUBLE PRECISION, c DECIMAL(10,2), d DECIMAL(10,2))");
+    s.execute("INSERT INTO kwoty VALUES (0.1, 0.2, 0.1, 0.2)");
+    System.out.println("DOUBLE:  " + pytaj(s, "SELECT a + b FROM kwoty"));
+    System.out.println("DECIMAL: " + pytaj(s, "SELECT c + d FROM kwoty"));
+
+    s.execute("CREATE TABLE numery (tekst VARCHAR(5), liczba INT)");
+    s.execute("INSERT INTO numery VALUES ('9', 9), ('10', 10), ('41', 41)");
+    System.out.println("tekst:   " + pytaj(s, "SELECT tekst FROM numery ORDER BY tekst"));
+    System.out.println("liczba:  " + pytaj(s, "SELECT liczba FROM numery ORDER BY liczba"));
+
+    System.out.println("7 / 2:   " + pytaj(s, "SELECT 7 / 2"));
+    System.out.println("z kropką równe 3.5: " + pytaj(s, "SELECT 7 / 2.0 = 3.5"));
+
+    s.execute("CREATE TABLE zamowienia (nr INT, zlozono TIMESTAMP)");
+    s.execute("INSERT INTO zamowienia VALUES (1, '2026-05-10 12:00:00'), (2, '2026-05-31 18:30:00')");
+    System.out.println("BETWEEN: " + pytaj(s,
+            "SELECT nr FROM zamowienia WHERE zlozono BETWEEN '2026-05-01' AND '2026-05-31' ORDER BY nr"));
+    System.out.println("< 1 czerwca: " + pytaj(s,
+            "SELECT nr FROM zamowienia WHERE zlozono >= '2026-05-01' AND zlozono < '2026-06-01' ORDER BY nr"));
+}
+// DOUBLE:  [0.30000000000000004]
+// DECIMAL: [0.30]
+// tekst:   [10, 41, 9]
+// liczba:  [9, 10, 41]
+// 7 / 2:   [3]
+// z kropką równe 3.5: [TRUE]
+// BETWEEN: [1]
+// < 1 czerwca: [1, 2]`,
+    grafika: { plik: 't-dobierz', svg: ['tabele', { title: 'Wartość i jej typ', alt: 'Tabela sześciu wartości. Cena 79,90 to DECIMAL, a DOUBLE gubi grosze. Kod 05-600 to VARCHAR, bo INT gubi zero. Dzień urodzin to DATE. Chwila zakupu to TIMESTAMP ze strefą. Liczba sztuk to INT. Stan zamówienia to VARCHAR z CHECK.', note: 'Same cyfry nie znaczą jeszcze, że to liczba.', tables: [{ name: 'Dobierz typ', cols: ['wartość', 'typ', 'czego unikać'], rows: [['cena 79,90', 'DECIMAL(10,2)', 'DOUBLE gubi grosze'], ['kod 05-600', 'VARCHAR(10)', 'INT gubi zero'], ['urodziny', 'DATE', 'tekst nie zna dni'], ['chwila zakupu', 'TIMESTAMP ze strefą', 'sama data gubi godzinę'], ['sztuk 12', 'INT', 'VARCHAR psuje kolejność'], ['stan zamówienia', 'VARCHAR i CHECK', 'dowolny tekst']], cell: { '0,1': 'ok', '1,1': 'ok', '2,1': 'ok', '3,1': 'ok', '4,1': 'ok', '5,1': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: faktury bez zgubionego grosza', t: 'Program zapisuje sprzedaż przez JDBC i liczy raport za maj. Sprawdza też, co baza odrzuci, zanim to zepsuje raport.\n\n1. **Rekord `Sprzedaz`** ma typy pasujące do kolumn: `BigDecimal`, `LocalDate`, `Integer`, który może być pusty.\n2. **`setObject()`** z datą: nie sklejasz tekstu i nie zgadujesz kolejności dnia i miesiąca.\n3. **Trzecia liczba po przecinku.** `DECIMAL(10,2)` nie odrzuci 0,005, tylko ją zaokrągli. Jeśli zaokrąglanie ma mieć znaczenie, zrób je sam w Javie i świadomie wybierz sposób.\n4. **„drogo” i 30 lutego** baza odrzuca kodem z grupy 22. To grupa „zła wartość”.\n5. **Za duża kwota** też: `DECIMAL(10,2)` mieści osiem cyfr przed przecinkiem.', k: String.raw`import java.sql.*;
+
+record Sprzedaz(String kod, BigDecimal kwota, LocalDate dzien, Integer rabat) { }
+
+static String sprobuj(Statement s, String wartosci) {
+    try {
+        s.executeUpdate("INSERT INTO sprzedaz VALUES (" + wartosci + ")");
+        return "przyjęte";
+    } catch (SQLException e) {
+        return "odmowa " + e.getSQLState();
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:faktury"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE sprzedaz (kod VARCHAR(10), kwota DECIMAL(10,2), dzien DATE, rabat INT)");
+    List<Sprzedaz> dane = List.of(
+            new Sprzedaz("05-600", new BigDecimal("79.90"), LocalDate.of(2026, 5, 1), 10),
+            new Sprzedaz("00-001", new BigDecimal("0.10"), LocalDate.of(2026, 5, 31), null),
+            new Sprzedaz("30-002", new BigDecimal("500"), LocalDate.of(2026, 6, 1), null));
+    try (PreparedStatement p = c.prepareStatement("INSERT INTO sprzedaz VALUES (?, ?, ?, ?)")) {
+        for (Sprzedaz x : dane) {
+            p.setString(1, x.kod());
+            p.setBigDecimal(2, x.kwota());
+            p.setObject(3, x.dzien());
+            p.setObject(4, x.rabat());                     // null wejdzie jako NULL
+            p.executeUpdate();
+        }
+    }
+    try (PreparedStatement p = c.prepareStatement(
+            "SELECT * FROM sprzedaz WHERE dzien >= ? AND dzien < ? ORDER BY dzien")) {
+        LocalDate maj = LocalDate.of(2026, 5, 1);
+        p.setObject(1, maj);
+        p.setObject(2, maj.plusMonths(1));
+        BigDecimal razem = BigDecimal.ZERO;
+        try (ResultSet r = p.executeQuery()) {
+            while (r.next()) {
+                Sprzedaz x = new Sprzedaz(r.getString("kod"), r.getBigDecimal("kwota"),
+                        r.getObject("dzien", LocalDate.class), r.getObject("rabat", Integer.class));
+                System.out.println(x);
+                razem = razem.add(x.kwota());
+            }
+        }
+        System.out.println("maj razem: " + razem);
+    }
+    System.out.println("drogo:       " + sprobuj(s, "'a', 'drogo', '2026-05-01', 0"));
+    System.out.println("30 lutego:   " + sprobuj(s, "'a', 1, '2026-02-30', 0"));
+    System.out.println("sto milionów: " + sprobuj(s, "'a', 100000000, '2026-05-01', 0"));
+    System.out.println("0.005:       " + sprobuj(s, "'grosz', 0.005, '2026-07-01', 0"));
+    try (ResultSet r = s.executeQuery("SELECT kwota FROM sprzedaz WHERE kod = 'grosz'")) {
+        r.next();
+        System.out.println("zapisane jako " + r.getBigDecimal("kwota"));
+    }
+}
+// Sprzedaz[kod=05-600, kwota=79.90, dzien=2026-05-01, rabat=10]
+// Sprzedaz[kod=00-001, kwota=0.10, dzien=2026-05-31, rabat=null]
+// maj razem: 80.00
+// drogo:       odmowa 22018
+// 30 lutego:   odmowa 22007
+// sto milionów: odmowa 22001
+// 0.005:       przyjęte
+// zapisane jako 0.01` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Suma różni się od faktury o grosz.** Kwoty w `DOUBLE` albo `double` w Javie.\n- **Kod pocztowy ma cztery cyfry.** Zapisano go jako liczbę.\n- **Lista ma kolejność 1, 10, 2.** Liczby leżą w kolumnie tekstowej.\n- **Procent zawsze wynosi 0.** Dzielisz dwie liczby całkowite, np. `3 / 10`.\n- **Brakuje sprzedaży z ostatniego dnia miesiąca.** Winne jest `BETWEEN`.\n- **`Value too long for column`.** Tekst nie mieści się w `VARCHAR(n)`.\n- **`integer out of range`.** Numer przekroczył dwa miliardy. Zmień kolumnę na `BIGINT`.\n- **Godziny przesunięte o jedną lub dwie.** Chwila zapisana bez strefy.\n- **`\'PL \'` nie równa się `"PL"` w Javie.** `CHAR` dopełnił tekst spacjami.' },
+];

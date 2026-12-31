@@ -130,3 +130,87 @@ module.exports = {
     100: 'Te dwa nawyki łapią zarówno zgubione, jak i powielone dane. LEFT JOIN nie jest lepszy, tylko odpowiada na inne pytanie. A złączenia w pętli to przepis na N+1.',
   },
 };
+
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: licz wiersze po każdym złączeniu', t: 'Mamy trzech klientów i cztery zamówienia. Ala ma dwa, Ewa jedno, Olek żadnego, a zamówienie 13 nie ma klienta. Zanim spojrzysz na wynik, spróbuj przewidzieć liczbę wierszy.\n\n1. **`JOIN`**: dwie pary Ali i jedna Ewy. Olek i zamówienie 13 odpadają.\n2. **`LEFT JOIN` od klientów**: te same trzy pary i Olek z pustym miejscem. Cztery.\n3. **`LEFT JOIN` od zamówień**: trzy pary i zamówienie 13. Też cztery, ale kto inny ma puste miejsce.\n4. **`CROSS JOIN`**: 3 razy 4, czyli 12.\n5. **Warunek w `ON`**: zostają wszyscy klienci, tylko dołączonych zamówień jest mniej.\n6. **Ten sam warunek w `WHERE`**: Olek i Ewa znikają. `LEFT` przestał cokolwiek znaczyć.\n\nTakie liczenie to najszybszy sposób na znalezienie błędu w długim zapytaniu.', k: String.raw`import java.sql.*;
+
+static void pokaz(Statement s, String nazwa, String zlaczenie) throws SQLException {
+    List<String> wiersze = new ArrayList<>();
+    try (ResultSet r = s.executeQuery("SELECT k.imie, z.nr FROM " + zlaczenie + " ORDER BY k.imie, z.nr")) {
+        while (r.next()) wiersze.add(r.getString("imie") + " " + r.getString("nr"));
+    }
+    System.out.println(nazwa + ", " + wiersze.size() + ": " + (wiersze.size() > 5 ? "każdy z każdym" : wiersze));
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:zlaczenia"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE klienci (id INT PRIMARY KEY, imie VARCHAR(20))");
+    s.execute("CREATE TABLE zamowienia (nr INT PRIMARY KEY, klient_id INT, kwota INT)");
+    s.execute("INSERT INTO klienci VALUES (1, 'Ala'), (2, 'Olek'), (3, 'Ewa')");
+    s.execute("INSERT INTO zamowienia VALUES (10, 1, 50), (11, 1, 20), (12, 3, 30), (13, NULL, 70)");
+
+    pokaz(s, "JOIN", "klienci k JOIN zamowienia z ON z.klient_id = k.id");
+    pokaz(s, "LEFT od klientów", "klienci k LEFT JOIN zamowienia z ON z.klient_id = k.id");
+    pokaz(s, "LEFT od zamówień", "zamowienia z LEFT JOIN klienci k ON z.klient_id = k.id");
+    pokaz(s, "CROSS JOIN", "klienci k CROSS JOIN zamowienia z");
+    pokaz(s, "warunek w ON", "klienci k LEFT JOIN zamowienia z ON z.klient_id = k.id AND z.kwota >= 40");
+    pokaz(s, "warunek w WHERE", "klienci k LEFT JOIN zamowienia z ON z.klient_id = k.id WHERE z.kwota >= 40");
+}
+// JOIN, 3: [Ala 10, Ala 11, Ewa 12]
+// LEFT od klientów, 4: [Ala 10, Ala 11, Ewa 12, Olek null]
+// LEFT od zamówień, 4: [null 13, Ala 10, Ala 11, Ewa 12]
+// CROSS JOIN, 12: każdy z każdym
+// warunek w ON, 3: [Ala 10, Ewa null, Olek null]
+// warunek w WHERE, 1: [Ala 10]`,
+    grafika: { plik: 't-podwojona-suma', svg: ['tabele', { title: 'Skąd podwojona suma', alt: 'Ala ma dwa zamówienia, 50 i 20, oraz dwa adresy. Po złączeniu obu tabel powstają cztery wiersze: zamówienie 10 z adresem domowym i służbowym oraz zamówienie 11 z oboma adresami. Suma kwot wynosi 140 zamiast 70.', note: 'Każde zamówienie policzono tyle razy, ile Ala ma adresów.', tables: [{ name: 'Ala: zamówienia i adresy w jednym zapytaniu', cols: ['zamówienie', 'kwota', 'adres'], rows: [['10', '50', 'dom'], ['10', '50 (drugi raz)', 'praca'], ['11', '20', 'dom'], ['11', '20 (drugi raz)', 'praca'], ['SUM', '140 zamiast 70', '-']], cell: { '0,1': 'ok', '1,1': 'no', '2,1': 'ok', '3,1': 'no', '4,1': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: raport o klientach', t: 'Kierownik chce listę wszystkich klientów: ile wydali i ile mają adresów. Pierwsza wersja zawyża sumę. Druga jest poprawna.\n\n1. **Zła wersja** dołącza dwie tabele „wiele” naraz. Dwa zamówienia i dwa adresy Ali dają cztery wiersze, więc suma się podwaja. Ewa ma jeden adres i jej wynik jest dobry. Dlatego błąd łatwo przeoczyć.\n2. **`DISTINCT` w sumie nie pomoże.** Dwa różne zamówienia po 50 zł policzyłby jako jedno.\n3. **Dobra wersja** najpierw liczy każdą tabelę osobno, do jednego wiersza na klienta. Dopiero potem łączy. Wtedy nie ma co się powielać.\n4. **`LEFT JOIN`** zostawia Olka, a `COALESCE` zamienia jego brak w zero.\n5. **Kontrola**: suma z raportu ma być równa sumie z samej tabeli zamówień.', k: String.raw`import java.sql.*;
+
+static int pokaz(Statement s, String sql) throws SQLException {
+    int razem = 0;
+    try (ResultSet r = s.executeQuery(sql)) {
+        while (r.next()) {
+            System.out.println("  " + r.getString("imie") + ": " + r.getInt("wydane") + " zł, adresy: " + r.getInt("adresy"));
+            razem += r.getInt("wydane");
+        }
+    }
+    return razem;
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:raport"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE klienci (id INT PRIMARY KEY, imie VARCHAR(20))");
+    s.execute("CREATE TABLE zamowienia (nr INT PRIMARY KEY, klient_id INT, kwota INT)");
+    s.execute("CREATE TABLE adresy (klient_id INT, nazwa VARCHAR(20))");
+    s.execute("INSERT INTO klienci VALUES (1, 'Ala'), (2, 'Olek'), (3, 'Ewa')");
+    s.execute("INSERT INTO zamowienia VALUES (10, 1, 50), (11, 1, 20), (12, 3, 30)");
+    s.execute("INSERT INTO adresy VALUES (1, 'dom'), (1, 'praca'), (3, 'dom')");
+
+    System.out.println("zła wersja:");
+    int zla = pokaz(s, """
+            SELECT k.imie, SUM(z.kwota) AS wydane, COUNT(a.nazwa) AS adresy
+            FROM klienci k
+            LEFT JOIN zamowienia z ON z.klient_id = k.id
+            LEFT JOIN adresy a     ON a.klient_id = k.id
+            GROUP BY k.id, k.imie ORDER BY k.imie""");
+
+    System.out.println("dobra wersja:");
+    int dobra = pokaz(s, """
+            SELECT k.imie, COALESCE(z.suma, 0) AS wydane, COALESCE(a.ile, 0) AS adresy
+            FROM klienci k
+            LEFT JOIN (SELECT klient_id, SUM(kwota) AS suma FROM zamowienia GROUP BY klient_id) z ON z.klient_id = k.id
+            LEFT JOIN (SELECT klient_id, COUNT(*) AS ile FROM adresy GROUP BY klient_id) a        ON a.klient_id = k.id
+            ORDER BY k.imie""");
+    try (ResultSet r = s.executeQuery("SELECT SUM(kwota) FROM zamowienia")) {
+        r.next();
+        System.out.println("zła " + zla + ", dobra " + dobra + ", w tabeli " + r.getInt(1));
+    }
+}
+// zła wersja:
+//   Ala: 140 zł, adresy: 4
+//   Ewa: 30 zł, adresy: 1
+//   Olek: 0 zł, adresy: 0
+// dobra wersja:
+//   Ala: 70 zł, adresy: 2
+//   Ewa: 30 zł, adresy: 1
+//   Olek: 0 zł, adresy: 0
+// zła 170, dobra 100, w tabeli 100` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Wynik ma miliony wierszy.** Brakuje warunku złączenia albo porównujesz kolumnę z nią samą.\n- **Suma jest dwa razy za duża.** Dołączono drugą tabelę „wiele”. Najpierw policz, potem łącz.\n- **Na liście brakuje klientów bez zakupów.** Zwykły `JOIN` albo warunek w `WHERE`.\n- **`COUNT(*)` pokazuje 1 przy kliencie bez zamówień.** Liczy pusty wiersz. Użyj `COUNT(z.nr)`.\n- **`Column "ID" is ambiguous`.** Dwie tabele mają `id`. Dopisz krótką nazwę tabeli.\n- **Przy właściwym kliencie jest cudze zamówienie.** Warunek łączy `z.id = k.id`, a powinien `z.klient_id = k.id`.\n- **Strona robi sto zapytań.** Złączenie zastąpiono pętlą w Javie.' },
+];

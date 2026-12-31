@@ -139,3 +139,112 @@ module.exports = {
     100: 'Program się zmienia, dochodzą kolejne, a dane i ich reguły zostają na lata. Koszt przy zapisie jest mały. CASCADE stosuj tylko tam, gdzie część nie ma sensu bez całości.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: osiem zapisów, jedna bramka', t: 'Tabela ma pięć reguł. Próbujemy ją zepsuć na różne sposoby i patrzymy, co odpowie.\n\n1. **Poprawny wiersz** wchodzi, a stan ustawia się sam dzięki `DEFAULT`.\n2. **Każda złamana reguła ma swój kod.** Po nim, a nie po tekście, program rozpozna przyczynę.\n3. **Wiek `NULL`** przechodzi przez `CHECK`. Odpowiedź „nie wiadomo” nie jest odpowiedzią „nie”. Jeśli wiek ma być wymagany, dopisz `NOT NULL`.\n4. **Trzy wiersze naraz, jeden zły.** Nie wchodzi żaden. Na końcu w tabeli są tylko dwa: pierwszy i ten bez wieku.\n5. **Usunięcie miasta**, na które ktoś wskazuje, baza też zatrzymuje. Klucz obcy działa w obie strony.', k: String.raw`import java.sql.*;
+
+static String sprobuj(Statement s, String sql) {
+    try {
+        return "wiersze: " + s.executeUpdate(sql);
+    } catch (SQLException e) {
+        return "odmowa " + e.getSQLState();
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:reguly"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE miasta (id INT PRIMARY KEY)");
+    s.execute("INSERT INTO miasta VALUES (1)");
+    s.execute("""
+            CREATE TABLE klienci (
+                email  VARCHAR(50) NOT NULL,
+                wiek   INT,
+                miasto INT REFERENCES miasta (id),
+                stan   VARCHAR(10) DEFAULT 'nowy' NOT NULL,
+                CONSTRAINT uq_klienci_email UNIQUE (email),
+                CONSTRAINT ck_klienci_wiek  CHECK (wiek >= 18))""");
+    String poczatek = "INSERT INTO klienci (email, wiek, miasto) VALUES ";
+    System.out.println("poprawny:      " + sprobuj(s, poczatek + "('ala@x.pl', 30, 1)"));
+    System.out.println("bez e-maila:   " + sprobuj(s, poczatek + "(NULL, 30, 1)"));
+    System.out.println("ten sam:       " + sprobuj(s, poczatek + "('ala@x.pl', 40, 1)"));
+    System.out.println("wiek -3:       " + sprobuj(s, poczatek + "('b@x.pl', -3, 1)"));
+    System.out.println("wiek nieznany: " + sprobuj(s, poczatek + "('c@x.pl', NULL, 1)"));
+    System.out.println("miasto 99:     " + sprobuj(s, poczatek + "('d@x.pl', 30, 99)"));
+    System.out.println("trzy, 1 zły:   " + sprobuj(s, poczatek + "('e@x.pl', 20, 1), ('f@x.pl', 5, 1), ('g@x.pl', 20, 1)"));
+    System.out.println("usuń miasto:   " + sprobuj(s, "DELETE FROM miasta WHERE id = 1"));
+    try (ResultSet r = s.executeQuery("SELECT email, stan FROM klienci ORDER BY email")) {
+        while (r.next()) System.out.println("w tabeli: " + r.getString(1) + ", " + r.getString(2));
+    }
+}
+// poprawny:      wiersze: 1
+// bez e-maila:   odmowa 23502
+// ten sam:       odmowa 23505
+// wiek -3:       odmowa 23513
+// wiek nieznany: wiersze: 1
+// miasto 99:     odmowa 23506
+// trzy, 1 zły:   odmowa 23513
+// usuń miasto:   odmowa 23503
+// w tabeli: ala@x.pl, nowy
+// w tabeli: c@x.pl, nowy`,
+    grafika: { plik: 't-usuwanie', svg: ['tabele', { title: 'Co po usunięciu klienta', alt: 'Tabela trzech ustawień klucza obcego. Domyślnie baza odmawia usunięcia klienta z zamówieniami. CASCADE usuwa klienta i jego wiersze zależne. SET NULL usuwa klienta, a zależne wiersze zostawia bez wskazania.', note: 'Domyślna odmowa zmusza do decyzji i często jest najlepsza.', tables: [{ name: 'DELETE FROM klienci WHERE id = 1', cols: ['ustawienie', 'klient', 'zależne wiersze', 'dobre dla'], rows: [['domyślne', 'zostaje, błąd', 'zostają', 'zamówienia, faktury'], ['CASCADE', 'znika', 'znikają', 'pozycje koszyka'], ['SET NULL', 'znika', 'zostają bez numeru', 'recenzje']], cell: { '0,1': 'ok', '0,2': 'ok', '1,1': 'no', '1,2': 'no', '2,1': 'no', '2,2': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: dziesięciu chętnych na jeden login', t: 'Dziesięć osób w tej samej chwili zakłada konto „ala”. Robimy to dwa razy: raz ze sprawdzeniem w Javie, raz z regułą w bazie.\n\n1. **Bramka** wypuszcza wszystkich równocześnie. W złej wersji czekają na siebie po sprawdzeniu, czyli w najgorszym możliwym momencie.\n2. **Zła wersja**: każdy pyta „czy login jest wolny?” i każdy słyszy „tak”. Powstaje dziesięć kont.\n3. **Dobra wersja** nie pyta, tylko zapisuje. Baza wpuszcza jednego, a dziewięciu odmawia kodem 23505.\n4. **Każdy ma własne połączenie**, tak jak w prawdziwej aplikacji.\n5. **Inny błąd** leci dalej. Awaria bazy nie może wyglądać jak zajęty login.\n\nTen sam wzór stosujesz do numerów faktur, zapisów na kurs i kodów rabatowych.', k: String.raw`import java.sql.*;
+
+static final String ADRES = "jdbc:h2:mem:konta;DB_CLOSE_DELAY=-1";
+static final CyclicBarrier BRAMKA = new CyclicBarrier(10);
+
+static void wstaw(Connection c, String tabela, String login) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement("INSERT INTO " + tabela + " VALUES (?)")) {
+        p.setString(1, login);
+        p.executeUpdate();
+    }
+}
+
+static int ile(Connection c, String tabela, String login) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement("SELECT COUNT(*) FROM " + tabela + " WHERE login = ?")) {
+        p.setString(1, login);
+        try (ResultSet r = p.executeQuery()) {
+            r.next();
+            return r.getInt(1);
+        }
+    }
+}
+
+static boolean najpierwSprawdz(String login) throws Exception {
+    try (Connection c = DriverManager.getConnection(ADRES)) {
+        boolean wolny = ile(c, "bez_reguly", login) == 0;
+        BRAMKA.await(20, TimeUnit.SECONDS);                 // wszyscy już sprawdzili
+        if (wolny) wstaw(c, "bez_reguly", login);
+        return wolny;
+    }
+}
+
+static boolean odRazuZapisz(String login) throws Exception {
+    try (Connection c = DriverManager.getConnection(ADRES)) {
+        BRAMKA.await(20, TimeUnit.SECONDS);
+        wstaw(c, "z_regula", login);
+        return true;
+    } catch (SQLException e) {
+        if ("23505".equals(e.getSQLState())) return false;  // ktoś był szybszy
+        throw e;
+    }
+}
+
+static long udane(Callable<Boolean> proba) throws Exception {
+    try (ExecutorService pula = Executors.newFixedThreadPool(10)) {
+        long razem = 0;
+        for (Future<Boolean> f : pula.invokeAll(Collections.nCopies(10, proba))) if (f.get()) razem++;
+        return razem;
+    }
+}
+
+try (Connection c = DriverManager.getConnection(ADRES); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE bez_reguly (login VARCHAR(20))");
+    s.execute("CREATE TABLE z_regula (login VARCHAR(20), CONSTRAINT uq_login UNIQUE (login))");
+    System.out.println("sprawdź i zapisz: udało się " + udane(() -> najpierwSprawdz("ala"))
+            + ", w tabeli " + ile(c, "bez_reguly", "ala"));
+    System.out.println("reguła w bazie:   udało się " + udane(() -> odRazuZapisz("ala"))
+            + ", w tabeli " + ile(c, "z_regula", "ala"));
+}
+// sprawdź i zapisz: udało się 10, w tabeli 10
+// reguła w bazie:   udało się 1, w tabeli 1` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **23505.** Wartość już jest. Przy imporcie szukaj dwóch takich samych wierszy w samym pliku.\n- **23502.** Brakuje wymaganej wartości. Często to pole formularza o innej nazwie.\n- **23503 lub 23506.** Wskazany wiersz nie istnieje albo zapisujesz w złej kolejności: najpierw klient, potem zamówienie.\n- **23513.** Wartość poza zakresem.\n- **Migracja dodająca regułę nie przechodzi.** Stare dane już ją łamią. Najpierw znajdź je przez `SELECT`.\n- **Dwa takie same konta mimo sprawdzenia w kodzie.** Zabrakło `UNIQUE`.\n- **Usunięto klienta i zniknęły faktury.** Gdzieś jest `CASCADE`.\n- **Nie wiadomo, którą regułę złamano.** Nie ma własnej nazwy.' },
+];

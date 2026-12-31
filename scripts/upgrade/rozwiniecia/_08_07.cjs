@@ -137,3 +137,90 @@ module.exports = {
     100: 'Przy każdej kolumnie zapytaj: od czego zależy ta wartość? Cena z dnia zakupu nie jest błędem, a tabela imion nie jest postępem. Liczy się to, czy fakt może sobie zaprzeczyć.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: trzy kłopoty na żywo', t: 'W arkuszu są cztery zakupy. Wykonujemy trzy zwykłe czynności i po każdej patrzymy, co się zepsuło.\n\n1. **Zmiana.** Pracownik poprawia e-mail Ali, ale tylko w zamówieniu, które ma otwarte. Baza ma teraz dwa adresy Ali i nie wie, który jest prawdziwy.\n2. **Usuwanie.** Olek rezygnuje z jedynego zakupu. Razem z wierszem znika Olek i jego e-mail, a także wiadomość, że sklep sprzedaje czapki.\n3. **Dodawanie.** Nowy produkt „rękawiczki” nie ma jeszcze kupującego. Numer zamówienia jest wymagany, więc baza odmawia.\n\nŻadna z tych czynności nie jest dziwna. To układ tabeli sprawia, że zwykła praca psuje dane.', k: String.raw`import java.sql.*;
+
+static List<String> pytaj(Statement s, String sql) throws SQLException {
+    List<String> wynik = new ArrayList<>();
+    try (ResultSet r = s.executeQuery(sql)) {
+        while (r.next()) wynik.add(r.getString(1));
+    }
+    return wynik;
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:arkusz"); Statement s = c.createStatement()) {
+    s.execute("""
+            CREATE TABLE arkusz (nr INT NOT NULL, klient VARCHAR(20), email VARCHAR(30),
+                                 produkt VARCHAR(20), cena INT, PRIMARY KEY (nr, produkt))""");
+    s.execute("""
+            INSERT INTO arkusz VALUES (1, 'Ala', 'ala@x.pl', 'szal', 40), (1, 'Ala', 'ala@x.pl', 'buty', 90),
+                                      (2, 'Ala', 'ala@x.pl', 'szal', 40), (3, 'Olek', 'olek@x.pl', 'czapka', 25)""");
+    s.executeUpdate("UPDATE arkusz SET email = 'nowy@x.pl' WHERE nr = 2");
+    System.out.println("adresy Ali: " + pytaj(s, "SELECT DISTINCT email FROM arkusz WHERE klient = 'Ala' ORDER BY email"));
+
+    s.executeUpdate("DELETE FROM arkusz WHERE nr = 3");
+    System.out.println("klienci:    " + pytaj(s, "SELECT DISTINCT klient FROM arkusz"));
+    System.out.println("produkty:   " + pytaj(s, "SELECT DISTINCT produkt FROM arkusz ORDER BY produkt"));
+
+    try {
+        s.executeUpdate("INSERT INTO arkusz (produkt, cena) VALUES ('rękawiczki', 30)");
+    } catch (SQLException e) {
+        System.out.println("nowy produkt: odmowa " + e.getSQLState());
+    }
+}
+// adresy Ali: [ala@x.pl, nowy@x.pl]
+// klienci:    [Ala]
+// produkty:   [buty, szal]
+// nowy produkt: odmowa 23502`,
+    grafika: { plik: 't-od-czego-zalezy', svg: ['tabele', { title: 'Od czego zależy kolumna', alt: 'Tabela sześciu kolumn arkusza. E-mail i miasto zależą od klienta, więc idą do tabeli klienci. Nazwa i cena w sklepie zależą od produktu, więc do produktów. Sztuki i cena zakupu zależą od pary zamówienie i produkt, więc do pozycji.', note: 'Zapytaj: co wystarczy znać, żeby poznać tę wartość?', tables: [{ name: 'Rozkładamy arkusz', cols: ['kolumna', 'wystarczy znać', 'tabela'], rows: [['email', 'klienta', 'klienci'], ['miasto', 'klienta', 'klienci'], ['nazwa produktu', 'produkt', 'produkty'], ['cena w sklepie', 'produkt', 'produkty'], ['sztuk', 'zamówienie i produkt', 'pozycje'], ['cena zakupu', 'zamówienie i produkt', 'pozycje']], cell: { '0,2': 'net', '1,2': 'net', '2,2': 'host', '3,2': 'host', '4,2': 'ok', '5,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: arkusz rozłożony na tabele', t: 'Przenosimy stary arkusz do czterech tabel. Program sam sprawdza, czy wolno zacząć i czy nic nie zginęło.\n\n1. **Kontrola przed startem.** Klient z dwoma e-mailami oznacza sprzeczność. Program ją wypisuje i zatrzymuje się, a decyzję podejmuje człowiek.\n2. **Kluczem klienta jest e-mail**, a nie imię. W sklepie są dwie różne Ale.\n3. **Kolejność**: klienci i produkty, potem zamówienia, na końcu pozycje. Klucze obce nie pozwolą na inną.\n4. **`SELECT DISTINCT`** daje każdego raz, a `INSERT INTO … SELECT` kopiuje od razu w bazie, bez pętli w Javie.\n5. **Cena bieżąca** to najwyższa z zapisanych. To decyzja do potwierdzenia ze sklepem, więc zapisz ją w komentarzu. Cena zakupu przechodzi bez zmian.\n6. **Dwie sumy** na końcu muszą być równe.', k: String.raw`import java.sql.*;
+
+static List<String> pytaj(Statement s, String sql) throws SQLException {
+    List<String> wynik = new ArrayList<>();
+    try (ResultSet r = s.executeQuery(sql)) {
+        while (r.next()) wynik.add(r.getString(1));
+    }
+    return wynik;
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:przenosiny"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE arkusz (nr INT, klient VARCHAR(20), email VARCHAR(30), produkt VARCHAR(20), cena INT, sztuk INT)");
+    s.execute("""
+            INSERT INTO arkusz VALUES
+                (1, 'Ala',  'ala@x.pl',  'szal', 40, 1), (1, 'Ala', 'ala@x.pl', 'buty', 90, 1),
+                (2, 'Ala',  'ala2@x.pl', 'szal', 45, 2), (3, 'Olek', 'olek@x.pl', 'buty', 90, 1)""");
+
+    String sprzeczne = "SELECT nr FROM arkusz GROUP BY nr HAVING COUNT(DISTINCT email) > 1";
+    s.executeUpdate("UPDATE arkusz SET email = 'pomylka@x.pl' WHERE nr = 1 AND produkt = 'buty'");
+    System.out.println("zamówienia z dwoma klientami: " + pytaj(s, sprzeczne));
+    s.executeUpdate("UPDATE arkusz SET email = 'ala@x.pl' WHERE nr = 1");           // decyzja człowieka
+    System.out.println("po poprawce: " + pytaj(s, sprzeczne));
+
+    s.execute("CREATE TABLE klienci (id INT AUTO_INCREMENT PRIMARY KEY, imie VARCHAR(20), email VARCHAR(30) UNIQUE)");
+    s.execute("CREATE TABLE produkty (id INT AUTO_INCREMENT PRIMARY KEY, nazwa VARCHAR(20) UNIQUE, cena INT)");
+    s.execute("CREATE TABLE zamowienia (nr INT PRIMARY KEY, klient_id INT NOT NULL REFERENCES klienci (id))");
+    s.execute("""
+            CREATE TABLE pozycje (nr INT REFERENCES zamowienia (nr), produkt_id INT REFERENCES produkty (id),
+                                  sztuk INT, cena_zakupu INT, PRIMARY KEY (nr, produkt_id))""");
+    int k = s.executeUpdate("INSERT INTO klienci (imie, email) SELECT DISTINCT klient, email FROM arkusz");
+    int p = s.executeUpdate("INSERT INTO produkty (nazwa, cena) SELECT produkt, MAX(cena) FROM arkusz GROUP BY produkt");
+    int z = s.executeUpdate("""
+            INSERT INTO zamowienia SELECT DISTINCT a.nr, k.id FROM arkusz a JOIN klienci k ON k.email = a.email""");
+    int x = s.executeUpdate("""
+            INSERT INTO pozycje SELECT a.nr, p.id, a.sztuk, a.cena
+            FROM arkusz a JOIN produkty p ON p.nazwa = a.produkt""");
+    System.out.println("klienci " + k + ", produkty " + p + ", zamówienia " + z + ", pozycje " + x);
+    System.out.println("suma w arkuszu: " + pytaj(s, "SELECT SUM(sztuk * cena) FROM arkusz")
+            + ", w tabelach: " + pytaj(s, "SELECT SUM(sztuk * cena_zakupu) FROM pozycje"));
+
+    System.out.println("nowy e-mail, zmienione wiersze: "
+            + s.executeUpdate("UPDATE klienci SET email = 'nowa@x.pl' WHERE email = 'ala@x.pl'"));
+}
+// zamówienia z dwoma klientami: [1]
+// po poprawce: []
+// klienci 3, produkty 2, zamówienia 3, pozycje 4
+// suma w arkuszu: [310], w tabelach: [310]
+// nowy e-mail, zmienione wiersze: 1` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Ta sama osoba ma dwa adresy na dwóch ekranach.** Fakt zapisano w kilku miejscach.\n- **Skasowano zamówienie, zniknął produkt.** Kilka rzeczy w jednym wierszu.\n- **Wpisujesz „-” albo sztuczne zamówienie, żeby dodać produkt.** Brakuje osobnej tabeli.\n- **Po przenosinach suma jest większa.** Złączenie po imieniu połączyło dwie różne osoby.\n- **Po przenosinach suma jest mniejsza.** Wiersze bez pary odpadły w `JOIN`.\n- **Stara faktura ma dzisiejszą cenę.** Usunięto cenę zakupu, bo „się powtarzała”.\n- **Do prostej listy potrzeba siedmiu złączeń.** Podział poszedł za daleko.' },
+];

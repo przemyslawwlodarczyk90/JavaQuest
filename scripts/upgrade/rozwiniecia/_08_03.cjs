@@ -149,3 +149,103 @@ module.exports = {
     100: 'Liczba tabel nie jest celem: czasem wystarczą dwie, a czasem trzeba dziesięciu. Każda powinna opisywać jedną rzecz. W następnej lekcji dobierzesz typy do kolumn.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: jedno pytanie, dwa układy', t: 'Te same trzy produkty zapisujemy raz z listą kategorii w komórce, a raz w osobnej tabeli. Potem pytamy o kategorię 1.\n\n1. **Lista w tekście.** `LIKE \'%1%\'` szuka znaku, a nie numeru. Trapery są tylko w kategorii 12, a i tak trafiają do wyniku.\n2. **Nieistniejąca kategoria.** W tekście można zapisać 999 i nikt nie zaprotestuje.\n3. **Osobna tabela.** Porównujemy liczby, więc wynik jest dokładny.\n4. **Klucz obcy** odrzuca kategorię 999.\n5. **Klucz z dwóch kolumn** odrzuca tę samą parę wpisaną drugi raz.\n\nDrugi układ wymaga jednej tabeli więcej. W zamian baza sama pilnuje trzech rzeczy, o których w pierwszym musi pamiętać każdy programista.', k: String.raw`import java.sql.*;
+
+static List<String> lista(Statement s, String sql) throws SQLException {
+    List<String> wynik = new ArrayList<>();
+    try (ResultSet r = s.executeQuery(sql)) {
+        while (r.next()) wynik.add(r.getString(1));
+    }
+    return wynik;
+}
+
+static String sprobuj(Statement s, String sql) {
+    try {
+        return "zmienione wiersze: " + s.executeUpdate(sql);
+    } catch (SQLException e) {
+        return "odmowa " + e.getSQLState();
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:uklad"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE zle (nazwa VARCHAR(40), kategorie VARCHAR(40))");
+    s.execute("INSERT INTO zle VALUES ('kalosze', '1,7'), ('trapery', '12'), ('klapki', '3')");
+    System.out.println("lista w tekście: "
+            + lista(s, "SELECT nazwa FROM zle WHERE kategorie LIKE '%1%' ORDER BY nazwa"));
+    System.out.println("kategoria 999: " + sprobuj(s, "UPDATE zle SET kategorie = '999' WHERE nazwa = 'klapki'"));
+
+    s.execute("CREATE TABLE kategorie (id INT PRIMARY KEY)");
+    s.execute("INSERT INTO kategorie VALUES (1), (3), (7), (12)");
+    s.execute("""
+            CREATE TABLE produkty_kategorie (
+                produkt VARCHAR(40), kategoria_id INT REFERENCES kategorie (id),
+                PRIMARY KEY (produkt, kategoria_id))""");
+    s.execute("INSERT INTO produkty_kategorie VALUES ('kalosze', 1), ('kalosze', 7), ('trapery', 12), ('klapki', 3)");
+    System.out.println("osobna tabela: "
+            + lista(s, "SELECT produkt FROM produkty_kategorie WHERE kategoria_id = 1"));
+    System.out.println("kategoria 999: " + sprobuj(s, "INSERT INTO produkty_kategorie VALUES ('klapki', 999)"));
+    System.out.println("ta sama para:  " + sprobuj(s, "INSERT INTO produkty_kategorie VALUES ('kalosze', 1)"));
+}
+// lista w tekście: [kalosze, trapery]
+// kategoria 999: zmienione wiersze: 1
+// osobna tabela: [kalosze]
+// kategoria 999: odmowa 23506
+// ta sama para:  odmowa 23505`,
+    grafika: { plik: 't-zdania', svg: ['tabele', { title: 'Od zdania do tabeli', alt: 'Tabela pięciu zdań klienta i decyzji. Gość ma jedną datę urodzenia, więc kolumna. Gość może mieć kilka telefonów, więc osobna tabela. Pokój ma jeden paszport techniczny, więc klucz obcy z UNIQUE. Gość ma wiele rezerwacji, więc klucz obcy w rezerwacji. Rezerwacja ma wiele usług, a usługa wiele rezerwacji, więc tabela pośrednia.', note: 'Pytaj w obie strony: ile może być po jednej i po drugiej?', tables: [{ name: 'Zdania klienta hotelu', cols: ['zdanie', 'ile', 'decyzja'], rows: [['gość ma datę urodzenia', 'jedna', 'kolumna'], ['gość ma telefony', 'kilka', 'osobna tabela'], ['pokój ma paszport techniczny', '1 : 1', 'klucz obcy i UNIQUE'], ['gość robi rezerwacje', '1 : wiele', 'klucz obcy w rezerwacji'], ['rezerwacje mają usługi', 'wiele : wiele', 'tabela pośrednia']], cell: { '0,2': 'ok', '1,2': 'net', '2,2': 'host', '3,2': 'net', '4,2': 'vio' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: hotel bez kolizji', t: 'Klient mówi: „Gość rezerwuje pokój na kilka nocy. Nie może być dwóch gości w jednym pokoju tej samej nocy”. Ostatnie zdanie jest najważniejsze i to z niego wynika układ tabel.\n\n1. **Rzeczy**: pokój, rezerwacja i noc. Noc dostaje własną tabelę, bo to ona nie może się powtórzyć.\n2. **`PRIMARY KEY (pokoj, noc)`** zapisuje zdanie klienta w języku bazy. Kolizja jest niemożliwa, nawet gdy dwie osoby klikną naraz.\n3. **Cała rezerwacja albo nic.** Gdy trzecia noc jest zajęta, dwie pierwsze też trzeba oddać. Dlatego zapis jest w transakcji. Dokładnie omówi ją osobna lekcja.\n4. **Dzień wyjazdu** nie jest nocą. Pobyt od 1 do 3 maja to dwie noce, więc kolejny gość może przyjechać 3 maja.\n5. **Wolne pokoje** znajdujesz jednym pytaniem.', k: String.raw`import java.sql.*;
+
+static boolean rezerwuj(Connection c, String gosc, int pokoj, LocalDate od, LocalDate wyjazd) throws SQLException {
+    c.setAutoCommit(false);                                    // wszystkie noce albo żadna
+    try (PreparedStatement p = c.prepareStatement("INSERT INTO noce (pokoj, noc, gosc) VALUES (?, ?, ?)")) {
+        for (LocalDate noc : od.datesUntil(wyjazd).toList()) {  // bez dnia wyjazdu
+            p.setInt(1, pokoj);
+            p.setObject(2, noc);
+            p.setString(3, gosc);
+            p.executeUpdate();
+        }
+        c.commit();
+        return true;
+    } catch (SQLException e) {
+        c.rollback();
+        if ("23505".equals(e.getSQLState())) return false;     // ta noc jest zajęta
+        throw e;
+    } finally {
+        c.setAutoCommit(true);
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:hotel"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE pokoje (nr INT PRIMARY KEY)");
+    s.execute("INSERT INTO pokoje VALUES (1), (2)");
+    s.execute("""
+            CREATE TABLE noce (
+                pokoj INT NOT NULL REFERENCES pokoje (nr),
+                noc   DATE NOT NULL,
+                gosc  VARCHAR(50) NOT NULL,
+                PRIMARY KEY (pokoj, noc))""");
+    LocalDate maj = LocalDate.of(2026, 5, 1);
+    System.out.println("Ala 1-3 maja:  " + rezerwuj(c, "Ala", 1, maj, maj.plusDays(2)));
+    System.out.println("Olek 3-5 maja: " + rezerwuj(c, "Olek", 1, maj.plusDays(2), maj.plusDays(4)));
+    System.out.println("Ewa 4-7 maja:  " + rezerwuj(c, "Ewa", 1, maj.plusDays(3), maj.plusDays(6)));
+
+    try (ResultSet r = s.executeQuery("SELECT noc, gosc FROM noce WHERE pokoj = 1 ORDER BY noc")) {
+        while (r.next()) System.out.println("  " + r.getObject("noc", LocalDate.class) + " " + r.getString("gosc"));
+    }
+    try (ResultSet r = s.executeQuery("""
+            SELECT nr FROM pokoje p WHERE NOT EXISTS (
+                SELECT 1 FROM noce n WHERE n.pokoj = p.nr AND n.noc >= '2026-05-04' AND n.noc < '2026-05-07')""")) {
+        while (r.next()) System.out.println("dla Ewy wolny pokój " + r.getInt("nr"));
+    }
+}
+// Ala 1-3 maja:  true
+// Olek 3-5 maja: true
+// Ewa 4-7 maja:  false
+//   2026-05-01 Ala
+//   2026-05-02 Ala
+//   2026-05-03 Olek
+//   2026-05-04 Olek
+// dla Ewy wolny pokój 2` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Szukasz 1, wychodzi też 12.** Lista numerów siedzi w jednej komórce.\n- **Trzeba dodać kolumnę `telefon4`.** To miała być osobna tabela.\n- **Zmiana ceny zmieniła stare faktury.** Brakuje ceny zapisanej w dniu zakupu.\n- **Zdjęcia za każdym razem w innej kolejności.** Brakuje kolumny `kolejnosc` i `ORDER BY`.\n- **`syntax error at or near "order"`.** Tabela ma nazwę zajętą przez SQL.\n- **Dwie osoby w jednym pokoju.** Tego zakazu nie zapisano w żadnym kluczu.\n- **Połowa kolumn w wierszu jest pusta.** W jednej tabeli mieszkają dwie różne rzeczy.' },
+];
