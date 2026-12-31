@@ -196,3 +196,129 @@ module.exports = {
     100: 'Reszta, czyli wymiana, sprawdzanie i kolejka, to praca puli. Zamykać trzeba nadal samemu: bez close() pula nie wie, że połączenie jest wolne.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: dwie rozmowy z jedną bazą', t: 'Otwieramy dwa połączenia z tym samym adresem i sprawdzamy, co mają wspólnego, a co osobnego.\n\n1. **Tabele** są wspólne: to jedna baza.\n2. **Schemat** ustawiony w A nie zmienia się w B.\n3. **Tabela tymczasowa** z A jest dla B niewidoczna.\n4. **Niezatwierdzona zmiana** też. Dopiero `commit()` w A pokazuje ją B. Gdyby `commit()` zawołało B, nic by się nie stało.\n5. **Po zamknięciu A** `isClosed()` mówi `true`, a `isValid()` `false`. B działa dalej.\n6. **Drugie `close()`** nie szkodzi. Dlatego `try` może zamknąć coś, co już zamknięto ręcznie.\n\nTo, co widzisz w punktach 2 i 3, to właśnie „siodełko po poprzedniku”. W puli następna osoba dostałaby połączenie A razem z jego schematem.', k: String.raw`import java.sql.*;
+
+static String pytaj(Connection c, String sql) {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(sql)) {
+        r.next();
+        return r.getString(1);
+    } catch (SQLException e) {
+        return "błąd " + e.getSQLState();
+    }
+}
+
+static void zrob(Connection c, String sql) throws SQLException {
+    try (Statement s = c.createStatement()) { s.execute(sql); }
+}
+
+String adres = "jdbc:h2:mem:sesje";
+Connection a = DriverManager.getConnection(adres);
+try (Connection b = DriverManager.getConnection(adres)) {
+    zrob(a, "CREATE SCHEMA raporty");
+    zrob(a, "CREATE TABLE public.buty (cena INT)");
+    zrob(a, "INSERT INTO public.buty VALUES (80)");
+    a.setSchema("RAPORTY");
+    System.out.println("schemat:      A " + a.getSchema() + ", B " + b.getSchema());
+
+    zrob(a, "CREATE LOCAL TEMPORARY TABLE robocza (id INT)");
+    System.out.println("tymczasowa:   A " + pytaj(a, "SELECT COUNT(*) FROM robocza")
+            + ", B " + pytaj(b, "SELECT COUNT(*) FROM robocza"));
+
+    a.setAutoCommit(false);
+    zrob(a, "UPDATE public.buty SET cena = 99");
+    System.out.println("przed commit: A " + pytaj(a, "SELECT cena FROM public.buty") + ", B " + pytaj(b, "SELECT cena FROM buty"));
+    a.commit();
+    System.out.println("po commit:    B " + pytaj(b, "SELECT cena FROM buty"));
+
+    a.close();
+    a.close();                                              // drugi raz: nic się nie dzieje
+    System.out.println("A zamknięte: " + a.isClosed() + ", żyje: " + a.isValid(1) + "; B żyje: " + b.isValid(1));
+}
+// schemat:      A RAPORTY, B PUBLIC
+// tymczasowa:   A 0, B błąd 42S02
+// przed commit: A 99, B 80
+// po commit:    B 99
+// A zamknięte: true, żyje: false; B żyje: true`,
+    grafika: { plik: 't-rachunek-puli', svg: ['tabele', { title: 'Ile połączeń naprawdę potrzeba', alt: 'Tabela trzech przykładów. 200 żądań na sekundę po 10 milisekund zajmuje średnio 2 połączenia. 200 żądań po 50 milisekund zajmuje 10. 200 żądań po 500 milisekund, bo w środku czeka się na obcy serwer, zajmuje 100 połączeń.', note: 'Żądania na sekundę razy czas trzymania połączenia.', tables: [{ name: 'Ten sam ruch, różny czas trzymania', cols: ['żądań na sekundę', 'trzyma połączenie', 'zajętych średnio', 'wniosek'], rows: [['200', '10 ms', '2', 'pula 10 wystarczy'], ['200', '50 ms', '10', 'pula 10 na styk'], ['200', '500 ms', '100', 'skróć pracę, nie zwiększaj puli']], cell: { '0,2': 'ok', '1,2': 'host', '2,2': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: własna pula w 40 liniach', t: 'Żeby zrozumieć pulę, najlepiej raz ją napisać. Nasza ma trzy połączenia i obsługuje trzydzieści zadań. Do prawdziwej aplikacji weź HikariCP.\n\n1. **Kolejka** trzyma wolne połączenia. `poll` z limitem czeka na zwrot, a po czasie zgłasza błąd zamiast wisieć.\n2. **Podstawiony `close()`.** Program dostaje obiekt pośredni. Każdą metodę przekazuje dalej, tylko `close()` zamienia na „oddaj do kolejki”. Dlatego zwykłe `try` działa bez zmian.\n3. **Sprzątanie przed oddaniem**: cofnięcie niedokończonej transakcji i przywrócenie autocommitu.\n4. **Trzydzieści zadań, trzy otwarcia.** Tyle właśnie oszczędza pula.\n5. **Wyciek.** Ktoś bierze trzy i nie oddaje. Czwarta osoba dostaje jasny błąd. Oddanie jednego natychmiast pomaga.', k: String.raw`import java.lang.reflect.*;
+import java.sql.*;
+
+class Pula implements AutoCloseable {
+    private final BlockingQueue<Connection> wolne = new LinkedBlockingQueue<>();
+    private final List<Connection> wszystkie = new ArrayList<>();
+    private final long czekajMs;
+
+    Pula(String adres, int ile, long czekajMs) throws SQLException {
+        this.czekajMs = czekajMs;
+        for (int i = 0; i < ile; i++) wszystkie.add(DriverManager.getConnection(adres));
+        wolne.addAll(wszystkie);
+    }
+
+    Connection wez() throws SQLException, InterruptedException {
+        Connection prawdziwe = wolne.poll(czekajMs, TimeUnit.MILLISECONDS);
+        if (prawdziwe == null) throw new SQLTimeoutException("brak wolnych połączeń");
+        AtomicBoolean oddane = new AtomicBoolean();
+        return (Connection) Proxy.newProxyInstance(Pula.class.getClassLoader(), new Class<?>[]{Connection.class},
+                (obiekt, metoda, argumenty) -> {
+                    if (metoda.getName().equals("close")) {
+                        if (oddane.compareAndSet(false, true)) oddaj(prawdziwe);     // drugie close() nic nie robi
+                        return null;
+                    }
+                    if (oddane.get()) throw new SQLException("to połączenie już oddano");
+                    try {
+                        return metoda.invoke(prawdziwe, argumenty);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();                                          // prawdziwy wyjątek bazy
+                    }
+                });
+    }
+
+    private void oddaj(Connection c) throws SQLException {
+        if (!c.getAutoCommit()) { c.rollback(); c.setAutoCommit(true); }             // siodełko na miejsce
+        wolne.add(c);
+    }
+
+    int otwarte() { return wszystkie.size(); }
+    int dostepne() { return wolne.size(); }
+    @Override public void close() throws SQLException { for (Connection c : wszystkie) c.close(); }
+}
+
+try (Pula pula = new Pula("jdbc:h2:mem:pula", 3, 5000)) {
+    try (Connection c = pula.wez(); Statement s = c.createStatement()) { s.execute("CREATE TABLE odwiedziny (nr INT)"); }
+    try (ExecutorService watki = Executors.newFixedThreadPool(10)) {
+        for (int i = 0; i < 30; i++) {
+            int nr = i;
+            watki.submit(() -> {
+                try (Connection c = pula.wez(); PreparedStatement p = c.prepareStatement("INSERT INTO odwiedziny VALUES (?)")) {
+                    p.setInt(1, nr);
+                    return p.executeUpdate();
+                }
+            });
+        }
+    }
+    try (Connection c = pula.wez(); Statement s = c.createStatement();
+         ResultSet r = s.executeQuery("SELECT COUNT(*) FROM odwiedziny")) {
+        r.next();
+        System.out.println("zadania: " + r.getInt(1) + ", otwarte połączenia: " + pula.otwarte());
+    }
+    System.out.println("wszystkie wróciły: " + pula.dostepne());
+}
+try (Pula mala = new Pula("jdbc:h2:mem:pula", 3, 200)) {
+    List<Connection> zapomniane = new ArrayList<>();
+    for (int i = 0; i < 3; i++) zapomniane.add(mala.wez());                          // nikt nie oddał
+    try {
+        mala.wez();
+    } catch (SQLException e) {
+        System.out.println("czwarta osoba: " + e.getMessage());
+    }
+    zapomniane.getFirst().close();
+    System.out.println("po oddaniu jednego żyje: " + mala.wez().isValid(1));
+}
+// zadania: 30, otwarte połączenia: 3
+// wszystkie wróciły: 3
+// czwarta osoba: brak wolnych połączeń
+// po oddaniu jednego żyje: true` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **`Connection is not available, request timed out`.** Pula pusta. Szukaj wycieku albo długiej pracy na połączeniu.\n- **`too many connections`, `too many clients already`.** Limit bazy. Policz kopie aplikacji razy wielkość puli.\n- **Pierwsze zapytanie rano kończy się błędem.** W nocy zapora zerwała bezczynne połączenia. Ustaw `maxLifetime` krótszy niż jej limit.\n- **`relation does not exist`, choć tabela jest.** Połączenie ma ustawiony inny schemat.\n- **Zmiany jednej osoby zatwierdza druga.** Dwa wątki używają jednego `Connection`.\n- **`This connection has been closed`.** Ktoś zachował połączenie w polu klasy.\n- **Zapytanie trwa 2 ms, a strona 3 sekundy.** Czas idzie na czekanie na wolne połączenie.' },
+];

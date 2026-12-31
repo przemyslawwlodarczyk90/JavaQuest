@@ -188,3 +188,98 @@ module.exports = {
     100: 'Te same kroki wykonuje za ciebie każda większa biblioteka. Zamykania sterownik nie dopilnuje, a jedno połączenie w polu static popsuje się przy dwóch klientach naraz.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: co odpowiada każdy krok', t: 'Wykonujemy pięć małych kroków i przy każdym wypisujemy, co oddała baza. Jeden krok jest celowo zły.\n\n1. **`INSERT`** dwóch wierszy oddaje liczbę 2, a nie same wiersze.\n2. **`UPDATE` nieistniejącego produktu** oddaje 0. To nie wyjątek. Gdybyś nie sprawdził liczby, program powiedziałby „zmieniono” i skłamał.\n3. **Odczyt bez `next()`**: wyjątek, bo kursor stoi przed pierwszym wierszem. Kod `02000` znaczy „nie ma tu danych”.\n4. **Pusty wynik**: `next()` od razu mówi `false`. Też bez wyjątku.\n5. **Po bloku `try`** wynik jest zamknięty, choć nikt nie napisał `rows.close()`. Zamknęło go zamknięcie polecenia.\n\nZapamiętaj różnicę: wyjątek znaczy „nie dało się wykonać”. Zero i pusty wynik znaczą „wykonałem, tylko nic tam nie było”.', k: String.raw`import java.sql.*;
+
+try (Connection connection = DriverManager.getConnection("jdbc:h2:mem:")) {
+    ResultSet zapamietany;
+    try (Statement statement = connection.createStatement()) {
+        statement.execute("CREATE TABLE zakupy (nazwa VARCHAR(20), cena INT)");
+        System.out.println("INSERT: " + statement.executeUpdate("INSERT INTO zakupy VALUES ('mleko', 4), ('chleb', 6)"));
+        System.out.println("UPDATE bez trafienia: "
+                + statement.executeUpdate("UPDATE zakupy SET cena = 5 WHERE nazwa = 'masło'"));
+
+        zapamietany = statement.executeQuery("SELECT nazwa FROM zakupy ORDER BY nazwa");
+        try {
+            zapamietany.getString("nazwa");
+        } catch (SQLException e) {
+            System.out.println("bez next(): " + e.getSQLState());
+        }
+        System.out.println("po next(): " + zapamietany.next() + ", " + zapamietany.getString("nazwa"));
+
+        try (Statement drugi = connection.createStatement();
+             ResultSet pusty = drugi.executeQuery("SELECT nazwa FROM zakupy WHERE cena > 100")) {
+            System.out.println("pusty wynik, next(): " + pusty.next());
+        }
+    }
+    System.out.println("po bloku try zamknięty: " + zapamietany.isClosed());
+}
+// INSERT: 2
+// UPDATE bez trafienia: 0
+// bez next(): 02000
+// po next(): true, chleb
+// pusty wynik, next(): false
+// po bloku try zamknięty: true`,
+    grafika: { plik: 't-co-wraca', svg: ['tabele', { title: 'Wyjątek czy zwykła odpowiedź?', alt: 'Tabela sześciu sytuacji. Zero zmienionych wierszy i pusty wynik to zwykłe odpowiedzi. Literówka w SQL, powtórzony klucz, brak wywołania next i zerwane połączenie to wyjątki.', note: 'Zwykłe odpowiedzi sprawdzasz sam, bo nikt Cię o nich nie ostrzeże.', tables: [{ name: 'Co się stało i co zobaczysz', cols: ['sytuacja', 'odpowiedź', 'rodzaj'], rows: [['UPDATE nie trafił w żaden wiersz', '0', 'zwykła'], ['SELECT niczego nie znalazł', 'next() daje false', 'zwykła'], ['literówka w nazwie tabeli', 'SQLException', 'wyjątek'], ['powtórzony klucz', 'SQLException', 'wyjątek'], ['odczyt przed next()', 'SQLException', 'wyjątek'], ['zerwane połączenie', 'SQLException', 'wyjątek']], cell: { '0,2': 'host', '1,2': 'host', '2,2': 'no', '3,2': 'no', '4,2': 'no', '5,2': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: domowy budżet', t: 'Cały program z JDBC, który możesz uruchomić i rozbudować. Zapisuje wydatki do pliku na dysku, kończy pracę, a potem uruchamia się drugi raz i pokazuje podsumowanie.\n\n1. **Adres** wskazuje plik, więc dane przeżyją zamknięcie. W prawdziwym programie folder będzie stały.\n2. **`CREATE TABLE IF NOT EXISTS`** pozwala uruchamiać program wiele razy.\n3. **`dodaj()`** używa `PreparedStatement`. Dzięki temu „obiad \'U Zosi\'” nie psuje zapytania.\n4. **`podsumowanie()`** pyta bazę o gotowe sumy. Java tylko je wypisuje.\n5. **Każda metoda dostaje połączenie z zewnątrz** i go nie zamyka. Zamyka je ten, kto otworzył, czyli `uruchom()`.\n6. **Drugie uruchomienie** nic nie dodaje, a i tak widzi dane z pierwszego.', k: String.raw`import java.sql.*;
+
+record Wydatek(String kategoria, String opis, BigDecimal kwota) { }
+
+static void dodaj(Connection connection, Wydatek w) throws SQLException {
+    try (PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO wydatki (kategoria, opis, kwota) VALUES (?, ?, ?)")) {
+        statement.setString(1, w.kategoria());
+        statement.setString(2, w.opis());
+        statement.setBigDecimal(3, w.kwota());
+        statement.executeUpdate();
+    }
+}
+
+static void podsumowanie(Connection connection) throws SQLException {
+    try (Statement statement = connection.createStatement();
+         ResultSet rows = statement.executeQuery("""
+                 SELECT kategoria, COUNT(*) AS ile, SUM(kwota) AS razem
+                 FROM wydatki GROUP BY kategoria ORDER BY razem DESC""")) {
+        while (rows.next()) {
+            System.out.println("  " + rows.getString("kategoria") + ": " + rows.getBigDecimal("razem")
+                    + " zł, wpisów " + rows.getInt("ile"));
+        }
+    }
+}
+
+static void uruchom(String adres, List<Wydatek> nowe) {
+    try (Connection connection = DriverManager.getConnection(adres)) {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("""
+                    CREATE TABLE IF NOT EXISTS wydatki (
+                        id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                        kategoria VARCHAR(20) NOT NULL, opis VARCHAR(100), kwota DECIMAL(10, 2) NOT NULL)""");
+        }
+        for (Wydatek w : nowe) dodaj(connection, w);
+        podsumowanie(connection);
+    } catch (SQLException e) {
+        System.out.println("Nie udało się. Kod dla programisty: " + e.getSQLState());
+    }
+}
+
+String adres = "jdbc:h2:file:" + Files.createTempDirectory("budzet").resolve("dom").toAbsolutePath();
+System.out.println("pierwsze uruchomienie");
+uruchom(adres, List.of(
+        new Wydatek("jedzenie", "zakupy", new BigDecimal("84.30")),
+        new Wydatek("jedzenie", "obiad 'U Zosi'", new BigDecimal("35.70")),
+        new Wydatek("dom", "żarówki", new BigDecimal("19.99"))));
+System.out.println("drugie uruchomienie");
+uruchom(adres, List.of());
+System.out.println("zły adres");
+uruchom("jdbc:h2o:dom", List.of());
+// pierwsze uruchomienie
+//   jedzenie: 120.00 zł, wpisów 2
+//   dom: 19.99 zł, wpisów 1
+// drugie uruchomienie
+//   jedzenie: 120.00 zł, wpisów 2
+//   dom: 19.99 zł, wpisów 1
+// zły adres
+// Nie udało się. Kod dla programisty: 08001` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **`No suitable driver found`.** Nie ma biblioteki albo adres zaczyna się z literówką.\n- **`No data is available`.** Zabrakło `next()`.\n- **Na liście brakuje pierwszego wiersza.** `next()` zawołano dwa razy, np. w `if` i w `while`.\n- **`The object is already closed`.** Czytasz wynik po bloku `try`.\n- **`Column "0" not found` albo `Invalid value "0" for parameter "columnIndex"`.** Kolumny liczą się od 1.\n- **`Table not found` przy drugim połączeniu.** Baza `jdbc:h2:mem:` bez nazwy jest prywatna dla jednego połączenia.\n- **Program działa, a danych nie ma.** Sprawdź, czy łączysz się z tą bazą, o której myślisz.' },
+];

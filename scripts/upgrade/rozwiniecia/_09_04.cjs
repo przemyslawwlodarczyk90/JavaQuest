@@ -182,3 +182,106 @@ module.exports = {
     100: 'Te trzy nawyki usuwają większość kłopotów ze zwykłym SQL w Javie. Brak wyjątku mówi tylko, że polecenie było poprawne, a nie że w coś trafiło.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: trzy metody i jeden wspólny wynik', t: 'Wysyłamy te same rodzaje poleceń różnymi metodami i zapisujemy odpowiedzi.\n\n1. **`execute` z `CREATE`** oddaje `false`. To nie porażka, tylko „nie mam wierszy”.\n2. **`execute` z `SELECT`** oddaje `true`, a wiersze odbierasz osobno.\n3. **Zła metoda** to wyjątek: `executeQuery` z `UPDATE` i `executeUpdate` z `SELECT`.\n4. **Drugie zapytanie na tym samym obiekcie** zamyka pierwszy wynik. Odczyt z niego kończy się wyjątkiem.\n5. **Dwa osobne obiekty** nie przeszkadzają sobie.\n\nPunkt czwarty w prawdziwym kodzie wygląda tak: pętla po klientach, a w środku metoda, która dostała ten sam `Statement`. Pierwszy klient przechodzi, drugi już nie.', k: String.raw`import java.sql.*;
+
+interface Proba { Object zrob() throws SQLException; }
+
+static void pokaz(String nazwa, Proba proba) {
+    try {
+        System.out.println(nazwa + ": " + proba.zrob());
+    } catch (SQLException e) {
+        System.out.println(nazwa + ": wyjątek");
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:"); Statement s = c.createStatement();
+     Statement drugi = c.createStatement()) {
+    pokaz("execute CREATE", () -> s.execute("CREATE TABLE ksiazki (tytul VARCHAR(20), cena INT)"));
+    pokaz("executeUpdate INSERT", () -> s.executeUpdate("INSERT INTO ksiazki VALUES ('Lalka', 40), ('Potop', 60)"));
+    pokaz("execute SELECT", () -> s.execute("SELECT * FROM ksiazki"));
+    pokaz("licznik po SELECT", () -> s.getUpdateCount());
+    pokaz("executeQuery UPDATE", () -> s.executeQuery("UPDATE ksiazki SET cena = 1"));
+    pokaz("executeUpdate SELECT", () -> s.executeUpdate("SELECT * FROM ksiazki"));
+
+    ResultSet pierwszy = s.executeQuery("SELECT tytul FROM ksiazki ORDER BY tytul");
+    pierwszy.next();
+    drugi.executeUpdate("UPDATE ksiazki SET cena = cena + 1");
+    pokaz("po drugim Statement", () -> pierwszy.getString(1));
+    s.executeUpdate("UPDATE ksiazki SET cena = cena + 1");
+    pokaz("po tym samym Statement", () -> pierwszy.getString(1));
+}
+// execute CREATE: false
+// executeUpdate INSERT: 2
+// execute SELECT: true
+// licznik po SELECT: -1
+// executeQuery UPDATE: wyjątek
+// executeUpdate SELECT: wyjątek
+// po drugim Statement: Lalka
+// po tym samym Statement: wyjątek`,
+    grafika: { plik: 't-ktora-metoda', svg: ['tabele', { title: 'Polecenie i metoda', alt: 'Tabela czterech rodzajów poleceń i trzech metod. SELECT pasuje do executeQuery i execute, a executeUpdate rzuca wyjątek. INSERT, UPDATE i DELETE pasują do executeUpdate i execute. CREATE i DROP dają zero z executeUpdate i false z execute.', note: 'execute przyjmie wszystko, ale o wynik trzeba dopytać.', tables: [{ name: 'Co odda metoda', cols: ['polecenie', 'executeQuery', 'executeUpdate', 'execute'], rows: [['SELECT', 'wiersze', 'wyjątek', 'true'], ['INSERT, UPDATE, DELETE', 'wyjątek', 'liczba wierszy', 'false'], ['CREATE, DROP', 'wyjątek', '0', 'false'], ['nie wiesz, co przyjdzie', 'może rzucić', 'może rzucić', 'true albo false']], cell: { '0,1': 'ok', '0,2': 'no', '0,3': 'host', '1,1': 'no', '1,2': 'ok', '1,3': 'host', '2,1': 'no', '2,2': 'ok', '2,3': 'ok', '3,1': 'no', '3,2': 'no', '3,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: własna konsola SQL', t: 'Tak w środku wygląda okno zapytań w DBeaverze. Dostaje dowolny tekst i nie wie z góry, co przyjdzie. To jedno z niewielu miejsc, w których `Statement` z tekstem od człowieka jest w porządku: człowiek i tak ma pełny dostęp do tej bazy.\n\n1. **`execute()`** przyjmuje każde polecenie i mówi, czy są wiersze.\n2. **Nagłówki** bierzemy z metadanych. Konsola nie zna tabel.\n3. **Najwyżej dwa wiersze** na ekran. Pobieramy trzy, żeby wiedzieć, czy jest coś dalej.\n4. **Błąd** nie kończy programu. Pokazujemy kod i czekamy na następne polecenie.\n5. **`NULL`** drukujemy wyraźnie. Pusty tekst wygląda inaczej niż brak.\n6. **Tylko do odczytu.** Przed `UPDATE` i `DELETE` bez `WHERE` konsola ostrzega. To proste sprawdzenie tekstu, które pomaga na pomyłki, a nie na włamywaczy.', k: String.raw`import java.sql.*;
+
+static void wykonaj(Statement s, String sql) {
+    System.out.println("> " + sql);
+    if (sql.matches("(?is)\\s*(update|delete)\\b.*") && !sql.matches("(?is).*\\bwhere\\b.*")) {
+        System.out.println("  zatrzymane: brak WHERE");
+        return;
+    }
+    try {
+        s.setMaxRows(3);
+        if (!s.execute(sql)) {
+            System.out.println("  zmienione wiersze: " + s.getUpdateCount());
+            return;
+        }
+        try (ResultSet r = s.getResultSet()) {
+            ResultSetMetaData opis = r.getMetaData();
+            StringJoiner naglowek = new StringJoiner(" | ", "  ", "");
+            for (int i = 1; i <= opis.getColumnCount(); i++) naglowek.add(opis.getColumnLabel(i));
+            System.out.println(naglowek);
+            for (int nr = 1; r.next(); nr++) {
+                if (nr == 3) { System.out.println("  … jest więcej"); break; }
+                StringJoiner wiersz = new StringJoiner(" | ", "  ", "");
+                for (int i = 1; i <= opis.getColumnCount(); i++) {
+                    String wartosc = r.getString(i);
+                    wiersz.add(wartosc == null ? "<NULL>" : wartosc);
+                }
+                System.out.println(wiersz);
+            }
+        }
+    } catch (SQLException e) {
+        System.out.println("  błąd " + e.getSQLState());
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:"); Statement s = c.createStatement()) {
+    for (String sql : List.of(
+            "CREATE TABLE ksiazki (tytul VARCHAR(20), cena INT)",
+            "INSERT INTO ksiazki VALUES ('Lalka', 40), ('Potop', NULL), ('Quo vadis', 50)",
+            "SELECT tytul, cena AS zl FROM ksiazki ORDER BY tytul",
+            "SELECT tytul FROM ksiazkii",
+            "DELETE FROM ksiazki",
+            "DELETE FROM ksiazki WHERE cena > 45",
+            "SELECT COUNT(*) AS zostalo FROM ksiazki")) wykonaj(s, sql);
+}
+// > CREATE TABLE ksiazki (tytul VARCHAR(20), cena INT)
+//   zmienione wiersze: 0
+// > INSERT INTO ksiazki VALUES ('Lalka', 40), ('Potop', NULL), ('Quo vadis', 50)
+//   zmienione wiersze: 3
+// > SELECT tytul, cena AS zl FROM ksiazki ORDER BY tytul
+//   TYTUL | ZL
+//   Lalka | 40
+//   Potop | <NULL>
+//   … jest więcej
+// > SELECT tytul FROM ksiazkii
+//   błąd 42S02
+// > DELETE FROM ksiazki
+//   zatrzymane: brak WHERE
+// > DELETE FROM ksiazki WHERE cena > 45
+//   zmienione wiersze: 1
+// > SELECT COUNT(*) AS zostalo FROM ksiazki
+//   ZOSTALO
+//   2` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **`Method is only allowed for a query. Use execute or executeUpdate`.** `executeQuery` dostało `UPDATE` albo `CREATE`.\n- **`The object is already closed` w drugim obrocie pętli.** W środku użyto tego samego `Statement`.\n- **Błąd składni zaraz przy nazwie tabeli.** Skleiły się dwie linie bez spacji. Wypisz gotowy SQL i przeczytaj go.\n- **Błąd tylko dla niektórych nazwisk.** Apostrof w danych. Przejdź na `PreparedStatement`.\n- **Raport ma dokładnie 1000 wierszy.** Zadziałało `setMaxRows`, a to nie daje żadnego ostrzeżenia.\n- **Brakuje pamięci przy dużym `SELECT` w PostgreSQL.** `setFetchSize` działa dopiero po wyłączeniu autocommitu.\n- **Numer z `getGeneratedKeys()` nie przychodzi.** Nie poproszono o niego przy wysyłaniu.' },
+];

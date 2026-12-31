@@ -188,3 +188,108 @@ module.exports = {
     100: 'A gdy coś nie działa, kod błędu powie, na którym etapie. Gotowe połączenia trzyma pula, a zapytania sprawdza dopiero baza, więc od sterownika tego nie oczekuj.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: własny sterownik na niby', t: 'Żeby zobaczyć, jak `DriverManager` pyta, zapisujemy na listę dwa własne sterowniki. Nie łączą się z niczym, tylko wypisują, że ktoś zapytał.\n\n1. **Adres `jdbc:kot:`**: listonosz pyta „psa”, dostaje `null` i idzie do „kota”. Kot rozpoznaje adres i oddaje połączenie.\n2. **Kolejność** jest taka jak kolejność zapisania na listę.\n3. **Adres `jdbc:ryba:`**: odmawiają wszyscy. Na końcu wyjątek z kodem 08001. Nikt nie próbował niczego łączyć, zawiodło samo szukanie.\n4. **`getDriver()`** pyta tylko „kto zna ten adres?” i niczego nie otwiera.\n5. **Sprzątanie.** Lista jest jedna dla całego programu, więc na końcu wypisujemy z niej oba sterowniki.\n\nPrawdziwy sterownik robi to samo, tylko zamiast napisu otwiera połączenie z serwerem.', k: String.raw`import java.lang.reflect.*;
+import java.sql.*;
+
+class NaNiby implements Driver {
+    private final String nazwa;
+    NaNiby(String nazwa) { this.nazwa = nazwa; }
+
+    @Override public boolean acceptsURL(String url) { return url.startsWith("jdbc:" + nazwa + ":"); }
+
+    @Override public Connection connect(String url, Properties info) {
+        boolean moj = acceptsURL(url);
+        System.out.println("  pytam: " + nazwa + ", odpowiedź: " + (moj ? "to do mnie" : "null"));
+        if (!moj) return null;                                   // umowa: cudzy adres to null, nie wyjątek
+        return (Connection) Proxy.newProxyInstance(NaNiby.class.getClassLoader(), new Class<?>[]{Connection.class},
+                (obiekt, metoda, argumenty) -> metoda.getName().equals("getCatalog") ? "baza " + nazwa : null);
+    }
+
+    @Override public DriverPropertyInfo[] getPropertyInfo(String url, Properties info) { return new DriverPropertyInfo[0]; }
+    @Override public int getMajorVersion() { return 1; }
+    @Override public int getMinorVersion() { return 0; }
+    @Override public boolean jdbcCompliant() { return false; }
+    @Override public java.util.logging.Logger getParentLogger() { return null; }
+    @Override public String toString() { return nazwa; }
+}
+
+Collections.list(DriverManager.getDrivers()).forEach(d -> {       // na czas próby zostają tylko nasze
+    try { DriverManager.deregisterDriver(d); } catch (SQLException e) { throw new IllegalStateException(e); }
+});
+Driver pies = new NaNiby("pies"), kot = new NaNiby("kot");
+DriverManager.registerDriver(pies);
+DriverManager.registerDriver(kot);
+for (String adres : List.of("jdbc:kot:mruczek", "jdbc:ryba:nemo")) {
+    System.out.println(adres);
+    try (Connection connection = DriverManager.getConnection(adres)) {
+        System.out.println("  połączono: " + connection.getCatalog());
+    } catch (SQLException e) {
+        System.out.println("  " + e.getSQLState() + ", " + e.getMessage());
+    }
+}
+System.out.println("getDriver: " + DriverManager.getDriver("jdbc:pies:azor"));
+DriverManager.deregisterDriver(pies);
+DriverManager.deregisterDriver(kot);
+// jdbc:kot:mruczek
+//   pytam: pies, odpowiedź: null
+//   pytam: kot, odpowiedź: to do mnie
+//   połączono: baza kot
+// jdbc:ryba:nemo
+//   pytam: pies, odpowiedź: null
+//   pytam: kot, odpowiedź: null
+//   08001, No suitable driver found for jdbc:ryba:nemo
+// getDriver: pies`,
+    grafika: { plik: 't-gdzie-stanelo', svg: ['tabele', { title: 'Na którym kroku stanęło?', alt: 'Tabela pięciu kroków łączenia. Brak sterownika i literówka w początku adresu dają No suitable driver. Zła nazwa serwera daje UnknownHostException. Zły port daje Connection refused. Złe hasło daje kod 28P01. Zła nazwa bazy daje kod 3D000.', note: 'Komunikat wskazuje krok. Wszystko przed nim już działa.', tables: [{ name: 'Droga do PostgreSQL', cols: ['krok', 'co zobaczysz', 'co sprawdzić'], rows: [['1. szukanie sterownika', 'No suitable driver', 'zależność, początek adresu'], ['2. nazwa serwera', 'UnknownHostException', 'nazwa, DNS, VPN'], ['3. port', 'Connection refused', 'czy serwer działa'], ['4. logowanie', '28P01', 'login i hasło'], ['5. wybór bazy', '3D000', 'koniec adresu']], cell: { '0,1': 'no', '1,1': 'no', '2,1': 'no', '3,1': 'host', '4,1': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: lekarz od połączeń', t: 'Program dostaje adres, login i hasło, a oddaje jedno zdanie: co jest nie tak i kto ma to naprawić. Taki mały test warto mieć w każdym projekcie. Uruchamiasz go na serwerze, zanim zaczniesz zmieniać ustawienia.\n\n1. **Najpierw sterownik.** `getDriver()` odróżnia brak biblioteki od milczącego serwera. Oba dałyby ten sam kod 08001.\n2. **Potem połączenie.** Dopiero tu coś jedzie przez sieć. Limit czasu sprawia, że odpowiedź przyjdzie w kilka sekund.\n3. **Przyczyna w środku.** Przy PostgreSQL odmowę portu poznasz po `getCause()`.\n4. **Hasła nie wypisujemy**, a z adresu usuwamy wszystko po `?` i `;`, bo ktoś mógł je tam wpisać.\n5. **Pięć przypadków** sprawdzamy bez żadnego serwera: port jest zamknięty, bo sami go przed chwilą zwolniliśmy.', k: String.raw`import java.net.*;
+import java.sql.*;
+
+static String zbadaj(String adres, String login, String haslo) {
+    try {
+        DriverManager.getDriver(adres);
+    } catch (SQLException e) {
+        return "nie znam takiego adresu: sprawdź zależność i początek adresu";
+    }
+    try (Connection connection = DriverManager.getConnection(adres, login, haslo)) {
+        return "działa: " + connection.getMetaData().getDatabaseProductName();
+    } catch (SQLException e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof ConnectException) return "sterownik jest, ale nikt nie słucha: sprawdź serwer i port";
+        }
+        return switch (String.valueOf(e.getSQLState())) {
+            case "28000", "28P01" -> "serwer odpowiada: zły login lub hasło";
+            case "3D000", "90146" -> "logowanie działa: nie ma takiej bazy";
+            default -> "inny kłopot, kod " + e.getSQLState();
+        };
+    }
+}
+
+static String bezSekretow(String adres) {
+    return adres.replaceAll("[?;].*", "").replaceAll(":\\d{4,5}/", ":PORT/");
+}
+
+int zamknietyPort;
+try (ServerSocket s = new ServerSocket(0)) { zamknietyPort = s.getLocalPort(); }
+
+try (Connection otwarta = DriverManager.getConnection("jdbc:h2:mem:sklep", "sa", "tajne")) {
+    String[][] proby = {
+            {"jdbc:h2:mem:sklep", "sa", "tajne"},
+            {"jdbc:h2:mem:sklep", "sa", "zgaduję"},
+            {"jdbc:h2:mem:sklepik;IFEXISTS=TRUE", "sa", ""},
+            {"jdbc:postgres://localhost:5432/sklep", "sa", ""},
+            {"jdbc:postgresql://localhost:" + zamknietyPort + "/sklep?connectTimeout=5", "sa", ""}};
+    for (String[] p : proby) System.out.println(bezSekretow(p[0]) + "\n  " + zbadaj(p[0], p[1], p[2]));
+}
+// jdbc:h2:mem:sklep
+//   działa: H2
+// jdbc:h2:mem:sklep
+//   serwer odpowiada: zły login lub hasło
+// jdbc:h2:mem:sklepik
+//   logowanie działa: nie ma takiej bazy
+// jdbc:postgres://localhost:PORT/sklep
+//   nie znam takiego adresu: sprawdź zależność i początek adresu
+// jdbc:postgresql://localhost:PORT/sklep
+//   sterownik jest, ale nikt nie słucha: sprawdź serwer i port` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Działa w IntelliJ, nie działa po zbudowaniu.** Sterownik ma `scope test` albo nie trafił do pliku jar.\n- **Działa w testach, nie na serwerze.** W testach jest H2, a na serwerze brakuje sterownika PostgreSQL.\n- **`ClassNotFoundException: com.mysql.jdbc.Driver`.** To stara nazwa klasy. Usuń ją z ustawień.\n- **`Unsupported or unrecognized SSL message`.** Klient chce szyfrowania, a serwer go nie ma, albo to zły port.\n- **`The authentication type 10 is not supported`.** Sterownik PostgreSQL jest za stary dla tego serwera.\n- **Aplikacja czeka przy starcie i milczy.** Zapora połyka pakiety. Ustaw limit łączenia.\n- **`UnsupportedClassVersionError`.** Sterownik wymaga nowszej Javy.' },
+];

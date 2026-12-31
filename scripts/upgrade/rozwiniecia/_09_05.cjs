@@ -190,3 +190,135 @@ module.exports = {
     100: 'Z tej jednej zasady biorą się i bezpieczeństwo, i wygoda, i szybkość. Usuwanie apostrofów psuje nazwiska, a znak ? nie zastąpi nazwy tabeli ani kolumny.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: jeden szkielet, sześć wartości', t: 'Mamy trzy klientki i jedno przygotowane zapytanie. Podstawiamy różne wartości, także dziwne, i patrzymy na wynik.\n\n1. **Apostrof** w nazwisku O\'Connor jest zwykłym znakiem. Wynik: jest.\n2. **Tekst włamywacza** to tylko nazwisko, którego nikt nie ma. Wynik: pusto, tabela cała.\n3. **`null` przy znaku `=`** nie znajduje Ewy, choć w bazie ma ona pusty telefon. Potrzebne jest `IS NULL` albo `IS NOT DISTINCT FROM ?`.\n4. **Wartość z poprzedniego razu zostaje.** Druga próba ustawia tylko miasto, a imię bierze stare. Żadnego błędu.\n5. **Po `clearParameters()`** ten sam brak kończy się wyjątkiem. To lepsze niż cichy zły wynik.\n6. **Gwiazdka włamywacza w `LIKE`**: samo `%` pasuje do wszystkiego. Parametr chroni budowę zapytania, ale nie wie, że `%` ma w `LIKE` specjalne znaczenie.', k: String.raw`import java.sql.*;
+
+static List<String> imiona(PreparedStatement p) throws SQLException {
+    List<String> wynik = new ArrayList<>();
+    try (ResultSet r = p.executeQuery()) {
+        while (r.next()) wynik.add(r.getString(1));
+    }
+    return wynik;
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE klienci (imie VARCHAR(20), nazwisko VARCHAR(20), miasto VARCHAR(20), telefon VARCHAR(12))");
+    s.execute("""
+            INSERT INTO klienci VALUES ('Anna', 'O''Connor', 'Radom', '600'), ('Ola', 'Lis', 'Radom', '601'),
+                                       ('Ewa', 'Lis', 'Kielce', NULL)""");
+    try (PreparedStatement p = c.prepareStatement("SELECT imie FROM klienci WHERE nazwisko = ?")) {
+        for (String nazwisko : List.of("O'Connor", "x' OR '1'='1")) {
+            p.setString(1, nazwisko);
+            System.out.println(nazwisko + ": " + imiona(p));
+        }
+    }
+    for (String warunek : List.of("telefon = ?", "telefon IS NOT DISTINCT FROM ?")) {
+        try (PreparedStatement p = c.prepareStatement("SELECT imie FROM klienci WHERE " + warunek)) {
+            p.setString(1, null);
+            System.out.println(warunek + " z null: " + imiona(p));
+        }
+    }
+    try (PreparedStatement p = c.prepareStatement("SELECT imie FROM klienci WHERE nazwisko = ? AND miasto = ?")) {
+        p.setString(1, "Lis");
+        p.setString(2, "Radom");
+        System.out.println("Lis z Radomia: " + imiona(p));
+        p.setString(2, "Kielce");                                   // nazwisko zostało stare
+        System.out.println("tylko nowe miasto: " + imiona(p));
+        p.clearParameters();
+        p.setString(2, "Kielce");
+        try {
+            imiona(p);
+        } catch (SQLException e) {
+            System.out.println("po clearParameters: " + e.getSQLState());
+        }
+    }
+    for (String wzor : List.of("?", "? ESCAPE '!'")) {
+        try (PreparedStatement p = c.prepareStatement("SELECT imie FROM klienci WHERE nazwisko LIKE " + wzor)) {
+            p.setString(1, wzor.equals("?") ? "%" : "!%");          // !% to zwykły procent
+            System.out.println("LIKE " + wzor + ", wpisano %: " + imiona(p));
+        }
+    }
+}
+// O'Connor: [Anna]
+// x' OR '1'='1: []
+// telefon = ? z null: []
+// telefon IS NOT DISTINCT FROM ? z null: [Ewa]
+// Lis z Radomia: [Ola]
+// tylko nowe miasto: [Ewa]
+// po clearParameters: 90012
+// LIKE ?, wpisano %: [Anna, Ola, Ewa]
+// LIKE ? ESCAPE '!', wpisano %: []`,
+    grafika: { plik: 't-gdzie-pytajnik', svg: ['tabele', { title: 'Co wolno zastąpić znakiem ?', alt: 'Tabela sześciu miejsc w zapytaniu. Znak zapytania działa dla wartości w WHERE, w INSERT i dla liczby w LIMIT. Nie działa dla nazwy tabeli, nazwy kolumny w ORDER BY i dla całej listy w IN.', note: 'Znak ? to jedna wartość, nigdy kawałek polecenia.', tables: [{ name: 'Miejsce w zapytaniu', cols: ['miejsce', 'działa', 'co zamiast'], rows: [['WHERE cena < ?', 'tak', '-'], ['VALUES (?, ?)', 'tak', '-'], ['LIMIT ?', 'tak', '-'], ['FROM ?', 'nie', 'nazwa z listy w kodzie'], ['ORDER BY ?', 'nie', 'nazwa z listy w kodzie'], ['IN (?) dla listy', 'nie', 'tyle ?, ile elementów']], cell: { '0,1': 'ok', '1,1': 'ok', '2,1': 'ok', '3,1': 'no', '4,1': 'no', '5,1': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: wyszukiwarka ofert', t: 'Wszystko z tej lekcji w jednym programie: filtry, które bywają puste, lista miast, wzorzec w tytule, sortowanie z listy i jeden wspólny sposób ustawiania wartości.\n\n1. **Rekord `Filtr`** opisuje formularz. `null` znaczy „nie filtruj”.\n2. **`dodaj()`** dokłada warunek razem z jego wartościami. Nie da się zrobić jednego bez drugiego.\n3. **Lista miast** dostaje tyle znaków `?`, ile ma elementów. Pusta lista znaczy tu „żadne miasto nie pasuje”, więc nie pytamy bazy wcale.\n4. **Tekst w `LIKE`** ma zabezpieczone znaki `%` i `_`. Ktoś, kto szuka „100%”, znajdzie właśnie to.\n5. **Sortowanie**: użytkownik wybiera klucz, a tekst SQL pochodzi z naszej mapy.\n6. **Wypisujemy gotowy SQL**, żebyś widział, że nie ma w nim ani jednej wartości.', k: String.raw`import java.sql.*;
+
+record Filtr(String tekst, List<String> miasta, Integer cenaMax, String sort) { }
+
+class Zapytanie {
+    private final List<String> warunki = new ArrayList<>();
+    private final List<Object> wartosci = new ArrayList<>();
+
+    void dodaj(String warunek, Object... nowe) {
+        warunki.add(warunek);
+        wartosci.addAll(Arrays.asList(nowe));
+    }
+
+    List<String> wykonaj(Connection c, String poczatek, String koniec) throws SQLException {
+        String sql = poczatek + (warunki.isEmpty() ? "" : " WHERE " + String.join(" AND ", warunki)) + koniec;
+        System.out.println(sql.substring(sql.indexOf("oferty")));
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+            for (int i = 0; i < wartosci.size(); i++) p.setObject(i + 1, wartosci.get(i));
+            List<String> wynik = new ArrayList<>();
+            try (ResultSet r = p.executeQuery()) {
+                while (r.next()) wynik.add(r.getString("tytul"));
+            }
+            return wynik;
+        }
+    }
+}
+
+static final Map<String, String> SORT = Map.of("cena", "cena, id", "nowe", "id DESC");
+
+static List<String> szukaj(Connection c, Filtr f) throws SQLException {
+    String porzadek = SORT.get(f.sort());
+    if (porzadek == null) throw new IllegalArgumentException("nieznane sortowanie");
+    if (f.miasta() != null && f.miasta().isEmpty()) return List.of();
+    Zapytanie z = new Zapytanie();
+    if (f.tekst() != null) {
+        String bezpieczny = f.tekst().replace("!", "!!").replace("%", "!%").replace("_", "!_");
+        z.dodaj("LOWER(tytul) LIKE ? ESCAPE '!'", "%" + bezpieczny.toLowerCase(Locale.ROOT) + "%");
+    }
+    if (f.miasta() != null) {
+        z.dodaj("miasto IN (" + String.join(", ", Collections.nCopies(f.miasta().size(), "?")) + ")", f.miasta().toArray());
+    }
+    if (f.cenaMax() != null) z.dodaj("cena <= ?", f.cenaMax());
+    return z.wykonaj(c, "SELECT tytul FROM oferty", " ORDER BY " + porzadek);
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE oferty (id INT PRIMARY KEY, tytul VARCHAR(40), miasto VARCHAR(20), cena INT)");
+    s.execute("""
+            INSERT INTO oferty VALUES (1, 'Rower miejski', 'Radom', 500), (2, 'Rower górski', 'Kielce', 900),
+                                      (3, 'Kurtka 100% wełny', 'Radom', 200), (4, 'Lampa', 'Lublin', 60)""");
+    for (Filtr f : List.of(new Filtr(null, null, null, "nowe"),
+            new Filtr("rower", List.of("Radom", "Kielce"), 700, "cena"),
+            new Filtr("100%", null, null, "cena"),
+            new Filtr(null, List.of(), null, "cena"),
+            new Filtr(null, null, null, "cena; DROP TABLE oferty"))) {
+        try {
+            System.out.println("  " + szukaj(c, f));
+        } catch (IllegalArgumentException e) {
+            System.out.println("  odmowa: " + e.getMessage());
+        }
+    }
+}
+// oferty ORDER BY id DESC
+//   [Lampa, Kurtka 100% wełny, Rower górski, Rower miejski]
+// oferty WHERE LOWER(tytul) LIKE ? ESCAPE '!' AND miasto IN (?, ?) AND cena <= ? ORDER BY cena, id
+//   [Rower miejski]
+// oferty WHERE LOWER(tytul) LIKE ? ESCAPE '!' ORDER BY cena, id
+//   [Kurtka 100% wełny]
+//   []
+//   odmowa: nieznane sortowanie` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **`Parameter "#2" is not set`.** Jest więcej znaków `?` niż wywołań `set…`.\n- **`The column index is out of range` albo `Invalid value for parameter "parameterIndex"`.** Numer za duży, zero albo `?` stoi w apostrofach.\n- **`operator does not exist: integer = character varying`.** W PostgreSQL liczbę podano przez `setString`.\n- **Pusty wynik mimo pasujących danych.** Wartość to `null` albo ma spację na końcu.\n- **Złe osoby na liście w drugim obrocie pętli.** Została wartość z poprzedniego.\n- **`NullPointerException` przy `setInt`.** Pusty `Integer`. Użyj `setObject`.\n- **Lista `IN` z tysiącami numerów pada.** Baza ma limit parametrów. Podziel na części albo użyj tablicy.' },
+];
