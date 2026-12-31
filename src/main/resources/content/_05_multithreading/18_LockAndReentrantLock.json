@@ -53,10 +53,24 @@
       "code": "lock.lock();\ntry {\n    while (queue.size() == capacity) notFull.await();\n    queue.add(value);\n    notEmpty.signal();\n} finally {\n    lock.unlock();\n}"
     },
     {
+      "type": "STEP_BY_STEP",
+      "heading": "Prześledź to sam: dwa wejścia, dwa wyjścia",
+      "body": "Główny wątek zajmuje blokadę dwa razy. Po każdym kroku drugi wątek próbuje wejść przez `tryLock()`. Nie czeka, tylko od razu mówi, czy się udało.\n\n1. **Po dwóch `lock()`** licznik wejść to 2. Obcy dostaje `false`.\n2. **Po jednym `unlock()`** licznik to 1. Dla obcego nic się nie zmieniło, nadal `false`. Tak wygląda zapomniane drugie `unlock()`.\n3. **Po drugim `unlock()`** licznik to 0 i obcy wchodzi.\n4. **Trzeci `unlock()`** rzuca `IllegalMonitorStateException`: nie można oddać czegoś, czego się nie ma.\n\nTo dobra wiadomość. Za dużo `unlock()` program zgłosi sam. Za mało nie zgłosi nikt, dlatego parę `lock` i `unlock` pisz zawsze razem, zanim wypełnisz środek.",
+      "code": "static boolean obcyWejdzie(ReentrantLock zamek) throws InterruptedException {\n    boolean[] wynik = new boolean[1];\n    Thread obcy = new Thread(() -> {\n        if (zamek.tryLock()) {\n            wynik[0] = true;\n            zamek.unlock();\n        }\n    });\n    obcy.start();\n    obcy.join();\n    return wynik[0];\n}\n\nReentrantLock zamek = new ReentrantLock();\nzamek.lock();\nzamek.lock();\nSystem.out.println(\"wejść \" + zamek.getHoldCount() + \", obcy: \" + obcyWejdzie(zamek));\nzamek.unlock();\nSystem.out.println(\"wejść \" + zamek.getHoldCount() + \", obcy: \" + obcyWejdzie(zamek));\nzamek.unlock();\nSystem.out.println(\"wejść \" + zamek.getHoldCount() + \", obcy: \" + obcyWejdzie(zamek));\ntry {\n    zamek.unlock();\n} catch (IllegalMonitorStateException e) {\n    System.out.println(\"za dużo unlock: wyjątek\");\n}\n// wejść 2, obcy: false\n// wejść 1, obcy: false\n// wejść 0, obcy: true\n// za dużo unlock: wyjątek",
+      "image": "java/java-05-18-t-dwa-unlock.svg",
+      "imageAlt": "Tabela pięciu kroków. Dwa razy lock daje licznik 2. Po pierwszym unlock jest 1 i obcy wątek nadal nie wejdzie. Po drugim jest 0 i wejdzie. Trzeci unlock rzuca wyjątek."
+    },
+    {
       "type": "USAGE",
       "heading": "Gdzie to spotkasz w praktyce",
       "body": "- Wnętrze `ArrayBlockingQueue` i pul połączeń.\n- Zadanie okresowe: jeśli poprzednie jeszcze trwa, pomiń.\n- Serwer, który woli odpowiedzieć „zajęte”, niż wisieć.\n- Przelewy między dwoma kontami bez zakleszczenia.",
       "code": null
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Mały program od początku do końca: przelewy bez zakleszczenia",
+      "body": "Jeden wątek przelewa z A do B, drugi z B do A. Każdy potrzebuje dwóch blokad. Z `synchronized` w takiej kolejności prędzej czy później stanęłyby na zawsze.\n\n1. **Pierwsza blokada przez `tryLock()`.** Nie udało się? Wracamy z `false`, nic nie trzymając.\n2. **Druga też przez `tryLock()`.** Nie udało się? `finally` oddaje pierwszą. To jest sedno: nikt nie czeka z zajętą blokadą w ręku.\n3. **Po dwóch `true`** zmieniamy oba konta.\n4. **Pętla na zewnątrz** ponawia próbę. Krótka losowa przerwa sprawia, że wątki nie zderzają się bez końca w tym samym rytmie.\n5. **Suma na końcu** musi być taka jak na początku: 2000.\n\nIstnieje prostsze wyjście: zawsze zajmuj blokady w tej samej kolejności, na przykład według numeru konta. `tryLock` wybierz, gdy kolejności nie da się ustalić.",
+      "code": "class Konto {\n    final ReentrantLock zamek = new ReentrantLock();\n    int stan = 1000;\n}\n\nstatic boolean sprobuj(Konto z, Konto na, int kwota) {\n    if (!z.zamek.tryLock()) return false;\n    try {\n        if (!na.zamek.tryLock()) return false;   // finally odda pierwszą\n        try {\n            z.stan -= kwota;\n            na.stan += kwota;\n            return true;\n        } finally {\n            na.zamek.unlock();\n        }\n    } finally {\n        z.zamek.unlock();\n    }\n}\n\nstatic void przelewaj(Konto z, Konto na, int ile, AtomicInteger udane) {\n    for (int i = 0; i < ile; i++) {\n        while (!sprobuj(z, na, 1)) {\n            LockSupport.parkNanos(ThreadLocalRandom.current().nextInt(1, 50) * 1000L);\n        }\n        udane.incrementAndGet();\n    }\n}\n\nKonto a = new Konto(), b = new Konto();\nAtomicInteger udane = new AtomicInteger();\nThread w1 = new Thread(() -> przelewaj(a, b, 500, udane));\nThread w2 = new Thread(() -> przelewaj(b, a, 300, udane));\nw1.start();\nw2.start();\nw1.join();\nw2.join();\nSystem.out.println(\"udanych: \" + udane);\nSystem.out.println(\"A \" + a.stan + \", B \" + b.stan + \", razem \" + (a.stan + b.stan));\nSystem.out.println(\"blokady wolne: \" + (!a.zamek.isLocked() && !b.zamek.isLocked()));\n// udanych: 800\n// A 800, B 1200, razem 2000\n// blokady wolne: true"
     },
     {
       "type": "PITFALL",
@@ -86,6 +100,12 @@
       "type": "WHEN_TO_USE",
       "heading": "Co wybrać?",
       "body": "Zacznij od `synchronized`: jest krótszy i sam się zwalnia. Po `ReentrantLock` sięgnij, gdy naprawdę potrzebujesz próby z limitem, przerywania, kilku poczekalni lub kolejki. Licznik zrób klasą atomową, a przekazywanie zadań kolejką.\n\nSama zmiana rodzaju blokady nie naprawi dwóch częstych kłopotów. Długa praca pod blokadą nadal zatrzyma innych, a dwie blokady zajmowane w różnej kolejności nadal mogą się zakleszczyć. Pierwszy leczy skrócenie bloku, a drugi jedna wspólna kolejność albo próba z limitem i wycofanie się.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Po objawie poznasz pomyłkę",
+      "body": "- **Po jednym wyjątku wszyscy czekają na zawsze.** `unlock()` nie jest w `finally`.\n- **`IllegalMonitorStateException` w `finally`.** Blokady nie zdobyto, a `unlock()` i tak się wykonuje. Wstaw całość do `if (tryLock())`.\n- **Blokada zajęta, choć metoda się skończyła.** Dwa `lock()`, jedno `unlock()`.\n- **`IllegalMonitorStateException` przy `signal()`.** Wołasz bez zajętej blokady albo napisałeś `notify()`.\n- **Dane się psują mimo blokady.** Każda metoda tworzy własny `ReentrantLock`.\n- **Praca nie została wykonana i nikt nie wie.** `tryLock()` zwróciło `false`, a gałęzi `else` nie ma.\n- **Wątek śpi w `await()`.** Sygnał poszedł do innej poczekalni.\n- **Program zwolnił po dopisaniu `true` w konstruktorze.** Kolejka „kto pierwszy” kosztuje. Zostaw ją tylko tam, gdzie jest potrzebna.",
       "code": null
     },
     {

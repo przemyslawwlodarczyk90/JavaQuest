@@ -53,10 +53,24 @@
       "code": null
     },
     {
+      "type": "STEP_BY_STEP",
+      "heading": "Prześledź to sam: liczniki krok po kroku",
+      "body": "Latch i semafor mają w środku liczbę, ale traktują ją zupełnie inaczej. Sprawdzamy to w jednym wątku, bez żadnego czekania.\n\n1. **Latch schodzi** z 2 do 0 i tam zostaje. Dodatkowe `countDown()` nic nie zmienia, wyjątku też nie ma.\n2. **`await` przy zerze** wraca od razu, i to za każdym razem. Spóźnialski też przejdzie.\n3. **Semafor schodzi i wraca.** Drugie `tryAcquire()` daje `false`, bo miejsce było jedno.\n4. **Nadmiarowe `release()`** podnosi liczbę ponad to, co podano w konstruktorze. Limit „jeden” zamienił się w „dwa”. Nikt tego nie zgłosi.\n5. **Stąd zasada:** oddawaj tylko to, co dostałeś, czyli `release()` w `finally` wewnątrz `if (tryAcquire())`.\n\nPierwszy licznik wybacza za dużo wywołań, ale nie wybacza za mało. Drugi nie wybacza żadnej pomyłki.",
+      "code": "CountDownLatch latch = new CountDownLatch(2);\nSystem.out.println(\"latch na start:     \" + latch.getCount());\nlatch.countDown();\nSystem.out.println(\"czekam 10 ms:       \" + latch.await(10, TimeUnit.MILLISECONDS));\nlatch.countDown();\nlatch.countDown();                         // o jeden za dużo\nSystem.out.println(\"po trzech razach:   \" + latch.getCount());\nSystem.out.println(\"czekam 10 ms:       \" + latch.await(10, TimeUnit.MILLISECONDS));\n\nSemaphore miejsca = new Semaphore(1);\nSystem.out.println(\"semafor, pierwszy:  \" + miejsca.tryAcquire());\nSystem.out.println(\"semafor, drugi:     \" + miejsca.tryAcquire());\nmiejsca.release();\nmiejsca.release();                         // o jeden za dużo\nSystem.out.println(\"wolnych zamiast 1:  \" + miejsca.availablePermits());\n// latch na start:     2\n// czekam 10 ms:       false\n// po trzech razach:   0\n// czekam 10 ms:       true\n// semafor, pierwszy:  true\n// semafor, drugi:     false\n// wolnych zamiast 1:  2",
+      "image": "java/java-05-20-t-liczniki.svg",
+      "imageAlt": "Tabela porównuje licznik w CountDownLatch, CyclicBarrier i Semaphore. Latch schodzi do zera i zostaje. Bariera po zebraniu grupy zaczyna od nowa. Semafor schodzi i wraca, a nadmiarowe release podnosi limit."
+    },
+    {
       "type": "USAGE",
       "heading": "Gdzie to spotkasz w praktyce",
       "body": "- Test czeka, aż kilka wątków skończy.\n- Aplikacja przyjmuje żądania dopiero po wczytaniu modułów.\n- Obliczenia w rundach, np. symulacja pogody.\n- Najwyżej 10 zapytań naraz do cudzego serwisu.",
       "code": null
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Mały program od początku do końca: start aplikacji",
+      "body": "Aplikacja przed startem wczytuje pięć modułów. Dysk jest słaby, więc naraz mogą się wczytywać najwyżej dwa. Jeden moduł jest zepsuty. Program ma ruszyć z pozostałymi i powiedzieć, czego brakuje.\n\n1. **Latch bierze liczbę z listy:** `moduly.size()`. Dopiszesz szósty moduł i nic nie trzeba poprawiać.\n2. **Semafor** ogranicza liczbę wczytujących do dwóch. Licznik `teraz` i maksimum pozwalają to sprawdzić.\n3. **`release()` i `countDown()` w `finally`**, każde w swoim. Pozwolenie oddajemy zaraz po wczytaniu, a odliczamy na samym końcu.\n4. **Błędy zapisujemy przed odliczeniem.** Po `await()` lista jest więc pełna.\n5. **`await` z limitem.** `false` oznaczałoby, że któryś moduł się zawiesił.\n\nTrzy narzędzia mają tu trzy zadania: latch mówi „kiedy”, semafor „ilu naraz”, a kolekcja współbieżna przechowuje wyniki.",
+      "code": "List<String> moduly = List.of(\"baza\", \"poczta\", \"płatności\", \"raporty\", \"szukanie\");\nCountDownLatch gotowe = new CountDownLatch(moduly.size());\nSemaphore dysk = new Semaphore(2);\nSet<String> dziala = new ConcurrentSkipListSet<>();\nQueue<String> bledy = new ConcurrentLinkedQueue<>();\nAtomicInteger teraz = new AtomicInteger(), najwiecej = new AtomicInteger();\n\nfor (String modul : moduly) {\n    new Thread(() -> {\n        try {\n            dysk.acquire();\n            try {\n                najwiecej.accumulateAndGet(teraz.incrementAndGet(), Math::max);\n                Thread.sleep(40);                       // wczytywanie\n                if (modul.equals(\"poczta\")) throw new IllegalStateException(\"brak pliku\");\n                dziala.add(modul);\n            } finally {\n                teraz.decrementAndGet();\n                dysk.release();\n            }\n        } catch (InterruptedException | RuntimeException e) {\n            bledy.add(modul + \": \" + e.getMessage());\n        } finally {\n            gotowe.countDown();\n        }\n    }, \"start-\" + modul).start();\n}\n\nif (gotowe.await(5, TimeUnit.SECONDS)) {\n    System.out.println(\"działa: \" + dziala);\n    System.out.println(\"błędy: \" + bledy);\n} else {\n    System.out.println(\"wciąż brakuje: \" + gotowe.getCount());\n}\nSystem.out.println(\"najwięcej naraz: \" + najwiecej + \", wolnych miejsc: \" + dysk.availablePermits());\n// działa: [baza, płatności, raporty, szukanie]\n// błędy: [poczta: brak pliku]\n// najwięcej naraz: 2, wolnych miejsc: 2"
     },
     {
       "type": "PITFALL",
@@ -86,6 +100,12 @@
       "type": "WHEN_TO_USE",
       "heading": "Gotowa klasa czy wait/notify?",
       "body": "Gdy sytuacja pasuje do jednej z trzech klas, użyj jej. Mają już w sobie pętlę, budzenie i ochronę przed fałszywą pobudką. Pamiętają też stan: sygnał wysłany, zanim ktoś zaczął czekać, nie zginie, a przy samym `notify()` przepada.\n\nDo przekazywania danych między wątkami weź kolejkę, a do odebrania wyniku zadania `Future` z następnych lekcji. Gdy liczba uczestników zmienia się między rundami, zajrzyj do klasy `Phaser`.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Po objawie poznasz pomyłkę",
+      "body": "- **`await()` na latchu nigdy nie wraca.** Zadanie padło przed `countDown()` albo liczba w konstruktorze jest za duża.\n- **`await()` wraca za wcześnie.** Liczba jest za mała albo jedno zadanie odlicza dwa razy.\n- **Bariera stoi.** Uczestników jest mniej niż w konstruktorze.\n- **`BrokenBarrierException`.** Któryś uczestnik przekroczył limit lub został przerwany. Szukaj jego, a nie tego, który zgłosił wyjątek.\n- **Naraz działa więcej, niż pozwala semafor.** Nadmiarowe `release()`, zwykle po nieudanym `tryAcquire()`.\n- **Po jakimś czasie nikt już nie wchodzi.** `release()` poza `finally`: miejsca giną po każdym błędzie.\n- **`IllegalMonitorStateException`.** Napisano `wait()` zamiast `await()`.\n- **Drugi raz latch nikogo nie zatrzymuje.** Jest jednorazowy. Utwórz nowy albo weź barierę.",
       "code": null
     },
     {
