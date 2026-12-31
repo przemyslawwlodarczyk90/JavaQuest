@@ -17,7 +17,7 @@ module.exports = {
   },
   o: {
     1: { D: 'Pierwszą linię z numerem wersji' },
-    2: { A: 'Dodać plugin z takim taskiem', B: 'Uruchomić z --refresh-dependencies', D: 'Dodać --rerun' },
+    2: { A: 'Dodać plugin z takim taskiem', B: 'Uruchomić z --refresh-dependencies', C: 'Dodać --rerun' },
     3: { C: 'Czy testy używają Gson', D: 'Czy działa demon' },
     4: { A: 'W pliku App.java', B: 'W brakującej bibliotece' },
     5: { A: 'Programem, który pilnuje portów', D: 'Zadaniem, które Gradle uruchamia co godzinę' },

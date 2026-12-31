@@ -30,7 +30,7 @@ module.exports = {
     27: { C: 'Testy nie działają z opcją -T' },
     28: { A: 'Za mało rdzeni w procesorze', D: 'Złą kolejność na liście modules' },
     29: { A: 'Dodać -T 1C i cache naraz' },
-    30: { D: 'Uruchamiać CI tylko raz dziennie' },
+    30: { C: 'Uruchamiać CI tylko raz dziennie' },
     32: { A: 'Wersje IDE', B: 'Liczbę bibliotek w ~/.m2' },
     33: { A: 'CI pobiera tylko biblioteki z zakresem compile', D: 'CI nie buduje projektów z SNAPSHOT' },
     37: { C: 'Czy klasa ma konstruktor bez parametrów', D: 'Czy JAR ma dobrą nazwę' },

@@ -23,7 +23,7 @@ module.exports = {
     19: { C: 'Zostawić oba systemy logów obok siebie', D: 'Dodać logback i wykluczyć slf4j-api' },
     22: { A: 'Sumy kontrolne pobranych plików', B: 'Listę modułów i ich nazwy', C: 'Wersje wpisane w libs.versions.toml' },
     27: { D: 'Podać wyższy numer wersji' },
-    30: { B: 'SNAPSHOT trzeba pobrać ręcznie', D: 'Trzeba podnieść numer w katalogu wersji' },
+    30: { B: 'SNAPSHOT trzeba pobrać ręcznie', C: 'Trzeba podnieść numer w katalogu wersji' },
     35: { B: 'Porównać pliki w build/libs', D: 'Przeczytać plik settings.gradle.kts' },
     38: { C: 'Zmieniam wersję na 2.+, żeby nie było ich więcej' },
     39: { D: 'Bez tego ograniczenie nie działa' },

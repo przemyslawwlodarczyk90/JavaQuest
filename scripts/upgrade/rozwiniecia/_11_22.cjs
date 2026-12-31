@@ -28,7 +28,7 @@ module.exports = {
     15: { B: 'Po sukcesie raport nie zawiera nazw testów', C: 'Po sukcesie raport jest już w cache', D: 'CI usuwa raporty udanych budowań' },
     16: { D: 'Liczbę testów na każdą klasę' },
     17: { A: 'JaCoCo liczy tylko klasy public', C: 'Pokrycie liczy tylko klasy testów', D: '100% dotyczy tylko nowych linii' },
-    18: { A: 'Połowa testów była wyłączona', D: 'Połowa metod nie ma testu' },
+    18: { A: 'Połowa testów była wyłączona', C: 'Połowa metod nie ma testu' },
     19: { B: 'Pokrycie nie zmieniło się od ostatniego razu', C: 'Brakuje wpisu xml.required', D: 'Próg pokrycia nie został spełniony' },
     20: { A: 'Próg dotyczy tylko nowych klas', B: 'JaCoCo zapisuje próg w procentach, a nie w ułamku' },
     21: { A: '95%, żeby zespół się postarał', C: 'Żaden, próg ma sens od 50%' },

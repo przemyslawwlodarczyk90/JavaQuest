@@ -44,7 +44,7 @@ module.exports = {
     35: { B: 'Łączy wszystkie moduły w jeden JAR', C: 'Podpisuje wszystkie moduły', D: 'Opisuje licencje bibliotek' },
     36: { B: 'maven-publish bez publikacji' },
     37: { A: 'Gradle wybrał wyższą wersję', C: 'Pamięć podręczna Gradle wygasła', D: 'Plik .module jest uszkodzony' },
-    38: { A: 'Wymaga zainstalowanego Mavena', B: 'Wyłącza inne repozytoria', D: 'Wysyła tam każdą publikację' },
+    38: { A: 'Wymaga zainstalowanego Mavena', B: 'Wyłącza inne repozytoria', C: 'Wysyła tam każdą publikację' },
     39: { B: 'archivesName', D: 'group' },
     40: { D: 'Z nazwy repozytorium' },
     41: { A: 'Serwer nie rozpoznał numeru', C: 'Brakuje pliku .module' },

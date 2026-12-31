@@ -24,7 +24,7 @@ module.exports = {
     22: { A: 'Zbyt wiele asercji w teście', C: 'Za krótki limit czasu w pom.xml' },
     30: { A: 'Asercję, że cena nie jest ujemna' },
     31: { B: 'Zmniejszyć liczbę asercji', D: 'Zastąpić go progiem pokrycia' },
-    34: { B: 'Klasa ma etykietę @Tag', D: 'Trzeba najpierw uruchomić mvn install' },
+    34: { B: 'Klasa ma etykietę @Tag', C: 'Trzeba najpierw uruchomić mvn install' },
     37: { C: 'Zmienić je na @Tag("disabled")', D: 'Przenieść je do klas *IT' },
     41: { D: 'Obok klasy testu, w src/test/java' },
     42: { C: 'Uruchamiać ten test jako ostatni' },

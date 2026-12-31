@@ -50,7 +50,6 @@ module.exports = {
     76: { D: 'Nazwę katalogu z kodem' },
     80: { D: 'Tak, ale tylko dla testów integracyjnych' },
     82: { B: 'Wersja samego Gradle', C: 'Zestaw pluginów do testów' },
-    84: { C: 'Task with name … not found' },
     88: { A: 'Większej liczby modułów' },
     92: { A: 'Przeniosę testy do jednego modułu' },
     96: { D: 'dependsOn → clean → wejścia → opis' },
