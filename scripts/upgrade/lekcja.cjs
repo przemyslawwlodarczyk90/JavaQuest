@@ -56,7 +56,9 @@ for (const [stare, nowe, wKodzie] of [...(opis.zamiany || []), ...(opis.zamianyK
   if (!wKodzie) lesson.exercises.forEach((e) => ['prompt', 'hint', 'solution'].forEach((k) => zamien(e, k)));
   if (!trafien) brak.push(stare);
 }
-if (brak.length) throw Error('Nie znaleziono: ' + brak.join(' | '));
+// Rozwiniecie moze zastapic cala sekcje, w ktorej byl stary tekst. Wtedy brak trafienia jest w porzadku.
+if (brak.length && !rozw?.teoria) throw Error('Nie znaleziono: ' + brak.join(' | '));
+if (brak.length) console.log('bez trafienia (sekcja zastapiona?): ' + brak.join(' | '));
 for (const [nr, p] of Object.entries(opis.quiz || {})) {
   const q = lesson.quiz[nr - 1];
   if (!q) throw Error('Brak pytania ' + nr);
@@ -94,6 +96,8 @@ if (rozw) {
     if (t.k !== undefined) s.code = t.k || null;
   }
   for (const [nr, w] of Object.entries(r.w || {})) lesson.quiz[nr - 1].explanation = w;
+  // d: zdania dopisane na koncu istniejacego wyjasnienia (drugi raz nie dopisuje)
+  for (const [nr, d] of Object.entries(r.d || {})) { const q = lesson.quiz[nr - 1]; if (!q.explanation.endsWith(d)) q.explanation = q.explanation.trimEnd() + ' ' + d; }
   for (const [nr, q] of Object.entries(r.q || {})) lesson.quiz[nr - 1].question = q;
   for (const [nr, o] of Object.entries(r.o || {})) {
     const q = lesson.quiz[nr - 1];
