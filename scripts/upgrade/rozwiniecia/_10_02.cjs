@@ -69,7 +69,7 @@ module.exports = {
     76: { D: 'Controller, przy każdej prośbie od nowa' },
     77: { A: 'Użycie transakcji w tej metodzie', B: 'Zwrócenie wyniku do Controllera', D: 'Wołanie dwóch metod DAO po kolei' },
     78: { D: '204, bo zamówienia zostały usunięte' },
-    79: { D: 'Na stronie, w trzech kolejnych prośbach' },
+    79: { C: 'Na stronie, w trzech kolejnych prośbach' },
     80: { C: 'Wszystkie, które mają pole kwota' },
     81: { B: '„Dopisz to samo także w Controllerze”' },
     84: { A: 'Controller bez pól i bez konstruktora', D: 'Taki, który od razu woła DAO' },

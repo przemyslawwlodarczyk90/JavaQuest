@@ -84,7 +84,7 @@ module.exports = {
     94: { B: 'Zapisywać każdy adres dwa razy: małymi i wielkimi literami', C: 'Porównywać adresy przez == zamiast equals()' },
     95: { D: 'Kilka sekund, tak jak test z H2' },
     96: { A: 'Że DAO samo pilnuje transakcji', C: 'Że atrapa też może użyć bazy', D: 'Że połączenie jest zamykane automatycznie' },
-    97: { D: 'Klasę JdbcUserDao z polem private' },
+    97: { C: 'Klasę JdbcUserDao z polem private' },
   },
   w: {
     1: 'Interfejs wylicza metody z typami, a treść z SQL mieszka w klasie, np. JdbcUserDao. Dlatego klas może być kilka. Zasady rejestracji też tu nie pasują, bo należą do usługi, a nie do miejsca, które zapisuje dane.',
