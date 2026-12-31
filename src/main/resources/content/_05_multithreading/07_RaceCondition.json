@@ -40,6 +40,14 @@
     },
     {
       "type": "STEP_BY_STEP",
+      "heading": "Prześledź to sam: błąd, który wychodzi zawsze",
+      "body": "Wyścig pokazuje się, kiedy chce. Żeby go obejrzeć spokojnie, zmusimy wątki do złego ułożenia. Służy do tego `CyclicBarrier`: bramka, która wypuszcza dopiero wtedy, gdy staną przy niej oba.\n\n1. **Oba czytają** licznik i widzą 0.\n2. **Bramka.** Żaden nie zapisze, dopóki drugi nie przeczyta. W prawdziwym programie robi to przypadek, tu robimy to celowo.\n3. **Oba zapisują** 0 + 1. Wynik to 1, za każdym razem.\n4. **Ostatni bilet.** Ten sam układ dla `if`: oba wątki widzą jeden bilet, oba przechodzą dalej, oba sprzedają. Zostaje -1.\n\nTaka bramka przydaje się w testach. Zamiast uruchamiać program tysiąc razy, ustawiasz jedno konkretne ułożenie i sprawdzasz, czy kod je wytrzyma.",
+      "code": "class Dane {\n    int licznik = 0;\n    int bilety = 1;\n    AtomicInteger sprzedane = new AtomicInteger();\n}\n\nstatic void bramka(CyclicBarrier b) {\n    try {\n        b.await();\n    } catch (InterruptedException | BrokenBarrierException e) {\n        throw new IllegalStateException(e);\n    }\n}\n\nstatic void dwaNaraz(Runnable zadanie) throws InterruptedException {\n    Thread a = new Thread(zadanie), b = new Thread(zadanie);\n    a.start();\n    b.start();\n    a.join();\n    b.join();\n}\n\nDane d = new Dane();\nCyclicBarrier b = new CyclicBarrier(2);\n\ndwaNaraz(() -> {\n    int kopia = d.licznik;   // odczyt\n    bramka(b);               // drugi też już odczytał\n    d.licznik = kopia + 1;   // zapis\n});\nSystem.out.println(\"licznik: \" + d.licznik + \" zamiast 2\");\n\ndwaNaraz(() -> {\n    if (d.bilety > 0) {      // sprawdzenie\n        bramka(b);           // drugi też już sprawdził\n        synchronized (d) { d.bilety--; }\n        d.sprzedane.incrementAndGet();\n    }\n});\nSystem.out.println(\"sprzedane: \" + d.sprzedane + \", zostało: \" + d.bilety);\n// licznik: 1 zamiast 2\n// sprzedane: 2, zostało: -1",
+      "image": "java/java-05-07-t-bramka.svg",
+      "imageAlt": "Tabela kolejnych chwil. A i B sprawdzają, że jest jeden bilet. Potem A sprzedaje i zostaje 0, a B sprzedaje i zostaje minus 1, bo nie sprawdza drugi raz."
+    },
+    {
+      "type": "STEP_BY_STEP",
       "heading": "Dwa typowe kształty błędu",
       "body": "**Odczytaj, zmień, zapisz**: `counter++`, `balance -= 50`, `text += \"a\"`. Druga zmiana nadpisuje pierwszą.\n\n**Sprawdź, potem zrób**: `if (balance >= 50) balance -= 50`. Między sprawdzeniem a działaniem inny wątek zmienia dane, więc dwa wątki wypłacą te same pieniądze.\n\nDrugi kształt trudniej zauważyć, bo każda część z osobna wygląda poprawnie. Szukaj słowa `if`, a pod nim zmiany tych samych danych.",
       "code": null,
@@ -77,9 +85,21 @@
       "code": "// 1. Nie dziel się: własny wynik, suma po join()\nresults[index] = countMyPart();\n\n// 2. Operacja atomowa: licznik\nAtomicInteger counter = new AtomicInteger();\ncounter.incrementAndGet();\n\n// 3. Blokada: kilka kroków jako całość\nsynchronized boolean buy() {\n    if (left == 0) return false;\n    left--;\n    return true;\n}"
     },
     {
+      "type": "CODE_PRACTICAL",
+      "heading": "Mały program od początku do końca: kasa biletowa",
+      "body": "Cztery kasy sprzedają 100 biletów. Każda próbuje 50 razy, więc chętnych jest 200. Po wszystkim sprawdzamy rachunek: sprzedane plus pozostałe musi dać 100.\n\n1. **`synchronized` obejmuje `if` i odejmowanie.** To jedna decyzja, więc musi być w jednym kawałku.\n2. **Odczyt `zostalo()` też jest chroniony.** Inaczej inny wątek mógłby zobaczyć starą liczbę.\n3. **Druga wersja** nie ma blokady. `updateAndGet` nie wystarczy, bo nie powie, czy bilet był. Dlatego jest pętla: przeczytaj, sprawdź, spróbuj podmienić. Gdy ktoś był szybszy, `compareAndSet` daje `false` i próbujemy od nowa.\n4. **Kasy liczą sprzedaż u siebie**, w zmiennej lokalnej. Dopiero na końcu jeden raz dodają wynik.\n5. **Sprawdzenie rachunku** to najlepszy test takiego kodu. Nie pytamy, ile sprzedała która kasa, bo to zależy od szczęścia. Pytamy, czy całość się zgadza.",
+      "code": "interface Bilety {\n    boolean kup();\n    int zostalo();\n}\n\nclass ZBlokada implements Bilety {\n    private int ile = 100;\n    public synchronized boolean kup() {\n        if (ile == 0) return false;\n        ile--;\n        return true;\n    }\n    public synchronized int zostalo() { return ile; }\n}\n\nclass Atomowe implements Bilety {\n    private final AtomicInteger ile = new AtomicInteger(100);\n    public boolean kup() {\n        while (true) {\n            int teraz = ile.get();\n            if (teraz == 0) return false;\n            if (ile.compareAndSet(teraz, teraz - 1)) return true;\n        }\n    }\n    public int zostalo() { return ile.get(); }\n}\n\nfor (Bilety bilety : List.of(new ZBlokada(), new Atomowe())) {\n    AtomicInteger sprzedane = new AtomicInteger();\n    List<Thread> kasy = new ArrayList<>();\n    for (int i = 0; i < 4; i++) {\n        Thread kasa = new Thread(() -> {\n            int moje = 0;\n            for (int proba = 0; proba < 50; proba++) {\n                if (bilety.kup()) moje++;\n            }\n            sprzedane.addAndGet(moje);\n        }, \"kasa-\" + i);\n        kasa.start();\n        kasy.add(kasa);\n    }\n    for (Thread kasa : kasy) kasa.join();\n    System.out.println(bilety.getClass().getSimpleName() + \": sprzedane \" + sprzedane\n            + \", zostało \" + bilety.zostalo());\n}\n// ZBlokada: sprzedane 100, zostało 0\n// Atomowe: sprzedane 100, zostało 0"
+    },
+    {
       "type": "WHEN_TO_USE",
       "heading": "Czy tu grozi wyścig?",
       "body": "Zadaj trzy pytania. Jedno „nie” wystarczy, by być bezpiecznym:\n1. Czy te dane widzi więcej niż jeden wątek?\n2. Czy ktoś je zmienia, gdy inni już ich używają?\n3. Czy brakuje blokady lub operacji atomowej?\n\nZmienne lokalne i obiekty niezmienne są bezpieczne. Uważaj tylko na zmienną lokalną, która wskazuje wspólną listę: własny jest odnośnik, a nie sama lista. Liczba wątków, rdzeni i linii kodu nie ma tu znaczenia.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Po objawie poznasz pomyłkę",
+      "body": "- **Suma jest za mała i za każdym razem inna.** Zgubione zmiany: `counter++` bez ochrony.\n- **Stan magazynu spadł poniżej zera.** Ktoś wszedł między `if` a odejmowanie.\n- **Błąd znika po dopisaniu `println`.** Zmieniło się tempo. Wyścig nadal jest.\n- **U ciebie działa, na serwerze nie.** Serwer ma więcej rdzeni i więcej klientów.\n- **`ConcurrentModificationException`.** Jeden wątek chodzi po kolekcji, drugi ją zmienia.\n- **W zwykłej liście brakuje elementów albo są `null`.** Kilka wątków woła `add` na `ArrayList`.\n- **Obiekt „jedyny” powstał dwa razy.** Niechronione `if (instance == null)`.\n- **Ochrona jest, a błąd został.** Blokady są na różnych obiektach albo jedna z metod jej nie ma.",
       "code": null
     },
     {
