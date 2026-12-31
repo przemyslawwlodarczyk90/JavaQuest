@@ -190,3 +190,123 @@ module.exports = {
     100: 'Dzięki temu nie ma przerwy, w którą ktoś mógłby wejść. Brak wyjątku mówi tylko, że polecenie było poprawne, a zapis całego obiektu cofa cudze poprawki.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: telefon, który wrócił do starego', t: 'Odtwarzamy historię Oli i Marka. Oboje otworzyli kartę klienta z telefonem 600 i adresem „Lipowa 1”. Ola zmienia telefon, Marek adres.\n\n1. **Zapis całego formularza.** Marek odsyła też telefon, który widział rano. Praca Oli znika. Oba zapisy zgłosiły „1 wiersz”, czyli sukces.\n2. **Zapis tylko zmienionych pól.** Każde z nich rusza swoją kolumnę i nikt nikomu nie szkodzi. To nie wystarczy, gdy oboje zmienią telefon.\n3. **Wersja wiersza.** Ola zapisuje pierwsza i wersja rośnie do 2. Marek wysyła wersję 1 i dostaje zero. Program pokazuje mu świeże dane.\n4. **Marek poprawia jeszcze raz**, już z wersją 2. Teraz w bazie jest i nowy telefon, i nowy adres.\n\nZauważ, że w punkcie pierwszym nie ma żadnego błędu w pojedynczym zapytaniu. Błąd widać dopiero, gdy ułożysz oba programy obok siebie.', k: String.raw`import java.sql.*;
+
+static int zmien(Connection c, String sql, Object... wartosci) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < wartosci.length; i++) p.setObject(i + 1, wartosci[i]);
+        return p.executeUpdate();
+    }
+}
+
+static String karta(Connection c) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT telefon, adres, wersja FROM klienci")) {
+        r.next();
+        return r.getString(1) + ", " + r.getString(2) + ", wersja " + r.getInt(3);
+    }
+}
+
+static void odNowa(Connection c) throws SQLException {
+    zmien(c, "UPDATE klienci SET telefon = '600', adres = 'Lipowa 1', wersja = 1");
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:")) {
+    zmien(c, "CREATE TABLE klienci (id INT PRIMARY KEY, telefon VARCHAR(12), adres VARCHAR(20), wersja INT)");
+    zmien(c, "INSERT INTO klienci VALUES (1, '600', 'Lipowa 1', 1)");
+
+    String calosc = "UPDATE klienci SET telefon = ?, adres = ? WHERE id = 1";
+    int ola = zmien(c, calosc, "700", "Lipowa 1"), marek = zmien(c, calosc, "600", "Polna 5");
+    System.out.println("cały formularz: Ola " + ola + ", Marek " + marek + " -> " + karta(c));
+
+    odNowa(c);
+    zmien(c, "UPDATE klienci SET telefon = ? WHERE id = 1", "700");
+    zmien(c, "UPDATE klienci SET adres = ? WHERE id = 1", "Polna 5");
+    System.out.println("tylko zmienione: " + karta(c));
+
+    odNowa(c);
+    String zWersja = "UPDATE klienci SET telefon = ?, adres = ?, wersja = wersja + 1 WHERE id = 1 AND wersja = ?";
+    ola = zmien(c, zWersja, "700", "Lipowa 1", 1);
+    marek = zmien(c, zWersja, "600", "Polna 5", 1);
+    System.out.println("z wersją: Ola " + ola + ", Marek " + marek + " -> " + karta(c));
+    marek = zmien(c, zWersja, "700", "Polna 5", 2);              // po obejrzeniu świeżych danych
+    System.out.println("Marek ponownie: " + marek + " -> " + karta(c));
+}
+// cały formularz: Ola 1, Marek 1 -> 600, Polna 5, wersja 1
+// tylko zmienione: 700, Polna 5, wersja 1
+// z wersją: Ola 1, Marek 0 -> 700, Lipowa 1, wersja 2
+// Marek ponownie: 1 -> 700, Polna 5, wersja 3`,
+    grafika: { plik: 't-przejscia', svg: ['tabele', { title: 'Które przejście wolno zrobić', alt: 'Tabela przejść między statusami zamówienia. Z nowe można przejść do opłacone i anulowane. Z opłacone do wysłane i anulowane. Z wysłane tylko do doręczone. Z anulowane nigdzie.', note: 'Stary status w WHERE pilnuje tej tabeli w bazie.', tables: [{ name: 'Status zamówienia', cols: ['z / do', 'oplacone', 'wyslane', 'doreczone', 'anulowane'], rows: [['nowe', 'tak', 'nie', 'nie', 'tak'], ['oplacone', '-', 'tak', 'nie', 'tak'], ['wyslane', 'nie', '-', 'tak', 'nie'], ['anulowane', 'nie', 'nie', 'nie', '-']], cell: { '0,1': 'ok', '0,4': 'ok', '1,2': 'ok', '1,4': 'ok', '2,3': 'ok', '0,2': 'no', '0,3': 'no', '1,3': 'no', '2,1': 'no', '2,4': 'no', '3,1': 'no', '3,2': 'no', '3,3': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: droga zamówienia', t: 'Zamówienie przechodzi przez statusy z rysunku wyżej. Program pilnuje przejść w bazie i mówi człowiekowi, dlaczego się nie udało.\n\n1. **`Status`** zna swoje dozwolone „skąd”. Reguły są w jednym miejscu.\n2. **`UPDATE … WHERE status IN (…)`** sprawdza i zmienia naraz. Nikt nie wejdzie pomiędzy.\n3. **Zero wierszy** ma dwa znaczenia: nie ma takiego zamówienia albo ma inny status. Dopiero teraz, po fakcie, pytamy które. To pytanie służy tylko do komunikatu, więc nie szkodzi, że stan mógł się zmienić.\n4. **Dziesięć osób** próbuje naraz anulować i wysłać to samo opłacone zamówienie. Udaje się dokładnie jednej operacji.\n5. **Dziennik** zapisuje się w tej samej transakcji co zmiana. Nie powstanie więc wpis o czymś, czego nie było.', k: String.raw`import java.sql.*;
+
+static final String ADRES = "jdbc:h2:mem:droga;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=20000";
+
+enum Status {
+    OPLACONE("NOWE"), WYSLANE("OPLACONE"), DORECZONE("WYSLANE"), ANULOWANE("NOWE", "OPLACONE");
+    final List<String> skad;
+    Status(String... skad) { this.skad = List.of(skad); }
+}
+
+static String przejdz(int nr, Status nowy) throws SQLException {
+    try (Connection c = DriverManager.getConnection(ADRES)) {
+        c.setAutoCommit(false);
+        String znaki = String.join(", ", Collections.nCopies(nowy.skad.size(), "?"));
+        try (PreparedStatement p = c.prepareStatement("UPDATE zamowienia SET status = ? WHERE nr = ? AND status IN (" + znaki + ")")) {
+            p.setString(1, nowy.name());
+            p.setInt(2, nr);
+            for (int i = 0; i < nowy.skad.size(); i++) p.setString(i + 3, nowy.skad.get(i));
+            if (p.executeUpdate() == 1) {
+                try (PreparedStatement d = c.prepareStatement("INSERT INTO dziennik VALUES (?, ?)")) {
+                    d.setInt(1, nr);
+                    d.setString(2, nowy.name());
+                    d.executeUpdate();
+                }
+                c.commit();
+                return "zmienione";
+            }
+        }
+        c.rollback();
+        try (PreparedStatement p = c.prepareStatement("SELECT status FROM zamowienia WHERE nr = ?")) {
+            p.setInt(1, nr);
+            try (ResultSet r = p.executeQuery()) {
+                return r.next() ? "nie wolno, jest " + r.getString(1) : "nie ma takiego zamówienia";
+            }
+        }
+    }
+}
+
+try (Connection c = DriverManager.getConnection(ADRES); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE zamowienia (nr INT PRIMARY KEY, status VARCHAR(12) NOT NULL)");
+    s.execute("CREATE TABLE dziennik (nr INT, status VARCHAR(12))");
+    s.execute("INSERT INTO zamowienia VALUES (1, 'NOWE'), (2, 'OPLACONE')");
+    System.out.println("wyślij 1:  " + przejdz(1, Status.WYSLANE));
+    System.out.println("opłać 1:   " + przejdz(1, Status.OPLACONE));
+    System.out.println("opłać 1:   " + przejdz(1, Status.OPLACONE));
+    System.out.println("wyślij 1:  " + przejdz(1, Status.WYSLANE));
+    System.out.println("anuluj 1:  " + przejdz(1, Status.ANULOWANE));
+    System.out.println("opłać 99:  " + przejdz(99, Status.OPLACONE));
+
+    int udane = 0;
+    try (ExecutorService pula = Executors.newFixedThreadPool(10)) {
+        List<Callable<String>> proby = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            Status cel = i % 2 == 0 ? Status.ANULOWANE : Status.WYSLANE;
+            proby.add(() -> przejdz(2, cel));
+        }
+        for (Future<String> f : pula.invokeAll(proby)) if (f.get().equals("zmienione")) udane++;
+    }
+    try (ResultSet r = s.executeQuery("SELECT COUNT(*) FROM dziennik WHERE nr = 2")) {
+        r.next();
+        System.out.println("dziesięć prób na 2: udane " + udane + ", wpisy w dzienniku " + r.getInt(1));
+    }
+}
+// wyślij 1:  nie wolno, jest NOWE
+// opłać 1:   zmienione
+// opłać 1:   nie wolno, jest OPLACONE
+// wyślij 1:  zmienione
+// anuluj 1:  nie wolno, jest WYSLANE
+// opłać 99:  nie ma takiego zamówienia
+// dziesięć prób na 2: udane 1, wpisy w dzienniku 1` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **„Zapisano”, a dane stare.** Zero zmienionych wierszy, którego nikt nie sprawdził.\n- **Moja zmiana zniknęła bez błędu.** Ktoś zapisał cały formularz ze starymi polami. Dodaj wersję.\n- **Zmieniły się wszystkie wiersze.** Brak `WHERE`, np. warunek został w niezaznaczonej części skryptu.\n- **Licznik pokazuje mniej kliknięć, niż było.** Odczyt i zapis z Javy zamiast `n = n + 1`.\n- **Licznik stoi w miejscu.** Startuje od `NULL`.\n- **Kolumna zrobiła się pusta.** Podzapytanie w `SET` niczego nie znalazło.\n- **Zmieniło się nie to konto.** Parametry w złej kolejności. `id` stoi na końcu.\n- **40001 przy przelewach.** Zakleszczenie. Zmieniaj konta zawsze w tej samej kolejności i ponawiaj.' },
+];

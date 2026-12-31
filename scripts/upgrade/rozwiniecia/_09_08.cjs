@@ -193,3 +193,115 @@ module.exports = {
     100: 'Baza jest od wybierania, a Java od decyzji, co z tym zrobić. Brak wyniku to zwykle zwykła odpowiedź: Optional albo pusta lista.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: strona, która zgubiła film', t: 'Mamy sześć filmów i strony po dwa, od najnowszych. Ktoś ogląda pierwszą stronę, a w tym czasie do bazy wchodzi nowy film.\n\n1. **Pierwsza strona**: filmy 6 i 5.\n2. **Dochodzi film 7.** Wszystkie poprzednie przesuwają się o jedno miejsce.\n3. **Druga strona przez `OFFSET 2`** pokazuje 5 i 4. Film 5 widać drugi raz. Gdyby zamiast tego jeden film usunięto, któryś by zniknął i nikt by go nie zobaczył.\n4. **Druga strona przez kursor** mówi: „dalej od filmu 5”. Nowy film niczego nie przesuwa, więc wynik to 4 i 3.\n5. **Remis w sortowaniu.** Dwa filmy mają ten sam rok. Para `(rok, id)` jest niepowtarzalna, więc żaden nie zginie na granicy stron.\n\nCena kursora: nie skoczysz od razu na stronę 57. Dlatego pasuje do list „pokaż więcej”, a `OFFSET` do małych tabel z numerami stron.', k: String.raw`import java.sql.*;
+
+record Film(int id, int rok) { }
+
+static List<Film> pytaj(Connection c, String sql, Object... wartosci) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < wartosci.length; i++) p.setObject(i + 1, wartosci[i]);
+        List<Film> wynik = new ArrayList<>();
+        try (ResultSet r = p.executeQuery()) {
+            while (r.next()) wynik.add(new Film(r.getInt("id"), r.getInt("rok")));
+        }
+        return wynik;
+    }
+}
+
+static List<Integer> numery(List<Film> filmy) { return filmy.stream().map(Film::id).toList(); }
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE filmy (id INT PRIMARY KEY, rok INT)");
+    s.execute("INSERT INTO filmy VALUES (1, 2020), (2, 2021), (3, 2022), (4, 2022), (5, 2024), (6, 2025)");
+    String porzadek = " ORDER BY rok DESC, id DESC LIMIT 2";
+
+    List<Film> pierwsza = pytaj(c, "SELECT id, rok FROM filmy" + porzadek);
+    System.out.println("strona 1: " + numery(pierwsza));
+    s.execute("INSERT INTO filmy VALUES (7, 2026)");
+
+    System.out.println("strona 2, OFFSET: " + numery(pytaj(c, "SELECT id, rok FROM filmy" + porzadek + " OFFSET 2")));
+
+    Film ostatni = pierwsza.getLast();
+    List<Integer> wszystkie = new ArrayList<>(numery(pierwsza));
+    while (true) {
+        List<Film> dalej = pytaj(c, "SELECT id, rok FROM filmy WHERE (rok, id) < (?, ?)" + porzadek, ostatni.rok(), ostatni.id());
+        if (dalej.isEmpty()) break;
+        System.out.println("dalej od " + ostatni.id() + ": " + numery(dalej));
+        wszystkie.addAll(numery(dalej));
+        ostatni = dalej.getLast();
+    }
+    System.out.println("kursor pokazał: " + wszystkie);
+}
+// strona 1: [6, 5]
+// strona 2, OFFSET: [5, 4]
+// dalej od 5: [4, 3]
+// dalej od 3: [2, 1]
+// kursor pokazał: [6, 5, 4, 3, 2, 1]`,
+    grafika: { plik: 't-ile-zapytan', svg: ['tabele', { title: 'Ile zapytań kosztuje lista?', alt: 'Tabela porównuje listę 20 i 100 zamówień. Pytanie o klienta w pętli daje 21 i 101 zapytań, przy 5 milisekundach w sieci to 105 i 505 milisekund. Jedno zapytanie z JOIN to zawsze 5 milisekund. Dwa zapytania z IN to 10.', note: 'Czas liczony samymi podróżami, po 5 ms każda.', tables: [{ name: 'Lista zamówień z nazwą klienta', cols: ['sposób', '20 zamówień', '100 zamówień', 'czas dla 100'], rows: [['zapytanie w pętli', '21', '101', '505 ms'], ['lista i drugie z IN', '2', '2', '10 ms'], ['jedno z JOIN', '1', '1', '5 ms']], cell: { '0,1': 'no', '0,2': 'no', '0,3': 'no', '1,2': 'ok', '1,3': 'ok', '2,2': 'ok', '2,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: licznik zapytań', t: 'N+1 najłatwiej złapać, licząc zapytania. Program owija połączenie licznikiem i porównuje dwie wersje tej samej strony.\n\n1. **`Licznik`** przepuszcza wszystko do prawdziwego połączenia i dodaje jeden przy każdym `prepareStatement()`. To ten sam pomysł, którego używają narzędzia typu P6Spy.\n2. **Zła wersja** pyta o listę, a potem o każdego klienta. Dla czterech zamówień jest pięć zapytań.\n3. **Dobra wersja** robi `JOIN`. Jedno zapytanie, ten sam wynik.\n4. **Właściciel w warunku.** Ala prosi o zamówienie Olka i dostaje „nie ma”, a nie „nie wolno”. Dzięki temu nie dowie się nawet, że taki numer istnieje.\n5. **`Optional`** na zewnątrz. Decyzję, co zrobić z brakiem, podejmuje wywołujący.\n\nTaki licznik wstaw do testu: „strona z listą wykonuje najwyżej dwa zapytania”. Gdy ktoś wprowadzi pytanie w pętli, test to zauważy od razu.', k: String.raw`import java.lang.reflect.*;
+import java.sql.*;
+
+static final AtomicInteger ZAPYTANIA = new AtomicInteger();
+
+static Connection licz(Connection prawdziwe) {
+    return (Connection) Proxy.newProxyInstance(ClassLoader.getSystemClassLoader(), new Class<?>[]{Connection.class}, (o, metoda, arg) -> {
+        if (metoda.getName().equals("prepareStatement")) ZAPYTANIA.incrementAndGet();
+        try {
+            return metoda.invoke(prawdziwe, arg);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
+    });
+}
+
+interface Wiersz<T> { T czytaj(ResultSet r) throws SQLException; }
+
+static <T> List<T> pytaj(Connection c, String sql, Wiersz<T> wiersz, Object... wartosci) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < wartosci.length; i++) p.setObject(i + 1, wartosci[i]);
+        List<T> wynik = new ArrayList<>();
+        try (ResultSet r = p.executeQuery()) { while (r.next()) wynik.add(wiersz.czytaj(r)); }
+        return wynik;
+    }
+}
+
+record Zamowienie(int nr, int klientId) { }
+
+static List<String> wPetli(Connection c) throws SQLException {
+    List<String> strona = new ArrayList<>();
+    for (Zamowienie z : pytaj(c, "SELECT nr, klient_id FROM zamowienia ORDER BY nr",
+            r -> new Zamowienie(r.getInt("nr"), r.getInt("klient_id")))) {
+        strona.add(z.nr() + " " + pytaj(c, "SELECT imie FROM klienci WHERE id = ?", r -> r.getString(1), z.klientId()).getFirst());
+    }
+    return strona;
+}
+
+static List<String> jednym(Connection c) throws SQLException {
+    return pytaj(c, "SELECT z.nr, k.imie FROM zamowienia z JOIN klienci k ON k.id = z.klient_id ORDER BY z.nr",
+            r -> r.getInt("nr") + " " + r.getString("imie"));
+}
+
+static Optional<Zamowienie> moje(Connection c, int nr, int klientId) throws SQLException {
+    return pytaj(c, "SELECT nr, klient_id FROM zamowienia WHERE nr = ? AND klient_id = ?",
+            r -> new Zamowienie(r.getInt("nr"), r.getInt("klient_id")), nr, klientId).stream().findFirst();
+}
+
+try (Connection c = licz(DriverManager.getConnection("jdbc:h2:mem:")); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE klienci (id INT PRIMARY KEY, imie VARCHAR(20))");
+    s.execute("CREATE TABLE zamowienia (nr INT PRIMARY KEY, klient_id INT)");
+    s.execute("INSERT INTO klienci VALUES (1, 'Ala'), (2, 'Olek')");
+    s.execute("INSERT INTO zamowienia VALUES (10, 1), (11, 2), (12, 1), (13, 1)");
+
+    List<String> a = wPetli(c);
+    System.out.println("w pętli: " + ZAPYTANIA.getAndSet(0) + " zapytań, " + a);
+    List<String> b = jednym(c);
+    System.out.println("JOIN:    " + ZAPYTANIA.getAndSet(0) + " zapytanie, to samo: " + a.equals(b));
+    System.out.println("Ala pyta o 10: " + moje(c, 10, 1).isPresent() + ", o 11: " + moje(c, 11, 1).isPresent());
+}
+// w pętli: 5 zapytań, [10 Ala, 11 Olek, 12 Ala, 13 Ala]
+// JOIN:    1 zapytanie, to samo: true
+// Ala pyta o 10: true, o 11: false` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Ten sam wiersz na dwóch stronach.** Brak jednoznacznego sortowania albo dane zmieniły się między stronami.\n- **W logu sto razy to samo zapytanie z innym numerem.** N+1.\n- **`NoSuchElementException: No value present`.** `get()` na pustym `Optional`.\n- **Daleka strona wolna, pierwsza szybka.** Duży `OFFSET`. Przejdź na kursor.\n- **`OutOfMemoryError` przy liście.** Zabrakło `LIMIT`.\n- **Suma jest `null`.** Nie było wierszy. Dodaj `COALESCE`.\n- **Po zmianie numeru w adresie widać cudze dane.** Brakuje warunku na właściciela.\n- **Awaria bazy, a klient widzi „nie masz zamówień”.** Ktoś zamienił wyjątek na pustą listę.' },
+];

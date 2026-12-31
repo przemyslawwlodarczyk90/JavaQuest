@@ -185,3 +185,93 @@ module.exports = {
     100: 'Ten sam rytm znajdziesz w Springu i Hibernate, tylko schowany. Odczyt przed krokiem to wyjątek, a pominięte sprawdzenie braku to zero w raporcie.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: kursor krok po kroku', t: 'Trójka uczniów: Ala ma 80 punktów, Ola 0, a Olek nie pisał. Idziemy kursorem w dół i przy każdym wierszu czytamy punkty na trzy sposoby.\n\n1. **Przed pierwszym `next()`** kursor stoi nad listą, więc mówi o tym `isBeforeFirst()`.\n2. **Ala**: wszystkie trzy sposoby dają 80.\n3. **Ola i Olek**: `getInt()` w obu wypadkach daje 0. Różnicę pokazują `wasNull()` i `getObject()`.\n4. **`wasNull()` za późno.** Między odczytem punktów a pytaniem przeczytano imię. Pytanie dotyczy więc imienia, a ono nie jest puste. Odpowiedź `false` jest prawdziwa, tylko na inne pytanie.\n5. **Średnia** liczona z `getInt()` wynosi 26, a z pominięciem braków 40. Tyle samo podaje `AVG` w bazie.\n6. **Za ostatnim wierszem** `next()` mówi `false`, a odczyt kończy się wyjątkiem.', k: String.raw`import java.sql.*;
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE uczniowie (imie VARCHAR(20), punkty INT)");
+    s.execute("INSERT INTO uczniowie VALUES ('Ala', 80), ('Ola', 0), ('Olek', NULL)");
+    int sumaZle = 0, wierszy = 0, suma = 0, zWynikiem = 0;
+    try (ResultSet r = s.executeQuery("SELECT imie, punkty FROM uczniowie ORDER BY imie")) {
+        System.out.println("przed pierwszym: " + r.isBeforeFirst());
+        while (r.next()) {
+            int liczba = r.getInt("punkty");
+            boolean brak = r.wasNull();                          // od razu
+            Integer obiekt = r.getObject("punkty", Integer.class);
+            String imie = r.getString("imie");
+            boolean zaPozno = r.wasNull();                       // to już pytanie o imię
+            System.out.println(imie + ": getInt " + liczba + ", wasNull " + brak
+                    + ", getObject " + obiekt + ", wasNull za późno " + zaPozno);
+            sumaZle += liczba;
+            wierszy++;
+            if (obiekt != null) { suma += obiekt; zWynikiem++; }
+        }
+        System.out.println("średnia z getInt " + sumaZle / wierszy + ", bez braków " + suma / zWynikiem);
+        try {
+            r.getInt("punkty");
+        } catch (SQLException e) {
+            System.out.println("za ostatnim: wyjątek " + e.getSQLState());
+        }
+    }
+    try (ResultSet r = s.executeQuery("SELECT AVG(punkty) FROM uczniowie")) {
+        r.next();
+        System.out.println("AVG w bazie: " + r.getInt(1));
+    }
+}
+// przed pierwszym: true
+// Ala: getInt 80, wasNull false, getObject 80, wasNull za późno false
+// Ola: getInt 0, wasNull false, getObject 0, wasNull za późno false
+// Olek: getInt 0, wasNull true, getObject null, wasNull za późno false
+// średnia z getInt 26, bez braków 40
+// za ostatnim: wyjątek 02000
+// AVG w bazie: 40`,
+    grafika: { plik: 't-puste-pole', svg: ['tabele', { title: 'Jak każda metoda czyta pustą kolumnę', alt: 'Tabela siedmiu metod dla wartości NULL. getInt i getDouble dają zero, getBoolean daje false. getString, getBigDecimal, getObject z klasą Integer i getObject z klasą LocalDate dają null.', note: 'Metody oddające typy proste nie mają jak powiedzieć „brak”.', tables: [{ name: 'W bazie jest NULL', cols: ['metoda', 'wynik', 'widać brak'], rows: [['getInt, getLong', '0', 'tylko przez wasNull()'], ['getDouble', '0.0', 'tylko przez wasNull()'], ['getBoolean', 'false', 'tylko przez wasNull()'], ['getString', 'null', 'tak'], ['getBigDecimal', 'null', 'tak'], ['getObject(…, Integer.class)', 'null', 'tak'], ['getObject(…, LocalDate.class)', 'null', 'tak']], cell: { '0,1': 'no', '1,1': 'no', '2,1': 'no', '3,1': 'ok', '4,1': 'ok', '5,1': 'ok', '6,1': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: eksport do CSV', t: 'Program zapisuje wynik dowolnego zapytania do pliku CSV, który otworzy Excel. Nie zna kolumn z góry, więc nazwy bierze z metadanych.\n\n1. **Nagłówek** z `getColumnLabel()`. Dzięki temu alias `AS` trafia do pliku.\n2. **Znaki specjalne.** Średnik, cudzysłów i nowa linia w danych zepsułyby układ. Taki tekst otaczamy cudzysłowami, a cudzysłów w środku podwajamy.\n3. **Brak wartości** to puste pole. Zero to `0`. Nie wolno ich pomylić.\n4. **Prosto do pliku.** Wiersz jest zapisywany od razu i nie ląduje na liście. Milion wierszy zajmie tyle pamięci co jeden.\n5. **Wzory w Excelu.** Tekst zaczynający się od `=` Excel potraktuje jak wzór, a mógł go wpisać ktoś obcy. Dlatego dostaje z przodu apostrof.\n6. **Liczba wierszy** wraca do wywołującego. Porównaj ją z `COUNT(*)`, zanim wyślesz plik dalej.', k: String.raw`import java.sql.*;
+
+static String pole(Object wartosc) {
+    if (wartosc == null) return "";
+    String t = wartosc.toString();
+    if (wartosc instanceof String && !t.isEmpty() && "=+-@".indexOf(t.charAt(0)) >= 0) t = "'" + t;
+    if (t.contains(";") || t.contains("\"") || t.contains("\n")) t = "\"" + t.replace("\"", "\"\"") + "\"";
+    return t;
+}
+
+static int eksport(Connection c, String sql, Path plik) throws SQLException, IOException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(sql);
+         BufferedWriter out = Files.newBufferedWriter(plik)) {
+        ResultSetMetaData opis = r.getMetaData();
+        int kolumn = opis.getColumnCount(), wierszy = 0;
+        StringJoiner naglowek = new StringJoiner(";");
+        for (int i = 1; i <= kolumn; i++) naglowek.add(pole(opis.getColumnLabel(i)));
+        out.write(naglowek + "\n");
+        while (r.next()) {
+            StringJoiner wiersz = new StringJoiner(";");
+            for (int i = 1; i <= kolumn; i++) wiersz.add(pole(r.getObject(i)));
+            out.write(wiersz + "\n");
+            wierszy++;
+        }
+        return wierszy;
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE uczniowie (imie VARCHAR(30), punkty INT, uwagi VARCHAR(60), urodziny DATE)");
+    s.execute("""
+            INSERT INTO uczniowie VALUES
+                ('Ala', 80, 'miła; pomocna', '2012-05-01'),
+                ('Ola', 0, 'pseudonim "Lwica"', NULL),
+                ('Olek', NULL, '=1+1', '2012-11-30')""");
+    Path plik = Files.createTempFile("uczniowie", ".csv");
+    int ile = eksport(c, "SELECT imie, punkty AS wynik, uwagi, urodziny FROM uczniowie ORDER BY imie", plik);
+    System.out.print(Files.readString(plik));
+    System.out.println("wierszy: " + ile);
+    Files.delete(plik);
+}
+// IMIE;WYNIK;UWAGI;URODZINY
+// Ala;80;"miła; pomocna";2012-05-01
+// Ola;0;"pseudonim ""Lwica""";
+// Olek;;'=1+1;2012-11-30
+// wierszy: 3` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **`No data is available`.** Odczyt bez `next()` albo za ostatnim wierszem.\n- **Na liście brakuje pierwszej osoby.** `if (rows.next())` stoi przed `while (rows.next())`.\n- **`Column "x" not found`.** Kolumny nie ma w `SELECT` albo dostała alias i trzeba pytać o alias.\n- **Średnia dziwnie niska.** Braki policzono jako zera.\n- **Po `JOIN` numer klienta równa się numerowi zamówienia.** Dwie kolumny `id`. Nadaj aliasy.\n- **`ClassCastException: Long cannot be cast to Integer`.** `COUNT(*)` jest typu `Long`. Użyj `getInt` albo `getLong`.\n- **Data przesunięta o jeden dzień.** Stary typ `java.sql.Date` i strefa czasowa. Weź `LocalDate`.\n- **`Result set is of type TYPE_FORWARD_ONLY`.** Próbujesz się cofnąć w zwykłym wyniku.' },
+];

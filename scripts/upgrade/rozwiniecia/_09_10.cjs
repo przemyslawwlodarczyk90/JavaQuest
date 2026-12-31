@@ -175,3 +175,121 @@ module.exports = {
     100: 'Dopiero liczba wierszy mówi, co się stało. Przed commit() pomyłkę cofasz jednym poleceniem, a po nim zostaje mozolne odtwarzanie z kopii.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: jedno konto, dwa sposoby', t: 'Usuwamy konto Ali raz na stałe, a raz do kosza. Po każdym kroku pytamy bazę, co widzi zwykły program, a co naprawdę jest w tabeli.\n\n1. **Kosz**: `UPDATE` oddaje 1. Program Ali nie pokazuje, ale wiersz jest.\n2. **Drugie kliknięcie** oddaje 0. Data usunięcia zostaje ta pierwsza.\n3. **Nowe konto na ten sam e-mail**: 23505. „Duch” trzyma adres.\n4. **Przywrócenie** działa, bo nic nie zginęło.\n5. **`DELETE`**: wiersza nie ma nigdzie. Ponowne usunięcie oddaje 0, a nowe konto z tym adresem przechodzi.\n6. **Klient z zamówieniem**: `DELETE` kończy się kodem 23503. Baza nie pozwala zostawić zamówienia bez właściciela.', k: String.raw`import java.sql.*;
+
+static String zrob(Connection c, String sql) {
+    try (Statement s = c.createStatement()) {
+        return String.valueOf(s.executeUpdate(sql));
+    } catch (SQLException e) {
+        return "błąd " + e.getSQLState();
+    }
+}
+
+static String stan(Connection c) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(
+            "SELECT COUNT(*), COUNT(*) FILTER (WHERE usuniete_o IS NULL) FROM konta")) {
+        r.next();
+        return "widać " + r.getInt(2) + ", w tabeli " + r.getInt(1);
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:")) {
+    zrob(c, "CREATE TABLE konta (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(20) UNIQUE, usuniete_o TIMESTAMP)");
+    zrob(c, "CREATE TABLE zamowienia (nr INT PRIMARY KEY, konto_id INT REFERENCES konta (id))");
+    zrob(c, "INSERT INTO konta (email) VALUES ('ala@x.pl'), ('olek@x.pl')");
+    zrob(c, "INSERT INTO zamowienia VALUES (10, 2)");
+
+    String kosz = "UPDATE konta SET usuniete_o = CURRENT_TIMESTAMP WHERE email = 'ala@x.pl' AND usuniete_o IS NULL";
+    String nowe = "INSERT INTO konta (email) VALUES ('ala@x.pl')";
+    System.out.println("do kosza: " + zrob(c, kosz) + ", " + stan(c));
+    System.out.println("drugi raz: " + zrob(c, kosz));
+    System.out.println("nowe konto: " + zrob(c, nowe));
+    System.out.println("przywróć: " + zrob(c, "UPDATE konta SET usuniete_o = NULL WHERE email = 'ala@x.pl'") + ", " + stan(c));
+
+    String naStale = "DELETE FROM konta WHERE email = 'ala@x.pl'";
+    System.out.println("DELETE: " + zrob(c, naStale) + ", " + stan(c));
+    System.out.println("drugi raz: " + zrob(c, naStale));
+    System.out.println("nowe konto: " + zrob(c, nowe));
+    System.out.println("Olek z zamówieniem: " + zrob(c, "DELETE FROM konta WHERE email = 'olek@x.pl'"));
+}
+// do kosza: 1, widać 1, w tabeli 2
+// drugi raz: 0
+// nowe konto: błąd 23505
+// przywróć: 1, widać 2, w tabeli 2
+// DELETE: 1, widać 1, w tabeli 1
+// drugi raz: 0
+// nowe konto: 1
+// Olek z zamówieniem: błąd 23503`,
+    grafika: { plik: 't-usun-czy-kosz', svg: ['tabele', { title: 'DELETE czy kosz?', alt: 'Tabela porównuje usunięcie na stałe i kosz. Po DELETE pomyłki nie cofniesz bez kopii, e-mail jest wolny, dane osobowe znikają, a zapytania są proste. Kosz pozwala cofnąć pomyłkę, ale trzyma e-mail i dane, a każde zapytanie wymaga warunku.', note: 'Wybierz według tego, co boli bardziej: pomyłka czy dane, które zostały.', tables: [{ name: 'Porównanie', cols: ['pytanie', 'DELETE', 'kosz'], rows: [['czy cofnę pomyłkę?', 'tylko z kopii', 'tak'], ['czy e-mail jest wolny?', 'tak', 'nie, bez dodatkowej reguły'], ['czy dane osobowe znikły?', 'tak', 'nie'], ['czy odczyt jest prosty?', 'tak', 'warunek w każdym zapytaniu'], ['czy tabela maleje?', 'tak', 'dopiero po sprzątaniu']], cell: { '0,1': 'no', '0,2': 'ok', '1,1': 'ok', '1,2': 'no', '2,1': 'ok', '2,2': 'no', '3,1': 'ok', '3,2': 'host', '4,1': 'ok', '4,2': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: usuwanie klienta i nocne sprzątanie', t: 'Klient klika „Usuń konto”. Program próbuje usunąć je na stałe, a gdy są zamówienia, zamazuje dane osobowe i zostawia wiersz. Osobne zadanie sprząta stare sesje porcjami.\n\n1. **Najpierw próba `DELETE`.** Nie pytamy wcześniej, czy klient ma zamówienia, bo mogłyby pojawić się pomiędzy. Decyduje kod 23503.\n2. **Zamazanie.** Imię i e-mail znikają naprawdę, a numer zostaje, żeby zamówienie miało na co wskazywać. Nowy „adres” zawiera numer, więc `UNIQUE` nie przeszkadza, a prawdziwy adres jest znowu wolny.\n3. **Sprzątanie porcjami** po 1000. Między porcjami inni mogą pracować.\n4. **Koniec** poznajemy po porcji mniejszej niż 1000, a nie po liczbie policzonej na początku.\n5. **Granica czasu** jest parametrem ustalonym raz. Gdyby liczyć ją od nowa w każdej porcji, sprzątanie goniłoby własny ogon.\n6. **Bezpiecznik** na liczbę porcji. Zadanie nigdy nie wpadnie w pętlę bez końca.', k: String.raw`import java.sql.*;
+
+static int zmien(Connection c, String sql, Object... wartosci) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < wartosci.length; i++) p.setObject(i + 1, wartosci[i]);
+        return p.executeUpdate();
+    }
+}
+
+static String usunKonto(Connection c, int id) throws SQLException {
+    try {
+        return zmien(c, "DELETE FROM klienci WHERE id = ?", id) == 1 ? "usunięte na stałe" : "nie ma takiego konta";
+    } catch (SQLException e) {
+        if (!"23503".equals(e.getSQLState())) throw e;
+        zmien(c, "UPDATE klienci SET imie = 'usunięty', email = ? WHERE id = ?", "usuniety-" + id, id);
+        return "ma zamówienia, dane zamazane";
+    }
+}
+
+static List<Integer> sprzataj(Connection c, LocalDateTime granica, int porcja) throws SQLException {
+    List<Integer> porcje = new ArrayList<>();
+    c.setAutoCommit(false);
+    try {
+        for (int i = 0; i < 100; i++) {                                // bezpiecznik
+            int usuniete = zmien(c, """
+                    DELETE FROM sesje WHERE id IN (
+                        SELECT id FROM sesje WHERE wygasa < ? ORDER BY id LIMIT ?)""", granica, porcja);
+            c.commit();                                                // inni mogą teraz pracować
+            porcje.add(usuniete);
+            if (usuniete < porcja) break;
+        }
+        return porcje;
+    } catch (SQLException e) {
+        c.rollback();
+        throw e;
+    } finally {
+        c.setAutoCommit(true);
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE klienci (id INT PRIMARY KEY, imie VARCHAR(20), email VARCHAR(30) UNIQUE)");
+    s.execute("CREATE TABLE zamowienia (nr INT PRIMARY KEY, klient_id INT NOT NULL REFERENCES klienci (id))");
+    s.execute("INSERT INTO klienci VALUES (1, 'Ala', 'ala@x.pl'), (2, 'Olek', 'olek@x.pl')");
+    s.execute("INSERT INTO zamowienia VALUES (10, 2)");
+    for (int id : List.of(1, 2, 3)) System.out.println("konto " + id + ": " + usunKonto(c, id));
+    System.out.println("nowe konto Olka: " + zmien(c, "INSERT INTO klienci VALUES (4, 'Olek', 'olek@x.pl')"));
+    try (ResultSet r = s.executeQuery("SELECT z.nr, k.imie FROM zamowienia z JOIN klienci k ON k.id = z.klient_id")) {
+        while (r.next()) System.out.println("zamówienie " + r.getInt(1) + ", klient: " + r.getString(2));
+    }
+
+    s.execute("CREATE TABLE sesje (id INT PRIMARY KEY, wygasa TIMESTAMP)");
+    s.execute("""
+            INSERT INTO sesje SELECT x, CASE WHEN x <= 2300 THEN TIMESTAMP '2026-01-01 00:00:00'
+                                             ELSE TIMESTAMP '2026-12-31 00:00:00' END FROM SYSTEM_RANGE(1, 2500)""");
+    System.out.println("porcje: " + sprzataj(c, LocalDateTime.of(2026, 6, 1, 0, 0), 1000));
+    try (ResultSet r = s.executeQuery("SELECT COUNT(*) FROM sesje")) {
+        r.next();
+        System.out.println("ważne sesje: " + r.getInt(1));
+    }
+}
+// konto 1: usunięte na stałe
+// konto 2: ma zamówienia, dane zamazane
+// konto 3: nie ma takiego konta
+// nowe konto Olka: 1
+// zamówienie 10, klient: usunięty
+// porcje: [1000, 1000, 300]
+// ważne sesje: 200` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **23503 przy usuwaniu.** Coś jeszcze wskazuje na ten wiersz. Nazwa klucza w komunikacie powie co.\n- **Zniknęło więcej, niż miało.** Gdzieś jest `ON DELETE CASCADE` albo za szeroki `WHERE`.\n- **„E-mail zajęty”, choć konta nie widać.** Wiersz leży w koszu.\n- **Usunięte rzeczy wracają w raporcie.** Zapytanie bez warunku na kosz.\n- **`DELETE` trwa minuty.** Klucz obcy w innej tabeli nie ma indeksu.\n- **Po usunięciu miliona wierszy plik bazy się nie zmniejszył.** To normalne: baza użyje tego miejsca ponownie.\n- **Klient prosił o usunięcie danych, a są w kopii i w logach.** Zaplanuj, kiedy kopie wygasają, i nie loguj danych osobowych.' },
+];

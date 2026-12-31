@@ -195,3 +195,130 @@ module.exports = {
     100: 'Te trzy rzeczy wystarczą, żeby dwie osoby naraz nie zepsuły danych. Wcześniejsze sprawdzanie i MAX(nr) mają tę samą wadę: chwilę, w której wchodzi ktoś inny.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: skąd dziura w numerach', t: 'Dodajemy zamówienia z dwóch połączeń, raz coś cofamy, raz łamiemy regułę. Po drodze czytamy numery na dwa sposoby.\n\n1. **Ala dostaje numer 1**, odczytany z własnego polecenia.\n2. **Olek dodaje swoje** z drugiego połączenia i dostaje 2.\n3. **`MAX(nr)` pytane przez Alę** mówi 2. To numer Olka. Klucz z `getGeneratedKeys()` nadal mówi 1.\n4. **Cofnięta transakcja** zużyła numer 3.\n5. **Złamana reguła** zużyła numer 4: licznik ruszył, zanim baza sprawdziła wartość.\n6. **Następne zamówienie** ma numer 5. Dziury po 3 i 4 zostają na zawsze i to jest w porządku.\n\nJeśli przepisy wymagają numerów bez dziur, jak przy fakturach, nie używaj do tego kolumny `IDENTITY`. Zrób osobny licznik w tabeli i zmieniaj go w tej samej transakcji.', k: String.raw`import java.sql.*;
+
+static final String ADRES = "jdbc:h2:mem:numery";
+
+static int dodaj(Connection c, String klient) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement("INSERT INTO zamowienia (klient) VALUES (?)",
+            Statement.RETURN_GENERATED_KEYS)) {
+        p.setString(1, klient);
+        p.executeUpdate();
+        try (ResultSet klucze = p.getGeneratedKeys()) {
+            if (!klucze.next()) throw new SQLException("baza nie oddała numeru");
+            return klucze.getInt(1);
+        }
+    }
+}
+
+static int max(Connection c) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT MAX(nr) FROM zamowienia")) {
+        r.next();
+        return r.getInt(1);
+    }
+}
+
+try (Connection ala = DriverManager.getConnection(ADRES); Connection olek = DriverManager.getConnection(ADRES)) {
+    try (Statement s = ala.createStatement()) {
+        s.execute("CREATE TABLE zamowienia (nr INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, klient VARCHAR(10) NOT NULL)");
+    }
+    int alicji = dodaj(ala, "Ala");
+    int olka = dodaj(olek, "Olek");
+    System.out.println("Ala: " + alicji + ", Olek: " + olka + ", MAX pytane przez Alę: " + max(ala));
+
+    olek.setAutoCommit(false);
+    System.out.println("cofnięte: " + dodaj(olek, "Olek"));
+    olek.rollback();
+    olek.setAutoCommit(true);
+    try {
+        dodaj(olek, null);
+    } catch (SQLException e) {
+        System.out.println("złamana reguła: " + e.getSQLState());
+    }
+    System.out.println("następne: " + dodaj(ala, "Ala"));
+}
+// Ala: 1, Olek: 2, MAX pytane przez Alę: 2
+// cofnięte: 3
+// złamana reguła: 23502
+// następne: 5`,
+    grafika: { plik: 't-skad-numer', svg: ['tabele', { title: 'Skąd wziąć numer?', alt: 'Tabela czterech sposobów. MAX po dodaniu może oddać cudzy numer. getGeneratedKeys oddaje własny. UUID z Javy znasz przed zapisem. Licznik w tabeli daje numery bez dziur, ale ustawia zapisujących w kolejce.', note: 'Dziury w numerach są normalne. Cudzy numer to błąd.', tables: [{ name: 'Cztery sposoby', cols: ['sposób', 'dwie osoby naraz', 'dziury', 'kiedy'], rows: [['SELECT MAX(nr)', 'cudzy numer', 'tak', 'nigdy'], ['getGeneratedKeys()', 'dobrze', 'tak', 'prawie zawsze'], ['UUID z Javy', 'dobrze', 'nie dotyczy', 'numer potrzebny wcześniej'], ['licznik w tabeli', 'czekają na siebie', 'nie', 'faktury']], cell: { '0,1': 'no', '1,1': 'ok', '2,1': 'ok', '3,1': 'host', '0,3': 'no', '1,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: jedna paczka mimo trzech kliknięć', t: 'Łączymy całą lekcję: numer od bazy, pozycje w jednej transakcji i ochrona przed powtórką. Trzy identyczne żądania przychodzą naraz.\n\n1. **Klucz żądania** powstał raz, przy otwarciu formularza. Wszystkie trzy kliknięcia niosą ten sam.\n2. **Pierwsza transakcja** zapisuje zamówienie i pozycje. Dwie pozostałe czekają na jej koniec, bo baza jeszcze nie wie, czy klucz zostanie.\n3. **Po zatwierdzeniu** dostają kod 23505. Dla nas to dobra wiadomość: „już zrobione”. Cofamy i odczytujemy numer.\n4. **Każda osoba widzi ten sam numer.** Nikt nie dostał błędu, choć wysłano trzy żądania.\n5. **Zła pozycja** w drugim zamówieniu cofa wszystko. Nie zostaje nagłówek bez towaru.\n6. **Nazwa reguły** odróżnia powtórkę od innych zdublowanych wartości.', k: String.raw`import java.sql.*;
+
+static final String ADRES = "jdbc:h2:mem:paczka;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=20000";
+
+record Pozycja(String produkt, int sztuk) { }
+
+static int wstaw(Connection c, String sql, Object... wartosci) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+        for (int i = 0; i < wartosci.length; i++) p.setObject(i + 1, wartosci[i]);
+        p.executeUpdate();
+        try (ResultSet klucze = p.getGeneratedKeys()) { return klucze.next() ? klucze.getInt(1) : 0; }
+    }
+}
+
+static int znajdz(Connection c, UUID klucz) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement("SELECT nr FROM zamowienia WHERE klucz = ?")) {
+        p.setObject(1, klucz);
+        try (ResultSet r = p.executeQuery()) {
+            if (!r.next()) throw new SQLException("klucz zajęty, a zamówienia nie ma");
+            return r.getInt(1);
+        }
+    }
+}
+
+static int zamow(UUID klucz, String klient, List<Pozycja> pozycje) throws SQLException {
+    try (Connection c = DriverManager.getConnection(ADRES)) {
+        c.setAutoCommit(false);
+        try {
+            int nr = wstaw(c, "INSERT INTO zamowienia (klient, klucz) VALUES (?, ?)", klient, klucz);
+            for (Pozycja p : pozycje) wstaw(c, "INSERT INTO pozycje VALUES (?, ?, ?)", nr, p.produkt(), p.sztuk());
+            c.commit();
+            return nr;
+        } catch (SQLException e) {
+            c.rollback();
+            boolean powtorka = "23505".equals(e.getSQLState())
+                    && e.getMessage().toUpperCase(Locale.ROOT).contains("UQ_KLUCZ");
+            if (powtorka) return znajdz(c, klucz);            // to samo zamówienie, ten sam numer
+            throw e;
+        }
+    }
+}
+
+static int policz(Connection c, String tabela) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT COUNT(*) FROM " + tabela)) {
+        r.next();
+        return r.getInt(1);
+    }
+}
+
+try (Connection c = DriverManager.getConnection(ADRES); Statement s = c.createStatement()) {
+    s.execute("""
+            CREATE TABLE zamowienia (nr INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, klient VARCHAR(20) NOT NULL,
+                                     klucz UUID NOT NULL, CONSTRAINT uq_klucz UNIQUE (klucz))""");
+    s.execute("CREATE TABLE pozycje (nr INT REFERENCES zamowienia (nr), produkt VARCHAR(20), sztuk INT CHECK (sztuk > 0))");
+
+    UUID klucz = UUID.randomUUID();
+    List<Pozycja> koszyk = List.of(new Pozycja("rower", 1), new Pozycja("dzwonek", 2));
+    Set<Integer> numery = new TreeSet<>();
+    try (ExecutorService pula = Executors.newFixedThreadPool(3)) {
+        Callable<Integer> klikniecie = () -> zamow(klucz, "Ala", koszyk);
+        for (Future<Integer> f : pula.invokeAll(Collections.nCopies(3, klikniecie))) numery.add(f.get());
+    }
+    System.out.println("różne numery po trzech kliknięciach: " + numery.size());
+    System.out.println("zamówienia " + policz(c, "zamowienia") + ", pozycje " + policz(c, "pozycje"));
+
+    try {
+        zamow(UUID.randomUUID(), "Olek", List.of(new Pozycja("lampka", 1), new Pozycja("pompka", -1)));
+    } catch (SQLException e) {
+        System.out.println("zła pozycja: " + e.getSQLState());
+    }
+    System.out.println("zamówienia " + policz(c, "zamowienia") + ", pozycje " + policz(c, "pozycje"));
+}
+// różne numery po trzech kliknięciach: 1
+// zamówienia 1, pozycje 2
+// zła pozycja: 23513
+// zamówienia 1, pozycje 2` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Pozycje trafiają do cudzego zamówienia.** Numer pochodzi z `MAX`.\n- **`Column count does not match`.** `INSERT` bez listy kolumn po zmianie tabeli.\n- **`getGeneratedKeys()` jest puste.** Zabrakło `RETURN_GENERATED_KEYS`.\n- **`getInt(1)` oddaje dziwną liczbę.** PostgreSQL zwraca wszystkie kolumny wiersza. Poproś o konkretną: `new String[]{"nr"}`.\n- **23505 na kluczu głównym zaraz po przenosinach.** Licznik został na 1. Przestaw go na `MAX + 1`.\n- **Data utworzenia jest pusta mimo `DEFAULT`.** Program wpisuje `NULL` wprost.\n- **Zamówienie bez pozycji.** Nie było wspólnej transakcji.\n- **Dwie paczki.** Brakuje klucza żądania albo powstaje on przy każdym kliknięciu.' },
+];
