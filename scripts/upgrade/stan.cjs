@@ -29,6 +29,7 @@ function measure(id) {
     wyjasnienie: Math.round(quiz.reduce((a, q) => a + (q.explanation || '').length, 0) / n),
     skape: quiz.filter((q) => (q.explanation || '').length < 70).length,
     teoria: theory.reduce((a, t) => a + (t.body || '').length, 0),
+    kod: theory.reduce((a, t) => a + (t.code || '').length, 0),
     krotkie: quiz.filter((q) => (q.explanation || '').length < 35).length,
     znaki: (words.match(/[ąćęłńóśźż]/gi) || []).length / (words.length || 1) * 100,
     litera: quiz.length ? Math.max(...Object.values(letters)) / n * 100 : 0,
@@ -56,12 +57,15 @@ const between = (a, b) => (d) => /^_\d\d_/.test(d) && +d.slice(1, 3) >= a && +d.
 const starts = (p) => (d) => d.startsWith(p);
 const fileContains = (file, needle) => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes(needle);
 
-// Etap J1 skracal lekcje zamiast je wzbogacac (2026-12-29). norma.json: dlugosc teorii przed J1.
+// Lekcja nie moze byc ubozsza niz przed ulepszaniem (decyzja z 2026-12-31).
+// norma.json: [znaki teorii, znaki kodu w teorii, srednie wyjasnienie, zadania, pytania] w commicie a96b985f.
 const NORMA = JSON.parse(fs.readFileSync(path.join(__dirname, 'norma.json'), 'utf8'));
 const DEPTH = [
-  (m) => (m.pytania && m.wyjasnienie < 130 ? `średnie wyjaśnienie ${m.wyjasnienie} z 130 znaków` : ''),
+  (m, id) => { const min = Math.max(130, NORMA[id]?.[2] || 0); return m.pytania && m.wyjasnienie < min ? `średnie wyjaśnienie ${m.wyjasnienie} z ${min} znaków` : ''; },
   (m) => (m.skape ? `wyjaśnienia poniżej 70 znaków: ${m.skape}` : ''),
-  (m, id) => { const min = Math.round(Math.min((NORMA[id] || 0) * 0.85, 4500)); return m.teoria < min ? `teoria ${m.teoria} z ${min} znaków` : ''; },
+  (m, id) => { const min = NORMA[id]?.[0] || 0; return m.teoria < min ? `teoria ${m.teoria} z ${min} znaków` : ''; },
+  (m, id) => { const [t = 0, k = 0] = NORMA[id] || []; return m.teoria + m.kod < t + k ? `teoria z kodem ${m.teoria + m.kod} z ${t + k} znaków` : ''; },
+  (m, id) => { const [, , , z = 0, p = 0] = NORMA[id] || []; return m.zadania < z || m.pytania < p ? 'ubyło zadań albo pytań' : ''; },
 ];
 
 const STAGES = [
@@ -73,19 +77,19 @@ const STAGES = [
   ] },
   { id: 'S2', name: 'Sieci: grafiki w wyjaśnieniach', dirs: starts('_ns_'), manual: true,
     checks: [files, (m) => (m.grafikiQuiz < 3 ? `grafiki w quizie: ${m.grafikiQuiz} z 3` : '')] },
-  { id: 'N1', name: 'Java 01–13: naprawa skróconych lekcji', dirs: between(1, 13), only: (id) => state.J1?.[id] <= '2026-12-29', checks: [...PACKAGE, ...DEPTH], manual: true, reverse: true },
+  { id: 'N1', name: 'Java 01–13: naprawa skróconych lekcji', dirs: between(1, 13), checks: [...PACKAGE, ...DEPTH], manual: true },
   { id: 'J1', name: 'Java 01–31: pakiet jakości', dirs: between(1, 31), checks: PACKAGE, manual: true },
-  { id: 'J2', name: 'Java 32–41: pakiet jakości i pełna objętość', dirs: between(32, 41), checks: [volume, ...PACKAGE], manual: true },
-  { id: 'L1', name: 'Linux: pakiet jakości', dirs: starts('_lx_'), checks: PACKAGE, manual: true },
-  { id: 'R1', name: 'React: pakiet jakości', dirs: starts('_react_'), checks: PACKAGE, manual: true },
-  { id: 'W1', name: 'JavaScript: pakiet jakości', dirs: starts('_js_'), checks: PACKAGE, manual: true },
-  { id: 'O1', name: 'OCP: pakiet jakości', dirs: starts('_ocp_'), checks: PACKAGE, manual: true },
+  { id: 'J2', name: 'Java 32–41: pakiet jakości i pełna objętość', dirs: between(32, 41), checks: [volume, ...PACKAGE, ...DEPTH], manual: true },
+  { id: 'L1', name: 'Linux: pakiet jakości', dirs: starts('_lx_'), checks: [...PACKAGE, ...DEPTH], manual: true },
+  { id: 'R1', name: 'React: pakiet jakości', dirs: starts('_react_'), checks: [...PACKAGE, ...DEPTH], manual: true },
+  { id: 'W1', name: 'JavaScript: pakiet jakości', dirs: starts('_js_'), checks: [...PACKAGE, ...DEPTH], manual: true },
+  { id: 'O1', name: 'OCP: pakiet jakości', dirs: starts('_ocp_'), checks: [...PACKAGE, ...DEPTH], manual: true },
 ];
 
 const state = fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, 'utf8')) : {};
 const done = (stage, id) => Boolean(state[stage.id]?.[id]);
-const lessons = (stage) => (stage.reverse ? (x) => x.reverse() : (x) => x)(fs.readdirSync(ROOT).filter((d) => stage.dirs(d)).sort())
-  .flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.json')).sort().map((f) => `${d}/${f.slice(0, -5)}`)).filter((id) => !stage.only || stage.only(id));
+const lessons = (stage) => fs.readdirSync(ROOT).filter((d) => stage.dirs(d)).sort()
+  .flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.json')).sort().map((f) => `${d}/${f.slice(0, -5)}`));
 // J1: lekcje zamkniete przed naprawa przechodza przez N1, nowe musza miec pelna glebie od razu.
 const gaps = (stage, id) => [...stage.checks, ...(stage.id === 'J1' && !done(stage, id) ? DEPTH : [])].map((c) => c(measure(id), id)).filter(Boolean);
 // manual: tresc moze byc poprawna w pomiarze, ale lekcje trzeba jeszcze przeczytac i oznaczyc.

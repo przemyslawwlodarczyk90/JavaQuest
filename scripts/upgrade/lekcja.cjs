@@ -13,11 +13,17 @@ const ROOT = 'src/main/resources/content', ASSETS = 'frontend/public/lesson-asse
 const [ch, le] = process.argv[2].split('/');
 const dir = path.join(ROOT, fs.readdirSync(ROOT).find((x) => x.startsWith(ch + '_')));
 const file = path.join(dir, fs.readdirSync(dir).find((x) => x.startsWith(le + '_')));
-const opis = require(`./poprawki/${ch}_${le}.cjs`);
+const plikOpisu = path.join(__dirname, "poprawki", `${ch}_${le}.cjs`);
+const opis = fs.existsSync(plikOpisu) ? require(plikOpisu) : {};
 const raw = fs.readFileSync(file, 'utf8'), lesson = JSON.parse(raw);
 const TOR = /^_\d/.test(ch) ? 'java' : ch.split('_')[1], prefiks = `${TOR}/${TOR === 'java' ? 'java-' : ''}${ch.replace(/^_/, '').replace(/_/g, '-')}-${le}-`;
 fs.mkdirSync(path.join(ASSETS, TOR), { recursive: true });
 const pliki = new Set();
+// Sekcje dodane przez rozwiniecie (pole nowe) zdejmujemy na poczatku i dokladamy na koncu, zeby numery sekcji sie nie przesuwaly.
+const plikRozw = path.join(__dirname, 'rozwiniecia', `${ch}_${le}.cjs`);
+const rozw = fs.existsSync(plikRozw) ? require(plikRozw) : null;
+const dodane = new Set((rozw?.nowe || []).map((s) => s.h));
+lesson.theory = lesson.theory.filter((t) => !dodane.has(t.heading));
 function rysuj({ plik, svg: [wzorzec, dane] }) {
   const image = `${prefiks}${plik}.svg`;
   if (!/^[a-z0-9-]+$/.test(plik) || pliki.has(image)) throw Error('Zla albo powtorzona nazwa: ' + image);
@@ -76,10 +82,10 @@ for (const g of opis.grafiki || []) {
     Object.assign(lesson.quiz[nr - 1], pola);
   }
 }
-// Etap N1: rozwiniecia/_01_00.cjs poglebia gotowa lekcje: { teoria: { nr: { h?, t?, k? } }, w: { nr: wyjasnienie }, o: { nr: { litera: bledna opcja } }, q: { nr: pytanie } }
-const plikRozw = path.join(__dirname, 'rozwiniecia', `${ch}_${le}.cjs`);
-if (fs.existsSync(plikRozw)) {
-  const r = require(plikRozw);
+// Etap N1: rozwiniecia/_01_00.cjs poglebia gotowa lekcje: { teoria: { nr: { h?, t?, k? } }, w: { nr: wyjasnienie }, o: { nr: { litera: bledna opcja } }, q: { nr: pytanie },
+//   nowe: [{ h, t, k?, po?, grafika? }] } = dodatkowe sekcje teorii; po: numer sekcji, za ktora maja stanac (domyslnie przed podsumowaniem)
+if (rozw) {
+  const r = rozw;
   for (const [nr, t] of Object.entries(r.teoria || {})) {
     const s = lesson.theory[nr - 1];
     if (!s) throw Error('Brak sekcji teorii ' + nr);
@@ -95,6 +101,13 @@ if (fs.existsSync(plikRozw)) {
     Object.assign(q.options, o);
     if (new Set(Object.values(q.options)).size !== 4) throw Error('Powtorzona opcja w pytaniu ' + nr);
   }
+  const ile = lesson.theory.length, za = new Map();
+  for (const s of r.nowe || []) {
+    const po = s.po || ile - 1;
+    if (!s.h || !s.t || po < 1 || po > ile) throw Error('Zla nowa sekcja: ' + s.h);
+    za.set(po, [...(za.get(po) || []), { heading: s.h, body: s.t, code: s.k || null, ...(s.grafika ? rysuj(s.grafika) : {}) }]);
+  }
+  lesson.theory = lesson.theory.flatMap((t, i) => [t, ...(za.get(i + 1) || [])]);
 }
 let out = JSON.stringify(lesson, null, 2) + (raw.endsWith('\n') ? '\n' : '');
 if (raw.includes('\r\n')) out = out.replace(/\n/g, '\r\n');
