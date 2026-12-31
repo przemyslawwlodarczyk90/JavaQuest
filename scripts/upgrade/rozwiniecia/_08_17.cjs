@@ -131,3 +131,91 @@ module.exports = {
     100: 'Jedna definicja, mniej kolumn, stałe nazwy: to jego rola. Do przyspieszania są indeksy i wyniki policzone wcześniej. Kopii zapasowej nie zastąpi, bo własnych danych nie ma.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: okno i zdjęcie obok siebie', t: 'Budujemy widok i zwykłą tabelę z tym samym wynikiem. H2 nie ma widoków zmaterializowanych, więc zdjęcie robimy sami. W PostgreSQL wystarczy `CREATE MATERIALIZED VIEW`.\n\n1. **Na początku** oba pokazują 70 zł.\n2. **Dochodzi zamówienie za 30 zł.** Widok od razu mówi 100, zdjęcie nadal 70. Nie kłamie, tylko pochodzi sprzed chwili.\n3. **Odświeżenie** to ponowne policzenie. W PostgreSQL: `REFRESH MATERIALIZED VIEW`.\n4. **Zamówienie zostaje anulowane.** Widok je pomija, bo tak mówi jego warunek. Nikt nie musiał poprawiać żadnego raportu.\n5. **Usunięcie widoku** nie rusza danych. Tabela ma dalej trzy zamówienia.\n\nPrzy zdjęciu zawsze pokazuj obok liczb godzinę, z której pochodzą. Unikniesz pytań, dlaczego raport nie zgadza się z ekranem.', k: String.raw`import java.sql.*;
+
+static String liczba(Statement s, String sql) throws SQLException {
+    try (ResultSet r = s.executeQuery(sql)) {
+        r.next();
+        return r.getString(1);
+    }
+}
+
+static void pokaz(Statement s, String chwila) throws SQLException {
+    System.out.println(chwila + ": widok " + liczba(s, "SELECT suma FROM sprzedaz")
+            + ", zdjęcie " + liczba(s, "SELECT suma FROM sprzedaz_zdjecie"));
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:okno"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE zamowienia (nr INT PRIMARY KEY, kwota INT, stan VARCHAR(20))");
+    s.execute("INSERT INTO zamowienia VALUES (1, 50, 'oplacone'), (2, 20, 'oplacone')");
+    s.execute("CREATE VIEW sprzedaz AS SELECT SUM(kwota) AS suma FROM zamowienia WHERE stan <> 'anulowane'");
+    s.execute("CREATE TABLE sprzedaz_zdjecie AS SELECT suma FROM sprzedaz");
+    pokaz(s, "start");
+
+    s.executeUpdate("INSERT INTO zamowienia VALUES (3, 30, 'oplacone')");
+    pokaz(s, "nowe zamówienie");
+
+    s.executeUpdate("UPDATE sprzedaz_zdjecie SET suma = (SELECT suma FROM sprzedaz)");
+    pokaz(s, "po odświeżeniu");
+
+    s.executeUpdate("UPDATE zamowienia SET stan = 'anulowane' WHERE nr = 1");
+    pokaz(s, "po anulowaniu");
+
+    s.execute("DROP VIEW sprzedaz");
+    System.out.println("bez widoku, zamówień w tabeli: " + liczba(s, "SELECT COUNT(*) FROM zamowienia"));
+}
+// start: widok 70, zdjęcie 70
+// nowe zamówienie: widok 100, zdjęcie 70
+// po odświeżeniu: widok 100, zdjęcie 100
+// po anulowaniu: widok 50, zdjęcie 100
+// bez widoku, zamówień w tabeli: 3`,
+    grafika: { plik: 't-trzy-sposoby', svg: ['tabele', { title: 'Widok, zdjęcie czy tabela', alt: 'Tabela porównuje widok, widok zmaterializowany i WITH. Widok ma świeże dane i liczy przy każdym odczycie. Widok zmaterializowany czyta się szybko, ale dane są z ostatniego odświeżenia. WITH żyje tylko w jednym zapytaniu.', note: 'Świeżość albo szybkość: wybierz, co ważniejsze dla odbiorcy.', tables: [{ name: 'Porównanie', cols: ['cecha', 'widok', 'zmaterializowany', 'WITH'], rows: [['dane', 'zawsze świeże', 'z odświeżenia', 'zawsze świeże'], ['kiedy liczy', 'przy odczycie', 'przy odświeżeniu', 'w zapytaniu'], ['miejsce na dysku', 'prawie zero', 'cały wynik', 'zero'], ['własny indeks', 'nie', 'tak', 'nie'], ['kto może użyć', 'wszyscy z prawem', 'wszyscy z prawem', 'to zapytanie']], cell: { '0,1': 'ok', '0,2': 'host', '0,3': 'ok', '1,2': 'ok', '3,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: raporty bez pensji', t: 'Osoba od raportów ma widzieć imiona i działy, ale nie pensje. Zakładamy jej osobne konto i sprawdzamy, czy ochrona naprawdę działa.\n\n1. **Dwa konta.** `sa` jest właścicielem, `raporty` dostaje wyłącznie prawo do dwóch widoków.\n2. **Odczyt widoku** działa, choć to konto nie ma prawa do tabeli.\n3. **Odczyt tabeli** kończy się odmową z powodu braku uprawnień (w H2 kod 90096, w PostgreSQL 42501). Bez tego całe ukrywanie byłoby tylko wyglądem.\n4. **Zapis przez widok** też odpada, bo daliśmy samo `SELECT`.\n5. **Małe grupy.** Średnia w dziale z jedną osobą to po prostu jej pensja. Dlatego widok pokazuje tylko działy, w których są co najmniej dwie osoby. O tym wycieku łatwo zapomnieć.\n6. **Nieaktywny pracownik** nie pojawia się nigdzie, bo tak mówi warunek w widoku.\n\nTaki test trzymaj w projekcie na stałe. Ktoś kiedyś doda prawo do całej tabeli „na chwilę” i test to zauważy.', k: String.raw`import java.sql.*;
+
+static final String ADRES = "jdbc:h2:mem:kadry";
+
+static String sprobuj(Connection c, String sql) {
+    try (Statement s = c.createStatement()) {
+        if (!s.execute(sql)) return "zmienione: " + s.getUpdateCount();
+        List<String> wiersze = new ArrayList<>();
+        try (ResultSet r = s.getResultSet()) {
+            while (r.next()) wiersze.add(r.getString(1) + " " + r.getString(2));
+        }
+        return wiersze.toString();
+    } catch (SQLException e) {
+        return "odmowa " + e.getSQLState();
+    }
+}
+
+try (Connection sa = DriverManager.getConnection(ADRES, "sa", ""); Statement s = sa.createStatement()) {
+    s.execute("CREATE TABLE pracownicy (imie VARCHAR(20), dzial VARCHAR(20), pensja INT, aktywny BOOLEAN)");
+    s.execute("""
+            INSERT INTO pracownicy VALUES ('Ala', 'sklep', 6000, TRUE), ('Olek', 'sklep', 7000, TRUE),
+                                          ('Ewa', 'zarząd', 20000, TRUE), ('Jan', 'sklep', 9000, FALSE)""");
+    s.execute("CREATE VIEW lista AS SELECT imie, dzial FROM pracownicy WHERE aktywny");
+    s.execute("""
+            CREATE VIEW srednie AS
+            SELECT dzial, CAST(AVG(pensja) AS INT) AS srednia
+            FROM pracownicy WHERE aktywny
+            GROUP BY dzial HAVING COUNT(*) >= 2""");
+    s.execute("CREATE USER raporty PASSWORD 'tylko-do-nauki'");
+    s.execute("GRANT SELECT ON lista TO raporty");
+    s.execute("GRANT SELECT ON srednie TO raporty");
+
+    try (Connection raporty = DriverManager.getConnection(ADRES, "raporty", "tylko-do-nauki")) {
+        System.out.println("lista:   " + sprobuj(raporty, "SELECT imie, dzial FROM lista ORDER BY imie"));
+        System.out.println("średnie: " + sprobuj(raporty, "SELECT dzial, srednia FROM srednie"));
+        System.out.println("tabela:  " + sprobuj(raporty, "SELECT imie, pensja FROM pracownicy"));
+        System.out.println("zapis:   " + sprobuj(raporty, "DELETE FROM lista WHERE imie = 'Ala'"));
+    }
+    System.out.println("właściciel: " + sprobuj(sa, "SELECT imie, pensja FROM pracownicy WHERE imie = 'Ewa'"));
+}
+// lista:   [Ala sklep, Ewa zarząd, Olek sklep]
+// średnie: [sklep 6500]
+// tabela:  odmowa 90096
+// zapis:   odmowa 90096
+// właściciel: [Ewa 20000]` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Raport pokazuje stan z wczoraj.** To widok zmaterializowany, którego nikt nie odświeżył.\n- **Widok działa coraz wolniej.** Liczy wszystko od nowa. Zobacz plan przez `EXPLAIN` i dodaj indeks na tabeli.\n- **`cannot drop column … because other objects depend on it`.** Kolumny używa widok. Najpierw zmień widok.\n- **`cannot change name of view column`.** W PostgreSQL `CREATE OR REPLACE` pozwala tylko dopisać kolumny na końcu. Usuń widok i utwórz od nowa.\n- **`permission denied` po zmianie widoku.** Po `DROP` i `CREATE` przepadły uprawnienia.\n- **Nowej kolumny nie ma w widoku.** Został utworzony z gwiazdką.\n- **Nie da się zapisać przez widok.** Ma złączenie albo grupowanie. Zapisuj do tabeli.\n- **Ktoś zna pensję kolegi mimo ukrytej kolumny.** Średnia policzona dla jednej osoby.' },
+];

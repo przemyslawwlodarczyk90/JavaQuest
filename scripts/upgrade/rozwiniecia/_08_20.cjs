@@ -132,3 +132,193 @@ module.exports = {
     100: 'Warunek w UPDATE, blokada albo wersja, a do tego gotowość do powtórki. Sama transakcja nie wystarcza, bo dwie poprawne potrafią razem sprzedać jeden bilet dwa razy.',
   },
 };
+
+module.exports.nowe = [
+  { po: 7, h: 'Skąd baza bierze stare dane', t: 'Na `REPEATABLE READ` widzisz stan sprzed chwili, choć ktoś już zapisał nowy. Gdzie leży ten stary?\n\nPostgreSQL i H2 nie nadpisują wiersza od razu. Zapisują jego nową wersję, a starą zostawiają, dopóki ktoś może jej potrzebować. Każda wersja ma znaczek, która transakcja ją utworzyła. Zapytanie wybiera najnowszą wersję, którą wolno mu zobaczyć:\n\n1. na `READ COMMITTED` granicą jest początek bieżącego zapytania,\n2. na `REPEATABLE READ` granicą jest początek pierwszego zapytania w transakcji.\n\nNazywa się to MVCC, czyli wiele wersji naraz. Największy zysk: kto czyta, nie czeka na tego, kto pisze, i odwrotnie. Raport może liczyć się godzinę, a sklep dalej sprzedaje.\n\nJest też koszt. Transakcja otwarta przez cały dzień każe bazie trzymać wszystkie wersje z tego dnia. Tabela puchnie, choć wierszy nie przybywa. Dlatego nawet sam odczyt trzeba kiedyś zakończyć.' },
+  { po: 8, h: 'Prześledź to sam: ten sam raport na dwóch poziomach', t: 'Połączenie A liczy raport, a B między dwoma pytaniami A zmienia dane i zatwierdza. Powtarzamy to na obu poziomach.\n\n1. **`READ COMMITTED`**: drugi odczyt kwoty jest inny. Pojawia się też nowy wiersz, czyli fantom.\n2. **`REPEATABLE READ`**: oba odczyty takie same. A widzi jedną chwilę.\n3. **Po `COMMIT`** nowa transakcja A widzi już wszystko.\n4. **Zapis na starym zdjęciu.** A próbuje zmienić wiersz, który B zmienił w międzyczasie. Na `REPEATABLE READ` baza odmawia kodem 40001. Lepsza odmowa niż ciche nadpisanie.\n\nPolecenia idą z jednego wątku, raz przez A, raz przez B. Taki test daje za każdym razem ten sam wynik i nie potrzebuje żadnego czekania. Tak samo odtwórz wyścig ze swojej aplikacji.', k: String.raw`import java.sql.*;
+
+static final String ADRES = "jdbc:h2:mem:poziomy;DB_CLOSE_DELAY=-1";
+
+static String raport(Connection c) throws SQLException {
+    try (Statement s = c.createStatement();
+         ResultSet r = s.executeQuery("SELECT SUM(kwota), COUNT(*) FROM zamowienia")) {
+        r.next();
+        return "suma " + r.getInt(1) + ", wierszy " + r.getInt(2);
+    }
+}
+
+static String zmien(Connection c, String sql) {
+    try (Statement s = c.createStatement()) {
+        return "wiersze: " + s.executeUpdate(sql);
+    } catch (SQLException e) {
+        return "odmowa " + e.getSQLState();
+    }
+}
+
+try (Connection a = DriverManager.getConnection(ADRES); Connection b = DriverManager.getConnection(ADRES)) {
+    zmien(b, "CREATE TABLE zamowienia (nr INT PRIMARY KEY, kwota INT)");
+    for (var poziom : List.of(Connection.TRANSACTION_READ_COMMITTED, Connection.TRANSACTION_REPEATABLE_READ)) {
+        zmien(b, "DELETE FROM zamowienia");
+        zmien(b, "INSERT INTO zamowienia VALUES (1, 100), (2, 200)");
+        a.setTransactionIsolation(poziom);
+        a.setAutoCommit(false);
+        System.out.println(poziom == Connection.TRANSACTION_READ_COMMITTED ? "READ COMMITTED" : "REPEATABLE READ");
+        System.out.println("  A, pierwszy raz: " + raport(a));
+        zmien(b, "UPDATE zamowienia SET kwota = 150 WHERE nr = 1");
+        zmien(b, "INSERT INTO zamowienia VALUES (3, 50)");
+        System.out.println("  A, drugi raz:    " + raport(a));
+        System.out.println("  A zmienia nr 1:  " + zmien(a, "UPDATE zamowienia SET kwota = kwota + 1 WHERE nr = 1"));
+        a.rollback();
+        System.out.println("  A, od nowa:      " + raport(a));
+        a.rollback();
+        a.setAutoCommit(true);
+    }
+}
+// READ COMMITTED
+//   A, pierwszy raz: suma 300, wierszy 2
+//   A, drugi raz:    suma 400, wierszy 3
+//   A zmienia nr 1:  wiersze: 1
+//   A, od nowa:      suma 400, wierszy 3
+// REPEATABLE READ
+//   A, pierwszy raz: suma 300, wierszy 2
+//   A, drugi raz:    suma 300, wierszy 2
+//   A zmienia nr 1:  odmowa 40001
+//   A, od nowa:      suma 400, wierszy 3`,
+    grafika: { plik: 't-bilet', svg: ['tabele', { title: 'Jeden bilet, dwie osoby', alt: 'Tabela czterech chwil. Ala i Olek czytają, że jest jeden wolny bilet. Oba programy odejmują jeden w Javie. Ala zapisuje zero i dostaje bilet. Olek też zapisuje zero i też dostaje bilet. Sprzedano dwa bilety na jedno miejsce.', note: 'Liczba w bazie wygląda poprawnie: zero. Tym trudniej zauważyć błąd.', tables: [{ name: 'Odczytaj, policz w Javie, zapisz', cols: ['chwila', 'Ala', 'Olek', 'wolne w bazie'], rows: [['1', 'czyta: 1', 'czyta: 1', '1'], ['2', 'liczy: 1 - 1 = 0', 'liczy: 1 - 1 = 0', '1'], ['3', 'zapisuje 0, ma bilet', '-', '0'], ['4', '-', 'zapisuje 0, ma bilet', '0']], cell: { '2,1': 'ok', '3,2': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: dwadzieścia osób, pięć biletów', t: 'Dwadzieścia osób kupuje jednocześnie, a biletów jest pięć. Sprawdzamy trzy sposoby z tej lekcji. Każdy ma dać dokładnie pięć sprzedanych.\n\n1. **Warunek w `UPDATE`** jest najkrótszy. Baza sama ustawia chętnych w kolejce, a zero zmienionych wierszy znaczy „nie ma już biletów”.\n2. **`FOR UPDATE`** przydaje się, gdy między odczytem a zapisem musisz coś jeszcze sprawdzić w Javie. Inni czekają, aż skończysz.\n3. **Numer wersji** nie każe czekać nikomu. Kto był wolniejszy, zmienił zero wierszy, czyta jeszcze raz i próbuje ponownie. Przy dużym tłoku prób jest dużo, więc ten sposób lepiej pasuje do formularzy niż do biletów.\n4. **Każda próba** to nowa transakcja, od pierwszego odczytu. Powtarzanie samego zapisu ze starą wersją nigdy by się nie udało.\n5. **Kontrola na końcu**: liczba biletów w tabeli, a nie tylko to, co twierdzi program.', k: String.raw`import java.sql.*;
+
+static final String ADRES = "jdbc:h2:mem:bilety;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=20000";
+
+interface Sposob { boolean kup(Connection c) throws SQLException; }
+
+static int zmien(Connection c, String sql) throws SQLException {
+    try (Statement s = c.createStatement()) { return s.executeUpdate(sql); }
+}
+
+static int[] stan(Connection c, String koniec) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT wolne, wersja FROM koncert" + koniec)) {
+        r.next();
+        return new int[]{r.getInt(1), r.getInt(2)};
+    }
+}
+
+static boolean warunek(Connection c) throws SQLException {
+    return zmien(c, "UPDATE koncert SET wolne = wolne - 1 WHERE wolne > 0") == 1;
+}
+
+static boolean blokada(Connection c) throws SQLException {
+    int wolne = stan(c, " FOR UPDATE")[0];                     // inni czekają tutaj
+    if (wolne == 0) return false;
+    zmien(c, "UPDATE koncert SET wolne = " + (wolne - 1));
+    return true;
+}
+
+static boolean wersja(Connection c) throws SQLException {
+    while (true) {
+        int[] s = stan(c, "");
+        if (s[0] == 0) return false;
+        if (zmien(c, "UPDATE koncert SET wolne = " + (s[0] - 1) + ", wersja = wersja + 1 WHERE wersja = " + s[1]) == 1) {
+            return true;
+        }
+        c.rollback();                                         // ktoś był szybszy: czytamy od nowa
+    }
+}
+
+static long sprzedaj(Sposob sposob) throws Exception {
+    Callable<Boolean> klient = () -> {
+        try (Connection c = DriverManager.getConnection(ADRES)) {
+            c.setAutoCommit(false);
+            boolean udane = sposob.kup(c);
+            if (udane) zmien(c, "INSERT INTO bilety VALUES (1)");
+            c.commit();
+            return udane;
+        }
+    };
+    long ile = 0;
+    try (ExecutorService pula = Executors.newFixedThreadPool(20)) {
+        for (Future<Boolean> f : pula.invokeAll(Collections.nCopies(20, klient))) if (f.get()) ile++;
+    }
+    return ile;
+}
+
+try (Connection c = DriverManager.getConnection(ADRES)) {
+    zmien(c, "CREATE TABLE koncert (id INT PRIMARY KEY, wolne INT, wersja INT)");
+    zmien(c, "CREATE TABLE bilety (koncert INT)");
+    zmien(c, "INSERT INTO koncert VALUES (1, 5, 1)");
+    Map<String, Sposob> sposoby = new LinkedHashMap<>();
+    sposoby.put("warunek w UPDATE", w -> warunek(w));
+    sposoby.put("FOR UPDATE", w -> blokada(w));
+    sposoby.put("numer wersji", w -> wersja(w));
+    for (var s : sposoby.entrySet()) {
+        zmien(c, "UPDATE koncert SET wolne = 5");
+        zmien(c, "DELETE FROM bilety");
+        long udane = sprzedaj(s.getValue());
+        try (Statement st = c.createStatement(); ResultSet r = st.executeQuery("SELECT COUNT(*) FROM bilety")) {
+            r.next();
+            System.out.println(s.getKey() + ": udane " + udane + ", bilety " + r.getInt(1) + ", wolne " + stan(c, "")[0]);
+        }
+    }
+}
+// warunek w UPDATE: udane 5, bilety 5, wolne 0
+// FOR UPDATE: udane 5, bilety 5, wolne 0
+// numer wersji: udane 5, bilety 5, wolne 0` },
+  { po: 9, h: 'Trudniejszy przypadek: dwoje lekarzy schodzi z dyżuru', t: 'Reguła szpitala: na dyżurze musi zostać przynajmniej jeden lekarz. Są dwie osoby i obie klikają „kończę” w tej samej chwili.\n\nKażda transakcja sprawdza: „jest nas dwoje, mogę zejść” i zmienia **swój** wiersz. Nikt nikogo nie nadpisuje, więc nie ma konfliktu na jednym wierszu. Warunek w `UPDATE` ani numer wersji nic tu nie zauważą. Po obu `COMMIT` na dyżurze nie ma nikogo. Taki błąd nazywa się przekrzywionym zapisem (po angielsku write skew).\n\nSą dwa lekarstwa:\n\n1. **PostgreSQL i `SERIALIZABLE`**: baza zauważy zależność i jedną z transakcji przerwie kodem 40001. Trzeba ją powtórzyć.\n2. **Wspólny wiersz do blokowania.** Obie osoby muszą najpierw zablokować ten sam wiersz, np. dyżur. Druga poczeka, policzy jeszcze raz i zobaczy, że jest sama. Działa w każdej bazie.\n\nW kodzie druga osoba ma krótki limit czekania. Dzięki temu wszystko dzieje się w jednym wątku i zawsze tak samo.', k: String.raw`import java.sql.*;
+
+static final String ADRES = "jdbc:h2:mem:dyzur;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=200";
+
+static int liczba(Connection c, String sql) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(sql)) {
+        r.next();
+        return r.getInt(1);
+    }
+}
+
+static int naDyzurze(Connection c) throws SQLException {
+    return liczba(c, "SELECT COUNT(*) FROM lekarze WHERE dyzur");
+}
+
+static void zejdz(Connection c, String kto) throws SQLException {
+    try (Statement s = c.createStatement()) {
+        s.executeUpdate("UPDATE lekarze SET dyzur = FALSE WHERE imie = '" + kto + "'");
+    }
+}
+
+try (Connection ala = DriverManager.getConnection(ADRES); Connection olek = DriverManager.getConnection(ADRES);
+     Statement s = ala.createStatement()) {
+    s.execute("CREATE TABLE lekarze (imie VARCHAR(20) PRIMARY KEY, dyzur BOOLEAN)");
+    s.execute("INSERT INTO lekarze VALUES ('Ala', TRUE), ('Olek', TRUE)");
+    s.execute("CREATE TABLE dyzury (id INT PRIMARY KEY)");
+    s.execute("INSERT INTO dyzury VALUES (1)");
+    ala.setAutoCommit(false);
+    olek.setAutoCommit(false);
+
+    boolean alaMoze = naDyzurze(ala) > 1, olekMoze = naDyzurze(olek) > 1;     // oboje widzą dwoje
+    if (alaMoze) zejdz(ala, "Ala");
+    if (olekMoze) zejdz(olek, "Olek");
+    ala.commit();
+    olek.commit();
+    System.out.println("bez blokady zostało: " + naDyzurze(ala));
+
+    s.executeUpdate("UPDATE lekarze SET dyzur = TRUE");
+    ala.commit();
+    String blokada = "SELECT id FROM dyzury WHERE id = 1 FOR UPDATE";
+    liczba(ala, blokada);
+    if (naDyzurze(ala) > 1) zejdz(ala, "Ala");
+    try {
+        liczba(olek, blokada);
+    } catch (SQLException e) {
+        System.out.println("Olek czeka na Alę, limit: " + e.getSQLState());
+        olek.rollback();
+    }
+    ala.commit();
+    liczba(olek, blokada);                                                    // teraz wolne
+    System.out.println("Olek widzi na dyżurze: " + naDyzurze(olek) + ", schodzi: " + (naDyzurze(olek) > 1));
+    olek.commit();
+    System.out.println("z blokadą zostało: " + naDyzurze(ala));
+}
+// bez blokady zostało: 0
+// Olek czeka na Alę, limit: HYT00
+// Olek widzi na dyżurze: 1, schodzi: false
+// z blokadą zostało: 1` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **40001, `could not serialize access`.** Konflikt na wyższym poziomie. Powtórz całą transakcję.\n- **40P01, `deadlock detected`.** Dwie transakcje blokują wiersze w odwrotnej kolejności. Ustal jedną, np. rosnąco po numerze.\n- **Sprzedano więcej biletów, niż było.** Liczenie w Javie między odczytem a zapisem.\n- **Zmiana kolegi zniknęła po moim „Zapisz”.** Zabrakło numeru wersji.\n- **`OptimisticLockException`.** Wersja zadziałała. Pokaż człowiekowi obie treści, zamiast nadpisywać.\n- **Zapytanie wisi, choć jest proste.** Czeka na blokadę. Sprawdź `pg_stat_activity`.\n- **`Lock wait timeout exceeded`.** Ktoś trzyma blokadę za długo, często w zapomnianym oknie konsoli bez `COMMIT`.\n- **Suma nie pasuje do listy pod spodem.** Dwa zapytania z dwóch różnych chwil.\n- **W testach dobrze, na produkcji czasem źle.** Test ma jedno połączenie.\n- **Kilka kopii aplikacji robi to samo zadanie.** Bierz zadania przez `FOR UPDATE SKIP LOCKED`.' },
+];

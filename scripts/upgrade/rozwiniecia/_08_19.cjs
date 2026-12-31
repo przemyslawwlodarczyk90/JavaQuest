@@ -127,3 +127,146 @@ module.exports = {
     100: 'Do tego sprawdzaj liczbę wierszy i cofaj po każdym wyjątku. Długa transakcja zatrzymuje innych. Reguł z CHECK i UNIQUE nie zastąpi, bo to one mówią bazie, co jest błędem.',
   },
 };
+
+module.exports.nowe = [
+  { po: 5, h: 'Dlaczego COMMIT przetrwa awarię', t: 'Zapis całej tabeli na dysk trwałby długo, a prąd może zgasnąć w połowie. Bazy rozwiązują to dziennikiem.\n\n1. Zmieniasz saldo. Baza poprawia wiersz w pamięci i dopisuje do dziennika krótką notatkę: „konto 1 z 100 na 70”.\n2. Robisz `COMMIT`. Baza czeka, aż notatki naprawdę trafią na dysk, i dopiero wtedy odpowiada „gotowe”.\n3. Pliki z tabelami uzupełnia później, bez pośpiechu.\n4. Gaśnie prąd. Po starcie baza czyta dziennik: zatwierdzone zmiany powtarza, a niezatwierdzone pomija.\n\nWidać stąd dwie rzeczy. Po odpowiedzi „gotowe” zmiana jest bezpieczna, nawet jeśli tabela na dysku jest jeszcze stara. I każdy `COMMIT` kosztuje jedno czekanie na dysk. Dlatego tysiąc wierszy w jednej transakcji wchodzi o wiele szybciej niż tysiąc wierszy zatwierdzanych pojedynczo.\n\nPozostaje jeden trudny przypadek: sieć zrywa się dokładnie w czasie `COMMIT`. Program nie wie, czy zmiana weszła. Nie powtarzaj w ciemno, tylko sprawdź po numerze operacji.' },
+  { po: 8, h: 'Prześledź to sam: dwa połączenia patrzą na jedno konto', t: 'Połączenie A robi przelew, B tylko patrzy. Po każdym kroku pytamy oba o saldo Ali.\n\n1. **Po odjęciu 30 zł** A widzi 70, a B nadal 100. Izolacja działa.\n2. **Po `ROLLBACK`** oba widzą 100. Nie było żadnego „odwrotnego przelewu”, po prostu nic się nie stało.\n3. **Drugie podejście i `COMMIT`**: teraz także B widzi 70.\n4. **Przelew na konto 99.** Pierwsze polecenie zmieniło jeden wiersz, drugie zero. Baza nie widzi w tym błędu. Widzi go dopiero Twój warunek, który cofa całość.\n5. **Zerwane połączenie.** A odejmuje pieniądze i znika bez `COMMIT`. Baza cofa niedokończoną pracę sama.\n\nOstatni punkt sprawdzamy na H2, które przy zamknięciu cofa zmiany. Nie wszystkie sterowniki robią tak samo: Oracle przy zwykłym `close()` zatwierdza. Kończ więc transakcję zawsze sam.', k: String.raw`import java.sql.*;
+
+static final String ADRES = "jdbc:h2:mem:przelew;DB_CLOSE_DELAY=-1";
+
+static int saldo(Connection c) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT saldo FROM konta WHERE id = 1")) {
+        r.next();
+        return r.getInt(1);
+    }
+}
+
+static int zmien(Connection c, int id, int ile) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement("UPDATE konta SET saldo = saldo + ? WHERE id = ?")) {
+        p.setInt(1, ile);
+        p.setInt(2, id);
+        return p.executeUpdate();
+    }
+}
+
+try (Connection a = DriverManager.getConnection(ADRES); Connection b = DriverManager.getConnection(ADRES);
+     Statement s = a.createStatement()) {
+    s.execute("CREATE TABLE konta (id INT PRIMARY KEY, saldo INT CHECK (saldo >= 0))");
+    s.execute("INSERT INTO konta VALUES (1, 100), (2, 0)");
+    a.setAutoCommit(false);
+
+    zmien(a, 1, -30);
+    System.out.println("w trakcie:    A " + saldo(a) + ", B " + saldo(b));
+    a.rollback();
+    System.out.println("po ROLLBACK:  A " + saldo(a) + ", B " + saldo(b));
+
+    zmien(a, 1, -30);
+    zmien(a, 2, 30);
+    a.commit();
+    System.out.println("po COMMIT:    A " + saldo(a) + ", B " + saldo(b));
+
+    int zabrane = zmien(a, 1, -30), oddane = zmien(a, 99, 30);
+    System.out.println("na konto 99:  zabrane wiersze " + zabrane + ", oddane wiersze " + oddane);
+    if (zabrane != 1 || oddane != 1) a.rollback();
+    System.out.println("po cofnięciu: B " + saldo(b));
+
+    zmien(a, 1, -30);
+    a.close();                                              // bez COMMIT
+    System.out.println("po zerwaniu:  B " + saldo(b));
+}
+// w trakcie:    A 70, B 100
+// po ROLLBACK:  A 100, B 100
+// po COMMIT:    A 70, B 70
+// na konto 99:  zabrane wiersze 1, oddane wiersze 0
+// po cofnięciu: B 70
+// po zerwaniu:  B 70`,
+    grafika: { plik: 't-acid', svg: ['tabele', { title: 'Cztery obietnice na jednym przelewie', alt: 'Tabela czterech liter ACID. Niepodzielność: bez niej Ala traci 30 złotych, a Olek nic nie dostaje. Spójność: bez niej saldo spada poniżej zera. Izolacja: bez niej ktoś widzi pieniądze, których chwilowo nie ma. Trwałość: bez niej zatwierdzony przelew znika po awarii.', note: 'Baza pilnuje reguł, które jej zapiszesz. Resztę sprawdzasz sam.', tables: [{ name: 'Przelew 30 zł od Ali do Olka', cols: ['obietnica', 'co by się stało bez niej', 'co ją daje'], rows: [['A: wszystko albo nic', 'Ala traci, Olek nie dostaje', 'ROLLBACK'], ['C: reguły zachowane', 'saldo spada poniżej zera', 'CHECK, klucze'], ['I: inni nie widzą połowy', 'raport bez 30 zł', 'wersje i blokady'], ['D: przetrwa awarię', 'potwierdzony przelew znika', 'dziennik na dysku']], cell: { '0,2': 'ok', '1,2': 'net', '2,2': 'vio', '3,2': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: zamówienie z prezentem', t: 'Składamy zamówienie z kilku kroków. Dwa są obowiązkowe, jeden to dodatek, a na końcu trzeba wysłać e-mail. Każdy z nich ma inne prawo do porażki.\n\n1. **`wTransakcji`** pisze `COMMIT` i `ROLLBACK` jeden raz. Reszta kodu o nich nie myśli.\n2. **Towar** jest obowiązkowy. Warunek `ile > 0` w `UPDATE` pilnuje magazynu, a zero zmienionych wierszy przerywa całość.\n3. **Prezent** to dodatek. Gdy się skończył, wracamy do `SAVEPOINT`, a zamówienie żyje dalej.\n4. **E-mail** nie wychodzi z transakcji. Zapisujemy tylko prośbę o wysłanie, w tej samej transakcji co zamówienie. Dzięki temu nigdy nie wyślesz wiadomości o zamówieniu, którego nie ma, ani nie zapomnisz o wysłaniu.\n5. **Wysyłka** to osobny krok po zatwierdzeniu. Gdy serwer pocztowy nie działa, wpisy czekają.\n6. **Trzecie zamówienie** nie ma towaru. Nie zostaje po nim nic, nawet prośba o e-mail.\n\nPunkt czwarty nosi nazwę skrzynki nadawczej (po angielsku outbox) i spotkasz go w dużych systemach.', k: String.raw`import java.sql.*;
+
+interface Praca { void wykonaj(Connection c) throws SQLException; }
+
+static boolean wTransakcji(Connection c, Praca praca) throws SQLException {
+    c.setAutoCommit(false);
+    try {
+        praca.wykonaj(c);
+        c.commit();
+        return true;
+    } catch (IllegalStateException e) {                       // nasza odmowa
+        c.rollback();
+        System.out.println("  cofnięte: " + e.getMessage());
+        return false;
+    } catch (SQLException | RuntimeException e) {             // awaria: cofnij i zgłoś dalej
+        c.rollback();
+        throw e;
+    } finally {
+        c.setAutoCommit(true);
+    }
+}
+
+static int zmien(Connection c, String sql, Object... wartosci) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < wartosci.length; i++) p.setObject(i + 1, wartosci[i]);
+        return p.executeUpdate();
+    }
+}
+
+static void wez(Connection c, String produkt) throws SQLException {
+    if (zmien(c, "UPDATE magazyn SET ile = ile - 1 WHERE produkt = ? AND ile > 0", produkt) != 1) {
+        throw new IllegalStateException("brak: " + produkt);
+    }
+}
+
+static void zamow(Connection c, int nr, String klient) throws SQLException {
+    zmien(c, "INSERT INTO zamowienia VALUES (?, ?)", nr, klient);
+    wez(c, "kalosze");
+    Savepoint przedPrezentem = c.setSavepoint();
+    try {
+        wez(c, "prezent");
+    } catch (IllegalStateException e) {
+        c.rollback(przedPrezentem);                           // tylko dodatek
+        System.out.println("  bez prezentu");
+    }
+    zmien(c, "INSERT INTO do_wyslania VALUES (?, ?)", nr, klient);
+}
+
+static List<String> lista(Connection c, String sql) throws SQLException {
+    List<String> wynik = new ArrayList<>();
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(sql)) {
+        while (r.next()) wynik.add(r.getString(1));
+    }
+    return wynik;
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:sklep"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE magazyn (produkt VARCHAR(20) PRIMARY KEY, ile INT)");
+    s.execute("INSERT INTO magazyn VALUES ('kalosze', 2), ('prezent', 1)");
+    s.execute("CREATE TABLE zamowienia (nr INT PRIMARY KEY, klient VARCHAR(20))");
+    s.execute("CREATE TABLE do_wyslania (nr INT PRIMARY KEY, klient VARCHAR(20))");
+
+    int nr = 1;
+    for (String klient : List.of("Ala", "Olek", "Ewa")) {
+        int numer = nr++;
+        System.out.println(klient + ":");
+        System.out.println("  " + (wTransakcji(c, db -> zamow(db, numer, klient)) ? "przyjęte" : "odrzucone"));
+    }
+    System.out.println("zamówienia: " + lista(c, "SELECT klient FROM zamowienia ORDER BY nr"));
+    System.out.println("magazyn:    " + lista(c, "SELECT produkt || ' ' || ile FROM magazyn ORDER BY produkt"));
+    for (String klient : lista(c, "SELECT klient FROM do_wyslania ORDER BY nr")) {
+        System.out.println("e-mail do: " + klient);           // dopiero teraz, po COMMIT
+        zmien(c, "DELETE FROM do_wyslania WHERE klient = ?", klient);
+    }
+}
+// Ala:
+//   przyjęte
+// Olek:
+//   bez prezentu
+//   przyjęte
+// Ewa:
+//   cofnięte: brak: kalosze
+//   odrzucone
+// zamówienia: [Ala, Olek]
+// magazyn:    [kalosze 0, prezent 0]
+// e-mail do: Ala
+// e-mail do: Olek` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Połowa zmian została w bazie.** Autocommit był włączony albo polecenia szły przez dwa różne połączenia.\n- **Zmiany widać w programie, a nie widać w DBeaverze.** Zabrakło `COMMIT`.\n- **`current transaction is aborted, commands ignored`.** W PostgreSQL wcześniejsze polecenie zawiodło, a ktoś połknął wyjątek. Szukaj pierwszego błędu, a nie ostatniego.\n- **`@Transactional` nic nie robi.** Metodę wywołano z tej samej klasy albo jest prywatna.\n- **Spring zapisał mimo wyjątku.** To wyjątek sprawdzany. Dodaj `rollbackFor`.\n- **`UnexpectedRollbackException`.** Metoda w środku oznaczyła transakcję do cofnięcia, a zewnętrzna złapała wyjątek i chciała zatwierdzić.\n- **Aplikacja stoi, a baza się nudzi.** Transakcja czeka na obcy serwer i trzyma blokady.\n- **Klient dostał e-mail o zamówieniu, którego nie ma.** Wysłano go przed `COMMIT`.\n- **Pula połączeń się skończyła.** Połączenie nie wraca, bo ktoś nie zamknął go po błędzie. Użyj `try` z zasobami.' },
+];

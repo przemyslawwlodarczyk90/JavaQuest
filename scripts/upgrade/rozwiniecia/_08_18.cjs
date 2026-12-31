@@ -131,3 +131,99 @@ module.exports = {
     100: 'Pytanie znajdziesz w logach, a cenę w czasie zapisu. Więcej nie znaczy lepiej, a baza sama indeksów nie założy. Bez zmierzonego zapytania indeks to tylko zgadywanie.',
   },
 };
+
+module.exports.nowe = [
+  { po: 4, h: 'Rachunek: skąd te trzy lub cztery kroki', t: 'Drzewo nie dzieli danych na pół, tylko na setki części. Jedna strona indeksu ma zwykle 8 kB i mieści kilkaset wartości z adresami. Policzmy dla 300:\n\n1. **Jeden poziom**: 300 wierszy.\n2. **Dwa poziomy**: 300 razy 300, czyli 90 tysięcy.\n3. **Trzy poziomy**: 27 milionów.\n4. **Cztery poziomy**: ponad 8 miliardów.\n\nMilion wierszy mieści się więc w trzech poziomach, a do tego dochodzi odczyt samego wiersza z tabeli. Górne poziomy prawie zawsze leżą już w pamięci, więc z dysku czyta się zwykle jedną lub dwie strony.\n\nTeraz druga strona rachunku. Jeśli warunek pasuje do połowy miliona wierszy, indeks oznacza pół miliona skoków do tabeli w różne miejsca. Przeczytanie całej tabeli po kolei jest wtedy tańsze i baza wybierze właśnie je. To nie jest błąd bazy.' },
+  { po: 8, h: 'Prześledź to sam: osiem pytań do jednego indeksu', t: 'Tabela ma 20 000 zamówień i indeks na parze (klient, dzień). Pytamy bazę o plan ośmiu warunków i odczytujemy z niego liczbę przejrzanych wierszy. Mała liczba znaczy, że indeks pomógł.\n\n1. **Sam klient**: 20 jego zamówień, a do tego jeden wiersz kontrolny.\n2. **Klient i dzień**: jeszcze mniej.\n3. **Sam dzień**: cała tabela. Brakuje pierwszej kolumny.\n4. **Wyliczenie na kolumnie**, `klient_id + 0`: cała tabela, choć wynik jest ten sam.\n5. **Klucz główny**: dwa wiersze, bo ma własny indeks.\n6. **`LIKE` z początkiem** korzysta z indeksu na kodzie, a **`LIKE` z końcówką** nie.\n\nTreść wyniku nigdy się nie zmienia. Zmienia się tylko praca. Dokładna liczba może się nieco różnić między wersjami H2, a w PostgreSQL odczytasz ją z `EXPLAIN ANALYZE`.', k: String.raw`import java.sql.*;
+
+static String plan(Statement s, String warunek) throws SQLException {
+    try (ResultSet r = s.executeQuery("EXPLAIN ANALYZE SELECT * FROM zamowienia WHERE " + warunek)) {
+        r.next();
+        String opis = r.getString(1);
+        Matcher m = Pattern.compile("scanCount: (\\d+)").matcher(opis);
+        int wiersze = m.find() ? Integer.parseInt(m.group(1)) : -1;
+        return (opis.contains("tableScan") ? "cała tabela, " : "indeks, ") + wiersze;
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:indeksy"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE zamowienia (nr INT PRIMARY KEY, klient_id INT, dzien DATE, kod VARCHAR(20))");
+    s.execute("""
+            INSERT INTO zamowienia
+            SELECT x, MOD(x, 1000), DATEADD('DAY', MOD(x, 7919) / 22, DATE '2026-01-01'), 'K' || (x + 10000) || 'Z'
+            FROM SYSTEM_RANGE(1, 20000)""");
+    System.out.println("bez indeksu:    " + plan(s, "klient_id = 507"));
+    s.execute("CREATE INDEX ix_klient_dzien ON zamowienia (klient_id, dzien)");
+    s.execute("CREATE INDEX ix_kod ON zamowienia (kod)");
+    s.execute("ANALYZE");                                         // baza liczy statystyki
+
+    System.out.println("klient:         " + plan(s, "klient_id = 507"));
+    System.out.println("klient i dzień: " + plan(s, "klient_id = 507 AND dzien >= '2026-12-01'"));
+    System.out.println("sam dzień:      " + plan(s, "dzien = '2026-05-01'"));
+    System.out.println("klient + 0:     " + plan(s, "klient_id + 0 = 507"));
+    System.out.println("klucz główny:   " + plan(s, "nr = 507"));
+    System.out.println("LIKE 'K1250%':  " + plan(s, "kod LIKE 'K1250%'"));
+    System.out.println("LIKE '%07Z':    " + plan(s, "kod LIKE '%07Z'"));
+}
+// bez indeksu:    cała tabela, 20001
+// klient:         indeks, 21
+// klient i dzień: indeks, 3
+// sam dzień:      cała tabela, 20001
+// klient + 0:     cała tabela, 20001
+// klucz główny:   indeks, 2
+// LIKE 'K1250%':  indeks, 11
+// LIKE '%07Z':    cała tabela, 20001`,
+    grafika: { plik: 't-czy-pomoze', svg: ['tabele', { title: 'Czy indeks (klient_id, dzien) pomoże?', alt: 'Tabela sześciu warunków dla indeksu na parze klient i dzień. Pomaga przy samym kliencie, przy kliencie i dniu oraz przy sortowaniu po dniu dla jednego klienta. Nie pomaga przy samym dniu, przy wyliczeniu na kolumnie i przy warunku różne od.', note: 'Kolumna musi stać sama, a pierwsza kolumna indeksu musi być w warunku.', tables: [{ name: 'Warunek i odpowiedź', cols: ['warunek', 'pomoże', 'dlaczego'], rows: [['klient_id = 507', 'tak', 'pierwsza kolumna'], ['klient_id = 507 AND dzien >= …', 'tak', 'obie, równość pierwsza'], ['klient_id = 507 ORDER BY dzien', 'tak', 'wpisy już ułożone'], ['dzien >= …', 'nie', 'brak pierwszej kolumny'], ['klient_id + 0 = 507', 'nie', 'kolumna w wyliczeniu'], ['klient_id <> 507', 'nie', 'pasuje prawie wszystko']], cell: { '0,1': 'ok', '1,1': 'ok', '2,1': 'ok', '3,1': 'no', '4,1': 'no', '5,1': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: strażnik indeksów', t: 'Najczęstszy brak to klucz obcy bez indeksu, a najczęstszy nadmiar to dwa indeksy na to samo. Program znajduje jedno i drugie, zanim poczują to klienci.\n\n1. **`getImportedKeys()`** podaje klucze obce tabeli, a **`getIndexInfo()`** jej indeksy z kolejnością kolumn. To zwykłe JDBC, więc zadziała także z PostgreSQL.\n2. **Mapa kolumn.** Każdy indeks zamieniamy na listę kolumn w dobrej kolejności.\n3. **Brak**: klucz obcy, którego kolumna nie stoi na pierwszym miejscu w żadnym indeksie. Druga pozycja się nie liczy.\n4. **Nadmiar**: indeks, którego kolumny są początkiem innego. Indeks unikalny zostaje, bo pilnuje też powtórek.\n5. **H2 sam zakłada indeks na klucz obcy**, więc tu brak udajemy tabelą, w której klucz obcy dopiero planujemy. Lista `planowane` udaje PostgreSQL, który takiego indeksu nie doda.\n\nProgram podpowiada, a nie decyduje. Zanim coś usuniesz, sprawdź na produkcji, czy indeks jest używany.', k: String.raw`import java.sql.*;
+
+static Map<String, List<String>> indeksy(Connection c, String tabela, Set<String> unikalne) throws SQLException {
+    Map<String, TreeMap<Integer, String>> kolumny = new TreeMap<>();
+    try (ResultSet r = c.getMetaData().getIndexInfo(null, "PUBLIC", tabela, false, true)) {
+        while (r.next()) {
+            String nazwa = r.getString("INDEX_NAME");
+            if (nazwa == null) continue;                           // wiersz ze statystyką tabeli
+            kolumny.computeIfAbsent(nazwa, n -> new TreeMap<>())
+                    .put(r.getInt("ORDINAL_POSITION"), r.getString("COLUMN_NAME"));
+            if (!r.getBoolean("NON_UNIQUE")) unikalne.add(nazwa);
+        }
+    }
+    Map<String, List<String>> wynik = new TreeMap<>();
+    kolumny.forEach((nazwa, k) -> wynik.put(nazwa, List.copyOf(k.values())));
+    return wynik;
+}
+
+static boolean poczatek(List<String> krotszy, List<String> dluzszy) {
+    return krotszy.size() < dluzszy.size() && dluzszy.subList(0, krotszy.size()).equals(krotszy);
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:straznik"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE zamowienia (nr INT, klient_id INT, adres_id INT, dzien DATE)");
+    s.execute("CREATE UNIQUE INDEX uq_nr ON zamowienia (nr)");
+    s.execute("CREATE INDEX ix_nr_dzien ON zamowienia (nr, dzien)");
+    s.execute("CREATE INDEX ix_klient ON zamowienia (klient_id)");
+    s.execute("CREATE INDEX ix_klient_dzien ON zamowienia (klient_id, dzien)");
+    s.execute("CREATE INDEX ix_dzien_adres ON zamowienia (dzien, adres_id)");
+
+    Set<String> unikalne = new TreeSet<>();
+    Map<String, List<String>> indeksy = indeksy(c, "ZAMOWIENIA", unikalne);
+    indeksy.forEach((nazwa, kolumny) -> System.out.println(nazwa + " " + kolumny));
+
+    List<String> planowane = List.of("KLIENT_ID", "ADRES_ID");
+    for (String kolumna : planowane) {
+        if (indeksy.values().stream().noneMatch(k -> k.getFirst().equals(kolumna))) {
+            System.out.println("BRAK: " + kolumna + " nie jest pierwsza w żadnym indeksie");
+        }
+    }
+    indeksy.forEach((a, ka) -> indeksy.forEach((b, kb) -> {
+        if (!unikalne.contains(a) && poczatek(ka, kb)) System.out.println("ZBĘDNY: " + a + ", wystarczy " + b);
+    }));
+}
+// IX_DZIEN_ADRES [DZIEN, ADRES_ID]
+// IX_KLIENT [KLIENT_ID]
+// IX_KLIENT_DZIEN [KLIENT_ID, DZIEN]
+// IX_NR_DZIEN [NR, DZIEN]
+// UQ_NR [NR]
+// BRAK: ADRES_ID nie jest pierwsza w żadnym indeksie
+// ZBĘDNY: IX_KLIENT, wystarczy IX_KLIENT_DZIEN` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **W planie `Seq Scan` mimo indeksu.** Kolumna jest w funkcji, warunek pasuje do wielu wierszy albo tabela jest mała.\n- **Ta sama strona raz szybka, raz wolna.** Jeden klient ma pięć zamówień, a inny pół miliona.\n- **Usunięcie jednego klienta trwa minutę.** Baza przegląda całą tabelę zamówień, bo klucz obcy nie ma indeksu.\n- **Import zwolnił po dodaniu indeksów.** Każdy trzeba uzupełnić przy każdym wierszu. Przy dużym imporcie załóż je na końcu.\n- **`CREATE INDEX` zatrzymał zapisy.** W PostgreSQL użyj `CREATE INDEX CONCURRENTLY`.\n- **Baza źle szacuje liczbę wierszy.** Statystyki są stare. Pomoże `ANALYZE`.\n- **W testach szybko, na produkcji wolno.** Testujesz na stu wierszach.\n- **Daleka strona listy ładuje się długo.** Przy `OFFSET 100000` baza i tak przechodzi przez sto tysięcy wpisów. Zapamiętaj ostatni numer i szukaj większych od niego.' },
+];

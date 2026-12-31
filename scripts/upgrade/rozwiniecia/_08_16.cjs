@@ -126,3 +126,117 @@ module.exports = {
     100: 'Wartość, lista, tabela, NULL albo nic: od tego zależy, co wolno z tym zrobić. Żaden zapis nie jest z zasady lepszy, a NOT IN i NOT EXISTS różnią się właśnie przy pustych danych.',
   },
 };
+
+module.exports.nowe = [
+  { po: 5, h: 'Skąd bierze się pusty wynik NOT IN', t: 'To najczęstsza pułapka tej lekcji, więc rozpiszmy ją do końca. Klient ma numer 2, a lista z podzapytania to 1, 3 i `NULL`.\n\n`2 NOT IN (1, 3, NULL)` to skrót. Baza rozwija go w trzy porównania połączone słowem `AND`:\n\n1. `2 <> 1`: tak.\n2. `2 <> 3`: tak.\n3. `2 <> NULL`: nie wiadomo, bo nie znamy trzeciej wartości.\n4. Tak i tak i nie wiadomo daje „nie wiadomo”. Mogłoby się przecież okazać, że tą nieznaną wartością jest właśnie 2.\n5. `WHERE` przepuszcza tylko „tak”, więc klient odpada. I tak samo każdy inny.\n\nZwykłe `IN` nie ma tego kłopotu. Tam porównania łączy `OR` i jedno trafienie wystarcza. Dlatego błąd pojawia się dopiero po dopisaniu `NOT`, a zapytanie bez niego działało poprawnie przez cały rok.' },
+  { po: 8, h: 'Prześledź to sam: co wraca ze środka', t: 'Sześć podzapytań na tych samych danych. Przy każdym najpierw powiedz, co zwraca środek: wartość, listę czy nic.\n\n1. **Jedna wartość**: średnia 45. Porównanie działa.\n2. **Dwa wiersze przy znaku `=`**: błąd. H2 podaje kod 90053, a PostgreSQL 21000. Dopóki w dziale był jeden produkt, to samo zapytanie działało.\n3. **Zero wierszy**: środek daje `NULL`, porównanie „nie wiadomo”, wynik jest pusty. Bez żadnego błędu.\n4. **`NOT IN` z pustą wartością**: znowu nic.\n5. **`NOT EXISTS`**: poprawnie znajduje Olka.\n6. **Podzapytanie w `SELECT`**: przy każdym kliencie jedna liczba, także zero. `COUNT` nigdy nie daje `NULL`.\n\nPunkt drugi jest zdradliwy, bo psuje się od danych, a nie od zmiany kodu. Jeśli chcesz jednej wartości, zagwarantuj ją: `MAX`, `MIN` albo szukanie po kluczu głównym.', k: String.raw`import java.sql.*;
+
+static String pytaj(Statement s, String sql) {
+    List<String> wynik = new ArrayList<>();
+    try (ResultSet r = s.executeQuery(sql)) {
+        while (r.next()) {
+            String wiersz = r.getString(1);
+            if (r.getMetaData().getColumnCount() > 1) wiersz += " " + r.getString(2);
+            wynik.add(wiersz);
+        }
+        return wynik.toString();
+    } catch (SQLException e) {
+        return "błąd " + e.getSQLState();
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:srodek"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE produkty (nazwa VARCHAR(20), dzial VARCHAR(20), cena INT)");
+    s.execute("INSERT INTO produkty VALUES ('czapka', 'zima', 25), ('szal', 'zima', 40), ('trapery', 'buty', 70)");
+    s.execute("CREATE TABLE klienci (id INT PRIMARY KEY, imie VARCHAR(20))");
+    s.execute("INSERT INTO klienci VALUES (1, 'Ala'), (2, 'Olek'), (3, 'Ewa')");
+    s.execute("CREATE TABLE zamowienia (klient_id INT, kwota INT)");
+    s.execute("INSERT INTO zamowienia VALUES (1, 50), (1, 20), (3, 30), (NULL, 70)");
+
+    System.out.println("1. " + pytaj(s, "SELECT nazwa FROM produkty WHERE cena > (SELECT AVG(cena) FROM produkty)"));
+    System.out.println("2. " + pytaj(s, "SELECT nazwa FROM produkty WHERE cena = (SELECT cena FROM produkty WHERE dzial = 'zima')"));
+    System.out.println("3. " + pytaj(s, "SELECT nazwa FROM produkty WHERE cena > (SELECT cena FROM produkty WHERE dzial = 'lato')"));
+    System.out.println("4. " + pytaj(s, "SELECT imie FROM klienci WHERE id NOT IN (SELECT klient_id FROM zamowienia)"));
+    System.out.println("5. " + pytaj(s, """
+            SELECT k.imie FROM klienci k
+            WHERE NOT EXISTS (SELECT 1 FROM zamowienia z WHERE z.klient_id = k.id)"""));
+    System.out.println("6. " + pytaj(s, """
+            SELECT k.imie, (SELECT COUNT(*) FROM zamowienia z WHERE z.klient_id = k.id) AS ile
+            FROM klienci k ORDER BY k.imie"""));
+}
+// 1. [trapery]
+// 2. błąd 90053
+// 3. []
+// 4. []
+// 5. [Olek]
+// 6. [Ala 2, Ewa 1, Olek 0]`,
+    grafika: { plik: 't-ile-wierszy', svg: ['tabele', { title: 'Ile wierszy oddał środek?', alt: 'Tabela czterech sposobów użycia podzapytania. Porównanie znakiem większości z zerem wierszy daje pusty wynik, z jednym działa, z wieloma zgłasza błąd. IN działa zawsze. EXISTS daje nie albo tak. FROM przyjmuje dowolną liczbę.', note: 'Sprawdź każde podzapytanie dla zera, jednego i wielu wierszy.', tables: [{ name: 'Zachowanie zapytania', cols: ['użycie', '0 wierszy', '1 wiersz', 'wiele wierszy'], rows: [['cena > (…)', 'nic nie pasuje', 'działa', 'błąd'], ['dzial IN (…)', 'nic nie pasuje', 'działa', 'działa'], ['EXISTS (…)', 'nie', 'tak', 'tak'], ['FROM (…) t', 'pusty wynik', 'działa', 'działa']], cell: { '0,1': 'host', '0,2': 'ok', '0,3': 'no', '1,1': 'host', '1,2': 'ok', '1,3': 'ok', '2,1': 'ok', '2,2': 'ok', '2,3': 'ok', '3,1': 'host', '3,2': 'ok', '3,3': 'ok' } }] }] } },
+  { po: 8, h: 'Praktyka: WITH RECURSIVE i drzewo kategorii', t: 'Sklep ma kategorie w kategoriach: buty, w nich zimowe, a w nich śniegowce. Każda pamięta tylko swojego rodzica. Pytanie brzmi: „pokaż wszystko pod butami”, a liczby poziomów nie znasz.\n\nZapytanie składa się z dwóch części połączonych przez `UNION ALL`:\n\n1. **Start**: jeden wiersz, buty, poziom 0.\n2. **Krok**: znajdź dzieci tego, co dołożono przed chwilą.\n3. Krok powtarza się, dopóki coś znajduje. Gdy nie ma już dzieci, koniec.\n\nPole `droga` skleja nazwy po drodze. Przydaje się do wyświetlenia ścieżki na górze strony i do ustawienia dzieci zaraz pod rodzicem.\n\nUważaj na pętlę w danych: jeśli A jest rodzicem B, a B rodzicem A, krok zawsze coś znajdzie. Dodaj granicę poziomu, tak jak tutaj `poziom < 10`.', k: String.raw`import java.sql.*;
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:drzewo"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE kategorie (id INT PRIMARY KEY, rodzic INT, nazwa VARCHAR(20))");
+    s.execute("""
+            INSERT INTO kategorie VALUES (1, NULL, 'buty'), (2, 1, 'zimowe'), (3, 1, 'letnie'),
+                                         (4, 2, 'śniegowce'), (5, NULL, 'czapki')""");
+    try (ResultSet r = s.executeQuery("""
+            WITH RECURSIVE pod (id, nazwa, poziom, droga) AS (
+                SELECT id, nazwa, 0, CAST(nazwa AS VARCHAR(200)) FROM kategorie WHERE id = 1
+                UNION ALL
+                SELECT k.id, k.nazwa, p.poziom + 1, p.droga || ' > ' || k.nazwa
+                FROM kategorie k JOIN pod p ON k.rodzic = p.id
+                WHERE p.poziom < 10
+            )
+            SELECT poziom, droga FROM pod ORDER BY droga""")) {
+        while (r.next()) System.out.println("  ".repeat(r.getInt("poziom")) + r.getString("droga"));
+    }
+}
+// buty
+//   buty > letnie
+//   buty > zimowe
+//     buty > zimowe > śniegowce` },
+  { po: 9, h: 'Mały program od początku do końca: kontrola danych przed raportem', t: 'Zanim wyślesz raport prezesowi, sprawdź dane. Ten program zadaje bazie pięć pytań kontrolnych, każde z podzapytaniem. Pusta lista znaczy „w porządku”.\n\n1. **Kwota zamówienia a suma pozycji.** Podzapytanie liczy sumę dla konkretnego zamówienia. `COALESCE` pilnuje, żeby zamówienie bez pozycji też wyszło na jaw, zamiast zniknąć przez `NULL`.\n2. **Zamówienie bez klienta**: `NOT EXISTS`. Łapie zarówno pusty numer, jak i numer, którego nie ma.\n3. **Brakujące numery faktur.** Lista wszystkich numerów powstaje z `SYSTEM_RANGE`, a w PostgreSQL z `generate_series`. Szukamy tych, których nie ma w tabeli.\n4. **Produkty droższe od średniej swojego działu.** Podzapytanie jest skorelowane, bo średnia zależy od działu.\n5. **Klienci powyżej średniej klientów.** Tu są dwa kroki przez `WITH`.\n\nPytania są w mapie z nazwami. Szóste dopiszesz jedną linijką, a całość możesz uruchamiać co noc.', k: String.raw`import java.sql.*;
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:kontrola"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE klienci (id INT PRIMARY KEY, imie VARCHAR(20))");
+    s.execute("INSERT INTO klienci VALUES (1, 'Ala'), (2, 'Olek'), (3, 'Ewa')");
+    s.execute("CREATE TABLE produkty (nazwa VARCHAR(20), dzial VARCHAR(20), cena INT)");
+    s.execute("INSERT INTO produkty VALUES ('czapka', 'zima', 20), ('szal', 'zima', 60), ('klapki', 'lato', 30)");
+    s.execute("CREATE TABLE zamowienia (nr INT PRIMARY KEY, klient_id INT, kwota INT)");
+    s.execute("INSERT INTO zamowienia VALUES (1, 1, 80), (2, 2, 30), (4, 9, 60), (5, 3, 20)");
+    s.execute("CREATE TABLE pozycje (nr INT, produkt VARCHAR(20), cena INT)");
+    s.execute("""
+            INSERT INTO pozycje VALUES (1, 'czapka', 20), (1, 'szal', 60), (2, 'klapki', 25), (4, 'szal', 60)""");
+
+    Map<String, String> pytania = new LinkedHashMap<>();
+    pytania.put("kwota inna niż suma pozycji", """
+            SELECT z.nr FROM zamowienia z
+            WHERE z.kwota <> COALESCE((SELECT SUM(p.cena) FROM pozycje p WHERE p.nr = z.nr), 0) ORDER BY z.nr""");
+    pytania.put("zamówienie bez klienta", """
+            SELECT z.nr FROM zamowienia z
+            WHERE NOT EXISTS (SELECT 1 FROM klienci k WHERE k.id = z.klient_id)""");
+    pytania.put("brakujący numer", """
+            SELECT n.x FROM SYSTEM_RANGE(1, (SELECT MAX(nr) FROM zamowienia)) n
+            WHERE NOT EXISTS (SELECT 1 FROM zamowienia z WHERE z.nr = n.x)""");
+    pytania.put("droższe od średniej działu", """
+            SELECT p.nazwa FROM produkty p
+            WHERE p.cena > (SELECT AVG(d.cena) FROM produkty d WHERE d.dzial = p.dzial)""");
+    pytania.put("klient powyżej średniej", """
+            WITH sumy AS (SELECT klient_id, SUM(kwota) AS razem FROM zamowienia GROUP BY klient_id)
+            SELECT k.imie FROM sumy JOIN klienci k ON k.id = sumy.klient_id
+            WHERE sumy.razem > (SELECT AVG(razem) FROM sumy)""");
+
+    for (var p : pytania.entrySet()) {
+        List<String> wynik = new ArrayList<>();
+        try (ResultSet r = s.executeQuery(p.getValue())) {
+            while (r.next()) wynik.add(r.getString(1));
+        }
+        System.out.println(p.getKey() + ": " + wynik);
+    }
+}
+// kwota inna niż suma pozycji: [2, 5]
+// zamówienie bez klienta: [4]
+// brakujący numer: [3]
+// droższe od średniej działu: [szal]
+// klient powyżej średniej: [Ala]` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **`Scalar subquery contains more than one row`** (PostgreSQL: `more than one row returned by a subquery`). Przy `=` środek oddał kilka wierszy. Użyj `IN` albo `MAX`.\n- **Pusty wynik po dodaniu `NOT`.** Na liście jest `NULL`. Zamień na `NOT EXISTS`.\n- **Pusty wynik przy `>`.** Środek nie znalazł niczego i oddał `NULL`.\n- **`IN` przepuszcza wszystkich.** Kolumna w środku pochodzi z zewnątrz. Dopisz nazwę tabeli.\n- **`subquery in FROM must have an alias`.** Starszy PostgreSQL wymaga nazwy po nawiasie.\n- **`Subquery has too many columns`.** W `IN` środek oddaje dwie kolumny zamiast jednej.\n- **Po `UPDATE` kolumna jest pusta.** Nie dla każdego wiersza znalazła się para. Dodaj `WHERE EXISTS`.\n- **Zapytanie z listą liczb trwa minuty.** Podzapytanie skorelowane bez indeksu. Policz grupy raz w `WITH` i dołącz.\n- **Zapytanie rekurencyjne nigdy się nie kończy.** W danych jest pętla.' },
+];
