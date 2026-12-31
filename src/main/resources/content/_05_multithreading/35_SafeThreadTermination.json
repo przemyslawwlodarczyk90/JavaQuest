@@ -47,6 +47,14 @@
       "imageAlt": "Nie przyjmuj nowych zadań, daj czas na dokończenie, przerwij resztę, poczekaj jeszcze chwilę i zapisz, kto został."
     },
     {
+      "type": "STEP_BY_STEP",
+      "heading": "Prześledź to sam: poproś wszystkich czy po kolei",
+      "body": "Pięć wątków śpi. Każdy po prośbie potrzebuje jeszcze 100 ms, żeby zamknąć swoje pliki. Porównujemy dwa sposoby zamykania.\n\n1. **Po kolei:** poproś pierwszego, poczekaj, poproś drugiego. Drugi przez cały ten czas śpi i nic nie wie. Razem co najmniej 500 ms.\n2. **Najpierw prośby, potem czekanie.** Wszyscy sprzątają jednocześnie. Razem trochę ponad 100 ms.\n3. **Drugie czekania są prawie darmowe.** Gdy skończy się pierwszy `join`, pozostałe wątki też są już gotowe.\n\nPrzy pięciu wątkach to pół sekundy. Przy trzystu po kolei wyszłoby 30 sekund, czyli tyle, po ilu Kubernetes zabija program. Dane z ostatnich wątków by przepadły.",
+      "code": "static List<Thread> piecWatkow() throws InterruptedException {\n    CountDownLatch gotowe = new CountDownLatch(5);\n    List<Thread> watki = new ArrayList<>();\n    for (int i = 0; i < 5; i++) {\n        Thread w = new Thread(() -> {\n            try {\n                gotowe.countDown();\n                Thread.sleep(60_000);\n            } catch (InterruptedException e) {\n                long koniec = System.nanoTime() + 100_000_000L;\n                while (System.nanoTime() < koniec) Thread.yield(); // sprzątanie\n            }\n        }, \"pracownik-\" + i);\n        w.start();\n        watki.add(w);\n    }\n    gotowe.await();\n    return watki;\n}\n\nList<Thread> pierwsi = piecWatkow();\nlong start = System.nanoTime();\nfor (Thread w : pierwsi) {\n    w.interrupt();\n    w.join(5_000);\n}\nlong poKolei = (System.nanoTime() - start) / 1_000_000;\n\nList<Thread> drudzy = piecWatkow();\nstart = System.nanoTime();\nfor (Thread w : drudzy) w.interrupt();\nfor (Thread w : drudzy) w.join(5_000);\nlong razem = (System.nanoTime() - start) / 1_000_000;\n\nSystem.out.println(\"po kolei co najmniej 500 ms: \" + (poKolei >= 500));\nSystem.out.println(\"razem krócej niż połowa: \" + (razem < poKolei / 2));\n// po kolei co najmniej 500 ms: true\n// razem krócej niż połowa: true",
+      "image": "java/java-05-35-t-prosby.svg",
+      "imageAlt": "Tabela pięciu odcinków po 100 milisekund. Przy zamykaniu po kolei w każdym odcinku sprząta jeden wątek, a reszta śpi. Przy prośbie do wszystkich naraz cała piątka sprząta w pierwszym odcinku."
+    },
+    {
       "type": "NOTE",
       "heading": "A Thread.stop()?",
       "body": "Zatrzymywał wątek w dowolnej linii, także w połowie przelewu: z jednego konta już zeszło, na drugie nie wpłynęło. Blokady zwalniały się przy tym same, więc inni od razu widzieli zepsute dane. Od Javy 20 rzuca tylko `UnsupportedOperationException`.\n\n`suspend()` zatrzymywał wątek razem z jego blokadami, więc inni mogli czekać bez końca. A `resume()` wywołane odrobinę za wcześnie przepadało i nikt już wątku nie budził. Te metody też już nie działają.",
@@ -57,6 +65,12 @@
       "heading": "Gdzie to spotkasz w praktyce",
       "body": "- Wdrożenie nowej wersji: serwer kończy rozpoczęte żądania.\n- Kubernetes i Docker: dostajesz zwykle 30 lub 10 sekund, potem program jest zabijany.\n- Przycisk „Anuluj” przy eksporcie pliku.\n- Zamykanie aplikacji na telefonie lub komputerze.",
       "code": null
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Mały program od początku do końca: magazyn, który umie się zamknąć",
+      "body": "Wątek zapisuje zamówienia z kolejki. Przy zamykaniu nie wolno zgubić tych, które już przyjęto. Nowych nie przyjmujemy.\n\n1. **Najpierw zamykamy drzwi.** `przyjmij` po zamknięciu zwraca `false`. Klient od razu wie, że ma spróbować gdzie indziej.\n2. **Znak końca** trafia na koniec kolejki, więc wszystko, co przyszło przed nim, zostanie zapisane.\n3. **Oba kroki są pod blokadą.** Bez niej zamówienie mogłoby wskoczyć za znak końca i zostać tam na zawsze.\n4. **Czekamy z limitem.** Gdy czas minie, zostaje `interrupt()`.\n5. **To, co zostało,** zwracamy jako listę. Można ją zapisać i dokończyć po starcie. Pusta lista znaczy, że wszystko się udało.\n\nDruga próba ma celowo za krótki czas. Zobacz, że suma zapisanych i pozostałych zawsze się zgadza.",
+      "code": "class Magazyn {\n    private static final String KONIEC = new String(\"koniec\");\n    private final BlockingQueue<String> kolejka = new LinkedBlockingQueue<>(100);\n    private final List<String> zapisane = Collections.synchronizedList(new ArrayList<>());\n    private final Thread watek;\n    private boolean zamkniety;                       // chronione przez this\n\n    Magazyn(int msNaZapis) {\n        watek = new Thread(() -> {\n            try {\n                while (true) {\n                    String z = kolejka.take();\n                    if (z == KONIEC) return;\n                    LockSupport.parkNanos(msNaZapis * 1_000_000L);\n                    zapisane.add(z);                 // zapis zawsze cały\n                    if (Thread.interrupted()) return; // między zapisami\n                }\n            } catch (InterruptedException e) {\n                // nic nie jest w połowie\n            }\n        }, \"magazyn\");\n        watek.start();\n    }\n\n    synchronized boolean przyjmij(String z) {\n        return !zamkniety && kolejka.offer(z);\n    }\n\n    List<String> zamknij(long limitMs) throws InterruptedException {\n        synchronized (this) {\n            zamkniety = true;\n            kolejka.put(KONIEC);\n        }\n        watek.join(limitMs);\n        if (watek.isAlive()) {\n            watek.interrupt();\n            watek.join(limitMs);\n        }\n        List<String> reszta = new ArrayList<>(kolejka);\n        reszta.removeIf(z -> z == KONIEC);\n        return reszta;\n    }\n\n    int ileZapisanych() { return zapisane.size(); }\n}\n\nMagazyn szybki = new Magazyn(1);\nfor (int i = 1; i <= 10; i++) szybki.przyjmij(\"Z\" + i);\nSystem.out.println(\"zostało: \" + szybki.zamknij(5_000) + \", zapisane: \" + szybki.ileZapisanych());\nSystem.out.println(\"po zamknięciu przyjmie: \" + szybki.przyjmij(\"Z11\"));\n\nMagazyn wolny = new Magazyn(200);\nfor (int i = 1; i <= 10; i++) wolny.przyjmij(\"Z\" + i);\nint zostalo = wolny.zamknij(500).size();\nSystem.out.println(\"coś zostało: \" + (zostalo > 0)\n        + \", nic nie zginęło: \" + (zostalo + wolny.ileZapisanych() == 10));\n// zostało: [], zapisane: 10\n// po zamknięciu przyjmie: false\n// coś zostało: true, nic nie zginęło: true"
     },
     {
       "type": "PITFALL",
@@ -80,6 +94,12 @@
       "type": "WHEN_TO_USE",
       "heading": "Co wybrać?",
       "body": "- Zwykle: `ExecutorService` w bloku `try` albo `shutdown()` z limitem.\n- Własny wątek w tle: `interrupt()` i `join(limit)`.\n- Kolejka, którą trzeba dokończyć: znacznik końca albo `poll()` z limitem.\n- Sieć w zwykłym wątku: zamknij gniazdo, bo na `interrupt()` nie zareaguje.\n- Krok, którego nie wolno przerwać: flaga sprawdzana między krokami.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Po objawie poznasz pomyłkę",
+      "body": "- **Zamykanie trwa dokładnie minutę.** Wątek śpi, a prośba to tylko flaga.\n- **Zamykanie trwa tym dłużej, im więcej wątków.** Prosisz i czekasz po kolei.\n- **Program nie zamyka się nigdy.** Pusty `catch` w pętli albo `join()` bez limitu.\n- **Po wdrożeniu brakuje ostatnich zamówień.** Kontener zabił program po limicie. Skróć zamykanie albo zapisuj na bieżąco.\n- **`UnsupportedOperationException` z `stop()`.** Ta metoda już nie działa. Przejdź na `interrupt()`.\n- **Wątek czyta z sieci i nie reaguje.** Zamknij gniazdo z innego wątku.\n- **Plik jest niepełny.** Prośbę sprawdzono w środku zapisu.\n- **Zamówienie przyjęte, a nigdy nie zapisane.** Weszło do kolejki po znaku końca.\n- **`shutdown()` nic nie zatrzymał.** Ono tylko zamyka drzwi. Dodaj `awaitTermination()`.",
       "code": null
     },
     {

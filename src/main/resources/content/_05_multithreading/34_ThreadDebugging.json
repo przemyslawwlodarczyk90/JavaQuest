@@ -53,10 +53,24 @@
       "code": null
     },
     {
+      "type": "STEP_BY_STEP",
+      "heading": "Prześledź to sam: kto zjada procesor",
+      "body": "W programie są trzy wątki. Z zewnątrz widać tylko, że jeden rdzeń jest zajęty. Który z nich to robi? Zbieramy dla każdego dwie rzeczy: stan i zużyty czas procesora.\n\n1. **`petla`** jest `RUNNABLE` i zużyła większość czasu pomiaru.\n2. **`zegar`** śpi: `TIMED_WAITING`. Czas procesora bliski zera.\n3. **`kolejka`** czeka na zadanie: `WAITING`. Też nic nie zużywa.\n4. **Mierzymy różnicę** między dwoma odczytami, a nie sam licznik. Licznik rośnie od startu wątku, więc stary, spokojny wątek mógłby mieć go większy niż świeża pętla.\n5. **Linia ze stosu** wskazuje miejsce w kodzie. Szukamy pierwszej z własnego programu.\n\nTo samo na serwerze zrobisz bez kodu: dwa zrzuty z `jstack` w odstępie 10 sekund i porównanie kolumny `cpu=`.",
+      "code": "Thread petla = new Thread(() -> { while (true) { } }, \"petla\");\nThread zegar = new Thread(() -> {\n    try {\n        Thread.sleep(60_000);\n    } catch (InterruptedException e) { }\n}, \"zegar\");\nBlockingQueue<String> zadania = new ArrayBlockingQueue<>(1);\nThread kolejka = new Thread(() -> {\n    try {\n        zadania.take();\n    } catch (InterruptedException e) { }\n}, \"kolejka\");\nList<Thread> watki = List.of(petla, zegar, kolejka);\nfor (Thread w : watki) {\n    w.setDaemon(true);\n    w.start();\n}\n\nvar podglad = java.lang.management.ManagementFactory.getThreadMXBean();\nMap<String, Long> przed = new HashMap<>();\nThread.sleep(100);\nfor (Thread w : watki) przed.put(w.getName(), podglad.getThreadCpuTime(w.threadId()));\nThread.sleep(500);\n\nfor (Thread w : watki) {\n    long ms = (podglad.getThreadCpuTime(w.threadId()) - przed.get(w.getName())) / 1_000_000;\n    System.out.println(w.getName() + \": \" + w.getState()\n            + (ms > 100 ? \", zajmuje procesor\" : \", odpoczywa\"));\n}\n// petla: RUNNABLE, zajmuje procesor\n// zegar: TIMED_WAITING, odpoczywa\n// kolejka: WAITING, odpoczywa",
+      "image": "java/java-05-34-t-dwa-pytania.svg",
+      "imageAlt": "Tabela pięciu układów stanu i zużycia procesora. RUNNABLE i zajęty rdzeń to pętla lub obliczenia. RUNNABLE i bezczynny procesor to sieć. BLOCKED to zajęta blokada. WAITING w puli to odpoczynek, a WAITING w join lub get to czekanie na kogoś."
+    },
+    {
       "type": "USAGE",
       "heading": "Gdzie to spotkasz w praktyce",
       "body": "- Sklep przestał odpowiadać, a restart „pomaga” do jutra.\n- Jeden wątek zajmuje cały rdzeń.\n- Liczba wątków rośnie z każdą godziną.\n- Test czasem wisi na serwerze, a na Twoim komputerze nigdy.",
       "code": null
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Mały program od początku do końca: strażnik",
+      "body": "Piszemy strażnika, który sam robi „dwa zdjęcia” i wskazuje, kto stoi. Podaje przy tym linię z naszego kodu, a nie z wnętrza Javy.\n\n1. **Zdjęcie** to mapa: nazwa wątku i miejsce, w którym stoi.\n2. **`StackTraceElement`** opisuje jedną linię stosu. Pomijamy te z pakietów `java.` i `jdk.`, bo o nich nic nie wiemy i nic w nich nie zmienimy.\n3. **Dwa zdjęcia w odstępie.** Podejrzany to ten, kto za każdym razem jest w tej samej metodzie.\n4. **Pracujący wątek** przechodzi między metodami, więc zwykle wypada z listy. Tu, dla pewności wyniku, kończy pracę przed drugim zdjęciem.\n5. **Interesują nas tylko wątki `sklep-…`.** Bez nazw nie dałoby się ich odróżnić od wątków Javy.\n\nTaki strażnik nie zastąpi `jstack`, ale dobrze pokazuje, co te narzędzia czytają.",
+      "code": "class Sklep {\n    static final CountDownLatch bank = new CountDownLatch(1);\n    static void zaplac() throws InterruptedException { bank.await(); }\n    static void policz(CountDownLatch koniec) throws InterruptedException { koniec.await(); }\n}\n\nstatic Map<String, String> zdjecie(String poczatek) {\n    Map<String, String> wynik = new TreeMap<>();\n    Thread.getAllStackTraces().forEach((watek, stos) -> {\n        if (!watek.getName().startsWith(poczatek)) return;\n        for (StackTraceElement linia : stos) {\n            String klasa = linia.getClassName();\n            if (klasa.startsWith(\"java.\") || klasa.startsWith(\"jdk.\")) continue;\n            wynik.put(watek.getName(), linia.getMethodName() + \"(), \" + watek.getState());\n            break;\n        }\n    });\n    return wynik;\n}\n\nCountDownLatch chwila = new CountDownLatch(1);\nThread a = new Thread(() -> {\n    try { Sklep.zaplac(); } catch (InterruptedException e) { }\n}, \"sklep-platnosc\");\nThread b = new Thread(() -> {\n    try { Sklep.policz(chwila); } catch (InterruptedException e) { }\n}, \"sklep-raport\");\na.start();\nb.start();\nThread.sleep(100);\n\nMap<String, String> pierwsze = zdjecie(\"sklep-\");\nSystem.out.println(\"zdjęcie 1: \" + pierwsze);\nchwila.countDown();                     // raport poszedł dalej\nb.join();\nMap<String, String> drugie = zdjecie(\"sklep-\");\ndrugie.forEach((nazwa, miejsce) -> {\n    if (miejsce.equals(pierwsze.get(nazwa))) {\n        System.out.println(\"bez ruchu: \" + nazwa + \" w \" + miejsce);\n    }\n});\nSklep.bank.countDown();\na.join();\nSystem.out.println(\"po odpowiedzi banku: \" + zdjecie(\"sklep-\"));\n// zdjęcie 1: {sklep-platnosc=zaplac(), WAITING, sklep-raport=policz(), WAITING}\n// bez ruchu: sklep-platnosc w zaplac(), WAITING\n// po odpowiedzi banku: {}"
     },
     {
       "type": "PITFALL",
@@ -86,6 +100,12 @@
       "type": "WHEN_TO_USE",
       "heading": "Co wybrać?",
       "body": "- Zawsze: nazwy wątków i log z numerem sprawy.\n- Program stoi: trzy zrzuty przez `jstack`, co około 10 sekund.\n- Procesor 100%: `getThreadCpuTime()`, kolumna `cpu=` w zrzucie albo JFR.\n- Zły wynik raz na jakiś czas: **przegląd wspólnych danych** i test powtarzany wiele razy. Zrzut tu nie pomoże, bo wyścig trwa ułamek mikrosekundy.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Po objawie wybierz pierwszy krok",
+      "body": "- **Program stoi, procesor się nudzi.** Trzy zrzuty co 10 sekund. Szukaj `BLOCKED` i właściciela blokady.\n- **Jeden rdzeń na 100%.** Porównaj `cpu=` w dwóch zrzutach.\n- **Liczba wątków rośnie.** Policz je według nazw. Rosnące `pool-N` to pule tworzone bez zamykania.\n- **`unable to create native thread`.** To samo, tylko już za późno.\n- **`jstack` odmawia dostępu.** Uruchom go jako ten sam użytkownik co program.\n- **W zrzucie brakuje wątków zadań.** Są wirtualne. Użyj `Thread.dump_to_file`.\n- **Błąd znika w debugerze.** Zmieniły się czasy. Zatrzymuj tylko jeden wątek albo zbieraj ślady w pamięci.\n- **Zły wynik raz na dzień.** Zrzut nie pomoże. Przejrzyj wspólne pola i napisz test, który powtarza.\n- **Nie wiadomo, która linia czyja.** Dodaj nazwę wątku i numer sprawy do dziennika.",
       "code": null
     },
     {

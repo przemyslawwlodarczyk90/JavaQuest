@@ -53,10 +53,24 @@
       "code": null
     },
     {
+      "type": "STEP_BY_STEP",
+      "heading": "Prześledź to sam: dwie bezpieczne operacje obok siebie",
+      "body": "Dwa wątki potrzebują tego samego raportu. Jeśli go nie ma w mapie, liczą. Mapa jest współbieżna, więc wydaje się, że wszystko jest w porządku. Policzmy, ile razy raport powstanie.\n\n1. **`containsKey`, a potem `put`.** Bramka zatrzymuje oba wątki po sprawdzeniu. Oba zobaczyły „nie ma”, więc oba liczą. Dwa razy ta sama praca.\n2. **`putIfAbsent`** wstawi tylko jeden wynik, ale policzą go nadal oba wątki. Wartość powstaje przed wywołaniem metody.\n3. **`computeIfAbsent`** dostaje przepis, a nie gotowy wynik. Uruchamia go tylko ten, kto naprawdę wstawia. Drugi czeka i dostaje gotowe.\n\nMapa była bezpieczna w każdym z trzech przypadków. Różniło je tylko to, ile kroków robił nasz kod. Szukaj więc nie „czy klasa jest bezpieczna”, tylko „czy moja decyzja i zmiana są jednym krokiem”.",
+      "code": "static final AtomicInteger policzone = new AtomicInteger();\n\nstatic String policz() {\n    policzone.incrementAndGet();\n    return \"raport\";\n}\n\nstatic void bramka(CyclicBarrier b) {\n    try {\n        b.await();\n    } catch (InterruptedException | BrokenBarrierException e) {\n        throw new IllegalStateException(e);\n    }\n}\n\nstatic void sprawdz(String nazwa, Consumer<CyclicBarrier> zadanie) throws InterruptedException {\n    policzone.set(0);\n    CyclicBarrier b = new CyclicBarrier(2);\n    Thread x = new Thread(() -> zadanie.accept(b)), y = new Thread(() -> zadanie.accept(b));\n    x.start();\n    y.start();\n    x.join();\n    y.join();\n    System.out.println(nazwa + \": policzono \" + policzone + \" raz(y)\");\n}\n\nMap<String, String> m1 = new ConcurrentHashMap<>();\nsprawdz(\"containsKey i put\", b -> {\n    if (!m1.containsKey(\"maj\")) {\n        bramka(b);                       // drugi też już sprawdził\n        m1.put(\"maj\", policz());\n    }\n});\n\nMap<String, String> m2 = new ConcurrentHashMap<>();\nsprawdz(\"putIfAbsent\", b -> {\n    bramka(b);\n    m2.putIfAbsent(\"maj\", policz());\n});\n\nMap<String, String> m3 = new ConcurrentHashMap<>();\nsprawdz(\"computeIfAbsent\", b -> {\n    bramka(b);\n    m3.computeIfAbsent(\"maj\", k -> policz());\n});\n// containsKey i put: policzono 2 raz(y)\n// putIfAbsent: policzono 2 raz(y)\n// computeIfAbsent: policzono 1 raz(y)",
+      "image": "java/java-05-36-t-jeden-krok.svg",
+      "imageAlt": "Tabela trzech sposobów wstawiania brakującej wartości. containsKey i put liczą dwa razy i drugi wynik nadpisuje pierwszy. putIfAbsent liczy dwa razy, ale zostaje pierwszy. computeIfAbsent liczy raz."
+    },
+    {
       "type": "USAGE",
       "heading": "Gdzie to spotkasz w praktyce",
       "body": "- Przegląd kodu przed połączeniem zmian.\n- Rozmowa o pracę: „co jest nie tak z tym kodem?”.\n- Szukanie przyczyny awarii po wdrożeniu.\n- Projekt nowej usługi: co będzie wspólne i ile zadań naraz.",
       "code": null
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Mały program od początku do końca: sześć zasad w jednym miejscu",
+      "body": "Sklep liczy wartość zamówień z rabatem. Rabat można zmienić w trakcie pracy. Jedno zamówienie jest błędne. Zobacz, gdzie schowała się każda zasada.\n\n1. **Pula zamiast ręcznych wątków**, zamykana blokiem `try`.\n2. **Nic wspólnego do dopisywania.** Zadania zwracają kwoty, a dodaje je jeden wątek.\n3. **Niezmienne dane.** `Zamowienie` i `Ustawienia` to rekordy. Nowe ustawienia podmieniamy w całości.\n4. **Ustawienia czytamy raz**, przed zleceniem. Wszystkie zamówienia z jednej partii mają więc ten sam rabat, nawet gdy ktoś go właśnie zmienia.\n5. **Błąd nie ginie.** Wychodzi przez `get()`, trafia na listę, a reszta liczy się dalej.\n6. **Czekanie ma limit.**\n\nPoszukaj w tym kodzie `synchronized` albo `lock()`. Nie ma ich. Najlepsza blokada to ta, która okazała się niepotrzebna.",
+      "code": "record Zamowienie(int nr, int kwota) { }\nrecord Ustawienia(int rabatProcent) { }\nrecord Raport(long suma, List<String> bledy) { }\n\nclass Sklep {\n    private final AtomicReference<Ustawienia> ustawienia =\n            new AtomicReference<>(new Ustawienia(0));\n\n    void zmienRabat(int procent) { ustawienia.set(new Ustawienia(procent)); }\n\n    Raport policz(List<Zamowienie> zamowienia) throws InterruptedException {\n        Ustawienia u = ustawienia.get();              // raz na całą partię\n        long suma = 0;\n        List<String> bledy = new ArrayList<>();       // używa jej tylko jeden wątek\n        try (ExecutorService pula = Executors.newFixedThreadPool(4)) {\n            Map<Zamowienie, Future<Long>> zlecone = new LinkedHashMap<>();\n            for (Zamowienie z : zamowienia) {\n                zlecone.put(z, pula.submit(() -> cena(z, u)));\n            }\n            for (var wpis : zlecone.entrySet()) {\n                try {\n                    suma += wpis.getValue().get(5, TimeUnit.SECONDS);\n                } catch (ExecutionException e) {\n                    bledy.add(\"nr \" + wpis.getKey().nr() + \": \" + e.getCause().getMessage());\n                } catch (TimeoutException e) {\n                    wpis.getValue().cancel(true);\n                    bledy.add(\"nr \" + wpis.getKey().nr() + \": za długo\");\n                }\n            }\n        }\n        return new Raport(suma, List.copyOf(bledy));\n    }\n\n    private static long cena(Zamowienie z, Ustawienia u) {\n        if (z.kwota() < 0) throw new IllegalArgumentException(\"ujemna kwota\");\n        return z.kwota() * (100L - u.rabatProcent()) / 100;\n    }\n}\n\nSklep sklep = new Sklep();\nList<Zamowienie> partia = List.of(new Zamowienie(1, 100), new Zamowienie(2, 250),\n        new Zamowienie(3, -5), new Zamowienie(4, 50));\nSystem.out.println(sklep.policz(partia));\nsklep.zmienRabat(10);\nSystem.out.println(sklep.policz(partia));\n// Raport[suma=400, bledy=[nr 3: ujemna kwota]]\n// Raport[suma=360, bledy=[nr 3: ujemna kwota]]"
     },
     {
       "type": "PITFALL",
@@ -80,6 +94,12 @@
       "type": "WHEN_TO_USE",
       "heading": "Co wybrać?",
       "body": "- Licznik: `AtomicInteger` albo `LongAdder`, gdy wątków dodających jest bardzo dużo.\n- Wspólna mapa: `ConcurrentHashMap` i jej `merge()`, `computeIfAbsent()`.\n- Ustawienia: `record` podmieniany w całości przez `AtomicReference`.\n- Przekazanie pracy: `ArrayBlockingQueue` z limitem.\n- Kilka pól, które muszą do siebie pasować: jedna blokada.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Od objawu do złamanej zasady",
+      "body": "- **Suma się nie zgadza.** Wspólna zmienna bez ochrony. Niech zadania zwracają wyniki.\n- **Po jednym wyjątku wszystko stoi.** Blokada bez `finally`.\n- **Wolno mimo wielu wątków.** Długa praca albo sieć pod blokadą.\n- **Program się nie kończy.** Pula bez zamknięcia.\n- **Błąd zniknął bez śladu.** `submit()` bez `get()`.\n- **Czasem dane „w połowie zmienione”.** Kilka pól zmienianych osobno. Weź jeden niezmienny obiekt.\n- **Pamięć rośnie.** Kolejka bez limitu albo wątek na każde zadanie.\n- **Ktoś dopisał metodę i zaczęło się psuć.** O blokadzie wiedział tylko autor. Schowaj dane w `private` i opisz, co je chroni.",
       "code": null
     },
     {

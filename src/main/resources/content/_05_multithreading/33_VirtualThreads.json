@@ -53,10 +53,24 @@
       "code": null
     },
     {
+      "type": "STEP_BY_STEP",
+      "heading": "Prześledź to sam: ilu kucharzy naprawdę pracuje",
+      "body": "Uruchamiamy 10 000 wątków wirtualnych. Każdy czeka 100 ms. Przy okazji zapisujemy, na jakim nośniku pracował. Nazwa nośnika jest w `toString()` wątku, po znaku `@`.\n\n1. **Czas.** Po kolei byłoby to 1000 sekund. Tu wystarcza mniej niż pięć, a zwykle dużo poniżej jednej.\n2. **Nośniki.** Jest ich najwyżej tyle, ile rdzeni widzi Java. Kilku kucharzy obsłużyło 10 000 garnków.\n3. **Zwykła pula z 200 wątkami** potrzebowałaby 50 tur po 100 ms, czyli około 5 sekund.\n4. **Ten sam eksperyment z liczeniem** zamiast czekania nic by nie dał. Nikt nie schodziłby z nośnika.\n\nNie używaj nazwy nośnika w prawdziwym programie. To szczegół budowy Javy i może się zmienić. Tutaj służy tylko do podglądania.",
+      "code": "int zadan = 10_000;\nSet<String> nosniki = ConcurrentHashMap.newKeySet();\nAtomicInteger gotowe = new AtomicInteger();\n\nlong start = System.nanoTime();\ntry (ExecutorService pula = Executors.newVirtualThreadPerTaskExecutor()) {\n    for (int i = 0; i < zadan; i++) {\n        pula.submit(() -> {\n            String opis = Thread.currentThread().toString();\n            nosniki.add(opis.substring(opis.indexOf('@') + 1));\n            Thread.sleep(100);\n            return gotowe.incrementAndGet();\n        });\n    }\n}\nlong ms = (System.nanoTime() - start) / 1_000_000;\n\nint rdzenie = Runtime.getRuntime().availableProcessors();\nSystem.out.println(\"gotowe: \" + gotowe);\nSystem.out.println(\"szybciej niż 5 s: \" + (ms < 5_000));\nSystem.out.println(\"nośników najwyżej tyle, ile rdzeni: \" + (nosniki.size() <= rdzenie));\n// gotowe: 10000\n// szybciej niż 5 s: true\n// nośników najwyżej tyle, ile rdzeni: true",
+      "image": "java/java-05-33-t-nosniki.svg",
+      "imageAlt": "Tabela porównuje cztery sposoby. Jeden wątek potrzebuje 1000 sekund. Pula 200 zwykłych wątków około 5 sekund. Dziesięć tysięcy zwykłych wątków rezerwuje około 10 GB. Wątki wirtualne kończą zwykle poniżej sekundy na kilku nośnikach."
+    },
+    {
       "type": "USAGE",
       "heading": "Gdzie to spotkasz w praktyce",
       "body": "- Spring Boot: `spring.threads.virtual.enabled=true`.\n- Pobieranie danych z wielu serwisów naraz.\n- Serwery czatu i powiadomień.\n- Programy, które sprawdzają tysiące adresów.",
       "code": null
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Mały program od początku do końca: sprawdzanie adresów",
+      "body": "Mamy 1000 adresów do sprawdzenia. Co setny nie odpowiada. Serwis, przez który pytamy, znosi najwyżej 50 połączeń naraz.\n\n1. **Wątek na adres.** Nie wybieramy rozmiaru puli. 1000 zadań to 1000 tanich wątków.\n2. **Semafor na 50** chroni to, czego naprawdę brakuje. 950 wątków czeka, ale nic to nie kosztuje.\n3. **Zmierzone maksimum** pokazuje, że limit działa.\n4. **`Future` dla każdego adresu** trzyma wynik albo błąd. Jeden zły adres nie psuje reszty.\n5. **Nazwy wątków** z numerem ułatwią szukanie w dzienniku. Dlatego fabryka zamiast najkrótszego zapisu.\n6. **Kod w środku jest zwykły:** weź, zapytaj, oddaj. Żadnych `thenApply`.\n\nSprawdź rachunek: 1000 zadań po 20 ms, po 50 naraz, to 20 tur, czyli około 0,4 s.",
+      "code": "static int zapytaj(int nr) throws Exception {\n    Thread.sleep(20);\n    if (nr % 100 == 0) throw new java.io.IOException(\"brak odpowiedzi\");\n    return 200;\n}\n\nSemaphore polaczenia = new Semaphore(50);\nAtomicInteger teraz = new AtomicInteger(), najwiecej = new AtomicInteger();\nMap<Integer, Future<Integer>> wyniki = new LinkedHashMap<>();\nThreadFactory nazwy = Thread.ofVirtual().name(\"adres-\", 1).factory();\n\nlong start = System.nanoTime();\ntry (ExecutorService pula = Executors.newThreadPerTaskExecutor(nazwy)) {\n    for (int nr = 1; nr <= 1000; nr++) {\n        int adres = nr;\n        wyniki.put(nr, pula.submit(() -> {\n            polaczenia.acquire();\n            try {\n                najwiecej.accumulateAndGet(teraz.incrementAndGet(), Math::max);\n                return zapytaj(adres);\n            } finally {\n                teraz.decrementAndGet();\n                polaczenia.release();\n            }\n        }));\n    }\n}\nlong ms = (System.nanoTime() - start) / 1_000_000;\n\nList<Integer> zle = wyniki.entrySet().stream()\n        .filter(w -> w.getValue().state() == Future.State.FAILED)\n        .map(Map.Entry::getKey)\n        .toList();\nSystem.out.println(\"działa: \" + (wyniki.size() - zle.size()));\nSystem.out.println(\"nie działa: \" + zle);\nSystem.out.println(\"limit zachowany: \" + (najwiecej.get() <= 50));\nSystem.out.println(\"szybciej niż po kolei (20 s): \" + (ms < 10_000));\n// działa: 990\n// nie działa: [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]\n// limit zachowany: true\n// szybciej niż po kolei (20 s): true"
     },
     {
       "type": "PITFALL",
@@ -86,6 +100,12 @@
       "type": "WHEN_TO_USE",
       "heading": "Kiedy użyć?",
       "body": "- **Tak**: wiele zadań, które czekają na sieć, bazę, inne serwisy.\n- **Nie zyskasz**: przy kilku zadaniach naraz albo przy samych obliczeniach. Do nich użyj puli wielkości procesora lub `parallel()`.\n- Kod zostaje prosty: linia pod linią, zwykłe `try/catch`, czytelny ślad stosu.\n- Sprawdź, czy to, na co czekasz, zniesie tylu chętnych. Stara pula 200 wątków często po cichu chroniła bazę.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Po objawie poznasz pomyłkę",
+      "body": "- **Wątek wirtualny „nic nie robi”.** To demon, a `main` już się skończył. Dodaj `join()` albo blok `try`.\n- **Po włączeniu wirtualnych nic nie przyspieszyło.** Zadania liczą, a nie czekają.\n- **Baza odrzuca połączenia.** Stara pula 200 wątków ją chroniła. Dodaj semafor.\n- **W dzienniku puste nazwy.** Wirtualne nie dostają nazwy same. Użyj `name(…)`.\n- **`OutOfMemoryError` przy dużym ruchu.** Duże obiekty w `ThreadLocal` albo w każdym zadaniu.\n- **Naraz działa tylko 10 zadań.** Wątki wirtualne trafiły do puli o stałym rozmiarze.\n- **W `jstack` ich nie widać.** Zrób zrzut przez `jcmd … Thread.dump_to_file`.\n- **Java 21, wszystko stoi, choć zadania tylko czekają.** Czekanie wewnątrz `synchronized` zajęło wszystkie nośniki. Zmień wersję Javy albo użyj `ReentrantLock`.",
       "code": null
     },
     {
