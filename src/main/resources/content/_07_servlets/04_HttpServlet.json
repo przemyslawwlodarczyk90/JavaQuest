@@ -49,14 +49,28 @@
     {
       "type": "NOTE",
       "heading": "Co dostajesz za darmo?",
-      "body": "- 405 z nagłówkiem `Allow` dla nieobsługiwanych metod.\n- `HEAD`: działa jak `doGet()`, ale bez treści.\n- `OPTIONS`: lista metod, które klasa nadpisuje.\n- 304 dla niezmienionej strony, gdy nadpiszesz `getLastModified()`.\n\nNic z tego nie trzeba pisać. Warto o tym wiedzieć, bo HEAD naprawdę uruchamia kod z `doGet()`, razem z zapytaniami do bazy.",
+      "body": "- 405 dla metod, których nie obsługujesz. Listy dozwolonych Tomcat 10.1 do niego nie dołącza, więc nagłówek `Allow` dopisz w razie potrzeby sam.\n- `HEAD`: działa jak `doGet()`, ale bez treści.\n- `OPTIONS`: nagłówek `Allow` z listą metod, które klasa nadpisuje.\n- 304 dla niezmienionej strony, gdy nadpiszesz `getLastModified()`.\n\nNic z tego nie trzeba pisać. Warto o tym wiedzieć, bo HEAD naprawdę uruchamia kod z `doGet()`, razem z zapytaniami do bazy.",
       "code": null
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Prześledź to sam: sześć metod, jedna napisana",
+      "body": "Serwlet nadpisuje tylko `doGet()` i liczy, ile razy został uruchomiony. Wysyłamy sześć różnych metod.\n\n1. **GET** to twój kod.\n2. **HEAD** zwraca 200 bez treści, ale licznik rośnie. `doGet()` naprawdę się wykonał, tylko tekst wyrzucono.\n3. **POST i PUT** dostają 405 z klasy bazowej. Licznik stoi. Zwróć uwagę, że nie ma przy nich nagłówka `Allow`: Tomcat 10.1 sam go tu nie dodaje.\n4. **OPTIONS** wymienia, co wolno. Klasa bazowa sprawdza, które metody nadpisałeś.\n5. **PATCH** to 501. Tomcat 10.1 nie zna tego słowa, więc nawet nie szuka metody.\n\nPorównaj wniosek z tabelą: z sześciu odpowiedzi napisałeś jedną, a pozostałe pięć jest poprawnych i nic cię nie kosztowało.",
+      "code": "import java.net.*;\nimport java.net.http.*;\nimport jakarta.servlet.http.*;\nimport org.apache.catalina.Context;\nimport org.apache.catalina.startup.Tomcat;\n\nclass Oferta extends HttpServlet {\n    static final AtomicInteger uruchomienia = new AtomicInteger();\n    @Override\n    protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {\n        uruchomienia.incrementAndGet();\n        response.getWriter().print(\"kalosze\");\n    }\n}\n\njava.util.logging.LogManager.getLogManager().reset();\nTomcat tomcat = new Tomcat();\ntomcat.setBaseDir(Files.createTempDirectory(\"tomcat\").toString());\ntomcat.setPort(0);\nContext app = tomcat.addContext(\"\", null);\nTomcat.addServlet(app, \"oferta\", new Oferta());\napp.addServletMappingDecoded(\"/oferta\", \"oferta\");\ntomcat.getConnector();\ntomcat.start();\ntry (HttpClient klient = HttpClient.newHttpClient()) {\n    URI adres = URI.create(\"http://localhost:\" + tomcat.getConnector().getLocalPort() + \"/oferta\");\n    for (String metoda : List.of(\"GET\", \"HEAD\", \"POST\", \"PUT\", \"OPTIONS\", \"PATCH\")) {\n        var o = klient.send(HttpRequest.newBuilder(adres)\n                .method(metoda, HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());\n        System.out.println(metoda + \": \" + o.statusCode()\n                + (o.statusCode() == 200 ? \" [\" + o.body() + \"]\" : \"\")\n                + o.headers().firstValue(\"Allow\").map(a -> \" Allow: \" + a).orElse(\"\")\n                + \", doGet() razem: \" + Oferta.uruchomienia);\n    }\n} finally {\n    tomcat.stop();\n    tomcat.destroy();\n}\n// GET: 200 [kalosze], doGet() razem: 1\n// HEAD: 200 [], doGet() razem: 2\n// POST: 405, doGet() razem: 2\n// PUT: 405, doGet() razem: 2\n// OPTIONS: 200 [] Allow: GET, HEAD, OPTIONS, doGet() razem: 2\n// PATCH: 501, doGet() razem: 2",
+      "image": "java/java-07-04-t-szesc-metod.svg",
+      "imageAlt": "Tabela sześciu metod. GET i HEAD uruchamiają doGet i dają 200, HEAD bez treści. POST i PUT dają 405 z klasy bazowej. OPTIONS daje 200 i listę w nagłówku Allow. PATCH daje 501."
     },
     {
       "type": "USAGE",
       "heading": "Gdzie to spotkasz w praktyce",
       "body": "- Formularz: GET pokazuje, POST przyjmuje dane.\n- Webhook, np. od firmy płatniczej: sam `doPost()`.\n- Starsze aplikacje firmowe: serwlet na każdą akcję.\n- Spring: `DispatcherServlet` też dziedziczy po `HttpServlet`, a `@GetMapping` i `@PostMapping` zastępują `doGet()` i `doPost()`.",
       "code": null
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Mały program od początku do końca: kasa i zapomniane return",
+      "body": "Dwie kasy różnią się jednym słowem. Pierwsza po wykryciu błędu nie kończy metody. Klient widzi 400 i myśli, że nic się nie stało.\n\n1. **Zła kasa.** `sendError()` ustawia odpowiedź, a kod idzie dalej i zapisuje zamówienie na pusty produkt.\n2. **Dobra kasa.** Po błędzie jest `return`. Lista zostaje pusta.\n3. **Udane zamówienie** kończy się kodem 303 i adresem wyniku. Przeglądarka sama wejdzie tam przez GET, więc odświeżenie strony nie zamówi drugi raz.\n4. **Nasz klient nie idzie za przekierowaniem.** Dzięki temu widzimy kod 303, a nie stronę, która jest po nim.\n5. **Test sprawdza dwie rzeczy:** kod i stan. Sam kod w obu kasach jest taki sam, więc nie wykryłby błędu.",
+      "code": "import java.net.*;\nimport java.net.http.*;\nimport jakarta.servlet.http.*;\nimport org.apache.catalina.Context;\nimport org.apache.catalina.startup.Tomcat;\n\nclass Kasa extends HttpServlet {\n    final List<String> zamowienia = new CopyOnWriteArrayList<>();\n    private final boolean konczyPoBledzie;\n    Kasa(boolean konczyPoBledzie) { this.konczyPoBledzie = konczyPoBledzie; }\n\n    @Override\n    protected void doPost(HttpServletRequest request, HttpServletResponse response) throws IOException {\n        String produkt = request.getParameter(\"produkt\");\n        if (produkt == null || produkt.isBlank()) {\n            response.sendError(400, \"Wybierz produkt\");\n            if (konczyPoBledzie) return;\n        }\n        zamowienia.add(String.valueOf(produkt));\n        if (response.isCommitted()) return;\n        response.setStatus(303);\n        response.setHeader(\"Location\", request.getContextPath() + \"/zamowienia/\" + zamowienia.size());\n    }\n}\n\nstatic String zamow(HttpClient klient, URI adres, String formularz) throws Exception {\n    var o = klient.send(HttpRequest.newBuilder(adres)\n            .header(\"Content-Type\", \"application/x-www-form-urlencoded\")\n            .POST(HttpRequest.BodyPublishers.ofString(formularz)).build(), HttpResponse.BodyHandlers.discarding());\n    return o.statusCode() + o.headers().firstValue(\"Location\").map(l -> \" -> \" + l).orElse(\"\");\n}\n\njava.util.logging.LogManager.getLogManager().reset();\nKasa zla = new Kasa(false), dobra = new Kasa(true);\nTomcat tomcat = new Tomcat();\ntomcat.setBaseDir(Files.createTempDirectory(\"tomcat\").toString());\ntomcat.setPort(0);\nContext app = tomcat.addContext(\"/sklep\", null);\nTomcat.addServlet(app, \"zla\", zla);\nTomcat.addServlet(app, \"dobra\", dobra);\napp.addServletMappingDecoded(\"/zla\", \"zla\");\napp.addServletMappingDecoded(\"/dobra\", \"dobra\");\ntomcat.getConnector();\ntomcat.start();\ntry (HttpClient klient = HttpClient.newHttpClient()) {\n    String poczatek = \"http://localhost:\" + tomcat.getConnector().getLocalPort() + \"/sklep/\";\n    for (String kasa : List.of(\"zla\", \"dobra\")) {\n        System.out.println(kasa + \", pusty formularz: \" + zamow(klient, URI.create(poczatek + kasa), \"ilosc=1\"));\n    }\n    System.out.println(\"zła zapisała: \" + zla.zamowienia + \", dobra zapisała: \" + dobra.zamowienia);\n    System.out.println(\"dobra, kalosze: \" + zamow(klient, URI.create(poczatek + \"dobra\"), \"produkt=kalosze\"));\n    System.out.println(\"dobra zapisała: \" + dobra.zamowienia);\n} finally {\n    tomcat.stop();\n    tomcat.destroy();\n}\n// zla, pusty formularz: 400\n// dobra, pusty formularz: 400\n// zła zapisała: [null], dobra zapisała: []\n// dobra, kalosze: 303 -> /sklep/zamowienia/1\n// dobra zapisała: [kalosze]"
     },
     {
       "type": "PITFALL",
@@ -80,6 +94,12 @@
       "type": "WHEN_TO_USE",
       "heading": "Co nadpisać?",
       "body": "- `doGet()`: odczyt, który niczego nie zmienia.\n- `doPost()`: zapis, zamówienie, wysłanie formularza.\n- `init()`: przygotowanie, np. wczytanie cennika.\n- `service()`: rzadko, dla wspólnych pomiarów. Zawsze z `super.service()`.\n- Wspólna kontrola dla wielu serwletów: lepszy będzie filtr.\n- Obie metody naraz: gdy adres opisuje jedną rzecz, np. listę komentarzy.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Po objawie poznasz pomyłkę",
+      "body": "- **405, choć metoda jest napisana.** Literówka w nazwie albo inne typy parametrów. Dopisz `@Override`.\n- **405 mimo poprawnego `doGet()`.** W środku zostało `super.doGet()`.\n- **Puste 200 dla każdej metody.** Nadpisane `service()` bez `super.service()`.\n- **Klient widzi 400, a w bazie jest nowy wpis.** Zabrakło `return` po `sendError()`.\n- **`IllegalStateException: Cannot call sendError() after the response has been committed`.** Odpowiedź już wyszła. Sprawdzaj dane przed pisaniem.\n- **Parametry z formularza to `null`.** Ktoś wcześniej przeczytał treść albo brakuje typu formularza w nagłówku.\n- **Odświeżenie strony zamawia drugi raz.** Po POST odeślij 303.\n- **Pamięć skacze przy dużych plikach.** Treść czytana bez limitu.",
       "code": null
     },
     {
@@ -286,7 +306,7 @@
         "D": "Przeglądarka, bo serwer pominie takie żądanie"
       },
       "correct": "A",
-      "explanation": "W nagłówku Allow klient znajdzie metody, których może użyć. doPost() w klasie bazowej istnieje i jej jedynym zadaniem jest odmowa. Dlatego nie dostajesz 404."
+      "explanation": "O dozwolone metody klient może zapytać żądaniem OPTIONS. doPost() w klasie bazowej istnieje i jej jedynym zadaniem jest odmowa. Dlatego nie dostajesz 404."
     },
     {
       "question": "Ile metod HTTP obsłuży jeden serwlet pod jednym adresem?",
