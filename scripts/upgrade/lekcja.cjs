@@ -91,7 +91,7 @@ if (fs.existsSync(plikRozw)) {
   for (const [nr, q] of Object.entries(r.q || {})) lesson.quiz[nr - 1].question = q;
   for (const [nr, o] of Object.entries(r.o || {})) {
     const q = lesson.quiz[nr - 1];
-    if (o[q.correct] && q.code) throw Error('Poprawna opcja pytania z kodem jest sprawdzana w opisie, nie tutaj: ' + nr);
+    if (o[q.correct]) throw Error('Rozwiniecie nadpisuje poprawna odpowiedz ' + q.correct + ' w pytaniu ' + nr);
     Object.assign(q.options, o);
     if (new Set(Object.values(q.options)).size !== 4) throw Error('Powtorzona opcja w pytaniu ' + nr);
   }
