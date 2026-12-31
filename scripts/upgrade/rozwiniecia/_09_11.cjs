@@ -175,3 +175,128 @@ module.exports = {
     100: 'Dzięki temu każda baza dochodzi do tego samego stanu tą samą drogą. IF NOT EXISTS nie zauważy brakującej kolumny, a CREATE TABLE w H2 i MySQL się nie cofa.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: dwie bazy, jeden program', t: 'Program ma w kodzie nowszą wersję tabeli, z kolumną `telefon`. Uruchamiamy go na dwóch bazach: pustej u programisty i starej na serwerze.\n\n1. **`CREATE TABLE IF NOT EXISTS`** nie zgłasza błędu na żadnej. Na starej po prostu nic nie robi.\n2. **Kolumny** pokazują prawdę: na serwerze telefonu nie ma.\n3. **Pierwsze użycie kolumny** kończy się tam kodem 42S22: nie ma takiej kolumny.\n4. **`ALTER TABLE … ADD COLUMN IF NOT EXISTS`** naprawia obie bazy, bo patrzy na kolumnę, a nie na tabelę.\n5. **Wymagana kolumna bez wartości** w tabeli z danymi: odmowa. Z `DEFAULT` przechodzi i uzupełnia stare wiersze.\n6. **`CREATE TABLE` w środku transakcji** ją zatwierdza. Wiersz, który miał zniknąć po `rollback()`, zostaje.', k: String.raw`import java.sql.*;
+
+static String zrob(Connection c, String sql) {
+    try (Statement s = c.createStatement()) {
+        s.execute(sql);
+        return "ok";
+    } catch (SQLException e) {
+        return "błąd " + e.getSQLState();
+    }
+}
+
+static List<String> kolumny(Connection c, String tabela) throws SQLException {
+    List<String> wynik = new ArrayList<>();
+    try (ResultSet r = c.getMetaData().getColumns(null, "PUBLIC", tabela, "%")) {
+        while (r.next()) wynik.add(r.getString("COLUMN_NAME"));
+    }
+    return wynik;
+}
+
+try (Connection programista = DriverManager.getConnection("jdbc:h2:mem:");
+     Connection serwer = DriverManager.getConnection("jdbc:h2:mem:")) {
+    zrob(serwer, "CREATE TABLE klienci (id INT PRIMARY KEY, email VARCHAR(50))");       // rok temu
+    zrob(serwer, "INSERT INTO klienci VALUES (1, 'ala@x.pl')");
+
+    for (Connection c : List.of(programista, serwer)) {
+        String nazwa = c == serwer ? "serwer" : "programista";
+        String tworz = zrob(c, "CREATE TABLE IF NOT EXISTS klienci (id INT PRIMARY KEY, email VARCHAR(50), telefon VARCHAR(12))");
+        System.out.println(nazwa + ": " + tworz + ", kolumny " + kolumny(c, "KLIENCI"));
+        System.out.println("  użycie: " + zrob(c, "UPDATE klienci SET telefon = '600' WHERE id = 1"));
+        System.out.println("  ALTER:  " + zrob(c, "ALTER TABLE klienci ADD COLUMN IF NOT EXISTS telefon VARCHAR(12)")
+                + ", użycie: " + zrob(c, "UPDATE klienci SET telefon = '600' WHERE id = 1"));
+    }
+    System.out.println("wymagana bez wartości: " + zrob(serwer, "ALTER TABLE klienci ADD COLUMN kraj VARCHAR(2) NOT NULL"));
+    System.out.println("wymagana z DEFAULT:    " + zrob(serwer, "ALTER TABLE klienci ADD COLUMN kraj VARCHAR(2) DEFAULT 'PL' NOT NULL"));
+
+    serwer.setAutoCommit(false);
+    zrob(serwer, "INSERT INTO klienci (id, email) VALUES (2, 'miał zniknąć')");
+    zrob(serwer, "CREATE TABLE notatki (id INT)");
+    serwer.rollback();
+    try (Statement s = serwer.createStatement(); ResultSet r = s.executeQuery("SELECT COUNT(*) FROM klienci")) {
+        r.next();
+        System.out.println("klienci po rollback: " + r.getInt(1));
+    }
+}
+// programista: ok, kolumny [ID, EMAIL, TELEFON]
+//   użycie: ok
+//   ALTER:  ok, użycie: ok
+// serwer: ok, kolumny [ID, EMAIL]
+//   użycie: błąd 42S22
+//   ALTER:  ok, użycie: ok
+// wymagana bez wartości: błąd 23502
+// wymagana z DEFAULT:    ok
+// klienci po rollback: 2`,
+    grafika: { plik: 't-bezpieczna-zmiana', svg: ['tabele', { title: 'Która zmiana jest bezpieczna?', alt: 'Tabela sześciu zmian tabeli z danymi. Dodanie kolumny bez wymagania i dodanie tabeli są bezpieczne. Dodanie NOT NULL wymaga uzupełnienia danych. Zmiana nazwy psuje stary program. Usunięcie kolumny gubi dane. Zmiana typu może przepisać całą tabelę.', note: 'Stary program działa jeszcze podczas wdrożenia. Pomyśl też o nim.', tables: [{ name: 'Tabela, w której są dane', cols: ['zmiana', 'stary program', 'dane', 'jak zrobić'], rows: [['nowa tabela', 'działa', 'bez zmian', 'od razu'], ['nowa kolumna, może być pusta', 'działa', 'bez zmian', 'od razu'], ['NOT NULL', 'może się psuć', 'sprawdzane', 'uzupełnij, potem wymagaj'], ['RENAME kolumny', 'psuje się', 'bez zmian', 'dodaj nową, usuń starą później'], ['zmiana typu', 'może się psuć', 'przepisywane', 'zmierz na kopii'], ['DROP kolumny', 'psuje się', 'giną', 'na końcu, po kopii']], cell: { '0,1': 'ok', '1,1': 'ok', '2,1': 'host', '3,1': 'no', '4,1': 'host', '5,1': 'no', '5,2': 'no', '0,2': 'ok', '1,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: własny Flyway', t: 'Migrator w kilkudziesięciu liniach. Pokazuje, co gotowe narzędzia robią przy starcie Twojej aplikacji.\n\n1. **Tabela `wersje`** pamięta numer i odcisk palca każdego wykonanego skryptu.\n2. **Pusta baza** dostaje wszystkie trzy skrypty, baza z zeszłego miesiąca tylko brakujący.\n3. **Drugie uruchomienie** nic nie robi. Dlatego migrator może chodzić przy każdym starcie.\n4. **Odcisk palca** (suma kontrolna) wykrywa, że ktoś poprawił stary skrypt. Program odmawia startu, bo inne bazy mają już poprzednią wersję.\n5. **Błąd w skrypcie** zatrzymuje kolejkę. Nieudany nie trafia do tabeli, więc po poprawce wykona się od nowa.\n6. **Uwaga na H2 i MySQL**: skrypt z dwoma poleceniami może wykonać się w połowie, bo `CREATE` zatwierdza transakcję. W PostgreSQL cofnie się całość. Bezpieczna zasada: jeden skrypt, jedna zmiana.', k: String.raw`import java.sql.*;
+
+record Skrypt(int numer, String nazwa, String sql) {
+    String odcisk() {
+        CRC32 crc = new CRC32();
+        crc.update(sql.getBytes(StandardCharsets.UTF_8));
+        return Long.toHexString(crc.getValue());
+    }
+}
+
+static List<Integer> migruj(Connection c, List<Skrypt> skrypty) throws SQLException {
+    List<Integer> wykonane = new ArrayList<>();
+    try (Statement s = c.createStatement()) {
+        s.execute("CREATE TABLE IF NOT EXISTS wersje (numer INT PRIMARY KEY, nazwa VARCHAR(40), odcisk VARCHAR(20))");
+        Map<Integer, String> znane = new HashMap<>();
+        try (ResultSet r = s.executeQuery("SELECT numer, odcisk FROM wersje")) {
+            while (r.next()) znane.put(r.getInt(1), r.getString(2));
+        }
+        for (Skrypt skrypt : skrypty.stream().sorted(Comparator.comparingInt(Skrypt::numer)).toList()) {
+            String stary = znane.get(skrypt.numer());
+            if (stary != null) {
+                if (!stary.equals(skrypt.odcisk())) throw new IllegalStateException("zmieniono wykonany skrypt " + skrypt.numer());
+                continue;
+            }
+            s.execute(skrypt.sql());
+            try (PreparedStatement p = c.prepareStatement("INSERT INTO wersje VALUES (?, ?, ?)")) {
+                p.setInt(1, skrypt.numer());
+                p.setString(2, skrypt.nazwa());
+                p.setString(3, skrypt.odcisk());
+                p.executeUpdate();
+            }
+            wykonane.add(skrypt.numer());
+        }
+    }
+    return wykonane;
+}
+
+static String sprobuj(Connection c, List<Skrypt> skrypty) {
+    try {
+        return "wykonane " + migruj(c, skrypty);
+    } catch (SQLException e) {
+        return "stop, błąd " + e.getSQLState();
+    } catch (IllegalStateException e) {
+        return "stop, " + e.getMessage();
+    }
+}
+
+Skrypt v1 = new Skrypt(1, "klienci", "CREATE TABLE klienci (id INT PRIMARY KEY, email VARCHAR(50))");
+Skrypt v2 = new Skrypt(2, "telefon", "ALTER TABLE klienci ADD COLUMN telefon VARCHAR(12)");
+Skrypt v3 = new Skrypt(3, "indeks", "CREATE INDEX ix_email ON klienci (email)");
+Skrypt v3zly = new Skrypt(3, "indeks", "CREATE INDEX ix_email ON klienci (emial)");
+Skrypt v1poprawiony = new Skrypt(1, "klienci", "CREATE TABLE klienci (id BIGINT PRIMARY KEY, email VARCHAR(50))");
+
+try (Connection nowa = DriverManager.getConnection("jdbc:h2:mem:"); Connection stara = DriverManager.getConnection("jdbc:h2:mem:")) {
+    System.out.println("pusta baza:     " + sprobuj(nowa, List.of(v3, v1, v2)));
+    System.out.println("jeszcze raz:    " + sprobuj(nowa, List.of(v1, v2, v3)));
+    System.out.println("miesiąc temu:   " + sprobuj(stara, List.of(v1, v2)));
+    System.out.println("zły skrypt:     " + sprobuj(stara, List.of(v1, v2, v3zly)));
+    System.out.println("po poprawce:    " + sprobuj(stara, List.of(v1, v2, v3)));
+    System.out.println("ruszony stary:  " + sprobuj(stara, List.of(v1poprawiony, v2, v3)));
+}
+// pusta baza:     wykonane [1, 2, 3]
+// jeszcze raz:    wykonane []
+// miesiąc temu:   wykonane [1, 2]
+// zły skrypt:     stop, błąd 42S22
+// po poprawce:    wykonane [3]
+// ruszony stary:  stop, zmieniono wykonany skrypt 1` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **`Column not found` tylko na serwerze.** Tabela istniała wcześniej i `IF NOT EXISTS` ją pominęło.\n- **`Validate failed: Migration checksum mismatch`.** Ktoś poprawił wykonany skrypt. Cofnij poprawkę i dodaj nowy.\n- **`Table already exists`.** Test nie sprząta albo dwa testy dzielą jedną nazwaną bazę.\n- **`Cannot drop … because … depends on it`.** Najpierw usuń tabelę, która wskazuje na tę.\n- **Nie znajduje tabeli `Klienci`.** Utworzono ją w cudzysłowie i wielkość liter ma teraz znaczenie.\n- **`rollback()` niczego nie cofnął.** W środku było `CREATE` albo `ALTER`.\n- **Wdrożenie stoi.** `ALTER TABLE` czeka, aż skończy się długie zapytanie na tej tabeli, a za nim czekają wszyscy inni.' },
+];

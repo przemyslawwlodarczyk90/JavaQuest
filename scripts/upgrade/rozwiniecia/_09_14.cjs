@@ -146,3 +146,125 @@ module.exports = {
     100: 'Tego podziału pilnuje znak zapytania. Tam, gdzie nie działa, czyli przy nazwach kolumn i tabel, wybierasz z własnej listy. Małe firmy też są atakowane, bo automaty sprawdzają wszystkie strony po kolei.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: co naprawdę trafiło do bazy', t: 'Bierzemy cztery wpisane teksty i wypisujemy gotowe zapytanie po sklejeniu, a obok liczbę wierszy. Baza jest nasza, w pamięci, z trzema wymyślonymi klientami.\n\n1. **Zwykły adres**: jeden klient, wszystko gra. Taki test przechodzi i usypia czujność.\n2. **`o\'brien@x.pl`**: uczciwy klient i błąd składni. To pierwszy sygnał, że kod skleja. Ktoś obcy też go zauważy.\n3. **`x\' OR \'1\'=\'1`**: warunek jest teraz zawsze prawdziwy i wychodzą wszyscy trzej.\n4. **`x\' UNION SELECT …`**: na miejscu imion pojawiają się hasła z innej tabeli.\n5. **Z parametrem** każdy z tych tekstów jest po prostu adresem, którego nikt nie ma. O’Brien znajduje się bez kłopotu.\n\nZwróć uwagę na punkt drugi. Jeden test z apostrofem w nazwisku wykrywa tę dziurę, zanim zrobi to ktoś inny.', k: String.raw`import java.sql.*;
+
+static String wynik(ResultSet r) throws SQLException {
+    List<String> imiona = new ArrayList<>();
+    while (r.next()) imiona.add(r.getString(1));
+    return imiona.toString();
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE klienci (imie VARCHAR(20), email VARCHAR(40))");
+    s.execute("INSERT INTO klienci VALUES ('Ala', 'ala@x.pl'), ('Conor', 'o''brien@x.pl'), ('Ewa', 'ewa@x.pl')");
+    s.execute("CREATE TABLE konta (haslo VARCHAR(20))");
+    s.execute("INSERT INTO konta VALUES ('skrot-1'), ('skrot-2')");
+
+    for (String wpisane : List.of("ala@x.pl", "o'brien@x.pl", "x' OR '1'='1", "x' UNION SELECT haslo FROM konta --")) {
+        String sklejone = "SELECT imie FROM klienci WHERE email = '" + wpisane + "'";
+        System.out.println(sklejone.substring(sklejone.indexOf("email")));
+        try (ResultSet r = s.executeQuery(sklejone)) {
+            System.out.println("  sklejone:   " + wynik(r));
+        } catch (SQLException e) {
+            System.out.println("  sklejone:   błąd " + e.getSQLState());
+        }
+        try (PreparedStatement p = c.prepareStatement("SELECT imie FROM klienci WHERE email = ?")) {
+            p.setString(1, wpisane);
+            try (ResultSet r = p.executeQuery()) {
+                System.out.println("  z parametrem: " + wynik(r));
+            }
+        }
+    }
+}
+// email = 'ala@x.pl'
+//   sklejone:   [Ala]
+//   z parametrem: [Ala]
+// email = 'o'brien@x.pl'
+//   sklejone:   błąd 42000
+//   z parametrem: [Conor]
+// email = 'x' OR '1'='1'
+//   sklejone:   [Ala, Conor, Ewa]
+//   z parametrem: []
+// email = 'x' UNION SELECT haslo FROM konta --'
+//   sklejone:   [skrot-1, skrot-2]
+//   z parametrem: []`,
+    grafika: { plik: 't-jaka-obrona', svg: ['tabele', { title: 'Które zagrożenie, która obrona', alt: 'Tabela pięciu zagrożeń. Wartość z formularza chroni parametr. Nazwę kolumny chroni własna lista. Cudze zamówienie chroni warunek na właściciela. Skrypt w opisie chroni zabezpieczenie przy wyświetlaniu. Wyciek haseł łagodzi skrót.', note: 'Parametr rozwiązuje jeden problem. Pozostałe potrzebują własnych zabezpieczeń.', tables: [{ name: 'Zagrożenie i obrona', cols: ['zagrożenie', 'parametr pomaga', 'właściwa obrona'], rows: [['wartość z formularza', 'tak', 'znak ?'], ['nazwa kolumny w ORDER BY', 'nie', 'lista dozwolonych nazw'], ['numer cudzego zamówienia', 'nie', 'warunek na właściciela'], ['skrypt w opisie produktu', 'nie', 'zabezpieczenie przy wyświetlaniu'], ['wykradziona tabela haseł', 'nie', 'skrót, np. bcrypt']], cell: { '0,1': 'ok', '1,1': 'no', '2,1': 'no', '3,1': 'no', '4,1': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: test, który pilnuje całej aplikacji', t: 'Zamiast sprawdzać ręcznie, piszemy test. Ma listę dziwnych tekstów i podaje je każdej metodzie, która przyjmuje coś z zewnątrz. Uruchamiaj go na własnej aplikacji i własnej bazie testowej.\n\n1. **Trzy metody do sprawdzenia**: bezpieczne szukanie, szukanie zapomniane przez kogoś w raporcie i sortowanie z listą nazw.\n2. **Cztery teksty** są tak dobrane, że żaden nie pasuje do prawdziwych danych. Uczciwa metoda powinna oddać pustą listę albo czytelną odmowę.\n3. **Objaw pierwszy**: metoda oddała wiersze, choć nie powinna.\n4. **Objaw drugi**: błąd składni SQL (grupa 42). Znaczy, że tekst zmienił budowę zapytania.\n5. **`IllegalArgumentException`** jest w porządku. Metoda sama odmówiła.\n6. **Konto bez praw.** Aplikacja łączy się kontem, które umie tylko czytać. Nawet udany atak nie usunie tabeli. To druga zapora, a nie zamiennik pierwszej.', k: String.raw`import java.sql.*;
+
+interface Szukanie { List<String> szukaj(Connection c, String tekst) throws SQLException; }
+
+static List<String> lista(ResultSet r) throws SQLException {
+    List<String> wynik = new ArrayList<>();
+    while (r.next()) wynik.add(r.getString(1));
+    return wynik;
+}
+
+static List<String> bezpieczne(Connection c, String tekst) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement("SELECT nazwa FROM produkty WHERE nazwa = ?")) {
+        p.setString(1, tekst);
+        try (ResultSet r = p.executeQuery()) { return lista(r); }
+    }
+}
+
+static List<String> zapomnianyRaport(Connection c, String tekst) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement("SELECT nazwa FROM produkty WHERE nazwa = '" + tekst + "'");
+         ResultSet r = p.executeQuery()) {                       // PreparedStatement, a i tak sklejone
+        return lista(r);
+    }
+}
+
+static final Map<String, String> SORT = Map.of("nazwa", "nazwa", "cena", "cena DESC");
+
+static List<String> posortowane(Connection c, String tekst) throws SQLException {
+    String kolumna = SORT.get(tekst);
+    if (kolumna == null) throw new IllegalArgumentException("nieznane sortowanie");
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT nazwa FROM produkty ORDER BY " + kolumna)) {
+        return lista(r);
+    }
+}
+
+static Set<String> sprawdz(Connection c, Szukanie metoda) {
+    Set<String> objawy = new TreeSet<>();
+    for (String tekst : List.of("'", "x' OR 'a'='a", "x' UNION SELECT 'obcy' --", "nazwa; DROP TABLE produkty")) {
+        try {
+            if (!metoda.szukaj(c, tekst).isEmpty()) objawy.add("oddała cudze wiersze");
+        } catch (IllegalArgumentException e) {
+            // sama odmówiła: dobrze
+        } catch (SQLException e) {
+            objawy.add(e.getSQLState().startsWith("42") ? "tekst zmienił zapytanie" : "błąd " + e.getSQLState());
+        }
+    }
+    return objawy;
+}
+
+try (Connection sa = DriverManager.getConnection("jdbc:h2:mem:test", "sa", ""); Statement s = sa.createStatement()) {
+    s.execute("CREATE TABLE produkty (nazwa VARCHAR(40), cena INT)");
+    s.execute("INSERT INTO produkty VALUES ('szal', 40), ('buty', 90)");
+    s.execute("CREATE USER aplikacja PASSWORD 'tylko-test'");
+    s.execute("GRANT SELECT ON produkty TO aplikacja");
+    Map<String, Szukanie> metody = new LinkedHashMap<>();
+    metody.put("szukanie", (c, t) -> bezpieczne(c, t));
+    metody.put("raport", (c, t) -> zapomnianyRaport(c, t));
+    metody.put("sortowanie", (c, t) -> posortowane(c, t));
+    try (Connection aplikacja = DriverManager.getConnection("jdbc:h2:mem:test", "aplikacja", "tylko-test")) {
+        metody.forEach((nazwa, metoda) -> {
+            Set<String> objawy = sprawdz(aplikacja, metoda);
+            System.out.println(nazwa + ": " + (objawy.isEmpty() ? "w porządku" : objawy));
+        });
+        try (Statement zly = aplikacja.createStatement()) {
+            zly.execute("DROP TABLE produkty");
+        } catch (SQLException e) {
+            System.out.println("DROP z konta aplikacji: odmowa");
+        }
+        System.out.println("cena: " + posortowane(aplikacja, "cena"));
+    }
+}
+// szukanie: w porządku
+// raport: [oddała cudze wiersze, tekst zmienił zapytanie]
+// sortowanie: w porządku
+// DROP z konta aplikacji: odmowa
+// cena: [buty, szal]` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Błąd 500 dla nazwiska O\'Neil.** Kod skleja SQL. Napraw od razu, zanim zauważy to ktoś obcy.\n- **W logu zapytania z `OR 1=1`, `UNION` albo `--`.** Ktoś sprawdza aplikację. Zobacz, czy dostał wyniki.\n- **`PreparedStatement` jest, a skaner i tak zgłasza dziurę.** W tekście zapytania zostało sklejanie.\n- **Sortowanie z `?` nie działa.** Baza widzi stały tekst, a nie kolumnę.\n- **Zapytanie z `\'?\'` nie znajduje nic.** Znak w apostrofach to zwykły pytajnik.\n- **Hibernate, a dziura jest.** Zapytanie HQL też można skleić. Używaj parametrów `:nazwa`.\n- **Tekst zapisany poprawnie psuje raport następnego dnia.** Raport skleja wartości z własnej tabeli.' },
+];

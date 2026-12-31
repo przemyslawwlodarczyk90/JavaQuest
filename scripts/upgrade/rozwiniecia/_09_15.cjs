@@ -138,3 +138,169 @@ module.exports = {
     100: 'Do tego dochodzi warunek w UPDATE, gdy kilka osób zmienia to samo. Transakcja nie naprawi złej logiki, a zbyt częste commit() rozbija ją na kawałki. Przydaje się w każdym sklepie, nie tylko w banku.',
   },
 };
+
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: jeden błąd, cztery zakończenia', t: 'Przelew ma trzy kroki: odejmij, sprawdź dane, dodaj. W środku zawsze leci wyjątek. Zmieniamy tylko sposób obsługi i patrzymy na sumę pieniędzy. Na początku jest 100 zł.\n\n1. **Autocommit**: odjęcie zapisało się od razu. W bazie jest 70 zł, a 30 zniknęło.\n2. **`catch (SQLException e)`**: wyjątek był zwykły, z Javy. Nikt go tu nie złapał, więc nie było `rollback()`. Zmiana wisi, a ustawienie `setAutoCommit(true)` w `finally` ją **zatwierdza**. Znowu 70.\n3. **`catch (SQLException | RuntimeException e)`**: cofnięte, jest 100.\n4. **Dwa połączenia**: drugi krok poszedł innym i zapisał się sam. Po `rollback()` pierwszego jest 130. Pieniądze powstały z niczego.\n\nPunkt drugi jest najbardziej podstępny. Kod wygląda jak z podręcznika, a psuje go jedno słowo w `catch`.', k: String.raw`import java.sql.*;
+
+static final String ADRES = "jdbc:h2:mem:cztery;DB_CLOSE_DELAY=-1";
+
+static void zmien(Connection c, String sql) throws SQLException {
+    try (Statement s = c.createStatement()) { s.executeUpdate(sql); }
+}
+
+static final String ODEJMIJ = "UPDATE konta SET saldo = saldo - 30 WHERE id = 1";
+static final String DODAJ = "UPDATE konta SET saldo = saldo + 30 WHERE id = 2";
+
+static void sprawdzDane() { Integer.parseInt("30 zł"); }          // NumberFormatException
+
+static void autocommit(Connection c) throws SQLException {
+    zmien(c, ODEJMIJ);
+    sprawdzDane();
+    zmien(c, DODAJ);
+}
+
+static void waskiCatch(Connection c) throws SQLException {
+    c.setAutoCommit(false);
+    try {
+        zmien(c, ODEJMIJ);
+        sprawdzDane();
+        zmien(c, DODAJ);
+        c.commit();
+    } catch (SQLException e) {
+        c.rollback();
+        throw e;
+    } finally {
+        c.setAutoCommit(true);                                     // zatwierdza to, co wisi
+    }
+}
+
+static void szerokiCatch(Connection c) throws SQLException {
+    c.setAutoCommit(false);
+    try {
+        zmien(c, ODEJMIJ);
+        sprawdzDane();
+        zmien(c, DODAJ);
+        c.commit();
+    } catch (SQLException | RuntimeException e) {
+        c.rollback();
+        throw e;
+    } finally {
+        c.setAutoCommit(true);
+    }
+}
+
+static void dwaPolaczenia(Connection c) throws SQLException {
+    c.setAutoCommit(false);
+    try (Connection drugie = DriverManager.getConnection(ADRES)) {
+        zmien(c, ODEJMIJ);
+        zmien(drugie, DODAJ);                                      // zapisane od razu
+        sprawdzDane();
+        c.commit();
+    } catch (SQLException | RuntimeException e) {
+        c.rollback();
+        throw e;
+    } finally {
+        c.setAutoCommit(true);
+    }
+}
+
+interface Przelew { void zrob(Connection c) throws SQLException; }
+
+try (Connection c = DriverManager.getConnection(ADRES)) {
+    zmien(c, "CREATE TABLE konta (id INT PRIMARY KEY, saldo INT)");
+    zmien(c, "INSERT INTO konta VALUES (1, 100), (2, 0)");
+    Map<String, Przelew> wersje = new LinkedHashMap<>();
+    wersje.put("autocommit", x -> autocommit(x));
+    wersje.put("catch tylko SQLException", x -> waskiCatch(x));
+    wersje.put("catch także RuntimeException", x -> szerokiCatch(x));
+    wersje.put("dwa połączenia", x -> dwaPolaczenia(x));
+    for (var w : wersje.entrySet()) {
+        zmien(c, "UPDATE konta SET saldo = CASE id WHEN 1 THEN 100 ELSE 0 END");
+        try {
+            w.getValue().zrob(c);
+        } catch (NumberFormatException e) { /* tak miało być */ }
+        try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT SUM(saldo) FROM konta")) {
+            r.next();
+            System.out.println(w.getKey() + ": razem " + r.getInt(1) + " zł");
+        }
+    }
+}
+// autocommit: razem 70 zł
+// catch tylko SQLException: razem 70 zł
+// catch także RuntimeException: razem 100 zł
+// dwa połączenia: razem 130 zł`,
+    grafika: { plik: 't-w-srodku', svg: ['tabele', { title: 'Co wolno robić w środku transakcji', alt: 'Tabela sześciu czynności. Zapisy, które mają sens tylko razem, i odczyt z blokadą należą do środka. Sprawdzenie formularza zrób przed. E-mail, płatność i czekanie na człowieka zostaw na zewnątrz.', note: 'Transakcja ma być krótka. rollback() cofa tylko bazę.', tables: [{ name: 'Przed, w środku czy po?', cols: ['czynność', 'gdzie', 'dlaczego'], rows: [['sprawdzenie formularza', 'przed', 'nie wymaga bazy'], ['powiązane zapisy', 'w środku', 'wszystko albo nic'], ['odczyt salda FOR UPDATE', 'w środku', 'blokada trwa do commit()'], ['e-mail', 'po', 'nie da się go cofnąć'], ['płatność w obcym serwisie', 'po', 'trwa długo, nie cofnie się'], ['czekanie na człowieka', 'nigdy', 'blokady zatrzymają innych']], cell: { '0,1': 'net', '1,1': 'ok', '2,1': 'ok', '3,1': 'host', '4,1': 'host', '5,1': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: sto przelewów naraz', t: 'Cztery konta po 1000 zł, sto przelewów i osiem wątków. Na koniec suma musi wynosić dokładnie 4000 zł, a żadne konto nie może zejść poniżej zera.\n\n1. **Szkielet `wTransakcji`** ma `commit()`, `rollback()` i dołączanie drugiego wyjątku. Napisany raz.\n2. **Warunek w `UPDATE`** pilnuje salda. Zero wierszy znaczy „brak środków” i cofa całość.\n3. **Stała kolejność kont.** Zawsze najpierw ruszamy konto o mniejszym numerze. Gdyby jeden wątek szedł 1→2, a drugi 2→1, każdy czekałby na drugiego.\n4. **Ponawianie po 40001** zostaje jako ubezpieczenie. Powtarzamy całość, nie ostatni krok.\n5. **Odmowy są normalne.** Przelewy są duże, więc czasem brakuje pieniędzy. Liczba udanych może się różnić między uruchomieniami, dlatego wypisujemy tylko to, co musi być zawsze prawdą.', k: String.raw`import java.sql.*;
+
+static final String ADRES = "jdbc:h2:mem:bank;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=20000";
+
+interface Praca { void zrob(Connection c) throws SQLException; }
+static class BrakSrodkow extends RuntimeException { }
+
+static void wTransakcji(Praca praca) throws SQLException {
+    for (int proba = 1; ; proba++) {
+        try (Connection c = DriverManager.getConnection(ADRES)) {
+            c.setAutoCommit(false);
+            try {
+                praca.zrob(c);
+                c.commit();
+                return;
+            } catch (SQLException | RuntimeException e) {
+                try {
+                    c.rollback();
+                } catch (SQLException drugi) {
+                    e.addSuppressed(drugi);                      // pierwszy błąd jest ważniejszy
+                }
+                boolean wyscig = e instanceof SQLException s && "40001".equals(s.getSQLState());
+                if (!wyscig || proba == 5) throw e;
+            }
+        }
+    }
+}
+
+static int zmien(Connection c, int id, int ile) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement("UPDATE konta SET saldo = saldo + ? WHERE id = ? AND saldo + ? >= 0")) {
+        p.setInt(1, ile);
+        p.setInt(2, id);
+        p.setInt(3, ile);
+        return p.executeUpdate();
+    }
+}
+
+static boolean przelej(int z, int na, int kwota) throws SQLException {
+    try {
+        wTransakcji(c -> {
+            int pierwsze = Math.min(z, na), drugie = Math.max(z, na);     // zawsze ta sama kolejność
+            for (int id : new int[]{pierwsze, drugie}) {
+                if (zmien(c, id, id == z ? -kwota : kwota) != 1) throw new BrakSrodkow();
+            }
+        });
+        return true;
+    } catch (BrakSrodkow e) {
+        return false;
+    }
+}
+
+try (Connection c = DriverManager.getConnection(ADRES); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE konta (id INT PRIMARY KEY, saldo INT)");
+    s.execute("INSERT INTO konta VALUES (1, 1000), (2, 1000), (3, 1000), (4, 1000)");
+    Random los = new Random(7);
+    List<Callable<Boolean>> zadania = new ArrayList<>();
+    for (int i = 0; i < 100; i++) {
+        int z = los.nextInt(4) + 1, na = z % 4 + 1, kwota = 100 + los.nextInt(500);
+        zadania.add(() -> przelej(z, na, kwota));
+    }
+    int udane = 0, odmowy = 0;
+    try (ExecutorService pula = Executors.newFixedThreadPool(8)) {
+        for (Future<Boolean> f : pula.invokeAll(zadania)) { if (f.get()) udane++; else odmowy++; }
+    }
+    try (ResultSet r = s.executeQuery("SELECT SUM(saldo), MIN(saldo) FROM konta")) {
+        r.next();
+        System.out.println("suma: " + r.getInt(1) + ", nikt poniżej zera: " + (r.getInt(2) >= 0));
+        System.out.println("udane i odmowy razem: " + (udane + odmowy) + ", były udane: " + (udane > 0));
+    }
+}
+// suma: 4000, nikt poniżej zera: true
+// udane i odmowy razem: 100, były udane: true` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Suma pieniędzy się nie zgadza.** Autocommit, wąski `catch` albo dwa połączenia.\n- **Program widzi zmianę, a po restarcie jej nie ma.** Zabrakło `commit()`.\n- **Zmiany zapisują się mimo wyjątku.** `setAutoCommit(true)` w `finally` zatwierdziło to, co wisiało.\n- **`Deadlock detected`.** Konta zmieniane w różnej kolejności.\n- **Wpis o nieudanej próbie zniknął.** Był w tej samej transakcji, która się cofnęła.\n- **Klient dostał dwa e-maile.** Wysłanie jest w środku, a transakcję ponowiono.\n- **Zapytania innych osób czekają.** Ktoś trzyma otwartą transakcję, np. podczas rozmowy z serwisem płatności.' },
+];

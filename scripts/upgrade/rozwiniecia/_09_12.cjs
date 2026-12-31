@@ -183,3 +183,115 @@ module.exports = {
     100: 'Nawias po try pilnuje tego za Ciebie na każdej drodze wyjścia z metody. GC nie widzi braku połączeń, a close() niczego nie zatwierdza.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: kto zamyka się pierwszy', t: 'Zamiast prawdziwych zasobów używamy trzech „gadających”. Każdy mówi, kiedy się otwiera i zamyka. Uruchamiamy blok trzy razy.\n\n1. **Bez błędu**: otwieranie od lewej, zamykanie od prawej.\n2. **Błąd w środku**: najpierw zamykają się wszystkie trzy, dopiero potem odzywa się `catch`. Dlatego w `catch` połączenie jest już zamknięte i `rollback()` tam nie zadziała.\n3. **Błąd przy otwieraniu trzeciego**: zamykają się tylko dwa pierwsze. Trzeciego nie było, więc nie ma czego zamykać. Kod w środku w ogóle nie rusza.\n4. **Błąd w środku i przy zamykaniu**: do `catch` trafia ten pierwszy. Drugi jest dołączony i czeka w `getSuppressed()`. Dzięki temu prawdziwa przyczyna nie ginie.\n\nW starym kodzie z `finally` punkt czwarty działał odwrotnie: błąd z zamykania zakrywał ten ważny.', k: String.raw`class Gadajacy implements AutoCloseable {
+    static final List<String> KROKI = new ArrayList<>();
+    private final String nazwa;
+    private final boolean psujeZamkniecie;
+
+    Gadajacy(String nazwa, String psuj) {
+        if (psuj.equals("otwarcie " + nazwa)) throw new IllegalStateException("nie otwarto: " + nazwa);
+        this.nazwa = nazwa;
+        this.psujeZamkniecie = psuj.contains("zamknięcie " + nazwa);
+        KROKI.add("+" + nazwa);
+    }
+
+    @Override public void close() {
+        KROKI.add("-" + nazwa);
+        if (psujeZamkniecie) throw new IllegalStateException("nie zamknięto: " + nazwa);
+    }
+}
+
+for (String psuj : List.of("nic", "środek", "otwarcie wiersze", "środek i zamknięcie polecenie")) {
+    Gadajacy.KROKI.clear();
+    try (Gadajacy polaczenie = new Gadajacy("połączenie", psuj);
+         Gadajacy polecenie = new Gadajacy("polecenie", psuj);
+         Gadajacy wiersze = new Gadajacy("wiersze", psuj)) {
+        Gadajacy.KROKI.add("praca");
+        if (psuj.startsWith("środek")) throw new IllegalArgumentException("zły wiersz");
+    } catch (RuntimeException e) {
+        Gadajacy.KROKI.add("catch: " + e.getMessage());
+        for (Throwable dolaczony : e.getSuppressed()) Gadajacy.KROKI.add("dołączony: " + dolaczony.getMessage());
+    } finally {
+        Gadajacy.KROKI.add("finally");
+    }
+    System.out.println(psuj + "\n  " + String.join(", ", Gadajacy.KROKI));
+}
+// nic
+//   +połączenie, +polecenie, +wiersze, praca, -wiersze, -polecenie, -połączenie, finally
+// środek
+//   +połączenie, +polecenie, +wiersze, praca, -wiersze, -polecenie, -połączenie, catch: zły wiersz, finally
+// otwarcie wiersze
+//   +połączenie, +polecenie, -polecenie, -połączenie, catch: nie otwarto: wiersze, finally
+// środek i zamknięcie polecenie
+//   +połączenie, +polecenie, +wiersze, praca, -wiersze, -polecenie, -połączenie, catch: zły wiersz, dołączony: nie zamknięto: polecenie, finally`,
+    grafika: { plik: 't-kto-zamyka', svg: ['tabele', { title: 'Kto otworzył, ten zamyka', alt: 'Tabela czterech sytuacji. Metoda wzięła połączenie z puli, więc je zamyka. Dostała połączenie w parametrze, więc zostawia. Sama zrobiła polecenie, więc je zamyka. Oddaje strumień na zewnątrz, więc zamyka ten, kto go dostał.', note: 'Jedno pytanie wystarczy: kto wywołał getConnection()?', tables: [{ name: 'Co zrobić z zasobem', cols: ['sytuacja', 'zasób', 'kto zamyka'], rows: [['getConnection() w tej metodzie', 'połączenie', 'ta metoda'], ['Connection w parametrze', 'połączenie', 'ten, kto podał'], ['prepareStatement() w tej metodzie', 'polecenie', 'ta metoda'], ['połączenie w polu klasy', 'połączenie', 'nikt nie wie: trzymaj DataSource']], cell: { '0,2': 'ok', '1,2': 'net', '2,2': 'ok', '3,2': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: polowanie na wyciek', t: 'Prawdziwa pula HikariCP o rozmiarze 1. To najlepszy rozmiar do testów: pierwszy wyciek widać od razu, a nie po godzinie.\n\n1. **Zła metoda** zamyka wszystko na końcu. Udane zapytanie niczego nie zdradza.\n2. **Pierwszy błąd w SQL** i połączenie zostaje zajęte. Następna osoba czeka i dostaje odmowę, choć pyta o coś zupełnie poprawnego. Dlatego winnego szuka się w innym miejscu, niż widać błąd.\n3. **Licznik puli** mówi wprost: jedno zajęte, choć nikt nie pracuje.\n4. **Dobra metoda** przeżywa dwadzieścia błędów z rzędu.\n5. **Transakcja bez `commit()`.** Hikari przy oddaniu cofa zmiany, więc wiersza nie ma. Zamknięcie to nie zatwierdzenie.\n\nMetodę `sprawdzCzyOddaje()` możesz przenieść do własnych testów. Przyjmuje dowolny kawałek kodu i sprawdza, czy po nim pula jest wolna.', k: String.raw`import java.sql.*;
+import com.zaxxer.hikari.*;
+
+interface Praca { void zrob() throws Exception; }
+
+static HikariDataSource pula() {
+    HikariConfig u = new HikariConfig();
+    u.setJdbcUrl("jdbc:h2:mem:wyciek;DB_CLOSE_DELAY=-1");
+    u.setMaximumPoolSize(1);
+    u.setConnectionTimeout(300);                       // w testach krótko
+    return new HikariDataSource(u);
+}
+
+static int zle(HikariDataSource pula, String sql) throws SQLException {
+    Connection c = pula.getConnection();
+    Statement s = c.createStatement();
+    ResultSet r = s.executeQuery(sql);                 // wyjątek: reszta pominięta
+    r.next();
+    int wynik = r.getInt(1);
+    r.close();
+    s.close();
+    c.close();
+    return wynik;
+}
+
+static int dobrze(HikariDataSource pula, String sql) throws SQLException {
+    try (Connection c = pula.getConnection(); Statement s = c.createStatement(); ResultSet r = s.executeQuery(sql)) {
+        r.next();
+        return r.getInt(1);
+    }
+}
+
+static String sprawdzCzyOddaje(HikariDataSource pula, Praca praca) {
+    try {
+        praca.zrob();
+    } catch (Exception e) { /* w tym teście interesuje nas tylko pula */ }
+    return pula.getHikariPoolMXBean().getActiveConnections() == 0 ? "oddaje" : "WYCIEK";
+}
+
+String dobrySql = "SELECT 7", zlySql = "SELECT brak FROM niczego";
+try (HikariDataSource pula = pula()) {
+    System.out.println("zła metoda, dobry SQL:  " + sprawdzCzyOddaje(pula, () -> zle(pula, dobrySql)));
+    System.out.println("zła metoda, zły SQL:    " + sprawdzCzyOddaje(pula, () -> zle(pula, zlySql)));
+    try {
+        dobrze(pula, dobrySql);
+    } catch (SQLTransientConnectionException e) {
+        System.out.println("następna, niewinna osoba: brak wolnych połączeń");
+    }
+}
+try (HikariDataSource pula = pula()) {
+    Set<String> wyniki = new TreeSet<>();
+    for (int i = 0; i < 20; i++) wyniki.add(sprawdzCzyOddaje(pula, () -> dobrze(pula, zlySql)));
+    System.out.println("dobra metoda, 20 błędów: " + wyniki + ", potem wynik " + dobrze(pula, dobrySql));
+
+    try (Connection c = pula.getConnection(); Statement s = c.createStatement()) {
+        s.execute("CREATE TABLE konta (id INT)");
+        c.setAutoCommit(false);
+        s.executeUpdate("INSERT INTO konta VALUES (1)");
+    }                                                  // bez commit()
+    System.out.println("wiersze bez commit(): " + dobrze(pula, "SELECT COUNT(*) FROM konta"));
+}
+// zła metoda, dobry SQL:  oddaje
+// zła metoda, zły SQL:    WYCIEK
+// następna, niewinna osoba: brak wolnych połączeń
+// dobra metoda, 20 błędów: [oddaje], potem wynik 7
+// wiersze bez commit(): 0` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Po kilku godzinach „brak wolnych połączeń”.** Wyciek na drodze z błędem. Włącz `leakDetectionThreshold`.\n- **Restart pomaga na jeden dzień.** Ten sam wyciek.\n- **`The object is already closed` poza metodą.** Oddano `ResultSet` zamiast listy.\n- **`rollback()` w `catch` rzuca wyjątek.** Połączenie zamknięto wcześniej. Potrzebny jest drugi, wewnętrzny `try`.\n- **`maximum open cursors exceeded` w Oracle.** `prepareStatement()` w pętli bez zamykania.\n- **Zapis zniknął bez błędu.** Autocommit wyłączony, a `commit()` zapomniany.\n- **Aplikacja staje przy większym ruchu, choć nic nie wycieka.** Jedna metoda trzyma połączenie i prosi o drugie.' },
+];

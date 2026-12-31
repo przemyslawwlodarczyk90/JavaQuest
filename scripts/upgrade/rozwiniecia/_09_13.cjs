@@ -188,3 +188,132 @@ module.exports = {
     100: 'Grupy 22 i 23 powiedz klientowi, 40 powtórz, 42 napraw w kodzie, a przy 08 zawołaj pomoc. Powtórzony duplikat zawsze da ten sam błąd.',
   },
 };
+
+module.exports.nowe = [
+  { po: 8, h: 'Prześledź to sam: osiem błędów i ich kody', t: 'Jedna tabela, osiem sposobów, żeby coś poszło źle. Program wypisuje kod i mówi, kto ma działać.\n\n1. **Grupa 23** pojawia się cztery razy, za każdym razem z innym zakończeniem. Dlatego porównuj cały kod.\n2. **Za długi tekst** to 22001. Użytkownik może to poprawić.\n3. **Literówka w tabeli i zepsuty SQL** należą do grupy 42. Użytkownik nic tu nie zrobi, to błąd programisty.\n4. **Zły adres** to 08001.\n5. **Komunikat bazy** przy powtórzonym kluczu pokazujemy celowo. Zobacz, ile zdradza: nazwę reguły i wartość z cudzego wiersza. Dlatego idzie tylko do logu.\n\nPrzepisz sobie funkcję `kto()`. Ta jedna decyzja, kto ma zareagować, wystarcza do większości obsługi błędów w aplikacji.', k: String.raw`import java.sql.*;
+
+static String kto(String kod) {
+    if (kod == null) return "nie wiadomo: zapisz w logu";
+    return switch (kod.substring(0, 2)) {
+        case "22", "23" -> "użytkownik poprawia dane";
+        case "40" -> "program próbuje jeszcze raz";
+        case "42" -> "programista poprawia kod";
+        case "08" -> "dyżurny sprawdza serwer";
+        default -> "nie wiadomo: zapisz w logu";
+    };
+}
+
+Map<String, String> proby = new LinkedHashMap<>();
+proby.put("zajęty e-mail", "INSERT INTO klienci VALUES (2, 'ala@x.pl', 30, NULL)");
+proby.put("pusty e-mail", "INSERT INTO klienci VALUES (3, NULL, 30, NULL)");
+proby.put("wiek 5", "INSERT INTO klienci VALUES (4, 'b@x.pl', 5, NULL)");
+proby.put("miasto 99", "INSERT INTO klienci VALUES (5, 'c@x.pl', 30, 99)");
+proby.put("za długi e-mail", "INSERT INTO klienci VALUES (6, 'bardzodlugiadres@x.pl', 30, NULL)");
+proby.put("literówka w tabeli", "SELECT * FROM klieci");
+proby.put("zepsuty SQL", "SELEC * FROM klienci");
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE miasta (id INT PRIMARY KEY)");
+    s.execute("""
+            CREATE TABLE klienci (id INT PRIMARY KEY, email VARCHAR(12) NOT NULL, wiek INT CHECK (wiek >= 18),
+                                  miasto INT REFERENCES miasta (id), CONSTRAINT uq_email UNIQUE (email))""");
+    s.execute("INSERT INTO klienci VALUES (1, 'ala@x.pl', 30, NULL)");
+    for (var p : proby.entrySet()) {
+        try {
+            s.execute(p.getValue());
+        } catch (SQLException e) {
+            System.out.println(p.getKey() + ": " + e.getSQLState() + ", " + kto(e.getSQLState()));
+            if (p.getKey().equals("zajęty e-mail")) {
+                String tekst = e.getMessage().toLowerCase(Locale.ROOT);
+                System.out.println("  komunikat zdradza regułę: " + tekst.contains("uq_email")
+                        + ", cudzy adres: " + tekst.contains("ala@x.pl"));
+            }
+        }
+    }
+}
+try {
+    DriverManager.getConnection("jdbc:nieznana:baza");
+} catch (SQLException e) {
+    System.out.println("zły adres: " + e.getSQLState() + ", " + kto(e.getSQLState()));
+}
+// zajęty e-mail: 23505, użytkownik poprawia dane
+//   komunikat zdradza regułę: true, cudzy adres: true
+// pusty e-mail: 23502, użytkownik poprawia dane
+// wiek 5: 23513, użytkownik poprawia dane
+// miasto 99: 23506, użytkownik poprawia dane
+// za długi e-mail: 22001, użytkownik poprawia dane
+// literówka w tabeli: 42S02, programista poprawia kod
+// zepsuty SQL: 42001, programista poprawia kod
+// zły adres: 08001, dyżurny sprawdza serwer`,
+    grafika: { plik: 't-ponowic', svg: ['tabele', { title: 'Czy próbować jeszcze raz?', alt: 'Tabela pięciu błędów. Przegrany wyścig 40001 warto ponowić całą transakcją. Zajętej wartości 23505 i złego SQL z grupy 42 nie ma sensu ponawiać. Zerwane połączenie przed zapisem można ponowić, a w trakcie zatwierdzania najpierw trzeba sprawdzić, czy zapis wszedł.', note: 'Ponawiaj tylko to, co za chwilę może się udać bez zmiany danych.', tables: [{ name: 'Błąd i decyzja', cols: ['błąd', 'ponowić?', 'dlaczego'], rows: [['40001, wyścig', 'tak, całość od nowa', 'za chwilę będzie wolne'], ['23505, zajęte', 'nie', 'wynik będzie ten sam'], ['42S02, zły SQL', 'nie', 'kod się sam nie poprawi'], ['08001, brak połączenia', 'tak, z przerwą', 'serwer może wrócić'], ['zerwane przy commit()', 'najpierw sprawdź', 'zapis mógł się udać']], cell: { '0,1': 'ok', '1,1': 'no', '2,1': 'no', '3,1': 'ok', '4,1': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: rejestracja odporna na błędy', t: 'Trzy warstwy: baza, usługa i odpowiedź dla człowieka. Każda robi swoje, a szczegóły SQL nie wychodzą na zewnątrz.\n\n1. **Rodzina wyjątków.** `BladBazy` jest ogólny, a `ZajetyEmail` dokładniejszy. Są niesprawdzane, więc nie zaśmiecają sygnatur metod.\n2. **Warstwa bazy** zamienia kod na wyjątek i zawsze podaje oryginał jako przyczynę.\n3. **Ponawianie** dotyczy tylko kodu 40001. Limit prób jest mały, a przerwa rośnie. W prawdziwym programie dodaj do niej losową część, żeby dwie strony nie wracały w tej samej chwili.\n4. **Odpowiedź**: znany błąd dostaje jasne zdanie, nieznany krótki numer. Klient podaje numer, a Ty znajdujesz wpis w logu.\n5. **Jeden wpis w logu** powstaje na samej górze, z całym łańcuchem przyczyn.\n\nPrzegrany wyścig udajemy, bo prawdziwego nie da się wywołać na zawołanie. Prawdziwe są kody 23505 i 42S02.', k: String.raw`import java.sql.*;
+
+static class BladBazy extends RuntimeException {
+    BladBazy(String opis, SQLException powod) { super(opis, powod); }
+}
+
+static class ZajetyEmail extends BladBazy {
+    ZajetyEmail(String email, SQLException powod) { super("Ten e-mail ma już konto: " + email, powod); }
+}
+
+interface Zapis { void zrob() throws SQLException; }
+
+static int zPonawianiem(Zapis zapis) throws SQLException {
+    for (int proba = 1; ; proba++) {
+        try {
+            zapis.zrob();
+            return proba;
+        } catch (SQLException e) {
+            if (!"40001".equals(e.getSQLState()) || proba == 3) throw e;
+            LockSupport.parkNanos(proba * 10_000_000L);              // 10 ms, potem 20 ms
+        }
+    }
+}
+
+static int dodaj(Connection c, String tabela, String email, int udawaneWyscigi) {
+    AtomicInteger zostalo = new AtomicInteger(udawaneWyscigi);
+    try {
+        return zPonawianiem(() -> {
+            if (zostalo.getAndDecrement() > 0) throw new SQLException("udawany wyścig", "40001");
+            try (PreparedStatement p = c.prepareStatement("INSERT INTO " + tabela + " VALUES (?)")) {
+                p.setString(1, email);
+                p.executeUpdate();
+            }
+        });
+    } catch (SQLException e) {
+        if ("23505".equals(e.getSQLState())) throw new ZajetyEmail(email, e);
+        throw new BladBazy("Nie udało się dodać klienta", e);
+    }
+}
+
+static final AtomicInteger NUMER = new AtomicInteger(100);
+
+static void odpowiedz(Supplier<Integer> praca) {
+    try {
+        System.out.println("201 Konto gotowe, prób: " + praca.get());
+    } catch (ZajetyEmail e) {
+        System.out.println("409 " + e.getMessage());                 // zwykła sytuacja, bez alarmu
+    } catch (BladBazy e) {
+        int numer = NUMER.incrementAndGet();
+        System.out.println("500 Coś się zepsuło. Numer zgłoszenia: " + numer);
+        System.out.println("  log " + numer + ": " + e.getMessage() + " <- " + ((SQLException) e.getCause()).getSQLState());
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE klienci (email VARCHAR(30) PRIMARY KEY)");
+    odpowiedz(() -> dodaj(c, "klienci", "ala@x.pl", 0));
+    odpowiedz(() -> dodaj(c, "klienci", "ala@x.pl", 0));
+    odpowiedz(() -> dodaj(c, "klienci", "olek@x.pl", 2));
+    odpowiedz(() -> dodaj(c, "klienci", "ewa@x.pl", 9));
+    odpowiedz(() -> dodaj(c, "kliencii", "jan@x.pl", 0));
+}
+// 201 Konto gotowe, prób: 1
+// 409 Ten e-mail ma już konto: ala@x.pl
+// 201 Konto gotowe, prób: 3
+// 500 Coś się zepsuło. Numer zgłoszenia: 101
+//   log 101: Nie udało się dodać klienta <- 40001
+// 500 Coś się zepsuło. Numer zgłoszenia: 102
+//   log 102: Nie udało się dodać klienta <- 42S02` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **W logu tylko „Błąd zapisu”.** Nowy wyjątek nie dostał przyczyny.\n- **Jedna awaria, pięć takich samych wpisów.** Każda warstwa loguje i rzuca dalej.\n- **„E-mail zajęty”, choć był pusty.** Sprawdzono całą grupę 23 zamiast 23505.\n- **`NullPointerException` w bloku `catch`.** `getSQLState()` było `null`.\n- **Działa na H2, nie działa na PostgreSQL.** Inny kod dla `CHECK` (23513 i 23514) albo klucza obcego.\n- **Program ponawia bez końca.** Brak limitu albo ponawianie błędu, który sam nie minie.\n- **Klient przesyła zrzut ekranu z nazwą tabeli.** Komunikat bazy trafił na stronę.\n- **Import padł, a powód jest ogólny.** Przejdź po `getNextException()`.' },
+];
