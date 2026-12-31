@@ -102,10 +102,12 @@ if (rozw) {
     if (new Set(Object.values(q.options)).size !== 4) throw Error('Powtorzona opcja w pytaniu ' + nr);
   }
   const ile = lesson.theory.length, za = new Map();
+  // Bez pola type aplikacja nie wczyta kursu. Po CODE_BASIC nie dajemy CODE_PRACTICAL, bo widok ustawilby je obok siebie.
+  const typ = (s, po) => s.typ || (/pomyłk/i.test(s.h) ? 'PITFALL' : !s.k ? 'NOTE' : /krok|prześledź/i.test(s.h) || lesson.theory[po - 1].type === 'CODE_BASIC' ? 'STEP_BY_STEP' : 'CODE_PRACTICAL');
   for (const s of r.nowe || []) {
     const po = s.po || ile - 1;
     if (!s.h || !s.t || po < 1 || po > ile) throw Error('Zla nowa sekcja: ' + s.h);
-    za.set(po, [...(za.get(po) || []), { heading: s.h, body: s.t, code: s.k || null, ...(s.grafika ? rysuj(s.grafika) : {}) }]);
+    za.set(po, [...(za.get(po) || []), { type: typ(s, po), heading: s.h, body: s.t, code: s.k || null, ...(s.grafika ? rysuj(s.grafika) : {}) }]);
   }
   lesson.theory = lesson.theory.flatMap((t, i) => [t, ...(za.get(i + 1) || [])]);
 }

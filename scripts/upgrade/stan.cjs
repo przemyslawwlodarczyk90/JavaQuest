@@ -28,6 +28,7 @@ function measure(id) {
     powtorzone: quiz.length - new Set(quiz.map((q) => q.question + '\0' + (q.code || ''))).size,
     wyjasnienie: Math.round(quiz.reduce((a, q) => a + (q.explanation || '').length, 0) / n),
     skape: quiz.filter((q) => (q.explanation || '').length < 70).length,
+    bezTypu: theory.filter((t) => !t.type).length,
     teoria: theory.reduce((a, t) => a + (t.body || '').length, 0),
     kod: theory.reduce((a, t) => a + (t.code || '').length, 0),
     krotkie: quiz.filter((q) => (q.explanation || '').length < 35).length,
@@ -61,6 +62,7 @@ const fileContains = (file, needle) => fs.existsSync(file) && fs.readFileSync(fi
 // norma.json: [znaki teorii, znaki kodu w teorii, srednie wyjasnienie, zadania, pytania] w commicie a96b985f.
 const NORMA = JSON.parse(fs.readFileSync(path.join(__dirname, 'norma.json'), 'utf8'));
 const DEPTH = [
+  (m) => (m.bezTypu ? `sekcje teorii bez typu: ${m.bezTypu} (aplikacja nie wczyta kursu)` : ''),
   (m, id) => { const min = Math.max(130, NORMA[id]?.[2] || 0); return m.pytania && m.wyjasnienie < min ? `średnie wyjaśnienie ${m.wyjasnienie} z ${min} znaków` : ''; },
   (m) => (m.skape ? `wyjaśnienia poniżej 70 znaków: ${m.skape}` : ''),
   (m, id) => { const min = NORMA[id]?.[0] || 0; return m.teoria < min ? `teoria ${m.teoria} z ${min} znaków` : ''; },
