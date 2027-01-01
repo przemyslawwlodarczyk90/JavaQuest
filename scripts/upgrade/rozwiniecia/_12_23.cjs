@@ -212,3 +212,148 @@ module.exports = {
     100: 'A przy dużych danych: porcje, flush i clear. Długa sesja oszczędza zapytania tylko pozornie: płacisz pamięcią i starymi danymi, których nikt nie odświeży.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: ile zapytań i jaki tytuł?', t: 'W tabeli jest jedna książka „Java”. Po każdym kroku podajemy liczbę wysłanych zapytań. W połowie ktoś inny zmienia tytuł w bazie.\n\n1. **`find` dwa razy.** Jedno zapytanie, ten sam obiekt.\n2. **HQL o tę samą książkę.** Zapytanie poszło, ale wynik to znów **ten sam** obiekt.\n3. **`find` dla braku, dwa razy.** Dwa zapytania. Braku sesja nie pamięta.\n4. **Ktoś zmienia tytuł na „Java 25”.** Nasz `find` i nawet HQL nadal pokazują „Java”.\n5. **Sama kolumna.** `select b.title` zwraca „Java 25”, bo to zwykły tekst, a nie obiekt z pamięci. W jednej sesji widzisz teraz dwa różne tytuły.\n6. **`refresh`.** Obiekt dostaje nową wartość.\n7. **Nowa sesja.** Inny obiekt, więc `==` daje `false`.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Book {
+    @Id Integer id;
+    String title;
+    Book() { }
+    Book(Integer id, String title) { this.id = id; this.title = title; }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create")
+            .setProperty("hibernate.generate_statistics", "true");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static long queries(SessionFactory factory, Runnable work) {
+    factory.getStatistics().clear();
+    work.run();
+    return factory.getStatistics().getPrepareStatementCount();
+}
+
+SessionFactory factory = factory(Book.class);
+factory.inTransaction(session -> session.persist(new Book(1, "Java")));
+
+Session session = factory.openSession();
+Book[] book = new Book[1];
+System.out.println("1. dwa razy find: zapytan " + queries(factory, () -> { book[0] = session.find(Book.class, 1); session.find(Book.class, 1); }));
+System.out.println("2. HQL: zapytan " + queries(factory, () -> {
+    Book same = session.createSelectionQuery("from Book where id = 1", Book.class).getSingleResult();
+    System.out.println("   ten sam obiekt: " + (same == book[0]));
+}));
+System.out.println("3. dwa razy brak: zapytan " + queries(factory, () -> { session.find(Book.class, 404); session.find(Book.class, 404); }));
+
+factory.inTransaction(other -> other.find(Book.class, 1).title = "Java 25");          // ktos inny
+System.out.println("4. find: " + session.find(Book.class, 1).title + ", HQL: " + session.createSelectionQuery("from Book where id = 1", Book.class).getSingleResult().title);
+System.out.println("5. kolumna: " + session.createSelectionQuery("select b.title from Book b", String.class).getSingleResult());
+session.refresh(book[0]);
+System.out.println("6. refresh: " + book[0].title);
+
+try (Session second = factory.openSession()) {
+    Book again = second.find(Book.class, 1);
+    System.out.println("7. nowa sesja, ==: " + (again == book[0]) + ", numery rowne: " + again.id.equals(book[0].id));
+}
+session.close();
+factory.close();
+// Wynik:
+// 1. dwa razy find: zapytan 1
+//    ten sam obiekt: true
+// 2. HQL: zapytan 1
+// 3. dwa razy brak: zapytan 2
+// 4. find: Java, HQL: Java
+// 5. kolumna: Java 25
+// 6. refresh: Java 25
+// 7. nowa sesja, ==: false, numery rowne: true`,
+    grafika: { plik: 'skad-wynik', svg: ['tabele', { title: 'Obiekt już jest w sesji. Skąd przyjdzie wynik?', alt: 'Tabela sześciu sposobów odczytu, gdy obiekt jest już w sesji: find, zapytanie HQL o encję, zapytanie o kolumnę, refresh, find po clear i nowa sesja. Podano, czy idzie SQL i czy wartość jest świeża.', note: 'HQL o encję kosztuje zapytanie, a i tak oddaje stary obiekt.', tables: [{ name: 'Ktoś inny właśnie zmienił ten wiersz', cols: ['odczyt', 'SQL', 'wartość', 'obiekt'], rows: [['find', 'nie', 'stara', 'ten sam'], ['HQL: from Book', 'tak', 'stara', 'ten sam'], ['HQL: select b.title', 'tak', 'świeża', 'sam tekst'], ['refresh(book)', 'tak', 'świeża', 'ten sam'], ['clear() i find', 'tak', 'świeża', 'nowy'], ['nowa sesja', 'tak', 'świeża', 'nowy']], cell: { '0,1': 'ok', '0,2': 'no', '1,1': 'host', '1,2': 'no', '2,2': 'ok', '3,2': 'ok', '4,2': 'ok', '5,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: import z małą pamięcią', t: 'Wczytujemy 2000 wierszy pliku z książkami. Dwie linie są uszkodzone. Robimy to w zwykłej sesji i w sesji bez pamięci.\n\n1. **Porcje po 100.** Po każdej `flush()` i `clear()`. W sesji nigdy nie ma więcej niż 100 obiektów. Dla porównania liczymy to też bez czyszczenia.\n2. **Po `clear()` autor jest odłączony.** Dlatego do każdej książki bierzemy `getReference`. Nie wysyła zapytania, a klucz obcy i tak się zapisze.\n3. **Złe linie** trafiają na osobną listę razem z numerem. Jedna literówka nie powinna zatrzymać całego importu.\n4. **Sprawdzenie** robimy w nowej sesji, pytając bazę, a nie pamięć.\n5. **`StatelessSession`** dostaje te same dane. Nie ma `flush` ani `clear`, bo niczego nie pamięta. Dwa odczyty dają dwa obiekty.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Author {
+    @Id Integer id;
+    String name;
+    Author() { }
+    Author(Integer id, String name) { this.id = id; this.name = name; }
+}
+
+@Entity
+class Book {
+    @Id Integer id;
+    String title;
+    @ManyToOne(fetch = FetchType.LAZY) Author author;
+    Book() { }
+    Book(Integer id, String title, Author author) { this.id = id; this.title = title; this.author = author; }
+}
+
+record Result(int saved, int mostInSession, List<String> rejected) { }
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static Result importBooks(SessionFactory factory, List<String> lines, int portion) {
+    List<String> rejected = new ArrayList<>();
+    int[] counters = new int[2];                                // zapisane, najwiecej w sesji
+    factory.inTransaction(session -> {
+        for (int i = 0; i < lines.size(); i++) {
+            String[] parts = lines.get(i).split(";");
+            if (parts.length != 3 || parts[1].isBlank()) {
+                rejected.add("linia " + (i + 1));
+                continue;
+            }
+            Author author = session.getReference(Author.class, Integer.valueOf(parts[2]));
+            session.persist(new Book(Integer.valueOf(parts[0]), parts[1], author));
+            counters[0]++;
+            counters[1] = Math.max(counters[1], session.getStatistics().getEntityCount());
+            if (counters[0] % portion == 0) {
+                session.flush();
+                session.clear();
+            }
+        }
+    });
+    return new Result(counters[0], counters[1], rejected);
+}
+
+List<String> lines = new ArrayList<>();
+for (int i = 1; i <= 2000; i++) lines.add(i % 700 == 0 ? i + ";;1" : i + ";Tom " + i + ";1");
+
+SessionFactory factory = factory(Author.class, Book.class);
+factory.inTransaction(session -> session.persist(new Author(1, "Ala")));
+
+Result all = importBooks(factory, lines, Integer.MAX_VALUE);
+factory.inTransaction(session -> session.createMutationQuery("delete from Book").executeUpdate());
+Result portions = importBooks(factory, lines, 100);
+System.out.println("bez czyszczenia: w sesji ponad 1900 obiektow: " + (all.mostInSession() > 1900));
+System.out.println("porcje po 100:   w sesji najwyzej okolo 100: " + (portions.mostInSession() <= 101));
+System.out.println("zapisane " + portions.saved() + ", odrzucone " + portions.rejected());
+factory.inSession(session -> System.out.println("w bazie " + session.createSelectionQuery("select count(b) from Book b where b.author.name = 'Ala'", Long.class).getSingleResult()));
+
+factory.inStatelessTransaction(session -> {
+    session.insert(new Book(5000, "Bez pamieci", session.get(Author.class, 1)));
+    Book first = session.get(Book.class, 5000), second = session.get(Book.class, 5000);
+    first.title = "zmiana bez update";
+    System.out.println("stateless, ten sam obiekt: " + (first == second) + ", w bazie: " + session.get(Book.class, 5000).title);
+});
+factory.close();
+// Wynik:
+// bez czyszczenia: w sesji ponad 1900 obiektow: true
+// porcje po 100:   w sesji najwyzej okolo 100: true
+// zapisane 1998, odrzucone [linia 700, linia 1400]
+// w bazie 1998
+// stateless, ten sam obiekt: false, w bazie: Bez pamieci` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Widzisz starą wartość, choć w bazie jest nowa.** Obiekt był już w sesji. Użyj `refresh`.\n- **`OutOfMemoryError` przy imporcie.** Sesja trzyma wszystko. Pracuj porcjami.\n- **Po imporcie brakuje części wierszy.** Było `clear()` bez `flush()`.\n- **Zmiana po `clear()` się nie zapisuje.** Obiekt jest odłączony. Wczytaj go ponownie.\n- **Test zapisu przechodzi, a program nie działa.** Test czytał z pamięci sesji.\n- **`==` daje `false` dla tej samej książki.** Obiekty są z dwóch sesji. Porównaj numery.\n- **Dwa razy to samo zapytanie przy braku wiersza.** To normalne. Braku sesja nie zapamiętuje.\n- **„A different object with the same identifier value was already associated”.** Zapisujesz drugi obiekt o tym samym numerze. Użyj `merge` albo zmień ten, który już jest.' },
+];

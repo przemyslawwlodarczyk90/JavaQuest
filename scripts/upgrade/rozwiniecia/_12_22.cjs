@@ -212,3 +212,158 @@ module.exports = {
     100: 'W Spring Data tę samą rolę gra @Query. Nazwa nie przyspiesza i nie zwalnia z testów, a zapytanie użyte raz dobrze czuje się w metodzie repozytorium.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: co wykryje start aplikacji?', t: 'Uruchamiamy fabrykę sesji pięć razy. Za każdym razem encja ma inne nazwane zapytanie. Patrzymy, czy błąd wyjdzie przy starcie, przy użyciu, czy wcale.\n\n1. **Poprawne.** Startuje i działa.\n2. **Literówka w polu (`c.town`).** Aplikacja **nie startuje**. Dobrze: nikt nie zobaczy błędu na stronie.\n3. **Zły sens (`<>` zamiast `=`).** Startuje i działa bez błędu, ale zwraca złe miasta. To wykryje tylko test.\n4. **Natywny SQL z nieistniejącą tabelą.** Startuje. Błąd wychodzi dopiero przy użyciu.\n5. **Literówka w nazwie przy wywołaniu.** Zapytanie jest dobre, ale `createNamedQuery` o nim nie wie. Błąd przy użyciu.\n\nStart jest więc darmowym testem tylko dla punktu 2. Do pozostałych potrzebny jest test, który naprawdę wywoła zapytanie.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity(name = "Good")
+@NamedQuery(name = "Good.byCity", query = "select c.name from Good c where c.city = :city")
+class Good {
+    @Id Integer id;
+    String name;
+    String city;
+}
+
+@Entity(name = "Typo")
+@NamedQuery(name = "Typo.byCity", query = "select c.name from Typo c where c.town = :city")
+class Typo {
+    @Id Integer id;
+    String name;
+    String city;
+}
+
+@Entity(name = "Wrong")
+@NamedQuery(name = "Wrong.byCity", query = "select c.name from Wrong c where c.city <> :city")
+class Wrong {
+    @Id Integer id;
+    String name;
+    String city;
+}
+
+@Entity(name = "Sql")
+@NamedNativeQuery(name = "Sql.byCity", query = "select name from no_such_table where city = :city", resultClass = String.class)
+class Sql {
+    @Id Integer id;
+    String name;
+    String city;
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static void check(Class<?> entity, String query) {
+    SessionFactory factory;
+    try {
+        factory = factory(entity);
+    } catch (RuntimeException e) {
+        System.out.println(query + ": blad STARTU");
+        return;
+    }
+    try (factory) {
+        factory.inTransaction(session -> session.createNativeMutationQuery(
+                "insert into " + entity.getSimpleName() + " (id, name, city) values (1, 'Ala', 'Opole'), (2, 'Olek', 'Gdynia')").executeUpdate());
+        List<String> names = factory.fromSession(session -> session.createNamedQuery(query, String.class).setParameter("city", "Opole").getResultList());
+        System.out.println(query + ": start dobry, wynik " + names);
+    } catch (RuntimeException e) {
+        System.out.println(query + ": start dobry, blad przy UZYCIU");
+    }
+}
+
+check(Good.class, "Good.byCity");
+check(Typo.class, "Typo.byCity");
+check(Wrong.class, "Wrong.byCity");
+check(Sql.class, "Sql.byCity");
+check(Good.class, "Good.byCtiy");
+// Wynik:
+// Good.byCity: start dobry, wynik [Ala]
+// Typo.byCity: blad STARTU
+// Wrong.byCity: start dobry, wynik [Olek]
+// Sql.byCity: start dobry, blad przy UZYCIU
+// Good.byCtiy: start dobry, blad przy UZYCIU`,
+    grafika: { plik: 'co-wykryje-start', svg: ['tabele', { title: 'Który błąd wyjdzie przy starcie?', alt: 'Tabela sześciu pomyłek w nazwanych zapytaniach. Start wykrywa literówkę w polu, porównanie liczby z datą i powtórzoną nazwę. Nie wykrywa złego sensu, błędu w natywnym SQL ani literówki w nazwie przy wywołaniu.', note: 'Trzy dolne pomyłki znajdzie tylko test, który wykona zapytanie.', tables: [{ name: 'Nazwane zapytania', cols: ['pomyłka', 'start', 'kiedy wyjdzie'], rows: [['literówka w polu encji', 'wykryje', 'od razu'], ['porównanie liczby z datą', 'wykryje', 'od razu'], ['dwa razy ta sama nazwa', 'wykryje', 'od razu'], ['zły sens warunku', 'nie', 'klient zauważy'], ['błąd w natywnym SQL', 'nie', 'przy użyciu'], ['literówka w wywołaniu', 'nie', 'przy użyciu']], cell: { '0,1': 'ok', '1,1': 'ok', '2,1': 'ok', '3,1': 'no', '4,1': 'no', '5,1': 'no', '3,2': 'no', '4,2': 'host', '5,2': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: repozytorium klientów', t: 'Zapytania mają nazwy w **stałych**, a korzysta z nich tylko repozytorium. Reszta programu widzi zwykłe metody.\n\n1. **Stałe w encji.** Tej samej stałej używa adnotacja i wywołanie. Literówki w nazwie nie przepuści wtedy kompilator.\n2. **Trzy rodzaje.** Lista encji, jedna liczba i masowa zmiana.\n3. **`move` zwraca liczbę wierszy** i na końcu czyści sesję, bo wczytani klienci mają stare miasto.\n4. **Test wszystkich nazw.** Metoda `checkAll` wywołuje każde zapytanie na pustej bazie. To kilka linii, a łapie także błędy w natywnym SQL.\n5. **Jedna poprawka.** Gdy zmienisz sortowanie w adnotacji, zmieni się wszędzie.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+@NamedQuery(name = Customer.BY_CITY, query = "from Customer c where c.city = :city order by c.name, c.id")
+@NamedQuery(name = Customer.COUNT, query = "select count(c) from Customer c where c.city = :city")
+@NamedQuery(name = Customer.MOVE, query = "update Customer c set c.city = :to where c.city = :from")
+@NamedNativeQuery(name = Customer.CITIES, query = "select city from Customer group by city order by count(*) desc, city", resultClass = String.class)
+class Customer {
+    static final String BY_CITY = "Customer.byCity";
+    static final String COUNT = "Customer.count";
+    static final String MOVE = "Customer.move";
+    static final String CITIES = "Customer.cities";
+
+    @Id @GeneratedValue Integer id;
+    String name;
+    String city;
+
+    Customer() { }
+    Customer(String name, String city) { this.name = name; this.city = city; }
+}
+
+record Customers(Session session) {
+    List<Customer> byCity(String city) {
+        return session.createNamedQuery(Customer.BY_CITY, Customer.class).setParameter("city", city).getResultList();
+    }
+    long count(String city) {
+        return session.createNamedQuery(Customer.COUNT, Long.class).setParameter("city", city).getSingleResult();
+    }
+    List<String> cities() {
+        session.flush();                                        // natywny SQL nie zrobi tego sam
+        return session.createNamedQuery(Customer.CITIES, String.class).getResultList();
+    }
+    int move(String from, String to) {
+        int changed = session.createNamedMutationQuery(Customer.MOVE).setParameter("from", from).setParameter("to", to).executeUpdate();
+        session.clear();
+        return changed;
+    }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static void checkAll(SessionFactory factory) {                  // test: kazde zapytanie choc raz
+    factory.inTransaction(session -> {
+        Customers customers = new Customers(session);
+        customers.byCity("x");
+        customers.count("x");
+        customers.cities();
+        customers.move("x", "y");
+    });
+    System.out.println("zapytania sprawdzone");
+}
+
+SessionFactory factory = factory(Customer.class);
+checkAll(factory);
+factory.inTransaction(session -> {
+    for (String line : List.of("Olek Opole", "Ala Opole", "Ewa Gdynia")) session.persist(new Customer(line.split(" ")[0], line.split(" ")[1]));
+    Customers customers = new Customers(session);
+    System.out.println("Opole: " + customers.byCity("Opole").stream().map(c -> c.name).toList());
+    System.out.println("miasta: " + customers.cities());
+    System.out.println("przeniesiono: " + customers.move("Opole", "Gdynia"));
+    System.out.println("Gdynia: " + customers.count("Gdynia") + ", Opole: " + customers.count("Opole"));
+    System.out.println("pierwszy: " + customers.byCity("Gdynia").getFirst().name);
+});
+factory.close();
+// Wynik:
+// zapytania sprawdzone
+// Opole: [Ala, Olek]
+// miasta: [Opole, Gdynia]
+// przeniesiono: 2
+// Gdynia: 3, Opole: 0
+// pierwszy: Ala` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Aplikacja nie startuje, a w logu jest `NamedQueryValidationException`.** Przeczytaj listę. Są tam wszystkie złe zapytania naraz.\n- **„Duplicate named query”.** Dwie encje mają tę samą nazwę zapytania. Zacznij nazwę od encji.\n- **„No query is registered under the name …”.** Literówka w wywołaniu albo encji nie zarejestrowano. Użyj stałej.\n- **Błąd SQL dopiero przy użyciu.** To `@NamedNativeQuery`. Dodaj test.\n- **Zapytanie działa, ale zwraca nie to.** Start nie zna twoich zamiarów. Sprawdź wynik testem.\n- **Po `move` klient ma stare miasto.** Masowa zmiana omija obiekty w sesji. Wywołaj `clear()`.\n- **`TransactionRequiredException`.** Nazwane `update` też potrzebuje transakcji.\n- **Zmiana adnotacji nic nie daje.** Działa stara wersja programu. Zbuduj go i uruchom od nowa.' },
+];

@@ -209,3 +209,142 @@ module.exports = {
     100: 'A wtedy: parametry, flush, rekord i test na prawdziwej bazie. Natywny SQL nie jest zakazany, tylko kosztuje więcej pilnowania. Ochrony przed atakiem sam nie daje.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: kto widzi najnowszą cenę?', t: 'Zmieniamy cenę kawy z 10 na 99 i w tej samej transakcji pytamy bazę na kilka sposobów.\n\n1. **Natywny SQL od razu po zmianie.** Widzi 10. Hibernate nie wie, jakiej tabeli dotyczy tekst, więc nie wysłał zmiany.\n2. **HQL.** Widzi 99, bo przed zapytaniem był `flush`.\n3. **`addSynchronizedEntityClass`.** Mówisz, której encji dotyczy SQL, i natywne zapytanie też widzi 50.\n4. **Natywny `update`.** W bazie jest 7, a obiekt w sesji nadal ma 50. Po `clear()` jest 7.\n5. **Pusta lista w `not in`.** Natywny SQL nie zwraca nic, HQL zwraca wszystko. Ten sam warunek, dwa różne wyniki.\n6. **Dwa teksty w złej kolejności.** Rekord dostaje kolumny po kolei. Nazwa i kategoria zamieniły się miejscami i nikt nie zgłosił błędu.\n\nW Springu punkt 1 zwykle działa, bo sesja JPA sama robi `flush`. Jawne `flush()` działa w obu światach.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Product {
+    @Id Integer id;
+    String name;
+    String category;
+    int price;
+
+    Product() { }
+    Product(Integer id, String name, String category, int price) { this.id = id; this.name = name; this.category = category; this.price = price; }
+}
+
+record Label(String name, String category) { }
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static final String SQL = "select price from Product where id = 1";
+
+SessionFactory factory = factory(Product.class);
+factory.inTransaction(session -> session.persist(new Product(1, "kawa", "napoje", 10)));
+
+factory.inTransaction(session -> {
+    Product coffee = session.find(Product.class, 1);
+    coffee.price = 99;
+    System.out.println("1. SQL: " + session.createNativeQuery(SQL, Integer.class).getSingleResult());
+    System.out.println("2. HQL: " + session.createSelectionQuery("select price from Product where id = 1", Integer.class).getSingleResult());
+    coffee.price = 50;
+    System.out.println("3. SQL z podana encja: " + session.createNativeQuery(SQL, Integer.class).addSynchronizedEntityClass(Product.class).getSingleResult());
+});
+
+factory.inTransaction(session -> {
+    Product coffee = session.find(Product.class, 1);
+    session.createNativeMutationQuery("update Product set price = 7 where id = 1").executeUpdate();
+    int before = session.find(Product.class, 1).price;
+    session.clear();
+    System.out.println("4. obiekt: " + before + ", po clear: " + session.find(Product.class, 1).price);
+});
+
+factory.inSession(session -> {
+    int sql = session.createNativeQuery("select id from Product where id not in (:ids)", Integer.class).setParameterList("ids", List.of()).getResultList().size();
+    int hql = session.createSelectionQuery("select id from Product where id not in (:ids)", Integer.class).setParameterList("ids", List.of()).getResultList().size();
+    System.out.println("5. pusta lista: SQL " + sql + ", HQL " + hql);
+    System.out.println("6. dobrze: " + session.createNativeQuery("select name, category from Product", Label.class).getSingleResult());
+    System.out.println("   zle:    " + session.createNativeQuery("select category, name from Product", Label.class).getSingleResult());
+});
+factory.close();
+// Wynik:
+// 1. SQL: 10
+// 2. HQL: 99
+// 3. SQL z podana encja: 50
+// 4. obiekt: 50, po clear: 7
+// 5. pusta lista: SQL 0, HQL 1
+// 6. dobrze: Label[name=kawa, category=napoje]
+//    zle:    Label[name=napoje, category=kawa]`,
+    grafika: { plik: 'kto-pilnuje', svg: ['tabele', { title: 'O co dba Hibernate, a o co ty?', alt: 'Porównanie HQL i natywnego SQL w sześciu sprawach: sprawdzenie nazw, wysłanie zmian przed zapytaniem, zmiana bazy, warunki dopisywane przez Hibernate, funkcje jednej bazy i ochrona przez parametry.', note: 'Czerwone pola to twoja praca: test, flush i przegląd przy zmianie bazy.', tables: [{ name: 'HQL i natywny SQL', cols: ['sprawa', 'HQL', 'natywny SQL'], rows: [['sprawdzenie nazw', 'Hibernate', 'dopiero baza'], ['flush przed odczytem', 'sam', 'wywołaj lub podaj encję'], ['zmiana bazy danych', 'zwykle nic', 'popraw zapytania'], ['@SoftDelete', 'dopisze warunek', 'dopisz ręcznie'], ['funkcje jednej bazy', 'część, function()', 'wszystkie'], ['parametry', 'chronią', 'chronią']], cell: { '0,1': 'ok', '0,2': 'no', '1,1': 'ok', '1,2': 'no', '2,1': 'ok', '2,2': 'no', '3,1': 'ok', '3,2': 'no', '4,1': 'host', '4,2': 'ok', '5,1': 'ok', '5,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: drzewo kategorii', t: 'Kategorie tworzą drzewo: „Kuchnia” ma „Naczynia”, a te mają „Kubki”. Chcemy policzyć produkty w całej gałęzi. SQL umie to jednym zapytaniem z rekurencją.\n\n1. **`with recursive`.** Pierwsza część bierze korzeń gałęzi. Druga dokłada dzieci tych, które już są. Powtarza się, aż nie będzie nowych.\n2. **Kolumna `depth`** rośnie o jeden z każdym poziomem. Służy do wcięcia na ekranie.\n3. **Numer gałęzi jest parametrem**, tak samo jak w HQL.\n4. **Wynik trafia do rekordu.** Kolumny są wypisane w tej samej kolejności co pola.\n5. **`flush()`** na początku metody. Dzięki temu widać też produkt dodany chwilę wcześniej w tej samej transakcji.\n6. **Nieistniejąca gałąź** daje pustą listę, a nie wyjątek.\n\nBez rekurencji trzeba by pytać bazę osobno o każdy poziom albo wczytać całe drzewo do Javy.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Category {
+    @Id Integer id;
+    String name;
+    @ManyToOne(fetch = FetchType.LAZY) Category parent;
+
+    Category() { }
+    Category(Integer id, String name, Category parent) { this.id = id; this.name = name; this.parent = parent; }
+}
+
+@Entity
+class Product {
+    @Id @GeneratedValue Integer id;
+    String name;
+    @ManyToOne(fetch = FetchType.LAZY) Category category;
+
+    Product() { }
+    Product(String name, Category category) { this.name = name; this.category = category; }
+}
+
+record Branch(Integer depth, String name, Long products) { }
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static List<Branch> branch(Session session, int rootId) {
+    session.flush();
+    return session.createNativeQuery("""
+            with recursive tree(id, name, depth, path) as (
+                select id, name, 0, cast(name as varchar(200)) from Category where id = :root
+                union all
+                select c.id, c.name, t.depth + 1, cast(t.path || '/' || c.name as varchar(200))
+                from Category c join tree t on c.parent_id = t.id
+            )
+            select t.depth, t.name, count(p.id)
+            from tree t left join Product p on p.category_id = t.id
+            group by t.depth, t.name, t.path
+            order by t.path""", Branch.class)
+            .setParameter("root", rootId).getResultList();
+}
+
+SessionFactory factory = factory(Category.class, Product.class);
+factory.inTransaction(session -> {
+    Category kitchen = new Category(1, "Kuchnia", null), dishes = new Category(2, "Naczynia", kitchen);
+    Category cups = new Category(3, "Kubki", dishes), garden = new Category(4, "Ogrod", null);
+    for (Object entity : List.of(kitchen, dishes, cups, garden, new Product("kubek bialy", cups), new Product("kubek duzy", cups),
+            new Product("talerz", dishes), new Product("lopata", garden))) session.persist(entity);
+});
+
+factory.inTransaction(session -> {
+    session.persist(new Product("czajnik", session.find(Category.class, 1)));      // jeszcze niewyslany
+    List<Branch> rows = branch(session, 1);
+    for (Branch row : rows) System.out.println("  ".repeat(row.depth()) + "- " + row.name() + ": " + row.products());
+    System.out.println("razem w galezi: " + rows.stream().mapToLong(Branch::products).sum());
+    System.out.println("od Naczyn: " + branch(session, 2).size() + " kategorie, galaz 99: " + branch(session, 99));
+});
+factory.close();
+// Wynik:
+// - Kuchnia: 1
+//   - Naczynia: 1
+//     - Kubki: 2
+// razem w galezi: 4
+// od Naczyn: 2 kategorie, galaz 99: []` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Zapytanie nie widzi świeżej zmiany.** Brakuje `flush()` albo `addSynchronizedEntityClass`.\n- **Po natywnym `update` obiekt ma starą wartość.** Wywołaj `clear()` lub `refresh`.\n- **„Unable to find column position by name”.** Do encji potrzebne są wszystkie kolumny. Przy dwóch weź rekord.\n- **Błąd o powtórzonej kolumnie `id`.** `select *` z dwóch tabel. Wypisz kolumny.\n- **W rekordzie teksty są zamienione.** Kolumny idą po kolei, a nie po nazwach.\n- **Działa na H2, a w PostgreSQL błąd składni.** To funkcja jednej bazy. Testuj na tej samej co produkcja.\n- **Pojawiły się wiersze oznaczone jako usunięte.** Natywny SQL nie zna `@SoftDelete`.\n- **Dwukropek w SQL zgłasza brak parametru.** `::int` z PostgreSQL zapisz jako `cast(… as int)`.' },
+];

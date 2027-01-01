@@ -209,3 +209,201 @@ module.exports = {
     100: 'A gdy zapytanie jest stałe, zostań przy HQL. Criteria nie przyspiesza bazy, pomaga tylko bezpiecznie składać warunki. where przy każdym filtrze gubi poprzednie.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: pusty formularz i zgubione auta', t: 'W bazie są cztery auta. Jedno nie ma salonu. Sprawdzamy, co robią klocki ustawione źle i dobrze.\n\n1. **`where` dwa razy.** Podano markę i cenę, a wynik zawiera też inną markę. Drugie `where` zastąpiło pierwsze.\n2. **Jedno `where` z listą.** Działają oba warunki.\n3. **Pusta lista warunków.** Wracają wszystkie auta. Dla wyszukiwarki to dobrze, byle z limitem.\n4. **`or()` bez warunków.** Nie wraca nic. Puste „lub” jest zawsze fałszywe, a puste „i” zawsze prawdziwe.\n5. **Sortowanie po mieście przez `get("dealer").get("city")`.** Auto bez salonu znika.\n6. **To samo przez `LEFT`.** Są wszystkie.\n7. **Ten sam SQL.** HQL i Criteria dają identyczny tekst polecenia. Dlatego szybkość nie jest powodem wyboru.', k: String.raw`import jakarta.persistence.*;
+import jakarta.persistence.criteria.*;
+import jakarta.persistence.criteria.Predicate;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
+
+@Entity
+class Dealer {
+    @Id Integer id;
+    String city;
+    Dealer() { }
+    Dealer(Integer id, String city) { this.id = id; this.city = city; }
+}
+
+@Entity
+class Car {
+    @Id Integer id;
+    String brand;
+    Integer price;
+    @ManyToOne(fetch = FetchType.LAZY) Dealer dealer;
+
+    Car() { }
+    Car(Integer id, String brand, Integer price, Dealer dealer) { this.id = id; this.brand = brand; this.price = price; this.dealer = dealer; }
+}
+
+interface Recipe { void build(CriteriaBuilder builder, CriteriaQuery<Car> query, Root<Car> car); }
+
+static String lastSql;
+static SessionFactory factory() {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create")
+            .addAnnotatedClass(Dealer.class).addAnnotatedClass(Car.class);
+    StatementInspector inspector = sql -> lastSql = sql;
+    configuration.getProperties().put("hibernate.session_factory.statement_inspector", inspector);
+    return configuration.buildSessionFactory();
+}
+static void show(SessionFactory factory, String title, Recipe recipe) {
+    factory.inSession(session -> {
+        CriteriaBuilder builder = session.getCriteriaBuilder();
+        CriteriaQuery<Car> query = builder.createQuery(Car.class);
+        Root<Car> car = query.from(Car.class);
+        recipe.build(builder, query, car);
+        System.out.println(title + ": " + session.createQuery(query).getResultList().stream().map(c -> c.brand + " " + c.price).toList());
+    });
+}
+
+SessionFactory factory = factory();
+factory.inTransaction(session -> {
+    Dealer opole = new Dealer(1, "Opole"), gdynia = new Dealer(2, "Gdynia");
+    session.persist(opole);
+    session.persist(gdynia);
+    session.persist(new Car(1, "Fiat", 10, opole));
+    session.persist(new Car(2, "Fiat", 30, gdynia));
+    session.persist(new Car(3, "Opel", 12, opole));
+    session.persist(new Car(4, "Opel", 40, null));
+});
+
+show(factory, "1. dwa razy where", (b, q, car) -> {
+    q.where(b.equal(car.get("brand"), "Fiat"));
+    q.where(b.le(car.get("price"), 15));
+    q.orderBy(b.asc(car.get("id")));
+});
+show(factory, "2. jedno where", (b, q, car) -> {
+    List<Predicate> filters = new ArrayList<>();
+    filters.add(b.equal(car.get("brand"), "Fiat"));
+    filters.add(b.le(car.get("price"), 15));
+    q.where(filters.toArray(Predicate[]::new));
+});
+show(factory, "3. bez filtrow", (b, q, car) -> q.where(new Predicate[0]).orderBy(b.asc(car.get("id"))));
+show(factory, "4. puste or", (b, q, car) -> q.where(b.or()));
+show(factory, "5. kropka", (b, q, car) -> q.orderBy(b.asc(car.get("dealer").get("city")), b.asc(car.get("id"))));
+show(factory, "6. LEFT", (b, q, car) -> q.orderBy(b.asc(car.join("dealer", JoinType.LEFT).get("city")), b.asc(car.get("id"))));
+
+show(factory, "7. Criteria", (b, q, car) -> q.where(b.equal(car.get("brand"), "Opel")).orderBy(b.asc(car.get("id"))));
+String fromCriteria = lastSql;
+factory.inSession(session -> session.createSelectionQuery("from Car c where c.brand = :brand order by c.id", Car.class).setParameter("brand", "Opel").getResultList());
+System.out.println("   ten sam SQL co z HQL: " + fromCriteria.equals(lastSql));
+factory.close();
+// Wynik:
+// 1. dwa razy where: [Fiat 10, Opel 12]
+// 2. jedno where: [Fiat 10]
+// 3. bez filtrow: [Fiat 10, Fiat 30, Opel 12, Opel 40]
+// 4. puste or: []
+// 5. kropka: [Fiat 30, Fiat 10, Opel 12]
+// 6. LEFT: [Opel 40, Fiat 30, Fiat 10, Opel 12]
+// 7. Criteria: [Opel 12, Opel 40]
+//    ten sam SQL co z HQL: true`,
+    grafika: { plik: 'hql-criteria', svg: ['tabele', { title: 'To samo w HQL i w klockach', alt: 'Tabela sześciu fragmentów zapytania zapisanych w HQL i w Criteria API: źródło, równość, nie więcej niż, zawieranie tekstu, lewe złączenie i sortowanie.', note: 'Czytaj od lewej: każdy kawałek tekstu ma swój klocek.', tables: [{ name: 'Słowniczek', cols: ['HQL', 'Criteria'], rows: [['from Car car', 'query.from(Car.class)'], ['car.brand = :brand', 'builder.equal(car.get("brand"), brand)'], ['car.price <= :max', 'builder.le(car.get("price"), max)'], ["car.name like '%a%'", 'builder.like(car.get("name"), "%a%")'], ['left join car.dealer d', 'car.join("dealer", JoinType.LEFT)'], ['order by car.price desc', 'builder.desc(car.get("price"))']], cell: { '4,1': 'net', '1,1': 'ok', '2,1': 'ok', '3,1': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: wyszukiwarka aut', t: 'Formularz ma markę, cenę od–do i miasto. Lista wyników i licznik muszą mówić to samo, więc budujemy je z **jednej** metody.\n\n1. **Filtr to rekord.** Puste pola są `null` albo mają same spacje. Oba przypadki znaczą „nie filtruj”.\n2. **`conditions`** zwraca tablicę warunków. Miasto sięga przez relację. Gdy ktoś je wybrał, auta bez salonu i tak nie pasują, więc zwykłe złączenie jest tu dobre.\n3. **Złączenie tylko wtedy, gdy jest potrzebne.** Bez miasta zapytanie nie dotyka tabeli salonów.\n4. **Licznik** ma własne `Root`, ale te same warunki. Warunków z pierwszego zapytania nie wolno przenieść do drugiego, bo należą do innego `Root`.\n5. **Sortowanie z listy dozwolonych.** Nieznana nazwa daje sortowanie domyślne.\n6. **Na końcu `id` i limit**, jak przy każdej stronie wyników.\n\nSprawdź przynajmniej trzy rzeczy: brak filtrów, każdy filtr osobno i dwa naraz.', k: String.raw`import jakarta.persistence.*;
+import jakarta.persistence.criteria.*;
+import jakarta.persistence.criteria.Predicate;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Dealer {
+    @Id Integer id;
+    String city;
+    Dealer() { }
+    Dealer(Integer id, String city) { this.id = id; this.city = city; }
+}
+
+@Entity
+class Car {
+    @Id Integer id;
+    String brand;
+    Integer price;
+    @ManyToOne(fetch = FetchType.LAZY) Dealer dealer;
+
+    Car() { }
+    Car(Integer id, String brand, Integer price, Dealer dealer) { this.id = id; this.brand = brand; this.price = price; this.dealer = dealer; }
+}
+
+record CarFilter(String brand, Integer min, Integer max, String city) { }
+
+class CarSearch {
+    private static final Set<String> SORTABLE = Set.of("price", "brand");
+    private final SessionFactory factory;
+    CarSearch(SessionFactory factory) { this.factory = factory; }
+
+    private static boolean filled(String text) { return text != null && !text.isBlank(); }
+
+    private Predicate[] conditions(CriteriaBuilder builder, Root<Car> car, CarFilter filter) {
+        List<Predicate> list = new ArrayList<>();
+        if (filled(filter.brand())) list.add(builder.equal(builder.lower(car.get("brand")), filter.brand().strip().toLowerCase()));
+        if (filter.min() != null) list.add(builder.ge(car.get("price"), filter.min()));
+        if (filter.max() != null) list.add(builder.le(car.get("price"), filter.max()));
+        if (filled(filter.city())) list.add(builder.equal(car.join("dealer").get("city"), filter.city().strip()));
+        return list.toArray(Predicate[]::new);
+    }
+
+    List<String> page(CarFilter filter, String sort, int number, int size) {
+        return factory.fromSession(session -> {
+            CriteriaBuilder builder = session.getCriteriaBuilder();
+            CriteriaQuery<Car> query = builder.createQuery(Car.class);
+            Root<Car> car = query.from(Car.class);
+            query.where(conditions(builder, car, filter));
+            query.orderBy(builder.asc(car.get(SORTABLE.contains(sort) ? sort : "price")), builder.asc(car.get("id")));
+            return session.createQuery(query).setFirstResult((number - 1) * size).setMaxResults(size)
+                    .getResultList().stream().map(c -> c.brand + " " + c.price).toList();
+        });
+    }
+
+    long count(CarFilter filter) {
+        return factory.fromSession(session -> {
+            CriteriaBuilder builder = session.getCriteriaBuilder();
+            CriteriaQuery<Long> query = builder.createQuery(Long.class);
+            Root<Car> car = query.from(Car.class);              // nowe Root, te same warunki
+            query.select(builder.count(car)).where(conditions(builder, car, filter));
+            return session.createQuery(query).getSingleResult();
+        });
+    }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static void show(CarSearch search, String title, CarFilter filter, String sort) {
+    System.out.println(title + ": " + search.page(filter, sort, 1, 3) + " z " + search.count(filter));
+}
+
+SessionFactory factory = factory(Dealer.class, Car.class);
+factory.inTransaction(session -> {
+    Dealer opole = new Dealer(1, "Opole"), gdynia = new Dealer(2, "Gdynia");
+    session.persist(opole);
+    session.persist(gdynia);
+    session.persist(new Car(1, "Fiat", 10, opole));
+    session.persist(new Car(2, "Fiat", 30, gdynia));
+    session.persist(new Car(3, "Opel", 12, opole));
+    session.persist(new Car(4, "Opel", 40, null));
+});
+CarSearch search = new CarSearch(factory);
+
+show(search, "bez filtrow", new CarFilter(null, null, null, null), "price");
+show(search, "puste pola", new CarFilter("", null, null, "  "), "price");
+show(search, "marka", new CarFilter(" fiat ", null, null, null), "price");
+show(search, "marka i cena", new CarFilter("Fiat", null, 15, null), "price");
+show(search, "miasto i cena", new CarFilter(null, 11, 50, "Opole"), "price");
+show(search, "zle sortowanie", new CarFilter("Opel", null, null, null), "password");
+System.out.println("strona 2: " + search.page(new CarFilter(null, null, null, null), "price", 2, 3));
+factory.close();
+// Wynik:
+// bez filtrow: [Fiat 10, Opel 12, Fiat 30] z 4
+// puste pola: [Fiat 10, Opel 12, Fiat 30] z 4
+// marka: [Fiat 10, Fiat 30] z 2
+// marka i cena: [Fiat 10] z 1
+// miasto i cena: [Opel 12] z 1
+// zle sortowanie: [Opel 12, Opel 40] z 2
+// strona 2: [Opel 40]` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Działa tylko ostatni filtr.** `where` wywołano kilka razy. Zbierz warunki na liście.\n- **`Predicate` się nie kompiluje.** Zaimportowano `java.util.function.Predicate`.\n- **„Could not resolve attribute”.** Literówka w `get("…")` albo nazwa kolumny zamiast pola.\n- **Lista pokazuje 12 wyników, a licznik 40.** Licznik zbudowano bez tych samych filtrów.\n- **Błąd o nieznanym `Root` w liczniku.** Użyto warunków z innego zapytania. Zbuduj je od nowa.\n- **Auta bez salonu zniknęły po dodaniu sortowania.** Kropka przez relację. Użyj `JoinType.LEFT`.\n- **Wyszukiwarka nic nie znajduje przy pustym polu.** Formularz wysłał `""`, a kod sprawdza tylko `null`.\n- **Pusty formularz wczytał całą tabelę.** Brakuje `setMaxResults`.' },
+];
