@@ -193,3 +193,161 @@ module.exports = {
     100: 'Obie linie są potrzebne, bo mają inne zadania: jedna rozmawia z człowiekiem, druga chroni tabelę. Przeglądarkę da się ominąć, a poprawianie złych danych później kosztuje najwięcej.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: co przepuści baza, a co program', t: 'Najpierw wkładamy do tabeli różne złe dane i patrzymy, co się stanie. Potem dwie osoby rejestrują się w tej samej chwili.\n\n1. **Wiek −5.** `CHECK` odmawia kodem 23513.\n2. **Wiek pusty.** Ten sam `CHECK` przepuszcza! Porównanie z `NULL` nie daje fałszu, tylko „nie wiadomo”, a baza odrzuca dopiero pewny fałsz. Pomaga `NOT NULL`, kod 23502.\n3. **Dwie kolumny.** `CHECK (od < do)` porównuje pola jednego wiersza. Nie zobaczy jednak innych wierszy.\n4. **Wyścig.** Oba wątki najpierw pytają „czy adres jest wolny?”, czekają na siebie i dopiero zapisują. Oba usłyszały „tak”, więc bez `UNIQUE` powstają dwa konta.\n5. **Ten sam wyścig z `UNIQUE`.** Jeden zapis się udaje, drugi dostaje kod 23505.\n\nBariera w programie ustawia wątki równo, żeby wyścig zdarzał się zawsze. W sklepie zrobi to za nią ruch w dniu promocji.', k: String.raw`import java.sql.*;
+
+static final String URL = "jdbc:h2:mem:reguly;DB_CLOSE_DELAY=-1";
+
+static int run(Connection c, String sql, Object... values) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+        return p.executeUpdate();
+    }
+}
+static int count(Connection c, String sql, Object... values) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+        try (ResultSet r = p.executeQuery()) { r.next(); return r.getInt(1); }
+    }
+}
+static void proba(Connection c, String nazwa, String sql) {
+    try {
+        run(c, sql);
+        System.out.println(nazwa + ": zapisano");
+    } catch (SQLException e) {
+        System.out.println(nazwa + ": kod " + e.getSQLState());
+    }
+}
+
+static void wyscig(String tabela) throws Exception {
+    CyclicBarrier razem = new CyclicBarrier(2);
+    List<String> wyniki = Collections.synchronizedList(new ArrayList<>());
+    Callable<Void> rejestracja = () -> {
+        try (Connection c = DriverManager.getConnection(URL)) {
+            boolean wolny = count(c, "SELECT COUNT(*) FROM " + tabela + " WHERE email = ?", "ola@x.pl") == 0;
+            razem.await();                                   // oba już sprawdziły
+            if (!wolny) { wyniki.add("zajęty"); return null; }
+            run(c, "INSERT INTO " + tabela + " VALUES (?)", "ola@x.pl");
+            wyniki.add("zapisano");
+        } catch (SQLException e) {
+            wyniki.add("kod " + e.getSQLState());
+        }
+        return null;
+    };
+    try (ExecutorService threads = Executors.newFixedThreadPool(2)) {
+        for (Future<Void> f : threads.invokeAll(List.of(rejestracja, rejestracja))) f.get();
+    }
+    Collections.sort(wyniki);
+    try (Connection c = DriverManager.getConnection(URL)) {
+        System.out.println(tabela + ": " + wyniki + ", kont " + count(c, "SELECT COUNT(*) FROM " + tabela));
+    }
+}
+
+try (Connection c = DriverManager.getConnection(URL)) {
+    run(c, "CREATE TABLE luzna (wiek INT CHECK (wiek > 0))");
+    run(c, "CREATE TABLE pilna (wiek INT NOT NULL CHECK (wiek > 0))");
+    run(c, "CREATE TABLE urlopy (od DATE NOT NULL, do_dnia DATE NOT NULL, CHECK (od < do_dnia))");
+    proba(c, "CHECK, wiek -5", "INSERT INTO luzna VALUES (-5)");
+    proba(c, "CHECK, wiek pusty", "INSERT INTO luzna VALUES (NULL)");
+    proba(c, "CHECK i NOT NULL, wiek pusty", "INSERT INTO pilna VALUES (NULL)");
+    proba(c, "urlop od końca", "INSERT INTO urlopy VALUES (DATE '2027-07-20', DATE '2027-07-10')");
+    run(c, "CREATE TABLE bez_unique (email VARCHAR(40))");
+    run(c, "CREATE TABLE z_unique (email VARCHAR(40) UNIQUE)");
+}
+wyscig("bez_unique");
+wyscig("z_unique");
+// CHECK, wiek -5: kod 23513
+// CHECK, wiek pusty: zapisano
+// CHECK i NOT NULL, wiek pusty: kod 23502
+// urlop od końca: kod 23513
+// bez_unique: [zapisano, zapisano], kont 2
+// z_unique: [kod 23505, zapisano], kont 1`,
+    grafika: { plik: 'pusty-w-check', svg: ['tabele', { title: 'Co zrobi CHECK z pustą wartością', alt: 'Tabela czterech wartości wieku. Warunek wiek większy od zera przepuszcza 30, odrzuca minus 5 i 0, ale przepuszcza NULL. Po dodaniu NOT NULL pusta wartość też jest odrzucana.', note: 'NULL > 0 daje „nie wiadomo”, a CHECK odrzuca tylko pewny fałsz.', tables: [{ name: 'Wiek wpisany do tabeli', cols: ['wartość', 'wiek > 0 daje', 'sam CHECK', 'CHECK i NOT NULL'], rows: [['30', 'prawda', 'przyjmuje', 'przyjmuje'], ['0', 'fałsz', 'odrzuca', 'odrzuca'], ['-5', 'fałsz', 'odrzuca', 'odrzuca'], ['NULL', 'nie wiadomo', 'przyjmuje!', 'odrzuca']], cell: { '0,2': 'ok', '0,3': 'ok', '1,2': 'host', '2,2': 'host', '1,3': 'host', '2,3': 'host', '3,2': 'no', '3,3': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: rejestracja na obóz', t: 'Formularz ma e-mail, imię, wiek oraz datę początku i końca. Usługa porządkuje dane, sprawdza reguły i zapisuje.\n\n1. **Porządki.** `clean()` usuwa spacje i zmienia adres na małe litery. Reguły oglądają już czyste dane.\n2. **Lista reguł.** Cztery pierwsze patrzą na jedno pole. Ostatnia łączy dwa: koniec musi być po początku.\n3. **Wszystkie problemy naraz.** Pierwszy formularz ma trzy i klient widzi trzy.\n4. **Baza ma ostatnie słowo.** `OLA@x.pl` po porządkach to ten sam adres. Nazwa ograniczenia w błędzie mówi, które pole jest zajęte.\n5. **Edycja używa tej samej listy.** Zmiana na puste imię też jest odrzucona.\n6. **Licznik odmów.** Po tygodniu widać, na czym klienci się mylą. Zapisujemy nazwę pola, a nie wpisaną wartość, bo to dane osobowe.\n\nReguły sprawdzisz bez bazy: to zwykłe funkcje na zwykłym rekordzie.', k: String.raw`import java.sql.*;
+
+record Form(String email, String name, int age, LocalDate from, LocalDate to) {
+    Form clean() { return new Form(email.strip().toLowerCase(Locale.ROOT), name.strip(), age, from, to); }
+}
+record Problem(String field, String text) {
+    @Override public String toString() { return field + ": " + text; }
+}
+interface Rule {
+    Optional<Problem> check(Form form);
+    static Rule of(String field, String text, Predicate<Form> good) {
+        return form -> good.test(form) ? Optional.empty() : Optional.of(new Problem(field, text));
+    }
+}
+
+static final List<Rule> RULES = List.of(
+        Rule.of("email", "podaj adres z @", f -> f.email().matches("[^@\\s]+@[^@\\s]+")),
+        Rule.of("email", "najwyżej 40 znaków", f -> f.email().length() <= 40),
+        Rule.of("imię", "wpisz imię", f -> !f.name().isBlank()),
+        Rule.of("wiek", "od 7 do 17", f -> f.age() >= 7 && f.age() <= 17),
+        Rule.of("koniec", "ma być po początku", f -> f.from().isBefore(f.to())));      // dwa pola
+
+sealed interface Result permits Saved, Invalid, Taken { }
+record Saved(int id) implements Result { }
+record Invalid(List<Problem> problems) implements Result { }
+record Taken(String field) implements Result { }
+
+static class CampService {
+    private final Connection c;
+    final Map<String, Integer> refused = new TreeMap<>();
+    CampService(Connection c) { this.c = c; }
+
+    Result register(Form raw) throws SQLException {
+        return save(raw, "INSERT INTO zapisy (email, imie, wiek, od, do_dnia) VALUES (?, ?, ?, ?, ?)", null);
+    }
+    Result edit(int id, Form raw) throws SQLException {
+        return save(raw, "UPDATE zapisy SET email = ?, imie = ?, wiek = ?, od = ?, do_dnia = ? WHERE id = ?", id);
+    }
+    private Result save(Form raw, String sql, Integer id) throws SQLException {
+        Form f = raw.clean();
+        List<Problem> problems = RULES.stream().flatMap(rule -> rule.check(f).stream()).toList();
+        problems.forEach(p -> refused.merge(p.field(), 1, Integer::sum));              // pole, nigdy wartość
+        if (!problems.isEmpty()) return new Invalid(problems);
+        try (PreparedStatement p = c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            p.setString(1, f.email());
+            p.setString(2, f.name());
+            p.setInt(3, f.age());
+            p.setObject(4, f.from());
+            p.setObject(5, f.to());
+            if (id != null) p.setInt(6, id);
+            p.executeUpdate();
+            if (id != null) return new Saved(id);
+            try (ResultSet keys = p.getGeneratedKeys()) { keys.next(); return new Saved(keys.getInt(1)); }
+        } catch (SQLException e) {
+            if (!"23505".equals(e.getSQLState())) throw e;                              // awaria leci wyżej
+            return new Taken(e.getMessage().toUpperCase(Locale.ROOT).contains("UQ_EMAIL") ? "email" : "inne pole");
+        }
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:oboz"); Statement s = c.createStatement()) {
+    s.execute("""
+            CREATE TABLE zapisy (
+                id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                email VARCHAR(40) NOT NULL,
+                imie VARCHAR(30) NOT NULL,
+                wiek INT NOT NULL,
+                od DATE NOT NULL,
+                do_dnia DATE NOT NULL,
+                CONSTRAINT uq_email UNIQUE (email),
+                CONSTRAINT ck_daty CHECK (od < do_dnia))""");
+    CampService camp = new CampService(c);
+    LocalDate start = LocalDate.of(2027, 7, 1), end = LocalDate.of(2027, 7, 14);
+    System.out.println(camp.register(new Form("ola", "   ", 12, end, start)));
+    System.out.println(camp.register(new Form(" ola@x.pl ", "Ola", 12, start, end)));
+    System.out.println(camp.register(new Form("OLA@x.pl", "Olga", 13, start, end)));
+    System.out.println(camp.edit(1, new Form("ola@x.pl", "", 12, start, end)));
+    System.out.println(camp.edit(1, new Form("ola@x.pl", "Aleksandra", 12, start, end)));
+    System.out.println("odmowy: " + camp.refused);
+}
+// Invalid[problems=[email: podaj adres z @, imię: wpisz imię, koniec: ma być po początku]]
+// Saved[id=1]
+// Taken[field=email]
+// Invalid[problems=[imię: wpisz imię]]
+// Saved[id=1]
+// odmowy: {email=1, imię=2, koniec=1}` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Są dwa konta z tym samym adresem.** Jest `SELECT` przed `INSERT`, a brakuje `UNIQUE`.\n- **`UNIQUE` jest, a konta i tak dwa.** `Ola@x.pl` i `ola@x.pl` to dla bazy różne teksty. Zmień na małe litery albo załóż indeks na `LOWER(email)`.\n- **W kolumnie z `CHECK` są puste pola.** Zabrakło `NOT NULL`.\n- **Klient poprawia formularz pięć razy.** Program zatrzymuje się na pierwszym błędzie.\n- **Błąd 500 przy długim nazwisku.** Limit w programie jest większy niż w kolumnie.\n- **Adnotacje `@NotBlank` nic nie robią.** Przy parametrze brakuje `@Valid`.\n- **Klient nie może się zalogować, choć zna hasło.** Przy rejestracji ktoś uciął z hasła spacje.\n- **Złe dane pojawiły się po edycji.** Reguły działają tylko przy tworzeniu.' },
+];

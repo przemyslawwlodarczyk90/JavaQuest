@@ -150,3 +150,165 @@ module.exports = {
     100: 'Reszta to pilnowanie szczegółów: dat, NULL, % i nawiasów. Krótka wartość też może zawierać apostrof i OR, więc długość niczego nie zabezpiecza.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: działa, ale wynik jest zły', t: 'Pięć filtrów, każdy w dwóch wersjach. Żadna nie zgłasza błędu. Różnica jest dopiero w numerach zamówień.\n\n1. **Koniec dnia.** `BETWEEN` z datą 31 stycznia kończy się o północy, na początku tego dnia. Zamówienie z godziny 15:00 wypada. Dobrze: `>= 1 stycznia` i `< 1 lutego`.\n2. **Znak `%`.** Klient szuka „50%”. W `LIKE` procent znaczy „cokolwiek”, więc trafia też „500 zł”. Trzeba go oznaczyć znakiem ucieczki.\n3. **Różne od.** `status <> \'NOWE\'` pomija wiersze bez statusu, bo porównanie z `NULL` nie daje prawdy. `IS DISTINCT FROM` traktuje brak jak zwykłą wartość.\n4. **`OR` bez nawiasów.** Klient 1 zobaczył cudze zamówienie. `AND` łączy mocniej, więc drugi warunek działa sam.\n5. **Pusta lista.** Klient odznaczył wszystkie statusy. Program pominął warunek i pokazał wszystko.\n\nNapisz dla tych miejsc testy z takimi właśnie danymi: ostatnia godzina dnia, procent w nazwie, pusty status, cudze zamówienie.', k: String.raw`import java.sql.*;
+
+static List<Integer> ids(Connection c, String where, Object... values) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement("SELECT id FROM zamowienia WHERE " + where + " ORDER BY id")) {
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+        try (ResultSet r = p.executeQuery()) {
+            List<Integer> all = new ArrayList<>();
+            while (r.next()) all.add(r.getInt(1));
+            return all;
+        }
+    }
+}
+static String literally(String text) {                       // procent i podkreślnik jako zwykłe znaki
+    return text.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:filtry"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE zamowienia (id INT PRIMARY KEY, klient INT, status VARCHAR(10), czas TIMESTAMP, opis VARCHAR(30))");
+    s.execute("""
+            INSERT INTO zamowienia VALUES
+                (1, 1, 'NOWE',    '2027-01-05 09:00:00', 'rabat 50%'),
+                (2, 1, 'WYSLANE', '2027-01-31 15:00:00', 'bon 500 zł'),
+                (3, 2, 'WYSLANE', '2027-02-01 00:00:00', 'kubek'),
+                (4, 1, NULL,      '2027-01-10 12:00:00', 'lampa')""");
+
+    LocalDate od = LocalDate.of(2027, 1, 1), doDnia = LocalDate.of(2027, 1, 31);
+    System.out.println("styczeń, BETWEEN: " + ids(c, "czas BETWEEN ? AND ?", od, doDnia));
+    System.out.println("styczeń, przed 1 lutego: " + ids(c, "czas >= ? AND czas < ?", od, doDnia.plusDays(1)));
+
+    String szukane = "50%";
+    System.out.println("50%, zwykłe LIKE: " + ids(c, "opis LIKE ?", "%" + szukane + "%"));
+    System.out.println("50%, z ucieczką: " + ids(c, "opis LIKE ? ESCAPE '!'", "%" + literally(szukane) + "%"));
+
+    System.out.println("nie NOWE, <>: " + ids(c, "status <> ?", "NOWE"));
+    System.out.println("nie NOWE, IS DISTINCT FROM: " + ids(c, "status IS DISTINCT FROM ?", "NOWE"));
+
+    System.out.println("klient 1, OR bez nawiasów: " + ids(c, "klient = ? AND status = ? OR status = ?", 1, "NOWE", "WYSLANE"));
+    System.out.println("klient 1, z nawiasami: " + ids(c, "klient = ? AND (status = ? OR status = ?)", 1, "NOWE", "WYSLANE"));
+
+    List<String> zaznaczone = List.of();
+    System.out.println("nic nie zaznaczono, warunek pominięty: " + ids(c, "1 = 1"));
+    System.out.println("nic nie zaznaczono, dobrze: " + ids(c, zaznaczone.isEmpty() ? "1 = 0" : "status IN (?)"));
+}
+// styczeń, BETWEEN: [1, 4]
+// styczeń, przed 1 lutego: [1, 2, 4]
+// 50%, zwykłe LIKE: [1, 2]
+// 50%, z ucieczką: [1]
+// nie NOWE, <>: [2, 3]
+// nie NOWE, IS DISTINCT FROM: [2, 3, 4]
+// klient 1, OR bez nawiasów: [1, 2, 3]
+// klient 1, z nawiasami: [1, 2]
+// nic nie zaznaczono, warunek pominięty: [1, 2, 3, 4]
+// nic nie zaznaczono, dobrze: []`,
+    grafika: { plik: 'pole-na-sql', svg: ['tabele', { title: 'Z pola formularza na kawałek SQL', alt: 'Tabela sześciu pól formularza. Puste pole nie daje żadnego warunku. Status, kwota i data dają warunek z jednym znakiem zapytania. Data końcowa jest zwiększana o jeden dzień. Pusta lista daje warunek zawsze fałszywy, a klient jest wymagany zawsze.', note: 'W kawałku stoi tylko twój tekst. Wartość klienta jest osobno.', tables: [{ name: 'Filtr zamówień', cols: ['pole', 'kawałek SQL', 'wartość'], rows: [['status: nie wybrano', 'brak', 'brak'], ['status: NOWE', 'status = ?', 'NOWE'], ['do: 31 stycznia', 'czas < ?', '1 lutego'], ['opis: 50%', 'opis LIKE ? ESCAPE', '%50!%%'], ['lista statusów pusta', '1 = 0', 'brak'], ['klient: zalogowany', 'klient = ?', 'zawsze wymagany']], cell: { '0,1': 'net', '1,1': 'ok', '2,1': 'ok', '3,1': 'ok', '4,1': 'host', '5,1': 'no', '5,2': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: wyszukiwarka zamówień', t: 'Klasa `Where` urosła o trzy metody i wystarcza na cały formularz. Program wypisuje zbudowany warunek, więc zobaczysz, co naprawdę idzie do bazy.\n\n1. **`must` dla warunku bezpieczeństwa.** Brak numeru klienta zatrzymuje metodę. `and` przy `null` po prostu nic nie dodaje.\n2. **`in` dla listy.** `null` znaczy „nie filtruj”, a pusta lista „nic nie pasuje”. To dwie różne prośby.\n3. **Towar przez `EXISTS`.** Zamówienie 1 ma dwa kubki w dwóch pozycjach. Złączenie pokazałoby je dwa razy.\n4. **Różne typy.** `setObject` przyjmuje tekst, liczbę, `BigDecimal` i datę. Typ wyliczeniowy zamieniamy na tekst przez `name()`.\n5. **Lista i licznik** powstają z tego samego `Where`. Licznik mówi 3, choć strona pokazuje 2.\n6. **Usuwanie.** `delete` bez żadnego filtra odmawia. Jedno puste pole mogłoby inaczej skasować całą tabelę.', k: String.raw`import java.sql.*;
+
+enum Status { NOWE, WYSLANE, ANULOWANE }
+
+static class Where {
+    private final List<String> parts = new ArrayList<>();
+    private final List<Object> values = new ArrayList<>();
+
+    Where must(String sql, Object value) {
+        parts.add(sql);
+        values.add(Objects.requireNonNull(value, "brak wymaganej wartości: " + sql));
+        return this;
+    }
+    Where and(String sql, Object value) {
+        return value == null ? this : must(sql, value);
+    }
+    Where in(String column, List<Status> chosen) {
+        if (chosen == null) return this;                     // nie filtruj
+        if (chosen.isEmpty()) { parts.add("1 = 0"); return this; }      // nic nie pasuje
+        parts.add(column + " IN (" + String.join(", ", Collections.nCopies(chosen.size(), "?")) + ")");
+        chosen.forEach(s -> values.add(s.name()));
+        return this;
+    }
+    boolean isEmpty() { return parts.isEmpty(); }
+    String sql() { return parts.isEmpty() ? "" : " WHERE " + String.join(" AND ", parts); }
+    List<Object> values() { return values; }
+}
+
+record Filter(List<Status> statuses, BigDecimal min, LocalDate from, LocalDate to, String product) {
+    static final Filter EMPTY = new Filter(null, null, null, null, null);
+}
+
+record OrderDao(Connection c) {
+    private static Where where(Integer clientId, Filter f) {
+        return new Where()
+                .must("klient = ?", clientId)
+                .in("status", f.statuses())
+                .and("kwota >= ?", f.min())
+                .and("czas >= ?", f.from())
+                .and("czas < ?", f.to() == null ? null : f.to().plusDays(1))
+                .and("EXISTS (SELECT 1 FROM pozycje p WHERE p.zamowienie = zamowienia.id AND p.towar = ?)", f.product());
+    }
+    void search(String name, Integer clientId, Filter f, int limit) throws SQLException {
+        Where w = where(clientId, f);
+        List<Object> all = new ArrayList<>(w.values());
+        all.add(limit);
+        List<Integer> ids = numbers("SELECT id FROM zamowienia" + w.sql() + " ORDER BY id LIMIT ?", all);
+        int total = numbers("SELECT COUNT(*) FROM zamowienia" + w.sql(), w.values()).getFirst();
+        System.out.println(name + ": " + ids + " z " + total + w.sql().replace("SELECT 1 FROM pozycje p WHERE p.zamowienie = zamowienia.id AND p.towar = ?", "…"));
+    }
+    int delete(Where w) throws SQLException {
+        if (w.isEmpty()) throw new IllegalArgumentException("usuwanie bez filtra");
+        try (PreparedStatement p = prepare("DELETE FROM zamowienia" + w.sql(), w.values())) { return p.executeUpdate(); }
+    }
+    private PreparedStatement prepare(String sql, List<Object> values) throws SQLException {
+        PreparedStatement p = c.prepareStatement(sql);
+        for (int i = 0; i < values.size(); i++) p.setObject(i + 1, values.get(i));
+        return p;
+    }
+    private List<Integer> numbers(String sql, List<Object> values) throws SQLException {
+        try (PreparedStatement p = prepare(sql, values); ResultSet r = p.executeQuery()) {
+            List<Integer> all = new ArrayList<>();
+            while (r.next()) all.add(r.getInt(1));
+            return all;
+        }
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:szukaj"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE zamowienia (id INT PRIMARY KEY, klient INT, status VARCHAR(10), kwota DECIMAL(10, 2), czas TIMESTAMP)");
+    s.execute("CREATE TABLE pozycje (zamowienie INT, towar VARCHAR(20))");
+    s.execute("""
+            INSERT INTO zamowienia VALUES
+                (1, 7, 'NOWE',      40.00, '2027-01-05 09:00:00'),
+                (2, 7, 'WYSLANE',  250.00, '2027-01-31 15:00:00'),
+                (3, 7, 'ANULOWANE', 90.00, '2027-02-03 10:00:00'),
+                (4, 8, 'NOWE',     999.00, '2027-01-06 11:00:00')""");
+    s.execute("INSERT INTO pozycje VALUES (1, 'kubek'), (1, 'kubek'), (2, 'lampa'), (4, 'kubek')");
+    OrderDao dao = new OrderDao(c);
+
+    dao.search("bez filtrów", 7, Filter.EMPTY, 2);
+    dao.search("styczeń od 100 zł", 7, new Filter(null, new BigDecimal("100"), LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 31), null), 10);
+    dao.search("dwa statusy", 7, new Filter(List.of(Status.NOWE, Status.WYSLANE), null, null, null, null), 10);
+    dao.search("zero statusów", 7, new Filter(List.of(), null, null, null, null), 10);
+    dao.search("z kubkiem", 7, new Filter(null, null, null, null, "kubek"), 10);
+    try {
+        dao.search("bez klienta", null, Filter.EMPTY, 10);
+    } catch (NullPointerException e) {
+        System.out.println(e.getMessage());
+    }
+    try {
+        dao.delete(new Where().and("status = ?", null));
+    } catch (IllegalArgumentException e) {
+        System.out.println(e.getMessage());
+    }
+    System.out.println("usunięte anulowane: " + dao.delete(new Where().in("status", List.of(Status.ANULOWANE))));
+}
+// bez filtrów: [1, 2] z 3 WHERE klient = ?
+// styczeń od 100 zł: [2] z 1 WHERE klient = ? AND kwota >= ? AND czas >= ? AND czas < ?
+// dwa statusy: [1, 2] z 2 WHERE klient = ? AND status IN (?, ?)
+// zero statusów: [] z 0 WHERE klient = ? AND 1 = 0
+// z kubkiem: [1] z 1 WHERE klient = ? AND EXISTS (…)
+// brak wymaganej wartości: klient = ?
+// usuwanie bez filtra
+// usunięte anulowane: 1` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Brakuje zamówień z ostatniego dnia.** Zakres kończy się o północy. Użyj `<` z następnym dniem.\n- **Szukanie „50%” pokazuje pół sklepu.** Procent działa jak „cokolwiek”.\n- **Klient widzi cudze zamówienia.** `OR` bez nawiasów albo warunek na klienta jest opcjonalny.\n- **Licznik mówi 40, a na liście są 23.** Lista i `COUNT` mają osobne warunki.\n- **Zamówienie powtarza się na liście.** Złączenie z pozycjami. Zamień je na `EXISTS`.\n- **Lista jest zawsze pusta po wypełnieniu kwot.** „Od” i „do” są zamienione miejscami.\n- **Filtr nie działa i nikt nie wie czemu.** W adresie jest literówka, a program pomija nieznane pola.\n- **Jeden klient dostaje filtry drugiego.** `Where` leży w polu usługi, a nie w metodzie.' },
+];

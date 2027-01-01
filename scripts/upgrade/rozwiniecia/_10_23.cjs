@@ -202,3 +202,151 @@ module.exports = {
     100: 'Lista chroni przed atakiem i wyciekiem, a id przed skakaniem wierszy. Samo SELECT też potrafi zaszkodzić, bo kolejność zdradza ukryte wartości, a PreparedStatement tu nie wystarczy.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: pięć niespodzianek sortowania', t: 'Tabela ma cztery towary. Każde zapytanie wygląda rozsądnie, a wynik zaskakuje.\n\n1. **`ORDER BY ?`.** Podajemy tekst `cena`. H2 próbuje zrobić z niego numer kolumny i zgłasza błąd 22018. Inne bazy potrafią w tym miejscu po cichu nie posortować nic.\n2. **Liczby zapisane jako tekst.** Teksty porównuje się znak po znaku, więc `10` jest przed `9`. Pomaga `CAST` albo właściwy typ kolumny.\n3. **Polskie litery.** Zwykłe porównanie patrzy na numery znaków, a `Ł` ma większy numer niż `Z`. `Collator` w Javie zna polski alfabet. W bazie ustawia to `COLLATE`.\n4. **Puste ceny.** H2 daje `NULL` na początku, a PostgreSQL na końcu. Napisz `NULLS LAST`, a wynik będzie wszędzie taki sam.\n5. **`DESC` działa na jedną kolumnę.** W `kategoria, cena DESC` kategorie nadal idą rosnąco.\n\nŻadna z tych rzeczy poza pierwszą nie jest błędem bazy. Nikt nie dostanie wyjątku, tylko dziwną listę.', k: String.raw`import java.sql.*;
+import java.text.Collator;
+
+static List<String> lista(Connection c, String sql) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(sql)) {
+        List<String> all = new ArrayList<>();
+        while (r.next()) all.add(r.getString(1));
+        return all;
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:sort"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE towary (id INT PRIMARY KEY, nazwa VARCHAR(20), kategoria VARCHAR(10), cena INT, rozmiar VARCHAR(5))");
+    s.execute("""
+            INSERT INTO towary VALUES
+                (1, 'zegar', 'dom', 80, '9'),
+                (2, 'łyżka', 'kuchnia', 5, '10'),
+                (3, 'lampa', 'dom', NULL, '100'),
+                (4, 'miska', 'kuchnia', 30, '20')""");
+
+    try (PreparedStatement p = c.prepareStatement("SELECT nazwa FROM towary ORDER BY ?")) {
+        p.setString(1, "cena");
+        p.executeQuery();
+    } catch (SQLException e) {
+        System.out.println("ORDER BY ?: kod " + e.getSQLState());
+    }
+    System.out.println("rozmiar jako tekst: " + lista(c, "SELECT rozmiar FROM towary ORDER BY rozmiar"));
+    System.out.println("rozmiar jako liczba: " + lista(c, "SELECT rozmiar FROM towary ORDER BY CAST(rozmiar AS INT)"));
+
+    List<String> nazwy = new ArrayList<>(lista(c, "SELECT nazwa FROM towary ORDER BY nazwa"));
+    System.out.println("nazwy z bazy: " + nazwy);
+    nazwy.sort(Collator.getInstance(Locale.of("pl", "PL")));
+    System.out.println("po polsku: " + nazwy);
+
+    System.out.println("cena rosnąco: " + lista(c, "SELECT nazwa FROM towary ORDER BY cena, id"));
+    System.out.println("NULLS LAST: " + lista(c, "SELECT nazwa FROM towary ORDER BY cena NULLS LAST, id"));
+    System.out.println("kategoria, cena DESC: " + lista(c, "SELECT kategoria || ' ' || COALESCE(cena, 0) FROM towary ORDER BY kategoria, cena DESC NULLS LAST, id"));
+}
+// ORDER BY ?: kod 22018
+// rozmiar jako tekst: [10, 100, 20, 9]
+// rozmiar jako liczba: [9, 10, 20, 100]
+// nazwy z bazy: [lampa, miska, zegar, łyżka]
+// po polsku: [lampa, łyżka, miska, zegar]
+// cena rosnąco: [lampa, łyżka, miska, zegar]
+// NULLS LAST: [łyżka, miska, zegar, lampa]
+// kategoria, cena DESC: [dom 80, dom 0, kuchnia 30, kuchnia 5]`,
+    grafika: { plik: 'dziwna-kolejnosc', svg: ['tabele', { title: 'Skąd ta dziwna kolejność', alt: 'Tabela pięciu niespodzianek sortowania. Liczby jako tekst ustawiają 10 przed 9, litera ł trafia za z, puste wartości raz są na początku, raz na końcu, remisy zmieniają kolejność, a DESC dotyczy tylko jednej kolumny. Przy każdej podana jest naprawa.', note: 'Baza nie zgłosi żadnej z tych rzeczy jako błędu.', tables: [{ name: 'Objaw i naprawa', cols: ['co widzisz', 'przyczyna', 'naprawa'], rows: [['10 przed 9', 'liczba jako tekst', 'typ INT albo CAST'], ['łyżka po zegarze', 'numery znaków', 'COLLATE, Collator'], ['puste na początku', 'zwyczaj bazy', 'NULLS LAST'], ['lista skacze', 'remisy', 'id na końcu'], ['malejąca tylko cena', 'DESC przy jednej', 'DESC przy każdej']], cell: { '0,0': 'no', '1,0': 'no', '2,0': 'no', '3,0': 'no', '4,0': 'no', '0,2': 'ok', '1,2': 'ok', '2,2': 'ok', '3,2': 'ok', '4,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: sortowanie z adresu', t: 'Adres ma `?sort=-cena,nazwa`. Minus znaczy „malejąco”. Program zamienia ten tekst na bezpieczny kawałek SQL, a na końcu sprawdzamy, co by się stało bez listy.\n\n1. **Porządki przed sprawdzeniem.** `strip()` i porównanie bez wielkości liter. Dzięki temu ` -Cena ` działa.\n2. **Enum jest listą.** `MARZA` istnieje, ale tylko dla pracownika. Klient dostaje taką samą odmowę jak przy nieznanej nazwie.\n3. **Kilka kolumn.** Ta sama kolumna podana dwa razy to pomyłka, więc ją zgłaszamy. Liczbę kolumn też ograniczamy.\n4. **`id` dopisujemy zawsze.** Kubek i talerz kosztują tyle samo, a kolejność jest stała.\n5. **Klik w nagłówek.** Pierwszy sortuje rosnąco, drugi malejąco. `next` liczy, co wpisać w link.\n6. **Atak na złą wersję.** Program zgaduje kod rabatowy po jednej literze. Nie widzi go ani razu, patrzy tylko, czy lista się odwróciła. Dobra wersja odrzuca ten sam tekst przed bazą.', k: String.raw`import java.sql.*;
+
+enum SortKey {
+    NAZWA("nazwa", false), CENA("cena", false), MARZA("marza", true);
+    final String column;
+    final boolean staffOnly;
+    SortKey(String column, boolean staffOnly) { this.column = column; this.staffOnly = staffOnly; }
+}
+
+record Order(SortKey key, boolean descending) {
+    String sql() { return key.column + (descending ? " DESC" : " ASC") + " NULLS LAST"; }
+
+    static List<Order> parse(String text, boolean staff) {
+        if (text == null || text.isBlank()) return List.of();                 // brak parametru: samo id
+        List<Order> orders = new ArrayList<>();
+        for (String part : text.split(",")) {
+            String name = part.strip();
+            boolean descending = name.startsWith("-");
+            if (descending) name = name.substring(1);
+            orders.add(new Order(find(name, staff), descending));
+        }
+        if (orders.size() > 3) throw new IllegalArgumentException("najwyżej 3 kolumny");
+        if (orders.stream().map(Order::key).distinct().count() < orders.size()) throw new IllegalArgumentException("kolumna podana dwa razy");
+        return orders;
+    }
+    private static SortKey find(String name, boolean staff) {
+        List<SortKey> allowed = Arrays.stream(SortKey.values()).filter(k -> staff || !k.staffOnly).toList();
+        return allowed.stream().filter(k -> k.name().equalsIgnoreCase(name)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("sortuj po: " + allowed));
+    }
+    static String orderBy(List<Order> orders) {
+        return " ORDER BY " + orders.stream().map(o -> o.sql() + ", ").collect(Collectors.joining()) + "id";
+    }
+    static String next(SortKey clicked, List<Order> now) {                    // co wpisać w link nagłówka
+        boolean ascendingNow = now.size() == 1 && now.getFirst().equals(new Order(clicked, false));
+        return (ascendingNow ? "-" : "") + clicked.name().toLowerCase(Locale.ROOT);
+    }
+}
+
+static List<String> names(Connection c, String orderBy) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT nazwa FROM towary" + orderBy)) {
+        List<String> all = new ArrayList<>();
+        while (r.next()) all.add(r.getString(1));
+        return all;
+    }
+}
+static void pokaz(Connection c, String sort, boolean staff) throws SQLException {
+    try {
+        System.out.println("[" + sort + "] " + names(c, Order.orderBy(Order.parse(sort, staff))));
+    } catch (IllegalArgumentException e) {
+        System.out.println("[" + sort + "] 400 " + e.getMessage());
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:adres"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE towary (id INT PRIMARY KEY, nazwa VARCHAR(20), cena INT, marza INT)");
+    s.execute("INSERT INTO towary VALUES (1, 'talerz', 20, 3), (2, 'kubek', 20, 9), (3, 'lampa', 90, 5)");
+    s.execute("CREATE TABLE rabaty (kod VARCHAR(10))");
+    s.execute("INSERT INTO rabaty VALUES ('kot')");
+
+    pokaz(c, null, false);
+    pokaz(c, " -Cena ", false);
+    pokaz(c, "-cena,nazwa", false);
+    pokaz(c, "marza", false);
+    pokaz(c, "-marza", true);
+    pokaz(c, "cena,-cena", false);
+
+    List<Order> teraz = Order.parse("cena", false);
+    System.out.println("link przy cenie: " + Order.next(SortKey.CENA, teraz) + ", przy nazwie: " + Order.next(SortKey.NAZWA, teraz));
+
+    String znane = "";
+    int pytania = 0;
+    boolean trafione = true;
+    String atak = "";
+    while (trafione) {                                                         // zła wersja: tekst klienta w SQL
+        trafione = false;
+        for (char z = 'a'; z <= 'z' && !trafione; z++) {
+            atak = "CASE WHEN (SELECT kod FROM rabaty) LIKE '" + znane + z + "%' THEN id ELSE -id END";
+            pytania++;
+            if (names(c, " ORDER BY " + atak).getFirst().equals("talerz")) { znane += z; trafione = true; }
+        }
+    }
+    System.out.println("odgadnięty kod: " + znane + ", pytań " + pytania);
+    try {
+        Order.parse(atak, false);
+    } catch (IllegalArgumentException e) {
+        System.out.println("dobra wersja: 400 " + e.getMessage());
+    }
+}
+// [null] [talerz, kubek, lampa]
+// [ -Cena ] [lampa, talerz, kubek]
+// [-cena,nazwa] [lampa, kubek, talerz]
+// [marza] 400 sortuj po: [NAZWA, CENA]
+// [-marza] [kubek, lampa, talerz]
+// [cena,-cena] 400 kolumna podana dwa razy
+// link przy cenie: -cena, przy nazwie: nazwa
+// odgadnięty kod: kot, pytań 72
+// dobra wersja: 400 sortuj po: [NAZWA, CENA]` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Lista nie reaguje na kliknięcie.** `ORDER BY ?` sortuje po stałym napisie.\n- **Ta sama strona za każdym razem wygląda inaczej.** Są remisy, a na końcu brakuje `id`.\n- **`10` stoi przed `9`.** Kolumna jest tekstem, a nie liczbą.\n- **„Łódź” jest po „Zamościu”.** Baza porównuje numery znaków, a nie polski alfabet.\n- **Na H2 puste są na górze, na serwerze na dole.** Każda baza ma inny zwyczaj. Dopisz `NULLS LAST`.\n- **Błąd 500 przy `?sort=`.** Pusty tekst trafił do szukania w enumie.\n- **Błąd „ambiguous column”.** Po złączeniu dwie tabele mają `nazwa`. W enumie wpisz `t.nazwa`.\n- **Ktoś zna marżę, choć jej nie pokazujesz.** Wolno mu po niej sortować.' },
+];

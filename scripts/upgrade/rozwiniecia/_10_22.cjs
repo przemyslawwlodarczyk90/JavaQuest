@@ -201,3 +201,173 @@ module.exports = {
     100: 'OFFSET zostaje dobrym wyborem dla małych list ze skokami, a COUNT tylko tam, gdzie ktoś potrzebuje liczby. Wczytanie wszystkiego działa w teście, a pada na prawdziwych danych.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: lista zmienia się między stronami', t: 'Dziewięć towarów, strony po trzy. Klient ogląda pierwszą stronę, a w tym czasie ktoś zmienia tabelę. Potem klient klika „dalej”.\n\n1. **Nic się nie zmieniło.** Oba sposoby dają 4, 5, 6.\n2. **Ktoś usunął towar 1.** Wszystkie numery przesunęły się o jeden. `OFFSET 3` pomija teraz 2, 3, 4, więc towaru 4 klient nigdy nie zobaczy. Keyset pyta „co jest po numerze 3?” i daje 4, 5, 6.\n3. **Ktoś dodał towar 0.** Teraz `OFFSET 3` pomija 0, 1, 2, a klient drugi raz ogląda towar 3.\n4. **Zadanie, które zmienia czytane wiersze.** Oznaczamy nowe zamówienia jako wysłane, stronami po trzy. Po pierwszej stronie lista skróciła się o trzy, a my i tak pomijamy następne trzy. Trzy z dziewięciu zostają niewysłane.\n5. **Za duży numer strony.** Mnożenie w `int` przekracza zakres i daje liczbę ujemną. Wystarczy `1L`.\n\nPunkt 4 jest najgroźniejszy, bo program kończy się bez błędu.', k: String.raw`import java.sql.*;
+
+static List<Integer> ids(Connection c, String sql, Object... values) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+        try (ResultSet r = p.executeQuery()) {
+            List<Integer> all = new ArrayList<>();
+            while (r.next()) all.add(r.getInt(1));
+            return all;
+        }
+    }
+}
+static void run(Connection c, String sql) throws SQLException {
+    try (Statement s = c.createStatement()) { s.execute(sql); }
+}
+static void od_nowa(Connection c) throws SQLException {
+    run(c, "DELETE FROM towary");
+    run(c, "INSERT INTO towary SELECT X, 'NOWE' FROM SYSTEM_RANGE(1, 9)");
+}
+
+static void dalej(Connection c, String nazwa, String zmiana) throws SQLException {
+    od_nowa(c);
+    List<Integer> pierwsza = ids(c, "SELECT id FROM towary ORDER BY id LIMIT 3");
+    if (zmiana != null) run(c, zmiana);
+    System.out.println(nazwa + ": najpierw " + pierwsza
+            + ", OFFSET " + ids(c, "SELECT id FROM towary ORDER BY id LIMIT 3 OFFSET 3")
+            + ", keyset " + ids(c, "SELECT id FROM towary WHERE id > ? ORDER BY id LIMIT 3", pierwsza.getLast()));
+}
+
+static void wyslij(Connection c, List<Integer> numery) throws SQLException {
+    for (int id : numery) run(c, "UPDATE towary SET status = 'WYSLANE' WHERE id = " + id);
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:strony")) {
+    run(c, "CREATE TABLE towary (id INT PRIMARY KEY, status VARCHAR(10))");
+    dalej(c, "bez zmian", null);
+    dalej(c, "usunięty 1", "DELETE FROM towary WHERE id = 1");
+    dalej(c, "dodany 0", "INSERT INTO towary VALUES (0, 'NOWE')");
+
+    od_nowa(c);
+    for (int offset = 0; ; offset += 3) {
+        List<Integer> strona = ids(c, "SELECT id FROM towary WHERE status = 'NOWE' ORDER BY id LIMIT 3 OFFSET ?", offset);
+        if (strona.isEmpty()) break;
+        wyslij(c, strona);
+    }
+    System.out.println("wysyłka przez OFFSET, zostały: " + ids(c, "SELECT id FROM towary WHERE status = 'NOWE' ORDER BY id"));
+
+    od_nowa(c);
+    for (int ostatni = 0; ; ) {
+        List<Integer> strona = ids(c, "SELECT id FROM towary WHERE status = 'NOWE' AND id > ? ORDER BY id LIMIT 3", ostatni);
+        if (strona.isEmpty()) break;
+        wyslij(c, strona);
+        ostatni = strona.getLast();
+    }
+    System.out.println("wysyłka przez keyset, zostały: " + ids(c, "SELECT id FROM towary WHERE status = 'NOWE' ORDER BY id"));
+}
+int page = 30_000_001, size = 100;
+System.out.println("int: " + (page - 1) * size + ", long: " + (page - 1L) * size);
+// bez zmian: najpierw [1, 2, 3], OFFSET [4, 5, 6], keyset [4, 5, 6]
+// usunięty 1: najpierw [1, 2, 3], OFFSET [5, 6, 7], keyset [4, 5, 6]
+// dodany 0: najpierw [1, 2, 3], OFFSET [3, 4, 5], keyset [4, 5, 6]
+// wysyłka przez OFFSET, zostały: [4, 5, 6]
+// wysyłka przez keyset, zostały: []
+// int: -1294967296, long: 3000000000`,
+    grafika: { plik: 'offset-czy-keyset', svg: ['tabele', { title: 'OFFSET czy keyset', alt: 'Porównanie dwóch sposobów w pięciu sytuacjach. Skok do strony siódmej umie tylko OFFSET. Na dalekich stronach OFFSET zwalnia, a keyset nie. Po usunięciu wiersza OFFSET gubi towar, po dodaniu powtarza, a keyset działa dobrze. Przy zmienianiu czytanych wierszy OFFSET pomija część pracy.', note: 'Człowiek klikający numery: OFFSET. Program lub przewijanie bez końca: keyset.', tables: [{ name: 'Ta sama sytuacja, dwa sposoby', cols: ['sytuacja', 'OFFSET', 'keyset'], rows: [['skok do strony 7', 'tak', 'nie'], ['daleka strona', 'coraz wolniej', 'tak samo szybko'], ['ktoś usunął wiersz', 'gubi jeden', 'bez zmian'], ['ktoś dodał na początku', 'powtarza jeden', 'bez zmian'], ['zmieniasz czytane wiersze', 'pomija część', 'bierze wszystkie']], cell: { '0,1': 'ok', '0,2': 'no', '1,1': 'host', '1,2': 'ok', '2,1': 'no', '2,2': 'ok', '3,1': 'no', '3,2': 'ok', '4,1': 'no', '4,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: strony dla człowieka i dla programu', t: 'DAO daje dwa rodzaje stron. Panel sklepu dostaje `Page` z numerami, a aplikacja w telefonie `Slice` ze wskaźnikiem następnej porcji.\n\n1. **`Page<T>` kosztuje dwa zapytania.** Jedno po wiersze, drugie po `COUNT(*)`. W zamian znasz liczbę stron. Dla 23 towarów po 10 są trzy strony, a na ostatniej trzy towary.\n2. **Liczba stron w liczbach całkowitych.** `(23 + 10 - 1) / 10` daje 3. Nie trzeba `double` ani `Math.ceil`.\n3. **`Slice<T>` kosztuje jedno.** Prosimy o jeden wiersz więcej i wiemy, czy jest coś dalej.\n4. **Wskaźnik.** Zapisujemy w nim cenę i numer ostatniego wiersza. Aplikacja odsyła go bez zaglądania do środka. Base64 to tylko inny zapis, a nie tajemnica, dlatego przy odczycie i tak go sprawdzamy.\n5. **Cała lista.** Ceny się powtarzają, a mimo to każdy towar pojawia się dokładnie raz.\n6. **Zły rozmiar i zepsuty wskaźnik** kończą się jasną odmową.', k: String.raw`import java.sql.*;
+
+record Product(int id, int price) { }
+record Page<T>(List<T> rows, int page, int size, long total) {
+    long pages() { return (total + size - 1) / size; }       // zaokrąglenie w górę
+    boolean hasNext() { return page < pages(); }
+}
+record Slice<T>(List<T> rows, String next) { }
+
+record Cursor(int price, int id) {
+    String text() { return Base64.getUrlEncoder().withoutPadding().encodeToString((price + ":" + id).getBytes(StandardCharsets.UTF_8)); }
+    static Cursor parse(String text) {
+        try {
+            String[] parts = new String(Base64.getUrlDecoder().decode(text), StandardCharsets.UTF_8).split(":");
+            return new Cursor(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]));
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("zły wskaźnik strony");
+        }
+    }
+}
+
+static class ProductDao {
+    private final Connection c;
+    int queries;
+    ProductDao(Connection c) { this.c = c; }
+
+    Page<Product> page(int page, int size) throws SQLException {
+        check(size);
+        if (page < 1) throw new IllegalArgumentException("strona od 1");
+        List<Product> rows = query("SELECT id, cena FROM towary ORDER BY cena, id LIMIT ? OFFSET ?", size, (page - 1L) * size);
+        return new Page<>(rows, page, size, count());
+    }
+    Slice<Product> after(String cursor, int size) throws SQLException {
+        check(size);
+        List<Product> rows;
+        if (cursor == null) {
+            rows = query("SELECT id, cena FROM towary ORDER BY cena, id LIMIT ?", size + 1);
+        } else {
+            Cursor last = Cursor.parse(cursor);
+            rows = query("SELECT id, cena FROM towary WHERE (cena, id) > (?, ?) ORDER BY cena, id LIMIT ?", last.price(), last.id(), size + 1);
+        }
+        boolean more = rows.size() > size;
+        List<Product> shown = List.copyOf(rows.subList(0, Math.min(size, rows.size())));
+        return new Slice<>(shown, more ? new Cursor(shown.getLast().price(), shown.getLast().id()).text() : null);
+    }
+    private static void check(int size) {
+        if (size < 1 || size > 100) throw new IllegalArgumentException("rozmiar od 1 do 100");
+    }
+    private long count() throws SQLException {
+        queries++;
+        try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT COUNT(*) FROM towary")) { r.next(); return r.getLong(1); }
+    }
+    private List<Product> query(String sql, Object... values) throws SQLException {
+        queries++;
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+            try (ResultSet r = p.executeQuery()) {
+                List<Product> all = new ArrayList<>();
+                while (r.next()) all.add(new Product(r.getInt(1), r.getInt(2)));
+                return all;
+            }
+        }
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:sklep22"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE towary (id INT PRIMARY KEY, cena INT NOT NULL)");
+    s.execute("INSERT INTO towary SELECT X, MOD(X, 3) * 10 + 10 FROM SYSTEM_RANGE(1, 23)");   // tylko ceny 10, 20, 30
+    s.execute("CREATE INDEX towary_cena_id ON towary (cena, id)");
+    ProductDao dao = new ProductDao(c);
+
+    Page<Product> last = dao.page(3, 10);
+    System.out.println("strona " + last.page() + " z " + last.pages() + ", wierszy " + last.rows().size() + ", dalej " + last.hasNext() + ", zapytań " + dao.queries);
+    System.out.println("strona 9: " + dao.page(9, 10).rows());
+
+    dao.queries = 0;
+    List<Integer> seen = new ArrayList<>();
+    String cursor = null;
+    do {
+        Slice<Product> slice = dao.after(cursor, 5);
+        System.out.println(slice.rows().stream().map(p -> p.price() + "/" + p.id()).toList() + " dalej: " + slice.next());
+        slice.rows().forEach(p -> seen.add(p.id()));
+        cursor = slice.next();
+    } while (cursor != null);
+    System.out.println("zebrane " + seen.size() + ", różne " + new HashSet<>(seen).size() + ", zapytań " + dao.queries);
+
+    for (String zly : new String[] {"abc", "MTA6eA"}) {
+        try { dao.after(zly, 5); } catch (IllegalArgumentException e) { System.out.println(zly + ": " + e.getMessage()); }
+    }
+    try { dao.after(null, 1_000_000); } catch (IllegalArgumentException e) { System.out.println("milion: " + e.getMessage()); }
+}
+// strona 3 z 3, wierszy 3, dalej false, zapytań 2
+// strona 9: []
+// [10/3, 10/6, 10/9, 10/12, 10/15] dalej: MTA6MTU
+// [10/18, 10/21, 20/1, 20/4, 20/7] dalej: MjA6Nw
+// [20/10, 20/13, 20/16, 20/19, 20/22] dalej: MjA6MjI
+// [30/2, 30/5, 30/8, 30/11, 30/14] dalej: MzA6MTQ
+// [30/17, 30/20, 30/23] dalej: null
+// zebrane 23, różne 23, zapytań 5
+// abc: zły wskaźnik strony
+// MTA6eA: zły wskaźnik strony
+// milion: rozmiar od 1 do 100` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Klient widzi ten sam towar na dwóch stronach.** Remisy bez `id` na końcu albo ktoś dodał wiersz w trakcie.\n- **Pierwsze strony są szybkie, ostatnie trwają wieki.** `OFFSET` czyta i wyrzuca wszystko, co pomija.\n- **Lista jest szybka, a strona się ładuje długo.** Winne bywa `COUNT(*)`. Zastąp je prośbą o jeden wiersz więcej.\n- **Nocne zadanie robi tylko część pracy.** Zmienia wiersze, po których się stronicuje, i używa `OFFSET`.\n- **Strona ma 20 zamówień, a klient widzi 7.** `LIMIT` policzył pozycje po złączeniu.\n- **Keyset kończy się za wcześnie.** W kolumnie sortowania są wartości `NULL` albo warunek nie ma `id`.\n- **Strona 1 pokazuje drugą porcję.** Spring liczy od zera.\n- **Błąd o ujemnym przesunięciu.** Mnożenie w `int` przekroczyło zakres.' },
+];
