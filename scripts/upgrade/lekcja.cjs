@@ -23,7 +23,9 @@ const pliki = new Set();
 const plikRozw = path.join(__dirname, 'rozwiniecia', `${ch}_${le}.cjs`);
 const rozw = fs.existsSync(plikRozw) ? require(plikRozw) : null;
 const dodane = new Set((rozw?.nowe || []).map((s) => s.h));
-lesson.theory = lesson.theory.filter((t) => !dodane.has(t.heading));
+// Zmiana naglowka w nakladce zostawialaby stara sekcje i przesuwala numery, dlatego stale naglowki zdejmujemy takze po wzorze.
+const STALE = /^(Prześledź to sam:|Mały program od początku do końca:|Po objawie poznasz pomyłkę)/;
+lesson.theory = lesson.theory.filter((t) => !dodane.has(t.heading) && !(dodane.size && STALE.test(t.heading)));
 function rysuj({ plik, svg: [wzorzec, dane] }) {
   const image = `${prefiks}${plik}.svg`;
   if (!/^[a-z0-9-]+$/.test(plik) || pliki.has(image)) throw Error('Zla albo powtorzona nazwa: ' + image);
