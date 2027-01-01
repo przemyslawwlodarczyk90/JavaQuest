@@ -206,3 +206,158 @@ module.exports = {
     100: 'Pamiętaj o kolejności INSERT, UPDATE, DELETE i o małych sesjach. Między zmianą pola a SQL może minąć sporo czasu. Dlatego błędy z bazy pojawiają się dalej, niż powstały.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: podglądamy wysyłany SQL', t: 'Hibernate pozwala podejrzeć każde polecenie tuż przed wysłaniem. Zapisujemy pierwsze słowo każdego z nich i sprawdzamy pięć sytuacji.\n\n1. **Zmiana i powrót do starej wartości.** Jest tylko `select`. Stan końcowy jest taki jak na zdjęciu.\n2. **Kolejność.** W kodzie jest: usuń, zmień, dodaj. Do bazy idzie: `insert`, `update`, `delete`.\n3. **Zapytanie w środku.** Zmiana pensji idzie **przed** zapytaniem o sumę, więc suma jest aktualna.\n4. **To samo w trybie `COMMIT`.** Suma jest stara, a `update` idzie dopiero na końcu.\n5. **Ten sam login.** Usuwamy konto i dodajemy nowe z tym samym loginem. Bez `flush()` `insert` idzie pierwszy i łamie `UNIQUE`. Z `flush()` działa.\n\nTakie podglądanie przydaje się w testach. Możesz sprawdzić, że ekran do czytania nie wysyła żadnego `update`.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.FlushMode;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+import org.hibernate.exception.ConstraintViolationException;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
+
+@Entity
+class Worker {
+    @Id Integer id;
+    @Column(unique = true) String login;
+    int salary;
+
+    Worker() { }
+    Worker(Integer id, String login, int salary) { this.id = id; this.login = login; this.salary = salary; }
+}
+
+static final List<String> LOG = new ArrayList<>();
+static SessionFactory factory() {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create")
+            .addAnnotatedClass(Worker.class);
+    StatementInspector inspector = sql -> { LOG.add(sql.substring(0, sql.indexOf(' '))); return sql; };
+    configuration.getProperties().put("hibernate.session_factory.statement_inspector", inspector);
+    return configuration.buildSessionFactory();
+}
+static void run(SessionFactory factory, String title, java.util.function.Consumer<Session> work) {
+    LOG.clear();
+    factory.inTransaction(work);
+    System.out.println(title + ": " + LOG);
+}
+static long sum(Session session) { return session.createSelectionQuery("select sum(salary) from Worker", Long.class).getSingleResult(); }
+
+SessionFactory factory = factory();
+factory.inTransaction(session -> {
+    session.persist(new Worker(1, "ala", 100));
+    session.persist(new Worker(2, "olek", 200));
+});
+
+run(factory, "1. tam i z powrotem", session -> {
+    Worker ala = session.find(Worker.class, 1);
+    ala.salary = 999;
+    ala.salary = 100;
+});
+run(factory, "2. usun, zmien, dodaj", session -> {
+    session.remove(session.find(Worker.class, 2));
+    session.find(Worker.class, 1).salary = 110;
+    session.persist(new Worker(3, "ewa", 300));
+});
+run(factory, "3. AUTO", session -> {
+    session.find(Worker.class, 1).salary = 200;
+    System.out.println("   suma " + sum(session));
+});
+run(factory, "4. COMMIT", session -> {
+    session.setHibernateFlushMode(FlushMode.COMMIT);
+    session.find(Worker.class, 1).salary = 0;
+    System.out.println("   suma " + sum(session));
+});
+for (boolean flush : new boolean[] {false, true}) {
+    try {
+        run(factory, "5. flush " + flush, session -> {
+            session.remove(session.find(Worker.class, 3));
+            if (flush) session.flush();
+            session.persist(new Worker(4, "ewa", 300));
+        });
+    } catch (ConstraintViolationException e) {
+        System.out.println("5. flush " + flush + ": UNIQUE! " + LOG);
+    }
+}
+factory.close();
+// Wynik:
+// 1. tam i z powrotem: [select]
+// 2. usun, zmien, dodaj: [select, select, insert, update, delete]
+//    suma 500
+// 3. AUTO: [select, update, select]
+//    suma 500
+// 4. COMMIT: [select, select, update]
+// 5. flush false: UNIQUE! [select, insert]
+// 5. flush true: [select, delete, insert]`,
+    grafika: { plik: 'tryby-flush', svg: ['tabele', { title: 'Kiedy zmiana idzie do bazy?', alt: 'Tabela trzech trybów flush: AUTO, COMMIT i MANUAL. Kolumny pokazują, czy zmiany idą przed zapytaniem HQL, przed commit i przy jawnym flush, oraz co może pójść źle.', note: 'W każdym trybie jawne session.flush() wysyła zmiany od razu.', tables: [{ name: 'Trzy tryby', cols: ['tryb', 'przed HQL', 'przed commit', 'po flush()', 'czego pilnować'], rows: [['AUTO', 'tak', 'tak', 'tak', 'zapytań w pętli'], ['COMMIT', 'nie', 'tak', 'tak', 'starych wyników'], ['MANUAL', 'nie', 'nie', 'tak', 'zgubionych zmian']], cell: { '0,1': 'ok', '0,2': 'ok', '0,3': 'ok', '1,1': 'host', '1,2': 'ok', '1,3': 'ok', '2,1': 'host', '2,2': 'no', '2,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: import, raport i podwyżka', t: 'Nocny program wczytuje 1000 pracowników, drukuje raport i daje podwyżkę. Każdy krok robi to innym sposobem, dobranym do zadania.\n\n1. **Import porcjami.** Co 50 osób `flush()` i `clear()`. W sesji nigdy nie ma więcej niż 50 obiektów. Bez tego byłoby ich 1000, a każde porównanie obejmowałoby wszystkie.\n2. **Paczki.** Z `hibernate.jdbc.batch_size` sterownik dostaje po 50 wierszy naraz. Numery nadajemy sami, bo `IDENTITY` wyłącza paczki przy `INSERT`.\n3. **Raport tylko do odczytu.** Zamieniamy imiona na wielkie litery w **rekordzie**. Żadnego `UPDATE`.\n4. **Ten sam raport na encjach.** Zamiana w samym obiekcie wysyła 10 zmian do bazy. Nikt o to nie prosił.\n5. **Podwyżka dla wszystkich** to jedno polecenie HQL. Żadnego obiektu nie trzeba wczytywać.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Worker {
+    @Id Integer id;
+    String name;
+    int salary;
+
+    Worker() { }
+    Worker(Integer id, String name, int salary) { this.id = id; this.name = name; this.salary = salary; }
+}
+
+record WorkerLine(String name, int salary) { }
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create")
+            .setProperty("hibernate.generate_statistics", "true")
+            .setProperty("hibernate.jdbc.batch_size", "50");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static int importAll(SessionFactory factory, int count) {       // zwraca najwieksza liczbe obiektow w sesji
+    int[] most = {0};
+    factory.inTransaction(session -> {
+        for (int i = 1; i <= count; i++) {
+            session.persist(new Worker(i, "osoba" + i, 100));
+            most[0] = Math.max(most[0], session.getStatistics().getEntityCount());
+            if (i % 50 == 0) {
+                session.flush();
+                session.clear();
+            }
+        }
+    });
+    return most[0];
+}
+static List<Worker> firstTen(Session session, boolean readOnly) {
+    return session.createSelectionQuery("from Worker order by id", Worker.class).setMaxResults(10).setReadOnly(readOnly).getResultList();
+}
+
+SessionFactory factory = factory(Worker.class);
+var statistics = factory.getStatistics();
+
+System.out.println("import: najwiecej w sesji " + importAll(factory, 1000) + ", zapisano " + statistics.getEntityInsertCount());
+
+factory.inTransaction(session -> {
+    List<WorkerLine> lines = firstTen(session, true).stream().map(w -> new WorkerLine(w.name.toUpperCase(), w.salary)).toList();
+    System.out.println("raport: " + lines.getFirst());
+});
+System.out.println("raport z rekordem, zmian w bazie: " + statistics.getEntityUpdateCount());
+
+factory.inTransaction(session -> firstTen(session, false).forEach(w -> w.name = w.name.toUpperCase()));
+System.out.println("raport na encjach, zmian w bazie: " + statistics.getEntityUpdateCount());
+
+statistics.clear();
+int changed = factory.fromTransaction(session -> session.createMutationQuery("update Worker set salary = salary + 10").executeUpdate());
+System.out.println("podwyzka: osob " + changed + ", polecen " + statistics.getPrepareStatementCount() + ", wczytanych obiektow " + statistics.getEntityLoadCount());
+factory.inSession(session -> System.out.println("w bazie: " + session.find(Worker.class, 1).name + " " + session.find(Worker.class, 1000).salary));
+factory.close();
+// Wynik:
+// import: najwiecej w sesji 50, zapisano 1000
+// raport: WorkerLine[name=OSOBA1, salary=100]
+// raport z rekordem, zmian w bazie: 0
+// raport na encjach, zmian w bazie: 10
+// podwyzka: osob 1000, polecen 1, wczytanych obiektow 0
+// w bazie: OSOBA1 110` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **W logu jest `UPDATE`, choć tylko czytasz.** Kod zmienia pole encji na potrzeby ekranu albo robi to getter.\n- **`UNIQUE` przy zamianie „usuń i dodaj”.** `INSERT` idzie przed `DELETE`. Wstaw `flush()` pomiędzy.\n- **Wyjątek bazy wskazuje na `commit`, a nie na linię ze zmianą.** Błąd wychodzi dopiero przy `flush`.\n- **Zapytanie zwraca stare dane.** Tryb `COMMIT` lub `MANUAL` albo zwykły SQL bez podanej encji.\n- **W metodzie Springa nic się nie zapisuje.** Ma `readOnly = true`.\n- **Import zwalnia z każdą minutą.** Sesja rośnie. Dodaj `flush()` i `clear()` co 50.\n- **Po `clear()` zginęły zmiany.** Nie było przed nim `flush()`.\n- **Paczki nie działają przy `INSERT`.** Numery nadaje `IDENTITY`. Użyj `SEQUENCE`.' },
+];

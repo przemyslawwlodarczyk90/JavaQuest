@@ -199,3 +199,157 @@ module.exports = {
     100: 'Oba warunki są potrzebne: stan i transakcja. Gdy zmiana ginie, zapytaj najpierw o stan obiektu, a potem poszukaj commit. Numer w polu id niczego nie gwarantuje.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: jedna faktura, wszystkie stany', t: 'Jedna faktura przechodzi przez wszystkie stany. Po każdym kroku pytamy sesję, czy jej pilnuje (`contains`), i jaki ma numer.\n\n1. **Nowa.** Numeru nie ma, sesja jej nie zna.\n2. **Po `persist`.** Jest numer i sesja jej pilnuje.\n3. **Po `detach`.** Numer został, pilnowania nie ma. Zmiana kwoty na 999 przepadnie.\n4. **`merge`.** Wynik to **inny** obiekt. Sesja pilnuje wyniku, a nie starej faktury. Przy okazji `merge` przeniósł kwotę 999, więc jednak trafi do bazy.\n5. **`remove`.** `find` od razu zwraca `null`, choć `DELETE` jeszcze nie poszedł.\n6. **`rollback`.** Baza wraca do stanu sprzed transakcji, a obiekt w Javie nie. Nadal ma numer, którego nie ma w żadnym wierszu.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Invoice {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) Integer id;
+    String number;
+    int amount;
+
+    Invoice() { }
+    Invoice(String number, int amount) { this.number = number; this.amount = amount; }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static void state(String title, Session session, Invoice invoice) {
+    System.out.println(title + ": pilnowana " + session.contains(invoice) + ", numer " + invoice.id + ", kwota " + invoice.amount);
+}
+
+SessionFactory factory = factory(Invoice.class);
+Invoice invoice = new Invoice("F/1", 100);
+factory.inTransaction(session -> {
+    state("1. nowa", session, invoice);
+    session.persist(invoice);
+    state("2. persist", session, invoice);
+    session.flush();
+    session.detach(invoice);
+    invoice.amount = 999;
+    state("3. detach", session, invoice);
+    Invoice managed = session.merge(invoice);
+    state("4. stara po merge", session, invoice);
+    state("   wynik merge", session, managed);
+});
+System.out.println("   w bazie: " + factory.fromSession(session -> session.find(Invoice.class, 1).amount));
+
+factory.inTransaction(session -> {
+    session.remove(session.find(Invoice.class, 1));
+    System.out.println("5. find po remove: " + session.find(Invoice.class, 1));
+});
+
+Invoice second = new Invoice("F/2", 50);
+try {
+    factory.inTransaction(session -> {
+        session.persist(second);
+        throw new IllegalStateException("awaria");
+    });
+} catch (IllegalStateException e) {
+    System.out.println("6. po rollback: numer w Javie " + second.id + ", wierszy w bazie "
+            + factory.fromSession(session -> session.createSelectionQuery("select count(*) from Invoice", Long.class).getSingleResult()));
+}
+factory.close();
+// Wynik:
+// 1. nowa: pilnowana false, numer null, kwota 100
+// 2. persist: pilnowana true, numer 1, kwota 100
+// 3. detach: pilnowana false, numer 1, kwota 999
+// 4. stara po merge: pilnowana false, numer 1, kwota 999
+//    wynik merge: pilnowana true, numer 1, kwota 999
+//    w bazie: 999
+// 5. find po remove: null
+// 6. po rollback: numer w Javie 2, wierszy w bazie 0`,
+    grafika: { plik: 'stany-pytania', svg: ['tabele', { title: 'Po czym poznać stan obiektu?', alt: 'Tabela czterech stanów encji: nowy, zarządzany, odłączony i usunięty. Dla każdego podano, czy ma numer, czy sesja go pilnuje, co stanie się ze zmianą pola i jak go zapisać.', note: 'Składnia zmiany pola jest zawsze taka sama. Różny jest tylko skutek.', tables: [{ name: 'Cztery stany', cols: ['stan', 'ma numer', 'contains', 'zmiana pola', 'co dalej'], rows: [['nowy', 'zwykle nie', 'false', 'tylko w pamięci', 'persist'], ['zarządzany', 'tak', 'true', 'trafi do bazy', 'nic, sam się zapisze'], ['odłączony', 'tak', 'false', 'przepadnie', 'find i zmiana lub merge'], ['usunięty', 'tak', 'false', 'bez znaczenia', 'wiersz zniknie']], cell: { '0,3': 'net', '1,2': 'ok', '1,3': 'ok', '2,2': 'host', '2,3': 'no', '3,3': 'net' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: formularz faktury', t: 'Przeglądarka dostaje dane faktury, użytkownik zmienia kwotę i odsyła **tylko numer i kwotę**. Zapisujemy to na dwa sposoby i porównujemy.\n\n1. **Poza sesję wychodzi rekord.** `InvoiceView` nie jest encją, więc nikt nie pomyśli, że zmiana w nim coś zapisze.\n2. **Zły sposób.** Z odesłanych danych składamy nową encję i wołamy `merge`. Hibernate kopiuje **wszystkie** pola, więc opis, którego nie było w formularzu, zamienia się w `null`.\n3. **Dobry sposób.** Wczytujemy fakturę i zmieniamy jedno pole. Reszta zostaje.\n4. **Metody zwrotne.** `@PrePersist` i `@PreUpdate` liczą zmiany same. `@PreRemove` pilnuje, żeby nikt nie usunął opłaconej faktury.\n\nRóżnicy nie widać od razu, bo oba sposoby zapisują nową kwotę. Dlatego w teście sprawdzaj także pola, których **nie** zmieniałeś.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Invoice {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) Integer id;
+    String description;
+    int amount;
+    boolean paid;
+    int changes;
+
+    Invoice() { }
+    Invoice(String description, int amount) { this.description = description; this.amount = amount; }
+
+    @PreUpdate void countChange() { changes++; }
+    @PreRemove void guard() { if (paid) throw new IllegalStateException("oplaconej faktury nie usuwamy"); }
+}
+
+record InvoiceView(Integer id, String description, int amount, int changes) { }
+
+record AmountForm(Integer id, int amount) { }                   // tyle odsyla przegladarka
+
+class Invoices {
+    private final SessionFactory factory;
+    Invoices(SessionFactory factory) { this.factory = factory; }
+
+    Integer create(String description, int amount) {
+        return factory.fromTransaction(session -> {
+            Invoice invoice = new Invoice(description, amount);
+            session.persist(invoice);
+            return invoice.id;
+        });
+    }
+    InvoiceView show(Integer id) {
+        return factory.fromSession(session -> {
+            Invoice i = session.find(Invoice.class, id);
+            return i == null ? null : new InvoiceView(i.id, i.description, i.amount, i.changes);
+        });
+    }
+    void saveBadly(AmountForm form) {
+        Invoice invoice = new Invoice(null, form.amount());
+        invoice.id = form.id();
+        factory.inTransaction(session -> session.merge(invoice));
+    }
+    void saveWell(AmountForm form) {
+        factory.inTransaction(session -> session.find(Invoice.class, form.id()).amount = form.amount());
+    }
+    void pay(Integer id) { factory.inTransaction(session -> session.find(Invoice.class, id).paid = true); }
+    void delete(Integer id) { factory.inTransaction(session -> session.remove(session.find(Invoice.class, id))); }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+
+SessionFactory factory = factory(Invoice.class);
+Invoices invoices = new Invoices(factory);
+Integer first = invoices.create("remont", 100), second = invoices.create("kawa", 20);
+
+invoices.saveBadly(new AmountForm(first, 150));
+System.out.println("merge z formularza: " + invoices.show(first));
+invoices.saveWell(new AmountForm(second, 25));
+System.out.println("find i zmiana:      " + invoices.show(second));
+
+invoices.pay(second);
+try {
+    invoices.delete(second);
+} catch (RuntimeException e) {
+    System.out.println("usuwanie: " + e.getMessage());
+}
+invoices.delete(first);
+System.out.println("pierwsza: " + invoices.show(first) + ", druga: " + invoices.show(second));
+factory.close();
+// Wynik:
+// merge z formularza: InvoiceView[id=1, description=null, amount=150, changes=1]
+// find i zmiana:      InvoiceView[id=2, description=kawa, amount=25, changes=1]
+// usuwanie: oplaconej faktury nie usuwamy
+// pierwsza: null, druga: InvoiceView[id=2, description=kawa, amount=25, changes=2]` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Zmiana pola nie trafiła do bazy i nie ma błędu.** Obiekt jest odłączony albo nie było transakcji.\n- **„detached entity passed to persist”.** Obiekt ma już numer. Użyj `find` i zmiany pola albo `merge`.\n- **Po `merge` dalsze zmiany giną.** Zmieniasz stary obiekt zamiast wyniku `merge`.\n- **Po zapisie formularza puste są inne pola.** `merge` dostał niepełny obiekt.\n- **`find` zwraca starą wartość, choć ktoś zmienił wiersz.** Obiekt jest już w sesji. Użyj `refresh`.\n- **Test przechodzi, a w bazie jest `NULL`.** Zabrakło `flush()` i `clear()` przed odczytem.\n- **Ponowny zapis po błędzie zgłasza wyjątek.** Obiekt po `rollback` zachował numer. Utwórz nowy.\n- **`@PreUpdate` się nie uruchamia.** Zmianę zrobiło polecenie HQL albo żadne pole się nie zmieniło.' },
+];

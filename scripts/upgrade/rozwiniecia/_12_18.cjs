@@ -199,3 +199,164 @@ module.exports = {
     100: 'SQL nadal warto znać: to jego zobaczysz w logu i w EXPLAIN. HQL umie też zmieniać dane, a filtrowanie zostaw bazie, bo ona ma indeksy.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: gdzie znikają wiersze?', t: 'W sklepie są cztery produkty. Torba **nie ma kategorii**, a herbata i torba **nie mają sklepu**. Każde zapytanie wygląda rozsądnie, a część gubi wiersze.\n\n1. **`category <> ...`.** Torba znika. Porównanie z `null` nie daje ani prawdy, ani fałszu, więc wiersz nie przechodzi.\n2. **Dopisek `or category is null`.** Torba wraca.\n3. **`order by p.shop.city`.** Kropka robi zwykłe złączenie. Zostają tylko produkty ze sklepem, choć chcieliśmy jedynie posortować.\n4. **`left join`.** Są wszystkie cztery.\n5. **Parametr równy `null`.** `category = :c` nie znajduje niczego, nawet torby.\n6. **Pusta lista w `not in`.** Wracają wszystkie. W poleceniu `delete` oznaczałoby to pustą tabelę.\n7. **Doklejony tekst.** Wpis `x\' or \'1\'=\'1` zwraca cały sklep. Jako parametr nie znajduje nic, bo takiego produktu nie ma.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Shop {
+    @Id Integer id;
+    String city;
+    Shop() { }
+    Shop(Integer id, String city) { this.id = id; this.city = city; }
+}
+
+@Entity
+class Product {
+    @Id Integer id;
+    String name;
+    String category;
+    @ManyToOne(fetch = FetchType.LAZY) Shop shop;
+
+    Product() { }
+    Product(Integer id, String name, String category, Shop shop) { this.id = id; this.name = name; this.category = category; this.shop = shop; }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static void show(SessionFactory factory, String title, String hql, Object... parameter) {
+    factory.inSession(session -> {
+        var query = session.createSelectionQuery(hql, Product.class);
+        if (parameter.length == 2) query.setParameter((String) parameter[0], parameter[1]);
+        System.out.println(title + ": " + query.getResultList().stream().map(product -> product.name).toList());
+    });
+}
+
+SessionFactory factory = factory(Shop.class, Product.class);
+factory.inTransaction(session -> {
+    Shop krakow = new Shop(1, "Krakow"), gdynia = new Shop(2, "Gdynia");
+    session.persist(krakow);
+    session.persist(gdynia);
+    session.persist(new Product(1, "kawa", "napoje", krakow));
+    session.persist(new Product(2, "herbata", "napoje", null));
+    session.persist(new Product(3, "chleb", "pieczywo", gdynia));
+    session.persist(new Product(4, "torba", null, null));
+});
+
+show(factory, "1. <> napoje", "from Product p where p.category <> 'napoje' order by p.id");
+show(factory, "2. z is null", "from Product p where p.category <> 'napoje' or p.category is null order by p.id");
+show(factory, "3. order by p.shop.city", "from Product p order by p.shop.city");
+show(factory, "4. left join", "from Product p left join p.shop s order by s.city nulls last, p.id");
+show(factory, "5. = null", "from Product p where p.category = :c", "c", (Object) null);
+show(factory, "6. not in ()", "from Product p where p.id not in :ids order by p.id", "ids", List.of());
+
+String input = "x' or '1'='1";
+show(factory, "7. doklejone", "from Product p where p.name = '" + input + "' order by p.id");
+show(factory, "   parametr", "from Product p where p.name = :name", "name", input);
+factory.close();
+// Wynik:
+// 1. <> napoje: [chleb]
+// 2. z is null: [chleb, torba]
+// 3. order by p.shop.city: [chleb, kawa]
+// 4. left join: [chleb, kawa, herbata, torba]
+// 5. = null: []
+// 6. not in (): [kawa, herbata, chleb, torba]
+// 7. doklejone: [kawa, herbata, chleb, torba]
+//    parametr: []`,
+    grafika: { plik: 'null-warunki', svg: ['tabele', { title: 'Czy produkt przejdzie przez warunek?', alt: 'Tabela pięciu warunków sprawdzanych dla trzech wartości kategorii: napoje, pieczywo i null. Dla null przechodzą tylko warunki is null oraz połączenie warunku z or is null.', note: 'Wiersz przechodzi tylko wtedy, gdy warunek jest prawdziwy. „Nie wiadomo” go odrzuca.', tables: [{ name: 'Kategoria produktu', cols: ['warunek', 'napoje', 'pieczywo', 'null'], rows: [["= 'napoje'", 'tak', 'nie', 'nie wiadomo'], ["<> 'napoje'", 'nie', 'tak', 'nie wiadomo'], ['is null', 'nie', 'nie', 'tak'], ["<> 'napoje' or is null", 'nie', 'tak', 'tak'], ["not in ('napoje')", 'nie', 'tak', 'nie wiadomo']], cell: { '0,1': 'ok', '0,3': 'no', '1,2': 'ok', '1,3': 'no', '2,3': 'ok', '3,2': 'ok', '3,3': 'ok', '4,2': 'ok', '4,3': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: wyszukiwarka produktów', t: 'Formularz ma trzy pola: tekst, cenę maksymalną i sortowanie. Każde może być puste. Zapytanie składamy z kawałków, ale **wartości zawsze idą parametrami**.\n\n1. **Warunek dopisujemy tylko wtedy, gdy pole jest wypełnione.** Obok zapisujemy wartość do mapy.\n2. **Sortowanie** wybieramy z enuma. Użytkownik podaje nazwę stałej, a tekst zapytania piszemy my. Nieznana nazwa to wyjątek.\n3. **Na końcu zawsze `p.id`.** Kawa i sok kosztują tyle samo. Bez numeru mogłyby się zamienić miejscami między stronami.\n4. **Liczba wszystkich wyników** to `getResultCount()` na tym samym zapytaniu. Dzięki temu wiesz, ile jest stron.\n5. **Rekord na wynik** ma tylko dwa pola, więc nie wczytujemy całych encji.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Product {
+    @Id Integer id;
+    String name;
+    Integer price;
+
+    Product() { }
+    Product(Integer id, String name, Integer price) { this.id = id; this.name = name; this.price = price; }
+}
+
+enum Sort {
+    NAME("p.name"), CHEAPEST("p.price"), DEAREST("p.price desc");
+    final String hql;
+    Sort(String hql) { this.hql = hql; }
+}
+
+record Filter(String text, Integer maxPrice, String sort) { }
+
+record Row(String name, Integer price) { }
+
+record Page(List<Row> rows, long total) { }
+
+class ProductSearch {
+    static final int SIZE = 2;
+    private final SessionFactory factory;
+    ProductSearch(SessionFactory factory) { this.factory = factory; }
+
+    Page find(Filter filter, int page) {
+        List<String> conditions = new ArrayList<>();
+        Map<String, Object> values = new HashMap<>();
+        if (filter.text() != null && !filter.text().isBlank()) {
+            conditions.add("p.name ilike :text");
+            values.put("text", "%" + filter.text().strip() + "%");
+        }
+        if (filter.maxPrice() != null) {
+            conditions.add("p.price <= :max");
+            values.put("max", filter.maxPrice());
+        }
+        String where = conditions.isEmpty() ? "" : " where " + String.join(" and ", conditions);
+        Sort sort = filter.sort() == null ? Sort.NAME : Sort.valueOf(filter.sort());
+        String hql = "select p.name, p.price from Product p" + where + " order by " + sort.hql + ", p.id";
+
+        return factory.fromSession(session -> {
+            var query = session.createSelectionQuery(hql, Row.class);
+            values.forEach(query::setParameter);
+            long total = query.getResultCount();
+            return new Page(query.setFirstResult((page - 1) * SIZE).setMaxResults(SIZE).getResultList(), total);
+        });
+    }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+
+SessionFactory factory = factory(Product.class);
+factory.inTransaction(session -> {
+    session.persist(new Product(1, "Kawa", 12));
+    session.persist(new Product(2, "Sok", 12));
+    session.persist(new Product(3, "Kawa mrozona", 15));
+    session.persist(new Product(4, "Herbata", 8));
+});
+ProductSearch search = new ProductSearch(factory);
+
+System.out.println("kaw:       " + search.find(new Filter(" kaw ", null, null), 1));
+System.out.println("strona 1:  " + search.find(new Filter(null, 12, "DEAREST"), 1));
+System.out.println("strona 2:  " + search.find(new Filter("", 12, "DEAREST"), 2));
+System.out.println("atak:      " + search.find(new Filter("' or 1=1 --", null, null), 1));
+try {
+    search.find(new Filter(null, null, "price; drop table Product"), 1);
+} catch (IllegalArgumentException e) {
+    System.out.println("sortowanie spoza listy odrzucone");
+}
+factory.close();
+// Wynik:
+// kaw:       Page[rows=[Row[name=Kawa, price=12], Row[name=Kawa mrozona, price=15]], total=2]
+// strona 1:  Page[rows=[Row[name=Kawa, price=12], Row[name=Sok, price=12]], total=3]
+// strona 2:  Page[rows=[Row[name=Herbata, price=8]], total=3]
+// atak:      Page[rows=[], total=0]
+// sortowanie spoza listy odrzucone` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **„Could not resolve root entity”.** Zła nazwa klasy. Liczy się wielkość liter, a klasa musi być zarejestrowana.\n- **„Could not resolve attribute”.** Podano nazwę kolumny zamiast pola albo jest literówka.\n- **`NoResultException`.** `getSingleResult()` nic nie znalazło. Użyj `getSingleResultOrNull()`.\n- **`NonUniqueResultException`.** Wynik miał być jeden, a są dwa. Sprawdź dane i `UNIQUE`.\n- **Brakuje wierszy z pustym polem.** Porównanie z `null` ich nie przepuszcza. Dodaj `is null`.\n- **Po dodaniu sortowania jest mniej wyników.** Kropka przez relację. Napisz `left join`.\n- **Ten sam produkt na dwóch stronach.** W `order by` brakuje unikalnego pola.\n- **Zapytanie zwraca stare wartości.** Obiekt był już w sesji. Użyj `refresh` albo `clear`.' },
+];

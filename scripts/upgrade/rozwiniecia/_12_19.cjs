@@ -205,3 +205,162 @@ module.exports = {
     100: 'Uważaj na null i na mnożenie wierszy, zwłaszcza przy wielu złączeniach. Masowe polecenia są dobre, jeśli pamiętasz, że sesja o nich nie wie.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: pięć raportów, które kłamią', t: 'Ala ma książki za 50 i 30 oraz trzy nagrody. Olek ma książkę za 10. Ewa nie ma nic. Jest też jedna książka bez autora. Obok każdego złego wyniku stoi dobry.\n\n1. **Suma z dwiema listami.** Każda książka Ali łączy się z każdą z trzech nagród, więc suma jest trzy razy za duża: 240 zamiast 80. Policz nagrody osobno, w podzapytaniu.\n2. **Suma z niczego** to `null`. `coalesce` zamienia go na zero.\n3. **`not in` z `null` w środku.** Książka bez autora sprawia, że odpowiedź jest pusta, choć Ewa nie ma książek. `not exists` działa.\n4. **Warunek w `where` po `left join`.** Ewa i Olek znikają, bo warunek odrzuca ich wiersze. Przeniesiony po `on` zostawia wszystkich.\n5. **`where` i `having`.** Pierwsze wybiera książki droższe niż 20. Drugie wybiera autorów, którzy **razem** mają więcej niż 20.\n\nŻaden z tych błędów nie zgłasza wyjątku. Wykryjesz je tylko na małych danych, dla których znasz wynik z kartki.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Author {
+    @Id String name;
+    @OneToMany(mappedBy = "author") List<Book> books = new ArrayList<>();
+    @OneToMany(mappedBy = "author") List<Award> awards = new ArrayList<>();
+    Author() { }
+    Author(String name) { this.name = name; }
+}
+
+@Entity
+class Book {
+    @Id @GeneratedValue Integer id;
+    int price;
+    @ManyToOne(fetch = FetchType.LAZY) Author author;
+    Book() { }
+    Book(Author author, int price) { this.author = author; this.price = price; }
+}
+
+@Entity
+class Award {
+    @Id @GeneratedValue Integer id;
+    @ManyToOne(fetch = FetchType.LAZY) Author author;
+    Award() { }
+    Award(Author author) { this.author = author; }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static void ask(SessionFactory factory, String title, String hql) {
+    factory.inSession(session -> System.out.println(title + ": " + session.createSelectionQuery(hql, Object[].class).getResultList().stream()
+            .map(row -> Arrays.stream(row).map(String::valueOf).collect(Collectors.joining(" "))).toList()));
+}
+
+SessionFactory factory = factory(Author.class, Book.class, Award.class);
+factory.inTransaction(session -> {
+    Author ala = new Author("Ala"), olek = new Author("Olek");
+    for (Object entity : List.of(ala, olek, new Author("Ewa"), new Book(ala, 50), new Book(ala, 30), new Book(olek, 10), new Book(null, 99),
+            new Award(ala), new Award(ala), new Award(ala))) session.persist(entity);
+});
+
+ask(factory, "1. dwie listy", "select a.name, sum(b.price), count(w) from Author a join a.books b join a.awards w group by a.name");
+ask(factory, "   dobrze", "select a.name, sum(b.price), (select count(w) from Award w where w.author = a) from Author a join a.books b where a.name = 'Ala' group by a.name");
+ask(factory, "2. suma", "select sum(b.price), coalesce(sum(b.price), 0) from Book b where b.author.name = 'Ewa'");
+ask(factory, "3. not in", "select a.name from Author a where a.name not in (select b.author.name from Book b left join b.author)");
+ask(factory, "   not exists", "select a.name from Author a where not exists (select 1 from Book b where b.author = a)");
+ask(factory, "4. where", "select a.name, count(b) from Author a left join a.books b where b.price > 20 group by a.name order by a.name");
+ask(factory, "   on", "select a.name, count(b) from Author a left join a.books b on b.price > 20 group by a.name order by a.name");
+ask(factory, "5. where", "select a.name, sum(b.price) from Author a join a.books b where b.price > 40 group by a.name");
+ask(factory, "   having", "select a.name, sum(b.price) from Author a join a.books b group by a.name having sum(b.price) > 40");
+factory.close();
+// Wynik:
+// 1. dwie listy: [Ala 240 6]
+//    dobrze: [Ala 80 3]
+// 2. suma: [null 0]
+// 3. not in: []
+//    not exists: [Ewa]
+// 4. where: [Ala 2]
+//    on: [Ala 2, Ewa 0, Olek 0]
+// 5. where: [Ala 50]
+//    having: [Ala 80]`,
+    grafika: { plik: 'mnozenie-wierszy', svg: ['tabele', { title: 'Skąd się wzięło 240 zamiast 80?', alt: 'Tabela sześciu wierszy po złączeniu dwóch książek Ali z trzema nagrodami. Każda cena powtarza się trzy razy: 50, 50, 50, 30, 30, 30, więc suma wynosi 240 zamiast 80.', note: '2 książki × 3 nagrody = 6 wierszy. Suma cen: 3 × 80 = 240.', tables: [{ name: 'Wiersze po złączeniu obu list', cols: ['autor', 'książka', 'nagroda', 'b.price'], rows: [['Ala', 'Java', 'A', '50'], ['Ala', 'Java', 'B', '50'], ['Ala', 'Java', 'C', '50'], ['Ala', 'SQL', 'A', '30'], ['Ala', 'SQL', 'B', '30'], ['Ala', 'SQL', 'C', '30']], cell: { '0,3': 'ok', '1,3': 'no', '2,3': 'no', '3,3': 'ok', '4,3': 'no', '5,3': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: ranking, sprzedaż i podwyżka cen', t: 'Sklep z książkami robi trzy rzeczy bez wczytywania całej tabeli.\n\n1. **Ranking** liczy baza. `rank()` daje to samo miejsce przy równych cenach, a następne przeskakuje: 1, 1, 3.\n2. **Sprzedaż sztuki** to jedno `update` z warunkiem `stock > 0`. Wynik 1 znaczy „sprzedane”, a 0 „brak towaru”. Dwóch klientów nie kupi ostatniej sztuki, bo baza wykona polecenia po kolei.\n3. **Podwyżka z bezpiecznikiem.** Najpierw liczymy wiersze tym samym warunkiem. Gdy jest ich więcej, niż zapowiedziano, rzucamy wyjątek i nic się nie zmienia.\n4. **Stary obiekt w sesji.** Książka wczytana przed podwyżką pokazuje starą cenę. `clear()` i ponowne `find` dają nową.\n5. **`versioned`.** Numer wersji rośnie, więc ktoś z otwartym formularzem dowie się, że cena się zmieniła.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Book {
+    @Id Integer id;
+    String title;
+    int price;
+    int stock;
+    @Version int version;
+
+    Book() { }
+    Book(Integer id, String title, int price, int stock) { this.id = id; this.title = title; this.price = price; this.stock = stock; }
+}
+
+record Place(Long place, String title, Integer price) { }
+
+class Shop {
+    private final SessionFactory factory;
+    Shop(SessionFactory factory) { this.factory = factory; }
+
+    List<Place> ranking() {
+        return factory.fromSession(session -> session.createSelectionQuery("""
+                select rank() over (order by b.price desc), b.title, b.price
+                from Book b order by b.price desc, b.title""", Place.class).getResultList());
+    }
+    boolean sell(int id) {
+        return factory.fromTransaction(session -> session
+                .createMutationQuery("update Book b set b.stock = b.stock - 1 where b.id = :id and b.stock > 0")
+                .setParameter("id", id).executeUpdate()) == 1;
+    }
+    int raise(int amount, int below, long expectedAtMost) {
+        return factory.fromTransaction(session -> {
+            long count = session.createSelectionQuery("select count(b) from Book b where b.price < :below", Long.class)
+                    .setParameter("below", below).getSingleResult();
+            if (count > expectedAtMost) throw new IllegalStateException("warunek pasuje do " + count + " ksiazek");
+            return session.createMutationQuery("update versioned Book b set b.price = b.price + :amount where b.price < :below")
+                    .setParameter("amount", amount).setParameter("below", below).executeUpdate();
+        });
+    }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+
+SessionFactory factory = factory(Book.class);
+factory.inTransaction(session -> {
+    session.persist(new Book(1, "Java", 50, 1));
+    session.persist(new Book(2, "SQL", 50, 9));
+    session.persist(new Book(3, "Git", 30, 9));
+});
+Shop shop = new Shop(factory);
+shop.ranking().forEach(System.out::println);
+System.out.println("ostatnia sztuka: " + shop.sell(1) + ", kolejna proba: " + shop.sell(1));
+
+try {
+    shop.raise(5, 1000, 2);
+} catch (IllegalStateException e) {
+    System.out.println("zatrzymane: " + e.getMessage());
+}
+System.out.println("podwyzka: " + shop.raise(5, 40, 2) + " ksiazka");
+
+factory.inTransaction(session -> {
+    Book git = session.find(Book.class, 3);
+    session.createMutationQuery("update versioned Book b set b.price = b.price + 5 where b.id = 3").executeUpdate();
+    System.out.println("przed clear: " + git.price + ", wersja " + git.version);
+    session.clear();
+    git = session.find(Book.class, 3);
+    System.out.println("po clear: " + git.price + ", wersja " + git.version);
+});
+factory.close();
+// Wynik:
+// Place[place=1, title=Java, price=50]
+// Place[place=1, title=SQL, price=50]
+// Place[place=3, title=Git, price=30]
+// ostatnia sztuka: true, kolejna proba: false
+// zatrzymane: warunek pasuje do 3 ksiazek
+// podwyzka: 1 ksiazka
+// przed clear: 35, wersja 1
+// po clear: 40, wersja 2` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Suma jest dwa albo trzy razy za duża.** Dwie listy w jednym zapytaniu mnożą wiersze.\n- **`NullPointerException` przy sumie.** Nic nie pasowało, więc `sum` dało `null`. Dodaj `coalesce`.\n- **Autorzy bez książek zniknęli z raportu.** Zwykłe `join` albo warunek na książce w `where`.\n- **`not in` zwraca pustą listę.** W podzapytaniu jest `null`. Użyj `not exists`.\n- **Podwyżka zniknęła z jednego wiersza.** Obiekt wczytany przed masową zmianą został zapisany ze starą ceną.\n- **Błąd typu w rekordzie.** `count` i `sum` dają `Long`, a `avg` daje `Double`.\n- **Kolumna musi być w `GROUP BY`.** Dodaj ją albo zamknij w funkcji, np. `max`.\n- **Masowe `delete` kończy się błędem klucza obcego.** HQL nie zna kaskad. Najpierw usuń dzieci.' },
+];
