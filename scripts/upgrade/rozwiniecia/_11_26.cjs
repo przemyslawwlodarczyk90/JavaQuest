@@ -210,3 +210,109 @@ module.exports = {
     100: 'Dobry wybór da się uzasadnić jednym zdaniem i liczbą. Długość zapisu i data wydania narzędzia nie mówią, czy zespół poradzi sobie z nim za rok. A to właśnie on będzie poprawiał błędy.',
   },
 };
+const D = '$';
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: ten sam kod, inny wynik testów', t: 'Jeden katalog, ten sam kod i dwa opisy budowania. W metodzie `gross` jest usterka, a test ją wykrywa. Klasa testu nazywa się `PriceCheck`.\n\n1. **`mvn package`.** Zielono. Maven szuka testów po nazwie klasy, a `PriceCheck` nie pasuje do żadnego wzorca. Linii „Tests run” nie ma wcale.\n2. **`gradle build`.** Czerwono. Gradle zagląda do klas i szuka `@Test`, więc test się uruchamia.\n3. **`gradle jar`.** Zielono. Ten task nie potrzebuje testów. W Mavenie odpowiednik, czyli `package`, by je uruchomił.\n4. **Zmiana nazwy na `PriceTest`.** Teraz oba narzędzia mówią to samo.\n\nKto przechodzi z Gradle na Mavena, może w ten sposób stracić część testów i tego nie zauważyć. Zawsze porównaj ich **liczbę**.', k: String.raw`=== pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>shop</groupId><artifactId>app</artifactId><version>1.0</version>
+    <properties><maven.compiler.release>21</maven.compiler.release></properties>
+    <dependencies>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.12.2</version><scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>
+=== settings.gradle.kts ===
+rootProject.name = "app"
+=== build.gradle.kts ===
+plugins { java }
+repositories { mavenCentral() }
+dependencies {
+    testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+tasks.test { useJUnitPlatform() }
+=== src/main/java/Price.java ===
+public class Price { public static int gross(int net) { return net + net * 20 / 100; } }
+=== src/test/java/PriceCheck.java ===
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+class PriceCheck { @Test void addsTax() { assertEquals(123, Price.gross(100)); } }
+=== polecenia ===
+mvn package
+# [INFO] BUILD SUCCESS
+gradle build                                  # błąd
+# PriceCheck > addsTax() FAILED
+# BUILD FAILED …
+gradle -q jar
+ls build/libs
+# app.jar
+sed 's/PriceCheck/PriceTest/' src/test/java/PriceCheck.java > src/test/java/PriceTest.java && rm src/test/java/PriceCheck.java
+mvn package                                   # błąd
+# [ERROR]   PriceTest.addsTax:3 expected: <123> but was: <120>
+# [INFO] BUILD FAILURE
+sed -i 's/20 \/ 100/23 \/ 100/' src/main/java/Price.java
+mvn package
+# [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+# [INFO] BUILD SUCCESS
+gradle build
+# BUILD SUCCESSFUL …`,
+    grafika: { plik: 'gdzie-sie-roznia', svg: ['tabele', { title: 'Gdzie Maven i Gradle dają różny wynik?', alt: 'Tabela pięciu różnic między Mavenem i Gradle: wybór wersji przy konflikcie, szukanie testów, pakowanie bez testów, katalog z wynikiem i znaczenie opcji P.', note: 'Te pięć wierszy sprawdź, zanim powiesz „zbudowałem to samo”.', tables: [{ name: 'Ta sama praca, inne zasady', cols: ['sprawa', 'Maven', 'Gradle'], rows: [['konflikt wersji', 'najbliższa w drzewie', 'najnowsza'], ['które klasy testuje', 'po nazwie, *Test', 'po @Test'], ['sam JAR', 'mvn package, z testami', 'gradle jar, bez testów'], ['katalog z wynikiem', 'target', 'build'], ['opcja -Px', 'włącza profil x', 'ustawia właściwość x']], cell: { '0,1': 'host', '0,2': 'net', '1,1': 'host', '1,2': 'net', '2,1': 'host', '2,2': 'net', '3,1': 'host', '3,2': 'net', '4,1': 'host', '4,2': 'net' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: wyrównaj wersje w dwóch narzędziach', t: 'Projekt wpisuje starą bibliotekę `slf4j-api` 1.7.36 i nowy Logback, który potrzebuje 2.x. Program wypisuje jedną linię logu.\n\n1. **Maven** zostawia 1.7.36, bo jest wpisana wprost w projekcie. Program działa, ale **logu nie ma**. Stara wersja nie umie znaleźć nowego Logbacka.\n2. **Gradle** z tymi samymi wpisami bierze 2.0.17. Log jest.\n3. **Nie ma tu błędu narzędzia.** Oba zrobiły to, co mają w zasadach. Błędny jest nasz wpis.\n4. **Naprawa.** Wpisujemy w Mavenie 2.0.17. Wynik jest taki sam w obu.\n5. **Dowód.** Porównujemy listy bibliotek poleceniem `diff`. Gdy nic nie wypisze, listy są równe.\n\nPunkt 5 zrób przy każdej zmianie narzędzia. Różnica w jednej bibliotece potrafi wyjść dopiero po tygodniu działania.', k: String.raw`=== pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>shop</groupId><artifactId>app</artifactId><version>1.0</version>
+    <properties><maven.compiler.release>21</maven.compiler.release></properties>
+    <dependencies>
+        <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId><version>1.7.36</version></dependency>
+        <dependency><groupId>ch.qos.logback</groupId><artifactId>logback-classic</artifactId><version>1.5.18</version></dependency>
+    </dependencies>
+</project>
+=== settings.gradle.kts ===
+rootProject.name = "app"
+=== build.gradle.kts ===
+plugins { application }
+repositories { mavenCentral() }
+dependencies {
+    implementation("org.slf4j:slf4j-api:1.7.36")
+    implementation("ch.qos.logback:logback-classic:1.5.18")
+}
+application { mainClass = "App" }
+=== src/main/resources/logback.xml ===
+<configuration>
+    <appender name="OUT" class="ch.qos.logback.core.ConsoleAppender"><encoder><pattern>%level %msg%n</pattern></encoder></appender>
+    <root level="INFO"><appender-ref ref="OUT"/></root>
+</configuration>
+=== src/main/java/App.java ===
+import org.slf4j.LoggerFactory;
+public class App {
+    public static void main(String[] args) {
+        LoggerFactory.getLogger(App.class).info("zamowienie przyjete");
+        System.out.println("koniec");
+    }
+}
+=== polecenia ===
+mvn -q package dependency:copy-dependencies
+java -cp "target/app-1.0.jar;target/dependency/*" App 2> bledy.txt
+# koniec
+head -1 bledy.txt
+# SLF4J: Failed to load class "org.slf4j.impl.StaticLoggerBinder".
+gradle -q installDist
+java -cp "build/install/app/lib/*" App
+# INFO zamowienie przyjete
+# koniec
+ls target/dependency > maven.txt; ls build/install/app/lib | grep -v '^app' > gradle.txt
+diff maven.txt gradle.txt                              # błąd
+# < slf4j-api-1.7.36.jar
+# > slf4j-api-2.0.17.jar
+sed -i 's/1.7.36/2.0.17/' pom.xml
+mvn -q clean package dependency:copy-dependencies
+ls target/dependency > maven.txt
+diff maven.txt gradle.txt && echo "te same biblioteki"
+# te same biblioteki
+java -cp "target/app-1.0.jar;target/dependency/*" App
+# INFO zamowienie przyjete
+# koniec` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **W Gradle test pada, a w Mavenie go nie ma.** Nazwa klasy nie pasuje do wzorca surefire.\n- **JAR powstał mimo zepsutych testów.** Użyto `gradle jar` albo `assemble` zamiast `build`.\n- **Ten sam zestaw bibliotek, a zachowanie inne.** Konflikt wersji rozwiązano inaczej. Porównaj listy plików.\n- **Skrypt wdrożenia nie znajduje pliku.** Szuka w `target`, a wynik jest w `build/libs`.\n- **`-Pprod` w Gradle nic nie zmienia.** To tylko właściwość. Nic jej nie czyta.\n- **Biblioteka jest w jednym narzędziu, a w drugim nie.** W projekcie są dwa opisy i ktoś zmienił tylko jeden.\n- **Po zmianie narzędzia budowanie trwa tyle samo.** Czas zajmują testy, a nie narzędzie.\n- **U kolegi Ant zachowuje się inaczej.** Nie ma wrappera, więc każdy ma inną wersję.' },
+];

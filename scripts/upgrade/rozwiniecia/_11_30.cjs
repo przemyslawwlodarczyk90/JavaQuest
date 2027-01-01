@@ -221,3 +221,176 @@ module.exports = {
     100: 'Tak pracuje się w każdym zespole, niezależnie od wybranego narzędzia. „Sprawdzonego” znaczy: z testem, który potrafi zatrzymać budowanie, i z próbą poza katalogiem projektu.',
   },
 };
+const D = '$';
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: działa tylko w katalogu projektu', t: 'Program czyta nazwę sklepu z `config.properties`. Uruchamiamy gotowy JAR w dwóch miejscach. To próba, której nie wolno pominąć w żadnym z trzech narzędzi.\n\n1. **W katalogu projektu działa.** Program otwiera plik z katalogu `src`, bo akurat tam jest.\n2. **W pustym katalogu pada.** Klient nie ma twojego `src`. Plik jest wprawdzie w JAR-ze, ale `FileReader` tam nie zagląda.\n3. **`getResourceAsStream` bez ukośnika.** Szuka obok klasy, czyli w pakiecie `shop`. Pliku tam nie ma, więc wynik to `null`.\n4. **Z ukośnikiem na początku.** Szuka od góry classpath. Działa wszędzie, także w pustym katalogu.\n\nTa usterka nie zależy od narzędzia. Dlatego najpierw doprowadź do porządku program, a dopiero potem porównuj trzy budowania.', k: String.raw`=== src/main/java/shop/App.java ===
+package shop;
+import java.io.*;
+import java.util.Properties;
+public class App {
+    public static void main(String[] args) throws Exception {
+        Properties config = new Properties();
+        config.load(new FileReader("src/main/resources/config.properties"));
+        System.out.println("Sklep " + config.getProperty("name"));
+    }
+}
+=== src/main/resources/config.properties ===
+name=Kubki
+=== zbuduj.sh ===
+rm -rf out && mkdir out && cp src/main/resources/* out/
+javac -d out src/main/java/shop/App.java && jar --create --file app.jar --main-class shop.App -C out .
+mkdir -p klient && cp app.jar klient/
+=== polecenia ===
+bash zbuduj.sh
+java -jar app.jar
+# Sklep Kubki
+(cd klient && java -jar app.jar)                      # błąd
+# Exception in thread "main" java.io.FileNotFoundException: …
+jar --list --file app.jar | grep config
+# config.properties
+sed -i 's|new FileReader("src/main/resources/config.properties")|App.class.getResourceAsStream("config.properties")|' src/main/java/shop/App.java
+bash zbuduj.sh
+java -jar app.jar                                     # błąd
+# Exception in thread "main" java.lang.NullPointerException: inStream parameter is null
+sed -i 's|Stream("config|Stream("/config|' src/main/java/shop/App.java
+bash zbuduj.sh
+(cd klient && java -jar app.jar)
+# Sklep Kubki`,
+    grafika: { plik: 'lista-odbioru', svg: ['tabele', { title: 'Lista odbioru dla trzech budowań', alt: 'Tabela pięciu sprawdzeń dla Ant, Mavena i Gradle: plik wynikowy, kto dokłada bibliotekę, kto wpisuje klasę startową, kto kopiuje zasoby i co zatrzymuje budowanie po błędzie testu.', note: 'Ten sam program w pustym katalogu ma dać trzy razy ten sam wynik.', tables: [{ name: 'Co sprawdzić w każdym narzędziu', cols: ['sprawa', 'Ant', 'Maven', 'Gradle'], rows: [['gotowy plik', 'out/app.jar', 'target/app-1.0.jar', 'app-1.0-all.jar'], ['biblioteka w środku', 'zipfileset', 'shade', 'shadowJar'], ['klasa startowa', 'manifest', 'transformer', 'application'], ['zasoby', 'własny copy', 'same', 'same'], ['zły test zatrzymuje', 'haltOnFailure', 'sam', 'sam']], cell: { '3,1': 'host', '4,1': 'host', '3,2': 'ok', '3,3': 'ok', '4,2': 'ok', '4,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: jeden sklep, trzy budowania, jeden wynik', t: 'Całe zadanie końcowe w jednym miejscu. Kod jest wspólny, a opisy budowania są trzy.\n\n1. **Ant** pobiera Gsona przez `get`, kompiluje, kopiuje zasoby, testuje i pakuje. Wszystko napisane wprost. JUnit leży w `lib/junit.jar`.\n2. **Maven** ma zależności i wtyczkę `shade`. Kolejność zna sam.\n3. **Gradle** ma plugin Shadow i te same wersje bibliotek.\n4. **`odbior.sh`** buduje każdą wersję, uruchamia JAR w pustym katalogu i porównuje wyniki przez `cmp`.\n5. **Próba usterki.** Zamieniamy `max` na `min` w kodzie. Każde narzędzie musi zatrzymać się na teście. Sprawdzamy to, bo zielony wynik bez takiej próby niczego nie dowodzi.\n\nWersję Gsona masz w trzech plikach. Gdy ją podniesiesz, zmień wszystkie i uruchom `odbior.sh` jeszcze raz. W prawdziwym projekcie zostaw jedno narzędzie.', k: String.raw`=== src/main/java/shop/Product.java ===
+package shop;
+public record Product(int id, String name, int price) { }
+=== src/main/java/shop/ProductRepository.java ===
+package shop;
+import java.util.List;
+public class ProductRepository {
+    public List<Product> findAll() { return List.of(new Product(1, "kubek", 20), new Product(2, "dzbanek", 60), new Product(3, "talerz", 30)); }
+}
+=== src/main/java/shop/ProductService.java ===
+package shop;
+import java.util.Comparator;
+public class ProductService {
+    private final ProductRepository repository;
+    public ProductService(ProductRepository repository) { this.repository = repository; }
+    public Product mostExpensive() { return repository.findAll().stream().max(Comparator.comparingInt(Product::price)).orElseThrow(); }
+}
+=== src/main/java/shop/App.java ===
+package shop;
+import com.google.gson.Gson;
+import java.util.Properties;
+public class App {
+    public static void main(String[] args) throws Exception {
+        Properties config = new Properties();
+        config.load(App.class.getResourceAsStream("/config.properties"));
+        System.out.println(config.getProperty("name") + " " + new Gson().toJson(new ProductService(new ProductRepository()).mostExpensive()));
+    }
+}
+=== src/main/resources/config.properties ===
+name=Kubki
+=== src/test/java/shop/ProductServiceTest.java ===
+package shop;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+class ProductServiceTest {
+    @Test void findsMostExpensive() { assertEquals("dzbanek", new ProductService(new ProductRepository()).mostExpensive().name()); }
+}
+=== build.xml ===
+<project default="jar">
+    <path id="test.path">
+        <pathelement location="out/classes"/><pathelement location="out/test"/>
+        <pathelement location="lib/gson.jar"/><pathelement location="lib/junit.jar"/>
+    </path>
+    <target name="libs">
+        <mkdir dir="lib"/>
+        <get src="https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar" dest="lib/gson.jar" skipexisting="true"/>
+    </target>
+    <target name="compile" depends="libs">
+        <delete dir="out"/><mkdir dir="out/classes"/><mkdir dir="out/test"/>
+        <javac srcdir="src/main/java" destdir="out/classes" classpath="lib/gson.jar" release="21" includeantruntime="false"/>
+        <copy todir="out/classes"><fileset dir="src/main/resources"/></copy>
+        <javac srcdir="src/test/java" destdir="out/test" classpathref="test.path" release="21" includeantruntime="false"/>
+    </target>
+    <target name="test" depends="compile">
+        <junitlauncher haltOnFailure="true" printSummary="true">
+            <classpath refid="test.path"/>
+            <testclasses outputdir="out"><fileset dir="out/test" includes="**/*Test.class"/></testclasses>
+        </junitlauncher>
+    </target>
+    <target name="jar" depends="test">
+        <jar destfile="out/app.jar" basedir="out/classes">
+            <zipfileset src="lib/gson.jar" excludes="META-INF/**"/>
+            <manifest><attribute name="Main-Class" value="shop.App"/></manifest>
+        </jar>
+    </target>
+</project>
+=== pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>shop</groupId><artifactId>app</artifactId><version>1.0</version>
+    <properties>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+    <dependencies>
+        <dependency><groupId>com.google.code.gson</groupId><artifactId>gson</artifactId><version>2.11.0</version></dependency>
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.12.2</version><scope>test</scope></dependency>
+    </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId><artifactId>maven-shade-plugin</artifactId><version>3.6.0</version>
+                <executions><execution>
+                    <phase>package</phase>
+                    <goals><goal>shade</goal></goals>
+                    <configuration><transformers>
+                        <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer"><mainClass>shop.App</mainClass></transformer>
+                    </transformers></configuration>
+                </execution></executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+=== settings.gradle.kts ===
+rootProject.name = "app"
+=== build.gradle.kts ===
+plugins {
+    application
+    id("com.gradleup.shadow") version "9.2.2"
+}
+version = "1.0"
+repositories { mavenCentral() }
+dependencies {
+    implementation("com.google.code.gson:gson:2.11.0")
+    testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+application { mainClass = "shop.App" }
+tasks.withType<JavaCompile> { options.release = 21 }
+tasks.test { useJUnitPlatform() }
+=== odbior.sh ===
+set -e
+ant -q > ant.log
+mvn -q clean package
+gradle -q clean build
+rm -rf klient && mkdir klient
+cp out/app.jar klient/ant.jar
+cp target/app-1.0.jar klient/maven.jar
+cp build/libs/app-1.0-all.jar klient/gradle.jar
+cd klient
+for tool in ant maven gradle; do java -jar $tool.jar > $tool.txt; done
+cmp ant.txt maven.txt && cmp maven.txt gradle.txt
+echo "trzy JAR-y, jeden wynik: $(cat ant.txt)"
+=== polecenia ===
+bash odbior.sh
+# trzy JAR-y, jeden wynik: Kubki {"id":2,"name":"dzbanek","price":60}
+sed -i 's/\.max(/.min(/' src/main/java/shop/ProductService.java
+ant                                                   # błąd
+# BUILD FAILED
+mvn clean package                                     # błąd
+# [ERROR]   ProductServiceTest.findsMostExpensive:5 expected: <dzbanek> but was: <kubek>
+# [INFO] BUILD FAILURE
+gradle clean build                                    # błąd
+# ProductServiceTest > findsMostExpensive() FAILED
+# BUILD FAILED …` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **JAR działa tylko w katalogu projektu.** Program czyta plik z dysku, a nie z classpath.\n- **`NullPointerException` przy wczytywaniu ustawień.** Brakuje ukośnika w nazwie albo w Ant zabrakło `copy`.\n- **Jeden z trzech plików mówi „no main manifest attribute”.** Wzięto `original-app-1.0.jar` albo zwykły JAR z Gradle.\n- **Trzy wyniki są różne.** Porównaj wersję Gsona w trzech opisach.\n- **Ant tworzy JAR mimo zepsutego testu.** Brakuje `haltOnFailure` albo `jar` nie zależy od `test`.\n- **Maven nie uruchomił testu.** Klasa nie kończy się na `Test`.\n- **`cmp` widzi różnicę, a wyniki wyglądają tak samo.** Inne znaki końca linii albo spacja na końcu.\n- **W repozytorium jest katalog `target` lub `out`.** Dopisz je do `.gitignore`.' },
+];

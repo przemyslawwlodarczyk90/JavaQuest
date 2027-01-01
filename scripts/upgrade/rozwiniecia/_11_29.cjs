@@ -225,3 +225,94 @@ module.exports = {
     100: 'Inna klasa, inna wersja albo inna Java. Nazwa błędu mówi, która z tych trzech. Kod jest zwykle dobry, bo przeszedł kompilację. Restart niczego nie zmienia, pliki są te same.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: wszystkie cztery błędy na jednym programie', t: 'Program ma dwie klasy. Nie zmieniamy w nim ani linii. Zmieniamy tylko to, co leży obok, i za każdym razem dostajemy inny błąd.\n\n1. **Wszystko dobrze.** Punkt odniesienia.\n2. **Usuwamy `Price.class`.** `NoClassDefFoundError`. Kompilator ją widział, a teraz jej nie ma.\n3. **`Price` w innej wersji.** Kompilujemy samą klasę `Price` ze zmienionym typem wyniku. `NoSuchMethodError` podaje metodę, której szuka `App`: z `int`.\n4. **Nowsza Java.** `javap` pokazuje numer wersji, np. 69 dla Javy 25. Zmieniamy jego dwa bajty na 99. Java odmawia, zanim wykona choć linię tej klasy. Normalnie taki plik powstaje na nowszym JDK.\n5. **Literówka w nazwie podanej jako tekst.** `ClassNotFoundException`, zwykły wyjątek. Kompilator nie sprawdza napisów.\n\nW punktach 2–4 kod `App` jest dobry. Szukanie błędu w nim byłoby stratą czasu.', k: String.raw`=== App.java ===
+public class App {
+    public static void main(String[] args) throws Exception {
+        if (args.length > 0) Class.forName(args[0]);
+        System.out.println("cena " + Price.cup());
+    }
+}
+=== Price.java ===
+public class Price { public static int cup() { return 30; } }
+=== polecenia ===
+javac App.java Price.java
+java App
+# cena 30
+mv Price.class Price.kopia
+java App                                           # błąd
+# Exception in thread "main" java.lang.NoClassDefFoundError: Price
+# Caused by: java.lang.ClassNotFoundException: Price
+sed 's/int cup/long cup/' Price.java > Nowa.java && mkdir nowa && mv Nowa.java nowa/Price.java
+javac -d . nowa/Price.java
+java App                                           # błąd
+# Exception in thread "main" java.lang.NoSuchMethodError: 'int Price.cup()'
+mv Price.kopia Price.class
+javap -v Price.class | grep major
+# major version: …
+printf '\x00\x63' | dd of=Price.class bs=1 seek=6 conv=notrunc status=none
+java App 2>&1 | grep -o 'java.lang.Unsupported.*version 99.0)'
+# java.lang.UnsupportedClassVersionError: Price has been compiled by a more recent version of the Java Runtime (class file version 99.0)
+javac -d . Price.java
+java App shop.Prize                                # błąd
+# Exception in thread "main" java.lang.ClassNotFoundException: shop.Prize
+java App Price
+# cena 30`,
+    grafika: { plik: 'blad-a-pytanie', svg: ['tabele', { title: 'Nazwa błędu i pierwsze pytanie', alt: 'Tabela czterech błędów z klasami. ClassNotFoundException to zła nazwa w tekście albo brak pliku. NoClassDefFoundError to brak klasy przy uruchomieniu. NoSuchMethodError to inna wersja biblioteki. UnsupportedClassVersionError to zbyt stara Java. Obok są polecenia sprawdzające.', note: 'Każde pytanie ma odpowiedź w jednym poleceniu.', tables: [{ name: 'Od błędu do polecenia', cols: ['błąd', 'co się stało', 'sprawdź'], rows: [['ClassNotFoundException', 'nie ma klasy o tej nazwie', 'jar --list'], ['NoClassDefFoundError', 'była przy kompilacji', 'classpath'], ['NoSuchMethodError', 'inna wersja klasy', 'java -verbose:class'], ['UnsupportedClassVersion…', 'za stara Java', 'java -version']], cell: { '0,0': 'host', '1,0': 'no', '2,0': 'no', '3,0': 'no', '0,2': 'net', '1,2': 'net', '2,2': 'net', '3,2': 'net' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: lekarz classpath', t: 'Piszemy narzędzie, które czyta listę plików JAR i znajduje trzy kłopoty, zanim zrobi to klient. Możesz używać go w prawdziwym projekcie.\n\n1. **Brakujący plik.** Java pomija nieistniejące miejsca bez słowa. Lekarz je wypisuje.\n2. **Ta sama klasa w dwóch plikach.** Zapamiętujemy, w którym pliku była pierwszy raz. Druga kopia to ostrzeżenie, a wygrywa pierwsza.\n3. **Zbyt nowa klasa.** Z początku pliku `.class` czytamy osiem bajtów. Cztery to znak `CAFEBABE`, a dwa ostatnie to wersja. Odejmujemy 44 i porównujemy z Javą, na której działamy.\n4. **Kod wyjścia.** Gdy są kłopoty, program kończy się kodem 1. Serwer CI może dzięki temu zatrzymać wdrożenie.\n\n`META-INF/versions` pomijamy. Leżą tam kopie klas dla nowszych wersji Javy i nie są pomyłką. Programu z jednego pliku nie trzeba kompilować: wystarczy `java Doctor.java`.', k: String.raw`=== Doctor.java ===
+import java.io.*;
+import java.util.*;
+import java.util.zip.*;
+
+public class Doctor {
+    public static void main(String[] args) throws IOException {
+        Map<String, String> owner = new HashMap<>();                 // klasa -> pierwszy plik
+        int problems = 0;
+        for (String path : args) {
+            File file = new File(path);
+            if (!file.exists()) { System.out.println("BRAK PLIKU " + path); problems++; continue; }
+            try (ZipFile zip = new ZipFile(file)) {
+                for (ZipEntry entry : Collections.list(zip.entries())) {
+                    String name = entry.getName();
+                    if (!name.endsWith(".class") || name.startsWith("META-INF/")) continue;
+                    String first = owner.putIfAbsent(name, file.getName());
+                    if (first != null) { System.out.println("DWA RAZY " + name + ": wygrywa " + first + ", pominiety " + file.getName()); problems++; }
+                    try (DataInputStream in = new DataInputStream(zip.getInputStream(entry))) {
+                        in.readInt();                                // CAFEBABE
+                        in.readUnsignedShort();                      // numer poprawki
+                        int java = in.readUnsignedShort() - 44;
+                        if (java > Runtime.version().feature()) { System.out.println("ZA NOWA " + name + ": potrzebna Java " + java); problems++; }
+                    }
+                }
+            }
+        }
+        System.out.println("klas " + owner.size() + ", klopotow " + problems);
+        if (problems > 0) System.exit(1);
+    }
+}
+=== v1/shop/Price.java ===
+package shop;
+public class Price { public static int cup() { return 20; } }
+=== v2/shop/Price.java ===
+package shop;
+public class Price { public static int cup() { return 30; } public static int mug() { return 40; } }
+=== app/shop/App.java ===
+package shop;
+public class App { public static void main(String[] args) { System.out.println(Price.cup() + Price.mug()); } }
+=== polecenia ===
+for d in v1 v2; do javac -d out/$d $d/shop/Price.java && jar --create --file price-$d.jar -C out/$d .; done
+javac -cp price-v2.jar -d out/app app/shop/App.java && jar --create --file app.jar -C out/app .
+java -cp "app.jar;price-v1.jar;price-v2.jar" shop.App                # błąd
+# Exception in thread "main" java.lang.NoSuchMethodError: 'int shop.Price.mug()'
+java Doctor.java app.jar price-v1.jar price-v2.jar                   # błąd
+# DWA RAZY shop/Price.class: wygrywa price-v1.jar, pominiety price-v2.jar
+# klas 2, klopotow 1
+java Doctor.java app.jar price-v3.jar                                # błąd
+# BRAK PLIKU price-v3.jar
+# klas 1, klopotow 1
+java Doctor.java app.jar price-v2.jar
+# klas 2, klopotow 0
+java -cp "app.jar;price-v2.jar" shop.App
+# 70` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Działa w IDE, a `java -jar` pada.** IDE dokłada biblioteki, a JAR ich nie ma.\n- **Dodałem `-cp`, a błąd ten sam.** Przy `-jar` opcja `-cp` jest pomijana.\n- **Błąd znika po `clean`.** W katalogu leżały stare klasy.\n- **„Could not initialize class”.** Prawdziwy błąd był wcześniej, przy pierwszym użyciu. Przewiń log do góry.\n- **Działa w Windows, a w Linuksie nie ma klasy lub pliku.** Inna wielkość liter w nazwie albo średnik zamiast dwukropka w `-cp`.\n- **`catch (Exception e)` niczego nie złapał.** To był `Error`.\n- **Java jest nowa, a i tak „more recent version”.** Program uruchamia inna Java, np. z `JAVA_HOME` serwera.\n- **Podniosłem jedną bibliotekę, a pada druga.** Obie używają trzeciej, w innych wersjach.' },
+];

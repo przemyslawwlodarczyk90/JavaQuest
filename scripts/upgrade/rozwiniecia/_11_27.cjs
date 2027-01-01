@@ -219,3 +219,144 @@ module.exports = {
     100: 'Te same zasady działają przy zmianie bazy danych, frameworka czy wersji Javy. Duży krok wygląda na szybszy, dopóki wszystko działa. Przy pierwszym błędzie nie wiadomo, od czego zacząć.',
   },
 };
+const D = '$';
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: nowy JAR działa prawie tak samo', t: 'Stary projekt w Ant ma kod i plik `config.properties` w jednym katalogu `src`. Dodajemy `pom.xml` obok i porównujemy wyniki.\n\n1. **Oba budowania są zielone.** Oba tworzą plik JAR.\n2. **Nowy program pada.** Nie ma w nim `config.properties`. Maven z katalogu kodu bierze tylko pliki `.java`.\n3. **`diff` na listach plików** pokazuje brak od razu, bez uruchamiania.\n4. **Dopisujemy `resources`** ze starym katalogiem i wykluczamy pliki `.java`. Gdyby tego zabrakło, kod źródłowy trafiłby do JAR-a.\n5. **Ostatnia różnica** to klasa startowa. `java -jar` działa ze starym plikiem, a z nowym nie. Lista plików tego nie pokaże, bo różni się treść manifestu.\n\nPorównuj więc trzy rzeczy: listę plików, manifest i działanie.', k: String.raw`=== src/shop/App.java ===
+package shop;
+import java.util.Properties;
+public class App {
+    public static void main(String[] args) throws Exception {
+        Properties config = new Properties();
+        config.load(App.class.getResourceAsStream("/config.properties"));
+        System.out.println("Sklep " + config.getProperty("name"));
+    }
+}
+=== src/config.properties ===
+name=Kubki
+=== build.xml ===
+<project default="jar">
+    <target name="jar">
+        <mkdir dir="out/classes"/>
+        <javac srcdir="src" destdir="out/classes" includeantruntime="false"/>
+        <copy todir="out/classes"><fileset dir="src" excludes="**/*.java"/></copy>
+        <jar destfile="out/app.jar" basedir="out/classes">
+            <manifest><attribute name="Main-Class" value="shop.App"/></manifest>
+        </jar>
+    </target>
+</project>
+=== pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>shop</groupId><artifactId>app</artifactId><version>1.0</version>
+    <properties><maven.compiler.release>21</maven.compiler.release></properties>
+    <build>
+        <sourceDirectory>src</sourceDirectory>
+        <finalName>app</finalName>
+        <!-- zasoby -->
+        <!-- manifest -->
+    </build>
+</project>
+=== zasoby.txt ===
+        <resources><resource><directory>src</directory><excludes><exclude>**/*.java</exclude></excludes></resource></resources>
+=== manifest.txt ===
+        <plugins><plugin>
+            <groupId>org.apache.maven.plugins</groupId><artifactId>maven-jar-plugin</artifactId><version>3.5.0</version>
+            <configuration><archive><manifest><mainClass>shop.App</mainClass></manifest></archive></configuration>
+        </plugin></plugins>
+=== lista.sh ===
+jar --list --file $1 | grep -v -E '/$|^META-INF' | sort
+=== polecenia ===
+ant -q
+mvn -q package
+java -cp out/app.jar shop.App
+# Sklep Kubki
+java -cp target/app.jar shop.App                            # błąd
+# Exception in thread "main" java.lang.NullPointerException: inStream parameter is null
+bash lista.sh out/app.jar > stary.txt; bash lista.sh target/app.jar > nowy.txt
+diff stary.txt nowy.txt                                     # błąd
+# < config.properties
+sed -i '/<!-- zasoby/r zasoby.txt' pom.xml
+mvn -q clean package
+bash lista.sh target/app.jar > nowy.txt
+diff stary.txt nowy.txt && echo "te same pliki"
+# te same pliki
+java -jar out/app.jar
+# Sklep Kubki
+java -jar target/app.jar                                    # błąd
+# no main manifest attribute, in …
+sed -i '/<!-- manifest/r manifest.txt' pom.xml
+mvn -q clean package
+java -jar target/app.jar
+# Sklep Kubki`,
+    grafika: { plik: 'co-porownac', svg: ['tabele', { title: 'Co porównać przed wyłączeniem starego budowania?', alt: 'Tabela pięciu rzeczy do porównania po zmianie narzędzia: lista plików, biblioteki, manifest, liczba testów i działanie programu. Obok są polecenia i typowe przyczyny różnic.', note: 'Dopiero pięć zgodnych wierszy pozwala usunąć stary plik.', tables: [{ name: 'Stary JAR i nowy JAR', cols: ['co', 'jak sprawdzić', 'skąd różnica'], rows: [['lista plików', 'jar --list i diff', 'zasoby obok kodu'], ['biblioteki', 'ls lib i diff', 'inny wybór wersji'], ['manifest', 'unzip -p … MANIFEST.MF', 'brak Main-Class'], ['liczba testów', 'Tests run w logu', 'nazwy klas testowych'], ['działanie', 'uruchom w pustym katalogu', 'wszystko powyżej']], cell: { '0,1': 'net', '1,1': 'net', '2,1': 'net', '3,1': 'net', '4,1': 'net' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: z Ant na Gradle, krok po kroku', t: 'Projekt w Ant ma plik JAR bez numeru wersji w `lib` i własny krok: raport z liczbą klas. Przechodzimy tak, by na każdym etapie dało się budować.\n\n1. **Wczytujemy `build.xml` do Gradle.** Stare cele dostają początek `old-`. Zespół może już używać jednego polecenia, a nic się jeszcze nie zmieniło.\n2. **Nowy `jar` obok starego.** Katalog kodu zostaje na miejscu, więc oba budowania czytają te same pliki.\n3. **Biblioteka z `lib`** na razie przez `files(…)`. Jej numer ustalimy osobno, np. przez sumę kontrolną w Maven Central.\n4. **Własny krok** przepisujemy jako task. Ma wejście i wynik, więc drugi raz się nie wykona.\n5. **`compareJars`** porównuje listy klas i zatrzymuje budowanie, gdy są różne. Ten task działa na CI, dopóki żyją oba budowania.\n6. **Koniec.** Usuwamy `importBuild`, `build.xml` i porównanie. Nowy JAR zostaje.\n\nKażdy punkt to osobny commit. Gdy coś pójdzie źle, cofasz jeden krok, a nie całą zmianę.', k: String.raw`=== firma/Money.java ===
+package firma;
+public class Money { public static String show(int zl) { return zl + " zl"; } }
+=== src/shop/App.java ===
+package shop;
+public class App { public static void main(String[] args) { System.out.println("Razem " + firma.Money.show(50)); } }
+=== build.xml ===
+<project default="jar">
+    <target name="jar">
+        <mkdir dir="out/classes"/>
+        <javac srcdir="src" destdir="out/classes" classpath="lib/firma.jar" includeantruntime="false"/>
+        <jar destfile="out/app.jar" basedir="out/classes"/>
+    </target>
+    <target name="report" depends="jar">
+        <resourcecount property="count"><fileset dir="out/classes" includes="**/*.class"/></resourcecount>
+        <echo file="out/report.txt">klas: ${D}{count}</echo>
+    </target>
+</project>
+=== settings.gradle.kts ===
+rootProject.name = "app"
+=== build.gradle.kts ===
+import java.util.zip.ZipFile
+
+plugins { java }
+
+ant.importBuild("build.xml") { name -> "old-" + name }                // 1. stare cele
+
+sourceSets { main { java.setSrcDirs(listOf("src")) } }                // 2. stary uklad katalogow
+dependencies { implementation(files("lib/firma.jar")) }               // 3. biblioteka na razie z lib
+
+val report = tasks.register("report") {                               // 4. wlasny krok
+    val classes = sourceSets.main.get().output.classesDirs
+    val result = layout.buildDirectory.file("report.txt").get().asFile
+    inputs.files(classes)
+    outputs.file(result)
+    doLast { result.writeText("klas: " + classes.asFileTree.matching { include("**/*.class") }.files.size) }
+}
+
+tasks.register("compareJars") {                                       // 5. kontrola na czas zmiany
+    dependsOn("old-jar", tasks.jar)
+    val old = file("out/app.jar")
+    val new = tasks.jar.get().archiveFile.get().asFile
+    doLast {
+        fun names(jar: File) = ZipFile(jar).use { zip -> zip.entries().asSequence().map { it.name }.filter { it.endsWith(".class") }.toSortedSet() }
+        if (names(old) != names(new)) throw GradleException("Rozne klasy: " + names(old) + " i " + names(new))
+        println("oba JAR-y maja te same klasy: " + names(new).size)
+    }
+}
+=== polecenia ===
+mkdir -p tmp lib && javac -d tmp firma/Money.java && jar --create --file lib/firma.jar -C tmp .
+gradle -q old-report && cat out/report.txt; echo
+# klas: 1
+gradle -q compareJars
+# oba JAR-y maja te same klasy: 1
+gradle -q report && cat build/report.txt; echo
+# klas: 1
+gradle report
+# > Task :report UP-TO-DATE
+echo 'package shop; class Extra { }' > src/shop/Extra.java
+echo 'tasks.jar { exclude("**/Extra*") }' >> build.gradle.kts        # pomylka w nowym opisie
+gradle -q compareJars                                         # błąd
+# > Rozne klasy: [shop/App.class, shop/Extra.class] i [shop/App.class]
+sed -i '/Extra/d' build.gradle.kts
+gradle -q compareJars
+# oba JAR-y maja te same klasy: 2
+sed -i '/importBuild/d; /^tasks.register("compareJars")/,$d' build.gradle.kts && rm build.xml && rm -r out
+gradle -q clean jar
+java -cp "build/libs/app.jar;lib/firma.jar" shop.App
+# Razem 50 zl` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Nowy program nie znajduje pliku z ustawieniami.** Zasób leżał obok kodu, a Maven go nie skopiował.\n- **„no main manifest attribute”.** Stary skrypt wpisywał `Main-Class`, a nowy nie.\n- **Testów jest mniej niż przedtem.** Część klas ma nazwy, których Maven nie szuka.\n- **Krzaki zamiast polskich liter.** Stare pliki mają inne kodowanie. Ustaw je w nowym opisie takie samo.\n- **Program pada po tygodniu z `NoSuchMethodError`.** Nowe narzędzie wybrało inną wersję biblioteki.\n- **Nie wiadomo, co zepsuło program.** Razem z narzędziem zmieniono biblioteki i Javę.\n- **Poprawka jest w jednym JAR-ze, a w drugim nie.** Dwa budowania żyją zbyt długo bez porównania.\n- **Jednego kroku nikt nie umie odtworzyć.** Zabrakło spisu na początku.' },
+];
