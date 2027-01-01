@@ -205,3 +205,171 @@ module.exports = {
     100: 'Pod spodem jest ten sam SQL i ta sama szybkość, a zmienia się język, którym mówią metody. Wybierz to, co ułatwia czytanie, i trzymaj się tego w całym programie. Oba mogą też współpracować.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: jedna zmiana firmy, dwa style', t: 'Firma mówiła: „aktywny to ten, kto nie jest zablokowany”. Dziś zmienia zdanie: „aktywny to niezablokowany i zalogowany w ostatnich 30 dniach”. Pytają o to trzy miejsca: newsletter, raport i panel.\n\n1. **Styl tabeli.** Każde miejsce woła `findByBlocked(false)`. Regułę zna wywołujący. Poprawiono dwa miejsca, a o panelu zapomniano. Trzy ekrany podają teraz różne liczby.\n2. **Styl sprawy.** Wszyscy wołają `findActive()`. Poprawka jest w jednej metodzie i wszędzie wychodzi to samo.\n3. **Nazwa kolumny jako tekst.** `updateColumn("zablokwany", …)` się kompiluje. Literówkę znajdzie dopiero baza, a nazwa z zewnątrz może zawierać cudzy SQL.\n\nSzybkość jest w obu stylach taka sama. Chodzi o to, ile miejsc trzeba pamiętać.', k: String.raw`import java.sql.*;
+
+record User(String name, boolean blocked, int daysSinceLogin) { }
+
+record UserDao(Connection c) {                               // mówi językiem tabeli
+    List<User> findByBlocked(boolean blocked) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("SELECT * FROM osoby WHERE zablokowany = ?")) {
+            p.setBoolean(1, blocked);
+            return read(p);
+        }
+    }
+    static List<User> read(PreparedStatement p) throws SQLException {
+        try (ResultSet r = p.executeQuery()) {
+            List<User> users = new ArrayList<>();
+            while (r.next()) users.add(new User(r.getString("imie"), r.getBoolean("zablokowany"), r.getInt("dni")));
+            return users;
+        }
+    }
+    void updateColumn(String column, Object value, String name) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("UPDATE osoby SET " + column + " = ? WHERE imie = ?")) {
+            p.setObject(1, value);
+            p.setString(2, name);
+            p.executeUpdate();
+        }
+    }
+}
+
+record UserRepository(Connection c) {                        // mówi językiem sprawy
+    List<User> findActive() throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("SELECT * FROM osoby WHERE NOT zablokowany AND dni <= 30")) {
+            return UserDao.read(p);
+        }
+    }
+    void block(String name) throws SQLException {
+        new UserDao(c).updateColumn("zablokowany", true, name);       // nazwa kolumny tylko tutaj
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:style"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE osoby (imie VARCHAR(20) PRIMARY KEY, zablokowany BOOLEAN, dni INT)");
+    s.execute("INSERT INTO osoby VALUES ('Anna', FALSE, 2), ('Olek', FALSE, 90), ('Ewa', TRUE, 1), ('Jan', FALSE, 10)");
+    UserDao dao = new UserDao(c);
+    UserRepository repository = new UserRepository(c);
+
+    long newsletter = dao.findByBlocked(false).stream().filter(u -> u.daysSinceLogin() <= 30).count();
+    long raport = dao.findByBlocked(false).stream().filter(u -> u.daysSinceLogin() <= 30).count();
+    long panel = dao.findByBlocked(false).size();                     // tu zapomniano o zmianie
+    System.out.println("styl tabeli: " + newsletter + ", " + raport + ", " + panel);
+
+    int ile = repository.findActive().size();
+    System.out.println("styl sprawy: " + ile + ", " + ile + ", " + ile);
+
+    try {
+        dao.updateColumn("zablokwany", true, "Jan");
+    } catch (SQLException e) {
+        System.out.println("literówka: błąd " + e.getSQLState());
+    }
+    repository.block("Jan");
+    System.out.println("po block: " + repository.findActive().stream().map(User::name).toList());
+}
+// styl tabeli: 2, 2, 3
+// styl sprawy: 2, 2, 2
+// literówka: błąd 42S22
+// po block: [Anna]`,
+    grafika: { plik: 'pytania', svg: ['tabele', { title: 'To samo w dwóch językach', alt: 'Tabela pięciu czynności zapisanych jako metoda DAO i metoda Repository. DAO wymienia kolumny i tabele, a Repository nazywa sprawę, na przykład block zamiast updateActive.', note: 'Jeśli nazwę metody zrozumie osoba z działu obsługi klienta, to styl Repository.', tables: [{ name: 'Nazwa metody', cols: ['czego chcesz', 'DAO', 'Repository'], rows: [['zablokować osobę', 'updateActive(7, false)', 'block(7)'], ['aktywne osoby', 'findByActive(true)', 'findActiveUsers()'], ['zapisać zamówienie', 'insert i insertItems', 'save(order)'], ['paczki na dziś', 'findByStatusAndPaid(…)', 'findOrdersReadyToShip()'], ['dane do raportu', 'selectSumByDay()', 'salesPerDay()']], cell: { '0,1': 'net', '1,1': 'net', '2,1': 'net', '3,1': 'net', '4,1': 'net', '0,2': 'ok', '1,2': 'ok', '2,2': 'ok', '3,2': 'ok', '4,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: repozytorium na dwóch DAO', t: 'Zamówienie z pozycjami leży w dwóch tabelach. Reszta programu widzi jedną kolekcję zamówień.\n\n1. **`OrderDao` i `ItemDao`** znają po jednej tabeli. Nikt poza repozytorium ich nie używa.\n2. **`save`** zapisuje całość. Nowe zamówienie dodaje, a istniejące zmienia i podmienia jego pozycje. Wywołujący nie musi wiedzieć, który to przypadek.\n3. **`findReadyToShip`** ukrywa regułę: opłacone i ma przynajmniej jedną pozycję.\n4. **`MemoryOrderRepository`** to ta sama umowa na mapie. Jest bardzo krótka, bo mapa już jest kolekcją. Właśnie to znaczy, że Repository „udaje kolekcję”.\n5. **`scenariusz`** przechodzi na obu wersjach i daje ten sam wynik.\n6. **`commit` jest na zewnątrz.** Repozytorium nie kończy transakcji, więc usługa może dołożyć do niej coś jeszcze.\n\nMetoda `salesSummary` oddaje podsumowanie, a nie zamówienia. Gdy takich metod przybywa, przenieś je do osobnej klasy z raportami.', k: String.raw`import java.sql.*;
+
+record Item(String product, int price) { }
+record Order(int number, boolean paid, List<Item> items) { }
+record Sales(int orders, int total) { }
+
+interface OrderRepository {
+    Optional<Order> findByNumber(int number);
+    List<Order> findReadyToShip();
+    void save(Order order);
+    Sales salesSummary();
+}
+
+static class DataException extends RuntimeException { DataException(Throwable c) { super(c); } }
+interface Mapper<T> { T map(ResultSet r) throws SQLException; }
+
+record Db(Connection c) {
+    int run(String sql, Object... values) {
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+            return p.executeUpdate();
+        } catch (SQLException e) { throw new DataException(e); }
+    }
+    <T> List<T> query(String sql, Mapper<T> mapper, Object... values) {
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+            try (ResultSet r = p.executeQuery()) {
+                List<T> result = new ArrayList<>();
+                while (r.next()) result.add(mapper.map(r));
+                return result;
+            }
+        } catch (SQLException e) { throw new DataException(e); }
+    }
+}
+
+record OrderDao(Db db) {
+    List<Boolean> selectPaid(int number) { return db.query("SELECT oplacone FROM zamowienia WHERE nr = ?", r -> r.getBoolean(1), number); }
+    int update(int number, boolean paid) { return db.run("UPDATE zamowienia SET oplacone = ? WHERE nr = ?", paid, number); }
+    void insert(int number, boolean paid) { db.run("INSERT INTO zamowienia VALUES (?, ?)", number, paid); }
+}
+record ItemDao(Db db) {
+    List<Item> selectByOrder(int number) {
+        return db.query("SELECT towar, cena FROM pozycje WHERE nr = ? ORDER BY id", r -> new Item(r.getString(1), r.getInt(2)), number);
+    }
+    void deleteByOrder(int number) { db.run("DELETE FROM pozycje WHERE nr = ?", number); }
+    void insert(int number, Item item) { db.run("INSERT INTO pozycje (nr, towar, cena) VALUES (?, ?, ?)", number, item.product(), item.price()); }
+}
+
+record JdbcOrderRepository(Db db, OrderDao orders, ItemDao items) implements OrderRepository {
+    public Optional<Order> findByNumber(int number) {
+        return orders.selectPaid(number).stream().findFirst().map(paid -> new Order(number, paid, items.selectByOrder(number)));
+    }
+    public List<Order> findReadyToShip() {
+        return db.query("SELECT nr FROM zamowienia z WHERE oplacone AND EXISTS (SELECT 1 FROM pozycje p WHERE p.nr = z.nr) ORDER BY nr",
+                r -> r.getInt(1)).stream().map(n -> findByNumber(n).orElseThrow()).toList();
+    }
+    public void save(Order order) {
+        if (orders.update(order.number(), order.paid()) == 0) orders.insert(order.number(), order.paid());
+        items.deleteByOrder(order.number());
+        for (Item item : order.items()) items.insert(order.number(), item);
+    }
+    public Sales salesSummary() {
+        return db.query("SELECT COUNT(DISTINCT z.nr), COALESCE(SUM(p.cena), 0) FROM zamowienia z JOIN pozycje p ON p.nr = z.nr WHERE z.oplacone",
+                r -> new Sales(r.getInt(1), r.getInt(2))).getFirst();
+    }
+}
+
+static class MemoryOrderRepository implements OrderRepository {
+    private final Map<Integer, Order> rows = new TreeMap<>();
+    public Optional<Order> findByNumber(int number) { return Optional.ofNullable(rows.get(number)); }
+    public List<Order> findReadyToShip() { return rows.values().stream().filter(o -> o.paid() && !o.items().isEmpty()).toList(); }
+    public void save(Order order) { rows.put(order.number(), order); }
+    public Sales salesSummary() {
+        List<Order> ready = findReadyToShip();
+        return new Sales(ready.size(), ready.stream().flatMap(o -> o.items().stream()).mapToInt(Item::price).sum());
+    }
+}
+
+static String scenariusz(OrderRepository orders) {
+    orders.save(new Order(1, false, List.of(new Item("kubek", 20), new Item("talerz", 30))));
+    orders.save(new Order(2, true, List.of()));
+    int przed = orders.findReadyToShip().size();
+    Order first = orders.findByNumber(1).orElseThrow();
+    orders.save(new Order(1, true, List.of(first.items().get(0), new Item("lampa", 100))));
+    return "gotowe " + przed + " -> " + orders.findReadyToShip() + ", " + orders.salesSummary() + ", nr 9: " + orders.findByNumber(9);
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:repo"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE zamowienia (nr INT PRIMARY KEY, oplacone BOOLEAN NOT NULL)");
+    s.execute("CREATE TABLE pozycje (id INT AUTO_INCREMENT PRIMARY KEY, nr INT NOT NULL REFERENCES zamowienia, towar VARCHAR(20), cena INT)");
+    Db db = new Db(c);
+    c.setAutoCommit(false);
+    String baza = scenariusz(new JdbcOrderRepository(db, new OrderDao(db), new ItemDao(db)));
+    c.commit();                                              // koniec transakcji należy do usługi
+    String pamiec = scenariusz(new MemoryOrderRepository());
+    System.out.println(baza);
+    System.out.println("pamięć mówi to samo: " + baza.equals(pamiec));
+}
+// gotowe 0 -> [Order[number=1, paid=true, items=[Item[product=kubek, price=20], Item[product=lampa, price=100]]]], Sales[orders=1, total=120], nr 9: Optional.empty
+// pamięć mówi to samo: true` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Dwa ekrany podają inną liczbę aktywnych.** Reguła jest powtórzona poza repozytorium.\n- **Po zapisaniu zamówienia zniknęły pozycje.** Zapisano obiekt wczytany bez pozycji.\n- **Zmiana nazwy kolumny psuje usługi.** Metody repozytorium przyjmują albo oddają nazwy kolumn.\n- **Suma zamówienia nie zgadza się z pozycjami.** Ktoś zmienia pozycje osobnym repozytorium, z pominięciem zamówienia.\n- **Każda metoda w klasie ma jedną linię i woła następną klasę.** Ta warstwa nic nie wnosi.\n- **Nie da się cofnąć dwóch zapisów razem.** `commit()` jest w środku repozytorium.\n- **Klasa ma 60 metod `findBy…`.** Raporty i zestawienia przenieś do osobnej klasy.' },
+];

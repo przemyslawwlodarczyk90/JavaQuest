@@ -203,3 +203,134 @@ module.exports = {
     100: 'Wspólny kod daje pewność, że działa to, co sprawdzono, a osobne ustawienia pozwalają uruchomić go wszędzie. Sprawdź je na starcie, zanim program zacznie pracę. Zgadywanie wartości tylko ukrywa brak.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: dziesięć linii pliku, sześć niespodzianek', t: 'Plik wygląda zwyczajnie, a format ma kilka własnych zasad. Każdą wartość wypisujemy w nawiasach, żeby było widać spacje.\n\n1. **Spacja na końcu** zostaje w wartości. Hasło `kot ` to nie to samo co `kot`. Spacje wokół znaku `=` znikają.\n2. **Ukośnik** rozpoczyna znak specjalny. `\\t` staje się tabulatorem, a `\\d` zwykłym `d`. Pisz dwa ukośniki albo zwykłe `/`.\n3. **Powtórzony klucz.** Wygrywa ostatnia linia, bez ostrzeżenia.\n4. **`#` w środku wartości** nie zaczyna komentarza. Komentarzem jest tylko cała linia.\n5. **Dwukropek** też rozdziela klucz i wartość, ale tylko pierwszy. Dlatego adres `jdbc:h2:…` po znaku `=` jest bezpieczny.\n6. **Kodowanie.** Ten sam plik czytany jako ISO-8859-1 psuje „Łódź”.\n\nNa końcu widać, że `parseBoolean` nie zgłasza pomyłki. Wszystko, co nie jest słowem `true`, daje `false`.', k: String.raw`static String pokaz(String wartosc) {
+    return wartosc == null ? "null" : "[" + wartosc.replace("\t", "<TAB>") + "]";
+}
+
+String plik = String.join("\n",
+        "# ustawienia sklepu",
+        "db.url = jdbc:h2:mem:sklep",
+        "db.password=kot ",
+        "export.dir=C:\\temp\\dane",
+        "export.ok=C:/temp/dane",
+        "pool.size=5",
+        "kolor=#ff0000",
+        "miasto=Łódź",
+        "pool.size=50",
+        "promocja=tak") + "\n";
+byte[] bajty = plik.getBytes(StandardCharsets.UTF_8);
+
+Properties p = new Properties();
+p.load(new InputStreamReader(new ByteArrayInputStream(bajty), StandardCharsets.UTF_8));
+for (String klucz : List.of("db.url", "db.password", "export.dir", "export.ok", "pool.size", "kolor", "miasto", "db.user")) {
+    System.out.println(klucz + " = " + pokaz(p.getProperty(klucz)));
+}
+
+Properties zle = new Properties();
+zle.load(new ByteArrayInputStream(bajty));                   // bez kodowania: ISO-8859-1
+System.out.println("miasto bez UTF-8: takie samo? " + zle.getProperty("miasto").equals("Łódź"));
+
+System.out.println("promocja=tak: " + Boolean.parseBoolean(p.getProperty("promocja")));
+System.out.println("brak z wartością domyślną: " + p.getProperty("db.user", "sa"));
+// db.url = [jdbc:h2:mem:sklep]
+// db.password = [kot ]
+// export.dir = [C:<TAB>empdane]
+// export.ok = [C:/temp/dane]
+// pool.size = [50]
+// kolor = [#ff0000]
+// miasto = [Łódź]
+// db.user = null
+// miasto bez UTF-8: takie samo? false
+// promocja=tak: false
+// brak z wartością domyślną: sa`,
+    grafika: { plik: 'linie-pliku', svg: ['tabele', { title: 'Co naprawdę przeczyta program', alt: 'Tabela pięciu linii pliku properties. Spacja na końcu hasła zostaje. Pojedyncze ukośniki zamieniają ścieżkę w tabulator i zgubione znaki. Podwójne ukośniki działają. Z dwóch takich samych kluczy wygrywa ostatni. Znak # w środku wartości nie jest komentarzem.', note: 'Przy haśle, które „na pewno jest dobre”, sprawdź długość wartości.', tables: [{ name: 'Linia i wartość', cols: ['linia w pliku', 'wartość w programie', 'uwaga'], rows: [['db.password=kot␣', '„kot␣”', 'spacja zostaje'], ['dir=C:\\temp', 'C:, tabulator, emp', 'ukośnik znika'], ['dir=C:\\\\temp', 'C:\\temp', 'dobrze'], ['size=5, niżej size=50', '50', 'wygrywa ostatnia'], ['kolor=#ff0000', '#ff0000', 'to nie komentarz'], ['miasto = Łódź', 'Łódź', 'spacje przy = znikają']], cell: { '0,1': 'no', '1,1': 'no', '2,1': 'ok', '3,1': 'host', '4,1': 'ok', '5,1': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: ustawienia sprawdzone na starcie', t: 'Program bierze wartości z trzech miejsc, sprawdza wszystkie naraz i dopiero potem łączy się z bazą.\n\n1. **Kolejność źródeł**: parametr startu, zmienna środowiskowa, plik, wartość domyślna. Pierwsze znalezione wygrywa. Nazwa `db.url` w środowisku to `DB_URL`, bo kropka jest tam niewygodna.\n2. **Źródła są zwykłymi mapami.** W prawdziwym programie podasz `System.getProperties()` i `System.getenv()`, a w teście własne mapy.\n3. **Wszystkie błędy naraz.** Klasa zbiera je do listy. Człowiek poprawia plik raz, a nie pięć razy.\n4. **Liczba z granicami.** Pula 5000 to prawdopodobnie literówka, więc program jej nie przyjmie.\n5. **Opis bez hasła**, ale z informacją, skąd wzięła się wartość.\n6. **Próbne połączenie** potwierdza całość. Dopiero teraz wiadomo, że adres, login i hasło do siebie pasują.\n\nPierwsza próba ma cztery błędy i nie rusza. Druga startuje.', k: String.raw`import java.sql.*;
+
+record DbSettings(String url, String user, String password, int poolSize, boolean audit) {
+    @Override public String toString() {
+        return "DbSettings[" + url + ", " + user + ", hasło " + (password.isEmpty() ? "puste" : "***") + ", pula " + poolSize + ", audyt " + audit + "]";
+    }
+}
+
+static class Settings {
+    private final Map<String, String> startArgs, environment;
+    private final Properties file;
+    private final List<String> errors = new ArrayList<>();
+    private final Map<String, String> sources = new TreeMap<>();
+    Settings(Map<String, String> startArgs, Map<String, String> environment, Properties file) {
+        this.startArgs = startArgs;
+        this.environment = environment;
+        this.file = file;
+    }
+
+    private String find(String key, String byDefault) {
+        String value = startArgs.get(key), source = "parametr";
+        if (value == null) { value = environment.get(key.toUpperCase(Locale.ROOT).replace('.', '_')); source = "środowisko"; }
+        if (value == null) { value = file.getProperty(key); source = "plik"; }
+        if (value == null) { value = byDefault; source = "domyślna"; }
+        if (value != null) sources.put(key, source);
+        return value;
+    }
+    String text(String key) {
+        String value = find(key, null);
+        if (value == null || value.isBlank()) { errors.add(key + ": brak wartości"); return ""; }
+        if (!value.equals(value.strip())) errors.add(key + ": spacja na początku lub końcu");
+        return value;
+    }
+    int number(String key, int byDefault, int min, int max) {
+        String value = find(key, String.valueOf(byDefault));
+        try {
+            int n = Integer.parseInt(value.strip());
+            if (n < min || n > max) errors.add(key + ": " + n + " poza zakresem " + min + "-" + max);
+            return n;
+        } catch (NumberFormatException e) {
+            errors.add(key + ": to nie jest liczba: " + value);
+            return byDefault;
+        }
+    }
+    boolean flag(String key, boolean byDefault) {
+        String value = find(key, String.valueOf(byDefault));
+        if (!value.equals("true") && !value.equals("false")) errors.add(key + ": wpisz true albo false, jest " + value);
+        return value.equals("true");
+    }
+    DbSettings load() {
+        DbSettings result = new DbSettings(text("db.url"), text("db.user"), text("db.password"),
+                number("pool.size", 10, 1, 100), flag("audit", false));
+        if (!errors.isEmpty()) throw new IllegalStateException(String.join("\n  ", errors));
+        return result;
+    }
+}
+
+static Properties plik(String tresc) throws IOException {
+    Properties p = new Properties();
+    p.load(new StringReader(tresc));
+    return p;
+}
+
+try {
+    new Settings(Map.of(), Map.of(), plik("db.url=jdbc:h2:mem:cfg\ndb.password=kot \npool.size=5000\naudit=tak")).load();
+} catch (IllegalStateException e) {
+    System.out.println("Program nie ruszy:\n  " + e.getMessage());
+}
+
+Settings settings = new Settings(
+        Map.of("pool.size", "20"),                                     // java -Dpool.size=20
+        Map.of("DB_PASSWORD", "sekret", "DB_USER", "sklep"),           // ustawione na serwerze
+        plik("db.url=jdbc:h2:mem:cfg\ndb.user=test\npool.size=5"));
+DbSettings db = settings.load();
+System.out.println(db);
+System.out.println(settings.sources);
+try (Connection c = DriverManager.getConnection(db.url(), db.user(), db.password())) {
+    System.out.println("próbne połączenie: " + c.isValid(2));
+}
+// Program nie ruszy:
+//   db.user: brak wartości
+//   db.password: spacja na początku lub końcu
+//   pool.size: 5000 poza zakresem 1-100
+//   audit: wpisz true albo false, jest tak
+// DbSettings[jdbc:h2:mem:cfg, sklep, hasło ***, pula 20, audyt false]
+// {audit=domyślna, db.password=środowisko, db.url=plik, db.user=środowisko, pool.size=parametr}
+// próbne połączenie: true` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **„Złe hasło”, choć jest dobre.** Spacja na końcu linii albo zgubiony ukośnik.\n- **Zmieniasz plik, a program używa starej wartości.** Wygrywa zmienna środowiskowa, parametr startu albo druga taka sama linia niżej.\n- **Działa w IDE, a z jar nie znajduje pliku.** Czytasz zasób ze środka programu przez zwykłą ścieżkę. Użyj `getResourceAsStream`.\n- **Krzaki zamiast polskich liter.** `load(InputStream)` bez kodowania.\n- **Włączona funkcja nie działa.** W pliku jest `tak` albo `1`, a `parseBoolean` rozumie tylko `true`.\n- **Program pada w nocy, a nie przy starcie.** Brak klucza nie został sprawdzony od razu.\n- **Hasło w logu.** Wypisano cały obiekt `Properties`.\n- **Testy zmieniają dane na prawdziwym serwerze.** Nieznane środowisko po cichu dostało ustawienia domyślne.' },
+];

@@ -198,3 +198,157 @@ module.exports = {
     100: 'Dodajesz i usuwasz wiersze pośrednie, a studenci i kursy zostają na swoim miejscu. Klucz działa także przy dwóch prośbach naraz, czego if w Javie nie potrafi. Kasowanie całej listy gubi daty i oceny.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: pytania, które zwodzą', t: 'Anna chodzi na Javę i SQL, Olek tylko na Javę, Ewa na nic. Na jogę nie zapisał się nikt. Każde pytanie zadajemy najpierw źle, potem dobrze.\n\n1. **Kto ma Javę i SQL?** `kurs = 10 AND kurs = 20` zawsze daje pustą listę, bo jeden wiersz ma tylko jeden kurs. Trzeba zebrać wiersze osoby w grupę i policzyć, czy są oba.\n2. **Ilu uczestników ma joga?** `COUNT(*)` po `LEFT JOIN` liczy wiersze, a joga ma jeden pusty. `COUNT(z.student)` pomija puste i daje zero.\n3. **Kto nie ma żadnego kursu?** W luźnej tabeli jest wiersz bez studenta. `NOT IN` z pustą wartością na liście nie znajduje nikogo. `NOT EXISTS` działa.\n4. **Dwa kliknięcia.** Bez klucza Anna jest zapisana dwa razy. Z kluczem na parze drugi zapis kończy się kodem 23505. Nieistniejący kurs to inny kod: w H2 23506, a w PostgreSQL 23503.\n\nTrzy pierwsze pomyłki nie dają żadnego błędu. Wynik po prostu jest zły.', k: String.raw`import java.sql.*;
+
+static String lista(Statement s, String sql) throws SQLException {
+    try (ResultSet r = s.executeQuery(sql)) {
+        List<String> wynik = new ArrayList<>();
+        while (r.next()) wynik.add(r.getString(1));
+        return wynik.toString();
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:zapisy"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE studenci (id INT PRIMARY KEY, imie VARCHAR(20))");
+    s.execute("CREATE TABLE kursy (id INT PRIMARY KEY, tytul VARCHAR(20))");
+    s.execute("CREATE TABLE zapisy (student INT NOT NULL REFERENCES studenci, kurs INT NOT NULL REFERENCES kursy, PRIMARY KEY (student, kurs))");
+    s.execute("CREATE TABLE luzne (student INT, kurs INT)");           // bez kluczy
+    s.execute("INSERT INTO studenci VALUES (1, 'Anna'), (2, 'Olek'), (3, 'Ewa')");
+    s.execute("INSERT INTO kursy VALUES (10, 'Java'), (20, 'SQL'), (30, 'Joga')");
+    s.execute("INSERT INTO zapisy VALUES (1, 10), (1, 20), (2, 10)");
+    s.execute("INSERT INTO luzne VALUES (1, 10), (1, 20), (2, 10), (NULL, 30)");
+
+    String oba = "SELECT s.imie FROM studenci s JOIN zapisy z ON z.student = s.id ";
+    System.out.println("AND:    " + lista(s, oba + "WHERE z.kurs = 10 AND z.kurs = 20"));
+    System.out.println("grupa:  " + lista(s, oba + "WHERE z.kurs IN (10, 20) GROUP BY s.id, s.imie HAVING COUNT(*) = 2"));
+
+    String ilu = " AS ile FROM kursy k LEFT JOIN zapisy z ON z.kurs = k.id WHERE k.tytul = 'Joga'";
+    System.out.println("joga: COUNT(*) " + lista(s, "SELECT COUNT(*)" + ilu) + ", COUNT(student) " + lista(s, "SELECT COUNT(z.student)" + ilu));
+
+    System.out.println("NOT IN:     " + lista(s, "SELECT imie FROM studenci WHERE id NOT IN (SELECT student FROM luzne)"));
+    System.out.println("NOT EXISTS: " + lista(s, "SELECT imie FROM studenci s WHERE NOT EXISTS (SELECT 1 FROM luzne l WHERE l.student = s.id)"));
+
+    s.execute("INSERT INTO luzne VALUES (1, 10)");
+    System.out.println("bez klucza: Anna na Javie " + lista(s, "SELECT COUNT(*) FROM luzne WHERE student = 1 AND kurs = 10") + " razy");
+    try {
+        s.execute("INSERT INTO zapisy VALUES (1, 10)");
+    } catch (SQLException e) {
+        System.out.println("z kluczem: błąd " + e.getSQLState());
+    }
+    try {
+        s.execute("INSERT INTO zapisy VALUES (1, 99)");
+    } catch (SQLException e) {
+        System.out.println("kurs 99: błąd " + e.getSQLState());
+    }
+}
+// AND:    []
+// grupa:  [Anna]
+// joga: COUNT(*) [1], COUNT(student) [0]
+// NOT IN:     []
+// NOT EXISTS: [Ewa]
+// bez klucza: Anna na Javie [2] razy
+// z kluczem: błąd 23505
+// kurs 99: błąd 23506`,
+    grafika: { plik: 'relacje', svg: ['tabele', { title: 'Gdzie stoi numer drugiej strony', alt: 'Tabela pięciu relacji. Gdy kurs ma jednego prowadzącego, numer stoi w tabeli kursów. Gdy student ma wiele kursów i odwrotnie, powstaje tabela zapisy z parą numerów. Gdy para ma datę lub ocenę, te kolumny też trafiają do tabeli zapisy.', note: 'Zapytaj w obie strony: ile kursów ma student i ilu studentów ma kurs?', tables: [{ name: 'Relacja i jej tabela', cols: ['sytuacja', 'gdzie numer', 'klucz'], rows: [['kurs ma jednego prowadzącego', 'kolumna w kursy', 'id kursu'], ['studenci i kursy', 'tabela zapisy', '(student, kurs)'], ['zapis z datą i oceną', 'tabela zapisy', '(student, kurs)'], ['ten sam kurs co semestr', 'tabela zapisy', '(student, kurs, semestr)'], ['znajomi: osoba i osoba', 'tabela znajomi', '(a, b) oraz a < b']], cell: { '0,1': 'net', '1,1': 'ok', '2,1': 'ok', '3,1': 'ok', '4,1': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: zapisy na kursy', t: 'DAO zna tylko tabelę pośrednią i łączy ją z obiema stronami. Wszystkie pytania są jednym zapytaniem.\n\n1. **`enroll`** zapisuje od razu. Powtórkę zamienia na `false`, a nieistniejący kurs nadal jest błędem.\n2. **Data zapisu** należy do pary. Rekord `Enrollment` niesie ją razem z tytułem kursu.\n3. **`replaceCourses`** dostaje nową listę z formularza. Liczy dwie różnice zbiorów i rusza tylko je. Java zostaje z dawną datą, bo nikt jej nie dotknął.\n4. **Transakcja.** W drugiej próbie jest kurs 99. Usunięcie SQL-a też się cofa, więc lista jest taka jak przed próbą.\n5. **Wspólne kursy** dwóch osób to tabela `zapisy` połączona sama ze sobą. To samo da `retainAll` na dwóch zbiorach w Javie.\n\nNa końcu usuwamy zapis. Kurs i osoba zostają w swoich tabelach.', k: String.raw`import java.sql.*;
+
+record Enrollment(String course, LocalDate since) { }
+interface RowMapper<T> { T map(ResultSet r) throws SQLException; }
+
+record EnrollmentDao(Connection c) {
+    private int run(String sql, Object... values) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+            return p.executeUpdate();
+        }
+    }
+    private <T> List<T> query(String sql, RowMapper<T> mapper, Object... values) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+            try (ResultSet r = p.executeQuery()) {
+                List<T> result = new ArrayList<>();
+                while (r.next()) result.add(mapper.map(r));
+                return result;
+            }
+        }
+    }
+
+    boolean enroll(int student, int course, LocalDate day) throws SQLException {
+        try {
+            run("INSERT INTO zapisy (student, kurs, od) VALUES (?, ?, ?)", student, course, day);
+            return true;
+        } catch (SQLException e) {
+            if ("23505".equals(e.getSQLState())) return false;       // już zapisany
+            throw e;
+        }
+    }
+    boolean leave(int student, int course) throws SQLException {
+        return run("DELETE FROM zapisy WHERE student = ? AND kurs = ?", student, course) == 1;
+    }
+    List<Enrollment> coursesOf(int student) throws SQLException {
+        return query("SELECT k.tytul, z.od FROM zapisy z JOIN kursy k ON k.id = z.kurs WHERE z.student = ? ORDER BY k.tytul",
+                r -> new Enrollment(r.getString(1), r.getObject(2, LocalDate.class)), student);
+    }
+    List<String> studentsOf(int course) throws SQLException {
+        return query("SELECT s.imie FROM zapisy z JOIN studenci s ON s.id = z.student WHERE z.kurs = ? ORDER BY s.imie",
+                r -> r.getString(1), course);
+    }
+    List<String> common(int first, int second) throws SQLException {
+        return query("SELECT k.tytul FROM zapisy a JOIN zapisy b ON b.kurs = a.kurs JOIN kursy k ON k.id = a.kurs "
+                + "WHERE a.student = ? AND b.student = ? ORDER BY k.tytul", r -> r.getString(1), first, second);
+    }
+    void replaceCourses(int student, Set<Integer> wanted, LocalDate day) throws SQLException {
+        c.setAutoCommit(false);
+        try {
+            Set<Integer> current = new TreeSet<>(query("SELECT kurs FROM zapisy WHERE student = ?", r -> r.getInt(1), student));
+            Set<Integer> remove = new TreeSet<>(current);
+            remove.removeAll(wanted);
+            Set<Integer> add = new TreeSet<>(wanted);
+            add.removeAll(current);
+            System.out.println("  usuń " + remove + ", dodaj " + add);
+            for (int course : remove) leave(student, course);
+            for (int course : add) enroll(student, course, day);
+            c.commit();
+        } catch (SQLException | RuntimeException e) {
+            c.rollback();
+            throw e;
+        } finally {
+            c.setAutoCommit(true);
+        }
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:kursy"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE studenci (id INT PRIMARY KEY, imie VARCHAR(20))");
+    s.execute("CREATE TABLE kursy (id INT PRIMARY KEY, tytul VARCHAR(20))");
+    s.execute("CREATE TABLE zapisy (student INT NOT NULL REFERENCES studenci, kurs INT NOT NULL REFERENCES kursy, od DATE NOT NULL, PRIMARY KEY (student, kurs))");
+    s.execute("CREATE INDEX idx_zapisy_kurs ON zapisy (kurs)");
+    s.execute("INSERT INTO studenci VALUES (1, 'Anna'), (2, 'Olek')");
+    s.execute("INSERT INTO kursy VALUES (10, 'Java'), (20, 'SQL'), (30, 'Joga')");
+
+    EnrollmentDao dao = new EnrollmentDao(c);
+    LocalDate marzec = LocalDate.of(2026, 3, 1), maj = LocalDate.of(2026, 5, 1);
+    System.out.println("zapis: " + dao.enroll(1, 10, marzec) + ", jeszcze raz: " + dao.enroll(1, 10, maj));
+    dao.enroll(1, 20, marzec);
+    dao.enroll(2, 10, marzec);
+
+    dao.replaceCourses(1, Set.of(10, 30), maj);
+    System.out.println("Anna: " + dao.coursesOf(1));
+    try {
+        dao.replaceCourses(1, Set.of(10, 99), maj);
+    } catch (SQLException e) {
+        System.out.println("cofnięte, Anna ma nadal " + dao.coursesOf(1).size() + " kursy");
+    }
+    System.out.println("na Javie: " + dao.studentsOf(10) + ", wspólne: " + dao.common(1, 2));
+    System.out.println("rezygnacja: " + dao.leave(2, 10) + ", drugi raz: " + dao.leave(2, 10));
+}
+// zapis: true, jeszcze raz: false
+//   usuń [20], dodaj [30]
+// Anna: [Enrollment[course=Java, since=2026-03-01], Enrollment[course=Joga, since=2026-05-01]]
+//   usuń [30], dodaj [99]
+// cofnięte, Anna ma nadal 2 kursy
+// na Javie: [Anna, Olek], wspólne: [Java]
+// rezygnacja: true, drugi raz: false` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Ta sama osoba dwa razy na liście kursu.** Brak klucza głównego na parze.\n- **Pusty kurs ma jednego uczestnika.** `COUNT(*)` zamiast `COUNT(z.student)`.\n- **„Ma oba kursy” nie znajduje nikogo.** Dwa warunki na jednym wierszu. Użyj `IN`, `GROUP BY` i `HAVING`.\n- **Po zapisaniu formularza zniknęły daty i oceny.** Lista jest kasowana i wstawiana od nowa.\n- **Rezygnacja z jednego kursu usunęła wszystkie.** W `DELETE` podano tylko studenta.\n- **Na kursie jest o jedną osobę za dużo.** Limit sprawdzono osobno od zapisu.\n- **W PostgreSQL po powtórce pada następne polecenie.** Błąd przerwał transakcję. Użyj `ON CONFLICT DO NOTHING`.\n- **Lista uczestników kursu działa wolno.** Klucz zaczyna się od studenta. Dodaj indeks na kurs.' },
+];

@@ -196,3 +196,165 @@ module.exports = {
     100: 'Jedno miejsce chroni przed pomyłką w adresie, a jasny właściciel przed wyciekiem. I trzecia zasada: kroki jednej transakcji dostają to samo połączenie. Fabryka transakcji nie zastępuje, tylko daje do nich połączenie.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: ile masz połączeń', t: 'Fabryka za każdym razem daje nowe połączenie. Zobacz, co z tego wynika. Ostatnie pytania zadajemy samej bazie, bo H2 potrafi pokazać listę otwartych sesji.\n\n1. **Dwa połączenia się nie widzą.** Pierwsze odjęło 30 zł i jeszcze nie zatwierdziło. Drugie nadal czyta 100.\n2. **Czekanie na siebie.** Drugie chce zmienić ten sam wiersz. Czeka, aż minie limit, i dostaje błąd. To ten sam program i ten sam wątek, a mimo to sam siebie zablokował.\n3. **`rollback()`** cofa tylko zmiany swojego połączenia.\n4. **Wyciek.** Dziesięć razy otwieramy i nie zamykamy. Sesje zostają w bazie. Prawdziwa baza ma limit, np. PostgreSQL domyślnie 100, i po jego przekroczeniu odmawia wszystkim.\n5. **`try` z zasobami.** Kolejne dziesięć otwarć nie zostawia po sobie nic.', k: String.raw`import java.sql.*;
+
+record ConnectionFactory(String url) {
+    Connection open() throws SQLException { return DriverManager.getConnection(url); }
+}
+
+static int saldo(Connection c) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT saldo FROM konto")) {
+        r.next();
+        return r.getInt(1);
+    }
+}
+
+static void odejmij(Connection c) throws SQLException {
+    try (Statement s = c.createStatement()) { s.executeUpdate("UPDATE konto SET saldo = saldo - 30"); }
+}
+
+static int sesje(Connection c) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS")) {
+        r.next();
+        return r.getInt(1);
+    }
+}
+
+ConnectionFactory factory = new ConnectionFactory("jdbc:h2:mem:fabryka;LOCK_TIMEOUT=200");
+try (Connection pierwsze = factory.open(); Connection drugie = factory.open()) {
+    try (Statement s = pierwsze.createStatement()) {
+        s.execute("CREATE TABLE konto (saldo INT)");
+        s.execute("INSERT INTO konto VALUES (100)");
+    }
+    pierwsze.setAutoCommit(false);
+    odejmij(pierwsze);
+    System.out.println("pierwsze widzi " + saldo(pierwsze) + ", drugie widzi " + saldo(drugie));
+    try {
+        odejmij(drugie);
+    } catch (SQLException e) {
+        System.out.println("drugie czekało i dostało błąd " + e.getSQLState());
+    }
+    pierwsze.rollback();
+    System.out.println("po rollback: " + saldo(pierwsze));
+    pierwsze.setAutoCommit(true);
+
+    List<Connection> zapomniane = new ArrayList<>();
+    for (int i = 0; i < 10; i++) zapomniane.add(factory.open());      // nikt nie zamyka
+    System.out.println("sesje po wycieku: " + sesje(pierwsze));
+    for (Connection c : zapomniane) c.close();
+
+    for (int i = 0; i < 10; i++) {
+        try (Connection c = factory.open()) { saldo(c); }
+    }
+    System.out.println("sesje po try: " + sesje(pierwsze));
+}
+// pierwsze widzi 70, drugie widzi 100
+// drugie czekało i dostało błąd HYT00
+// po rollback: 100
+// sesje po wycieku: 12
+// sesje po try: 2`,
+    grafika: { plik: 'kto-zamyka', svg: ['tabele', { title: 'Kto otwiera, kto zamyka', alt: 'Tabela czterech sytuacji. DAO z fabryką samo otwiera i zamyka. Przy transakcji otwiera i zamyka usługa, a DAO dostaje gotowe połączenie i go nie zamyka. W teście robi to test.', note: 'DAO dostało połączenie jako parametr? Nie zamyka go i nie woła commit().', tables: [{ name: 'Odpowiedzialność za połączenie', cols: ['sytuacja', 'otwiera', 'zamyka', 'commit'], rows: [['jedno zapytanie', 'DAO', 'DAO', 'sam, autocommit'], ['dwa zapisy razem', 'usługa', 'usługa', 'usługa'], ['DAO w transakcji', 'nie otwiera', 'nie zamyka', 'nie woła'], ['test DAO', 'test', 'test', 'rollback w teście']], cell: { '0,1': 'net', '0,2': 'net', '1,1': 'ok', '1,2': 'ok', '1,3': 'ok', '2,1': 'no', '2,2': 'no', '2,3': 'no', '3,1': 'host', '3,2': 'host', '3,3': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: fabryka, która poczeka na bazę', t: 'Program startuje szybciej niż baza, więc pierwsze próby się nie udają. Potem robimy przelew i sprawdzamy, jak DAO zachowa się przy awarii.\n\n1. **Interfejs `Connections`** ma jedną metodę `open()`. Dzięki temu źródło połączeń można podać jako lambdę.\n2. **`withRetry`** opakowuje inne źródło. Ponawia tylko błędy połączenia, czyli kody zaczynające się od `08`. Złe hasło ma inny kod, więc kończy od razu. Przerwa rośnie dwukrotnie.\n3. **DAO ma dwie wersje metody.** `add(connection, …)` pracuje na cudzym połączeniu i go nie zamyka. `balance(…)` samo otwiera i zamyka.\n4. **Przelew** otwiera jedno połączenie i podaje je dwa razy. Nieudany przelew nie zmienia niczego.\n5. **Test awarii** nie potrzebuje wyłączania bazy. Wystarczy źródło, które zawsze rzuca wyjątek.\n\nUdawana baza odmawia dwa razy, a trzeci raz przyjmuje. W prawdziwym programie wyglądałoby to tak samo.', k: String.raw`import java.sql.*;
+
+interface Connections { Connection open() throws SQLException; }
+
+record ConnectionFactory(String url, String user, String password) implements Connections {
+    public Connection open() throws SQLException { return DriverManager.getConnection(url, user, password); }
+    @Override public String toString() { return "ConnectionFactory[" + url + ", " + user + "]"; }    // bez hasła
+}
+
+static Connections withRetry(Connections source, int attempts) {
+    return () -> {
+        long pause = 50;
+        for (int i = 1; ; i++) {
+            try {
+                return source.open();
+            } catch (SQLException e) {
+                boolean temporary = e.getSQLState() != null && e.getSQLState().startsWith("08");
+                if (!temporary || i == attempts) throw e;
+                System.out.println("próba " + i + " nieudana, czekam " + pause + " ms");
+                try {
+                    Thread.sleep(pause);
+                } catch (InterruptedException x) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+                pause *= 2;
+            }
+        }
+    };
+}
+
+record AccountDao(Connections connections) {
+    int balance(int id) throws SQLException {                          // swoje połączenie
+        try (Connection c = connections.open(); PreparedStatement p = c.prepareStatement("SELECT saldo FROM konta WHERE id = ?")) {
+            p.setInt(1, id);
+            try (ResultSet r = p.executeQuery()) {
+                if (!r.next()) throw new NoSuchElementException("Nie ma konta " + id);
+                return r.getInt(1);
+            }
+        }
+    }
+    boolean add(Connection c, int id, int amount) throws SQLException { // cudze połączenie
+        try (PreparedStatement p = c.prepareStatement("UPDATE konta SET saldo = saldo + ? WHERE id = ?")) {
+            p.setInt(1, amount);
+            p.setInt(2, id);
+            return p.executeUpdate() == 1;
+        }
+    }
+}
+
+record TransferService(Connections connections, AccountDao accounts) {
+    boolean transfer(int from, int to, int amount) throws SQLException {
+        try (Connection c = connections.open()) {
+            c.setAutoCommit(false);
+            try {
+                boolean ok = accounts.add(c, from, -amount) && accounts.add(c, to, amount);
+                if (ok) c.commit(); else c.rollback();
+                return ok;
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+}
+
+ConnectionFactory factory = new ConnectionFactory("jdbc:h2:mem:bank;DB_CLOSE_DELAY=-1", "sa", "tajne");
+System.out.println(factory);
+int[] odmowy = {2};                                          // baza jeszcze wstaje
+Connections wstaje = () -> {
+    if (odmowy[0]-- > 0) throw new SQLException("odmowa połączenia", "08001");
+    return factory.open();
+};
+Connections connections = withRetry(wstaje, 5);
+try (Connection c = connections.open(); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE konta (id INT PRIMARY KEY, saldo INT)");
+    s.execute("INSERT INTO konta VALUES (1, 100), (2, 0)");
+}
+AccountDao accounts = new AccountDao(connections);
+TransferService service = new TransferService(connections, accounts);
+System.out.println("przelew: " + service.transfer(1, 2, 30) + ", salda " + accounts.balance(1) + " i " + accounts.balance(2));
+System.out.println("na konto 9: " + service.transfer(1, 9, 30) + ", salda " + accounts.balance(1) + " i " + accounts.balance(2));
+
+try {
+    withRetry(new ConnectionFactory("jdbc:h2:mem:bank", "sa", "zle"), 5).open();
+} catch (SQLException e) {
+    System.out.println("złe hasło: błąd " + e.getSQLState() + ", bez ponawiania");
+}
+AccountDao zepsute = new AccountDao(() -> { throw new SQLException("brak sieci", "08006"); });
+try {
+    zepsute.balance(1);
+} catch (SQLException e) {
+    System.out.println("test awarii: " + e.getMessage());
+}
+// ConnectionFactory[jdbc:h2:mem:bank;DB_CLOSE_DELAY=-1, sa]
+// próba 1 nieudana, czekam 50 ms
+// próba 2 nieudana, czekam 100 ms
+// przelew: true, salda 70 i 30
+// na konto 9: false, salda 70 i 30
+// złe hasło: błąd 28000, bez ponawiania
+// test awarii: brak sieci` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Po kilku godzinach baza odmawia połączeń.** Gdzieś brakuje zamknięcia.\n- **Program czeka sam na siebie, aż minie limit.** Dwa połączenia zmieniają ten sam wiersz.\n- **Nowy wiersz „nie istnieje” w następnym kroku.** Drugie DAO otworzyło własne połączenie, a pierwsze jeszcze nie zatwierdziło.\n- **Drugie DAO dostaje zamknięte połączenie.** Pierwsze zamknęło to, które tylko dostało.\n- **Część danych trafia do innej bazy.** Adres jest skopiowany w kilku klasach.\n- **Tabela H2 znika między krokami testu.** Zamknięto ostatnie połączenie do bazy `mem`. Dodaj `DB_CLOSE_DELAY=-1`.\n- **Hasło jest w logu.** Domyślne `toString()` rekordu pokazuje wszystkie pola albo hasło jest częścią adresu.' },
+];
