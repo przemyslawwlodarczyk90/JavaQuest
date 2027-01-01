@@ -179,3 +179,179 @@ module.exports = {
     100: 'Dzięki temu regułę zmieniasz w jednym miejscu, a testujesz ją bez strony i często bez bazy. Reguły w przeglądarce każdy ominie, a kontroler wołający DAO po kolei gubi całość zadania.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: te same kroki w złej kolejności', t: 'Trzy usługi składają to samo zamówienie. Wszystkie wołają te same DAO. Różni je tylko kolejność i źródło ceny.\n\n1. **Najpierw towar, potem klient.** Klient nr 9 nie istnieje, ale kubki już zeszły ze stanu. Metoda oddała odmowę, a magazyn się nie zgadza.\n2. **E-mail przed zapisem.** Towaru jest za mało i zamówienia nie będzie. Klient dostał jednak wiadomość „dziękujemy za zakup”.\n3. **Cena z prośby.** Strona przysyła cenę, a ktoś zmienił ją w przeglądarce na 1 zł. Usługa zapisała, co dostała.\n4. **Dobra kolejność.** Sprawdzenia bez zmian, potem warunkowy zapis, na końcu to, czego nie da się cofnąć. Cena pochodzi z bazy.\n\nPierwszy błąd naprawi też transakcja z następnej lekcji. Drugiego nie naprawi nic, bo wysłanego e-maila nie da się cofnąć.', k: String.raw`import java.sql.*;
+
+static final List<String> POCZTA = new ArrayList<>();
+
+static int run(Connection c, String sql, Object... values) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+        return p.executeUpdate();
+    }
+}
+static int number(Connection c, String sql, Object... values) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+        try (ResultSet r = p.executeQuery()) { r.next(); return r.getInt(1); }
+    }
+}
+static boolean klient(Connection c, int id) throws SQLException { return number(c, "SELECT COUNT(*) FROM klienci WHERE id = ?", id) == 1; }
+static boolean zabierz(Connection c, int ile) throws SQLException { return run(c, "UPDATE towary SET sztuk = sztuk - ? WHERE sztuk >= ?", ile, ile) == 1; }
+static void zapisz(Connection c, int klient, int kwota) throws SQLException { run(c, "INSERT INTO zamowienia VALUES (?, ?)", klient, kwota); }
+
+static String towarPierwszy(Connection c, int klient, int ile, int cena) throws SQLException {
+    if (!zabierz(c, ile)) return "za mało sztuk";
+    if (!klient(c, klient)) return "nieznany klient";        // za późno
+    zapisz(c, klient, ile * cena);
+    return "przyjęte";
+}
+static String emailPierwszy(Connection c, int klient, int ile, int cena) throws SQLException {
+    if (!klient(c, klient)) return "nieznany klient";
+    POCZTA.add("dziękujemy za zakup");                       // za wcześnie
+    if (!zabierz(c, ile)) return "za mało sztuk";
+    zapisz(c, klient, ile * cena);
+    return "przyjęte";
+}
+static String dobrze(Connection c, int klient, int ile, int cenaZProsby) throws SQLException {
+    if (ile < 1) return "zła ilość";
+    if (!klient(c, klient)) return "nieznany klient";
+    int cena = number(c, "SELECT cena FROM towary");         // ceny z prośby nie używamy
+    if (!zabierz(c, ile)) return "za mało sztuk";
+    zapisz(c, klient, ile * cena);
+    POCZTA.add("dziękujemy za zakup");
+    return "przyjęte";
+}
+
+interface Usluga { String place(Connection c, int klient, int ile, int cena) throws SQLException; }
+
+static void proba(Connection c, String nazwa, Usluga u, int klient, int ile, int cena) throws SQLException {
+    run(c, "UPDATE towary SET sztuk = 5");
+    run(c, "DELETE FROM zamowienia");
+    POCZTA.clear();
+    String wynik = u.place(c, klient, ile, cena);
+    System.out.println(nazwa + ": " + wynik + ", sztuk " + number(c, "SELECT sztuk FROM towary")
+            + ", suma " + number(c, "SELECT COALESCE(SUM(kwota), 0) FROM zamowienia") + ", e-maile " + POCZTA.size());
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:kolejnosc")) {
+    run(c, "CREATE TABLE klienci (id INT PRIMARY KEY)");
+    run(c, "CREATE TABLE towary (nazwa VARCHAR(20), cena INT, sztuk INT)");
+    run(c, "CREATE TABLE zamowienia (klient INT, kwota INT)");
+    run(c, "INSERT INTO klienci VALUES (1)");
+    run(c, "INSERT INTO towary VALUES ('kubek', 20, 5)");
+    proba(c, "nieznany klient, towar pierwszy", (x, k, i, p) -> towarPierwszy(x, k, i, p), 9, 2, 20);
+    proba(c, "nieznany klient, dobrze", (x, k, i, p) -> dobrze(x, k, i, p), 9, 2, 20);
+    proba(c, "za dużo, e-mail pierwszy", (x, k, i, p) -> emailPierwszy(x, k, i, p), 1, 8, 20);
+    proba(c, "za dużo, dobrze", (x, k, i, p) -> dobrze(x, k, i, p), 1, 8, 20);
+    proba(c, "cena 1 z prośby, przyjęta", (x, k, i, p) -> towarPierwszy(x, k, i, p), 1, 2, 1);
+    proba(c, "cena 1 z prośby, dobrze", (x, k, i, p) -> dobrze(x, k, i, p), 1, 2, 1);
+}
+// nieznany klient, towar pierwszy: nieznany klient, sztuk 3, suma 0, e-maile 0
+// nieznany klient, dobrze: nieznany klient, sztuk 5, suma 0, e-maile 0
+// za dużo, e-mail pierwszy: za mało sztuk, sztuk 5, suma 0, e-maile 1
+// za dużo, dobrze: za mało sztuk, sztuk 5, suma 0, e-maile 0
+// cena 1 z prośby, przyjęta: przyjęte, sztuk 3, suma 2, e-maile 0
+// cena 1 z prośby, dobrze: przyjęte, sztuk 3, suma 40, e-maile 1`,
+    grafika: { plik: 'kolejnosc', svg: ['tabele', { title: 'Kolejność kroków w usłudze', alt: 'Tabela sześciu kroków zamówienia. Najpierw sprawdzenie ilości bez bazy, potem klienta i towaru przez odczyt. Następnie warunkowe zabranie towaru i zapis zamówienia. E-mail jest ostatni, bo nie da się go cofnąć.', note: 'Od tanich i bezpiecznych do tego, czego nie da się cofnąć.', tables: [{ name: 'Złożenie zamówienia', cols: ['krok', 'co robi', 'da się cofnąć?'], rows: [['1. ilość od 1 do 20', 'samo sprawdzenie', 'nie ma czego'], ['2. czy jest klient', 'odczyt', 'nie ma czego'], ['3. cena i towar z bazy', 'odczyt', 'nie ma czego'], ['4. zabranie towaru', 'zapis z warunkiem', 'tak, rollback'], ['5. zamówienie i pozycja', 'zapis', 'tak, rollback'], ['6. e-mail', 'na zewnątrz', 'nie']], cell: { '0,1': 'ok', '1,1': 'net', '2,1': 'net', '3,1': 'host', '4,1': 'host', '5,1': 'no', '5,2': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: usługa zamówień', t: 'Usługa dostaje w konstruktorze wszystko, czego potrzebuje: DAO, sposób liczenia rabatu, powiadomienia i zegar. W programie podajemy proste wersje w pamięci, więc widać same reguły.\n\n1. **Rabat jest wymienny.** `Discount` to funkcja: z kwoty robi kwotę. Zimowa promocja to nowa funkcja, a usługa zostaje bez zmian. Ten pomysł nazywa się Strategy.\n2. **Zegar z zewnątrz.** Reguła „w niedzielę nie przyjmujemy” da się sprawdzić w każdy dzień tygodnia.\n3. **Usługa woła inną usługę.** `Notifications` wysyła wiadomość dopiero po zapisie.\n4. **Każda próba trafia do historii**, także odmowa. Po tygodniu wiadomo, czemu zamówienie się nie udało.\n5. **`sealed interface Result`.** Kontroler i program konsolowy obsługują oba wyniki. Gdy dojdzie trzeci, `switch` bez niego się nie skompiluje.\n\nKontroler nie zna reguł, a usługa nie zna kodów HTTP.', k: String.raw`record Product(int id, String name, int price) { }
+sealed interface Result permits Placed, Rejected { }
+record Placed(int orderId, int total) implements Result { }
+record Rejected(String reason) implements Result { }
+
+interface ProductDao { Optional<Product> find(int id); boolean take(int id, int quantity); }
+interface OrderDao { int insert(int userId, int productId, int quantity, int total); }
+interface Discount { int apply(int total); }
+interface Notifications { void placed(int userId, int orderId); }
+
+static class MemoryProducts implements ProductDao {
+    final Map<Integer, Product> rows = new HashMap<>();
+    final Map<Integer, Integer> stock = new HashMap<>();
+    void add(Product p, int quantity) { rows.put(p.id(), p); stock.put(p.id(), quantity); }
+    public Optional<Product> find(int id) { return Optional.ofNullable(rows.get(id)); }
+    public boolean take(int id, int quantity) {
+        if (stock.get(id) < quantity) return false;
+        stock.merge(id, -quantity, Integer::sum);
+        return true;
+    }
+}
+
+static class OrderService {
+    private final ProductDao products;
+    private final OrderDao orders;
+    private final Discount discount;
+    private final Notifications notifications;
+    private final Clock clock;
+    final List<String> history = new ArrayList<>();
+
+    OrderService(ProductDao products, OrderDao orders, Discount discount, Notifications notifications, Clock clock) {
+        this.products = products;
+        this.orders = orders;
+        this.discount = discount;
+        this.notifications = notifications;
+        this.clock = clock;
+    }
+
+    Result place(int userId, int productId, int quantity) {
+        Result result = decide(userId, productId, quantity);
+        history.add(switch (result) {
+            case Placed p -> "klient " + userId + ": zamówienie " + p.orderId();
+            case Rejected r -> "klient " + userId + ": odmowa, " + r.reason();
+        });
+        return result;
+    }
+
+    private Result decide(int userId, int productId, int quantity) {
+        if (LocalDate.now(clock).getDayOfWeek() == DayOfWeek.SUNDAY) return new Rejected("w niedzielę nieczynne");
+        if (quantity < 1 || quantity > 20) return new Rejected("ilość od 1 do 20");
+        Optional<Product> product = products.find(productId);
+        if (product.isEmpty()) return new Rejected("nieznany towar");
+        if (!products.take(productId, quantity)) return new Rejected("za mało sztuk");
+        int total = discount.apply(product.get().price() * quantity);
+        int orderId = orders.insert(userId, productId, quantity, total);
+        notifications.placed(userId, orderId);               // dopiero po zapisie
+        return new Placed(orderId, total);
+    }
+}
+
+static String www(Result result) {
+    return switch (result) {
+        case Placed p -> "201 {\"id\": " + p.orderId() + ", \"total\": " + p.total() + "}";
+        case Rejected r -> "422 {\"reason\": \"" + r.reason() + "\"}";
+    };
+}
+static String konsola(Result result) {
+    return switch (result) {
+        case Placed p -> "Gotowe, do zapłaty " + p.total() + " zł";
+        case Rejected r -> "Nie udało się: " + r.reason();
+    };
+}
+static Clock dzien(String data) { return Clock.fixed(Instant.parse(data + "T10:00:00Z"), ZoneOffset.UTC); }
+
+MemoryProducts products = new MemoryProducts();
+products.add(new Product(1, "kubek", 20), 10);
+List<String> orders = new ArrayList<>(), sms = new ArrayList<>();
+OrderDao orderDao = (u, p, q, total) -> { orders.add(q + " x " + p + " za " + total); return orders.size(); };
+Notifications notifications = (u, id) -> sms.add("do " + u + " o zamówieniu " + id);
+Discount brak = total -> total, zimowy = total -> total >= 100 ? total * 9 / 10 : total;
+
+OrderService zwykly = new OrderService(products, orderDao, brak, notifications, dzien("2027-01-04"));       // poniedziałek
+System.out.println(www(zwykly.place(7, 1, 2)));
+System.out.println(www(zwykly.place(7, 1, 50)));
+System.out.println(konsola(zwykly.place(8, 1, 9)));
+System.out.println(zwykly.history);
+
+OrderService promocja = new OrderService(products, orderDao, zimowy, notifications, dzien("2027-01-04"));
+System.out.println(konsola(promocja.place(7, 1, 6)));
+OrderService niedziela = new OrderService(products, orderDao, brak, notifications, dzien("2027-01-03"));
+System.out.println(konsola(niedziela.place(7, 1, 1)));
+System.out.println("zamówienia " + orders + ", wiadomości " + sms.size() + ", zostało " + products.stock.get(1));
+// 201 {"id": 1, "total": 40}
+// 422 {"reason": "ilość od 1 do 20"}
+// Nie udało się: za mało sztuk
+// [klient 7: zamówienie 1, klient 7: odmowa, ilość od 1 do 20, klient 8: odmowa, za mało sztuk]
+// Gotowe, do zapłaty 108 zł
+// Nie udało się: w niedzielę nieczynne
+// zamówienia [2 x 1 za 40, 6 x 1 za 108], wiadomości 2, zostało 2` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Stan magazynu spada mimo odmowy.** Towar jest zabierany przed sprawdzeniem klienta.\n- **Klient dostał podziękowanie za zamówienie, którego nie ma.** E-mail wysłany przed zapisem.\n- **W bazie są zamówienia za 1 zł.** Cena pochodzi z prośby, a nie z bazy.\n- **Aplikacja w telefonie pozwala na więcej niż strona.** Reguła jest w kontrolerze strony.\n- **Ostatnią sztukę kupiły dwie osoby.** `if` w Javie zamiast warunku w `UPDATE`.\n- **Awaria bazy pokazuje się jako „za mało sztuk”.** `catch (Exception e)` oddaje odmowę.\n- **Test przechodzi tylko w dni robocze.** Usługa sama czyta bieżącą datę. Podaj jej `Clock`.\n- **Dane jednego klienta widać u innego.** Usługa trzyma je w polu, a jest jedna dla wszystkich.' },
+];

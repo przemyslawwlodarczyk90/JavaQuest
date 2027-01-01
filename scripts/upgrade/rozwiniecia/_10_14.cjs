@@ -148,3 +148,147 @@ module.exports = {
     100: 'Krótko trzymane połączenie obsłuży setki osób, a oddane na pewno nie zginie. Jedna pula na bazę, rozsądny rozmiar i pomiar zamiast zgadywania. Transakcji pula nie zastępuje.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: pula z dwoma połączeniami', t: 'Mała pula szybko pokazuje swoje zasady. Numer sesji podaje sama baza, więc wiemy, czy to naprawdę to samo połączenie.\n\n1. **Oddane połączenie wraca.** Trzy wypożyczenia po kolei mają ten sam numer sesji. Baza zobaczyła jedno logowanie.\n2. **Dwa naraz** to dwie sesje. Zajęte są 2, wolnych 0.\n3. **Trzecie czeka** i po limicie dostaje wyjątek. Nazwa puli i liczby są w opisie błędu.\n4. **Niezatwierdzone zmiany znikają.** Ktoś wyłączył auto-commit, dodał wiersz i oddał połączenie bez `commit()`. Pula wycofała zmianę i przywróciła auto-commit, więc następny dostaje czyste połączenie.\n5. **Opakowanie po `close()` jest martwe.** Ponowne użycie kończy się wyjątkiem, choć prawdziwe połączenie nadal żyje.\n\nHikariCP pisze też do logu. Bez biblioteki logującej zobaczysz na początku kilka linii ostrzeżenia od SLF4J. Można je pominąć.', k: String.raw`import java.sql.*;
+import com.zaxxer.hikari.*;
+
+static int sesja(Connection c) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT SESSION_ID()")) {
+        r.next();
+        return r.getInt(1);
+    }
+}
+
+static int osoby(Connection c) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT COUNT(*) FROM osoby")) {
+        r.next();
+        return r.getInt(1);
+    }
+}
+
+HikariConfig config = new HikariConfig();
+config.setJdbcUrl("jdbc:h2:mem:pula");
+config.setMaximumPoolSize(2);
+config.setConnectionTimeout(300);
+config.setPoolName("sklep");
+try (HikariDataSource pool = new HikariDataSource(config)) {
+    try (Connection c = pool.getConnection(); Statement s = c.createStatement()) { s.execute("CREATE TABLE osoby (imie VARCHAR(20))"); }
+
+    Set<Integer> sesje = new HashSet<>();
+    for (int i = 0; i < 3; i++) {
+        try (Connection c = pool.getConnection()) { sesje.add(sesja(c)); }
+    }
+    System.out.println("trzy po kolei, różnych sesji: " + sesje.size());
+
+    HikariPoolMXBean stan = pool.getHikariPoolMXBean();
+    try (Connection a = pool.getConnection(); Connection b = pool.getConnection()) {
+        System.out.println("dwa naraz: różne sesje " + (sesja(a) != sesja(b)) + ", zajęte " + stan.getActiveConnections() + ", wolne " + stan.getIdleConnections());
+        try {
+            pool.getConnection();
+        } catch (SQLTransientConnectionException e) {
+            System.out.println("trzecie: " + e.getClass().getSimpleName() + ", podana nazwa puli: " + e.getMessage().contains("sklep"));
+        }
+    }
+    System.out.println("po oddaniu zajęte: " + stan.getActiveConnections());
+
+    try (Connection c = pool.getConnection(); Statement s = c.createStatement()) {
+        c.setAutoCommit(false);
+        s.executeUpdate("INSERT INTO osoby VALUES ('Anna')");
+        System.out.println("przed oddaniem: osób " + osoby(c));
+    }                                                        // bez commit()
+    Connection stare = pool.getConnection();
+    System.out.println("po oddaniu: osób " + osoby(stare) + ", autocommit " + stare.getAutoCommit());
+    stare.close();
+    try {
+        stare.createStatement();
+    } catch (SQLException e) {
+        System.out.println("po close(): wyjątek, a w puli nadal połączeń: " + stan.getTotalConnections());
+    }
+}
+// trzy po kolei, różnych sesji: 1
+// dwa naraz: różne sesje true, zajęte 2, wolne 0
+// trzecie: SQLTransientConnectionException, podana nazwa puli: true
+// po oddaniu zajęte: 0
+// przed oddaniem: osób 1
+// po oddaniu: osób 0, autocommit true
+// po close(): wyjątek, a w puli nadal połączeń: 2`,
+    grafika: { plik: 'ile-zajetych', svg: ['tabele', { title: 'Ile połączeń jest zajętych naraz', alt: 'Tabela czterech sytuacji dla 200 próśb na sekundę. Gdy prośba trzyma połączenie 0,02 sekundy, zajęte są 4. Przy 0,08 sekundy 16, więc pula 10 nie wystarcza. Gdy w środku jest wysyłka e-maila trwająca pół sekundy, potrzeba 104. Po przeniesieniu e-maila poza połączenie znów wystarczą 4.', note: 'Zajęte = prośby na sekundę × czas trzymania. Tu zawsze 200 próśb na sekundę i pula 10.', tables: [{ name: 'Ta sama pula, różne czasy', cols: ['co robi prośba', 'trzyma', 'zajęte', 'pula 10'], rows: [['zwykłe zapytanie', '0,02 s', '4', 'wystarcza'], ['baza zwolniła 4 razy', '0,08 s', '16', 'kolejka rośnie'], ['e-mail w środku (0,5 s)', '0,52 s', '104', 'zatrzymanie'], ['e-mail po oddaniu', '0,02 s', '4', 'wystarcza']], cell: { '0,3': 'ok', '1,3': 'no', '2,3': 'no', '3,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: dwadzieścia cztery zamówienia', t: 'Osiem wątków obsługuje 24 zamówienia, a pula ma tylko 2 połączenia. Po każdym zapisie trzeba wysłać e-mail, co trwa 50 ms.\n\n1. **E-mail w środku `try`.** Połączenie czeka bezczynnie razem z wątkiem. Wszyscy stoją w kolejce do dwóch połączeń.\n2. **E-mail po oddaniu.** Zapis trwa chwilę, a wolna część idzie równolegle w ośmiu wątkach. Ta sama pula, a praca kończy się wyraźnie szybciej.\n3. **Pula jest zaworem.** Osobny wątek co chwilę sprawdza liczbę zajętych połączeń. Nigdy nie jest większa niż 2.\n4. **DAO trzyma pulę, a nie połączenie.** Tworzymy 100 takich obiektów i nic nie jest zajęte.\n\nProgram wypisuje porównanie, a nie milisekundy, bo te zależą od komputera. Możesz zmienić rozmiar puli na 8 i zobaczyć, że pierwszy sposób też przyspieszy. Baza zapłaci za to jednak ośmioma otwartymi połączeniami zamiast dwóch.', k: String.raw`import java.sql.*;
+import com.zaxxer.hikari.*;
+
+record OrderDao(HikariDataSource pool) {
+    void insert(Connection c, int number) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("INSERT INTO zamowienia VALUES (?)")) {
+            p.setInt(1, number);
+            p.executeUpdate();
+        }
+    }
+    long count() throws SQLException {
+        try (Connection c = pool.getConnection(); Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT COUNT(*) FROM zamowienia")) {
+            r.next();
+            return r.getLong(1);
+        }
+    }
+}
+
+static void email() {
+    try { Thread.sleep(50); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+}
+
+interface Task { void run(int number) throws Exception; }
+
+static long zmierz(int from, Task task) throws Exception {
+    long start = System.nanoTime();
+    try (ExecutorService threads = Executors.newFixedThreadPool(8)) {
+        List<Future<?>> all = new ArrayList<>();
+        for (int i = 0; i < 24; i++) {
+            int number = from + i;
+            all.add(threads.submit(() -> { task.run(number); return null; }));
+        }
+        for (Future<?> f : all) f.get();
+    }
+    return (System.nanoTime() - start) / 1_000_000;
+}
+
+HikariConfig config = new HikariConfig();
+config.setJdbcUrl("jdbc:h2:mem:zamowienia");
+config.setMaximumPoolSize(2);
+config.setConnectionTimeout(20_000);
+try (HikariDataSource pool = new HikariDataSource(config)) {
+    try (Connection c = pool.getConnection(); Statement s = c.createStatement()) { s.execute("CREATE TABLE zamowienia (nr INT PRIMARY KEY)"); }
+    OrderDao dao = new OrderDao(pool);
+    HikariPoolMXBean stan = pool.getHikariPoolMXBean();
+
+    List<OrderDao> duzo = Stream.generate(() -> new OrderDao(pool)).limit(100).toList();
+    System.out.println(duzo.size() + " obiektów DAO, zajęte połączenia: " + stan.getActiveConnections());
+
+    AtomicInteger najwiecej = new AtomicInteger();
+    AtomicBoolean koniec = new AtomicBoolean();
+    Thread straznik = Thread.ofVirtual().start(() -> {
+        while (!koniec.get()) {
+            najwiecej.accumulateAndGet(stan.getActiveConnections(), Math::max);
+            LockSupport.parkNanos(1_000_000);
+        }
+    });
+
+    long wSrodku = zmierz(1, nr -> {
+        try (Connection c = pool.getConnection()) {
+            dao.insert(c, nr);
+            email();                                         // połączenie czeka razem z nami
+        }
+    });
+    long poOddaniu = zmierz(101, nr -> {
+        try (Connection c = pool.getConnection()) { dao.insert(c, nr); }
+        email();                                             // połączenie już pracuje dla innych
+    });
+    koniec.set(true);
+    straznik.join();
+
+    System.out.println("zapisane: " + dao.count() + ", najwięcej zajętych: " + najwiecej.get());
+    System.out.println("e-mail po oddaniu co najmniej 2 razy szybciej: " + (wSrodku >= 2 * poOddaniu));
+}
+// 100 obiektów DAO, zajęte połączenia: 0
+// zapisane: 48, najwięcej zajętych: 2
+// e-mail po oddaniu co najmniej 2 razy szybciej: true` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **„Connection is not available, request timed out”.** Ktoś nie oddaje połączeń albo trzyma je za długo. Włącz `leakDetectionThreshold`.\n- **Kłopot wraca kilka godzin po każdym restarcie.** To wyciek: połączenia giną po jednym, np. tylko po wyjątku.\n- **Po powiększeniu puli baza działa wolniej.** Za dużo zapytań naraz. Wróć do mniejszej i zmierz czas zapytań.\n- **Zapis znika bez śladu.** Auto-commit jest wyłączony, a połączenie wróciło do puli bez `commit()`.\n- **Program zawiesza się przy dużym ruchu, a pojedynczo działa.** Metoda z połączeniem bierze drugie z tej samej puli.\n- **Pierwsze zapytanie po przerwie kończy się błędem.** Zapora zamknęła stare połączenie. Ustaw `maxLifetime` krótszy niż jej limit.\n- **Baza widzi sto połączeń, a pula ma dziesięć.** Pula powstaje w każdej metodzie albo działa wiele kopii programu.' },
+];

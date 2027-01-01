@@ -206,3 +206,127 @@ module.exports = {
     100: 'Jeden program działa wszędzie, a pomyłka wychodzi na starcie, nie u klienta. Zmienne chronią przed hasłem w repozytorium, ale niczego nie szyfrują, więc nadal trzeba uważać na logi i raporty.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: co widzi uruchomiony program', t: 'Ten program uruchamia drugi program i daje mu własne zmienne. Dzięki temu w jednym miejscu widać obie strony: tego, kto ustawia, i tego, kto czyta.\n\n1. **Dziecko dostaje kopię.** `SKLEP_URL` ustawiliśmy tylko dla niego, więc widzi je tylko ono. U rodzica nadal jest `null`.\n2. **`getProperty` to inne źródło.** Parametr `-Dtryb=test` trafia do właściwości Javy, a nie do zmiennych.\n3. **Pusta zmienna to nie brak.** `getOrDefault` oddaje pusty tekst, bo klucz jest na mapie. Dopiero `isBlank()` zauważa kłopot.\n4. **`PROD=false` włącza produkcję.** Warunek `!= null` sprawdza tylko to, czy zmienna istnieje, a nie jej treść.\n5. **Mapy nie zmienisz.** `put` na wyniku `getenv()` rzuca wyjątek.\n\nRodzic może zmienić zmienne dziecka, ale tylko przed startem. Później nikt już nie ma na nie wpływu.', k: String.raw`String dziecko = """
+        import java.util.*;
+        public class Dziecko {
+            public static void main(String[] args) {
+                Map<String, String> env = System.getenv();
+                System.out.println("  SKLEP_URL: getenv " + env.get("SKLEP_URL") + ", getProperty " + System.getProperty("SKLEP_URL"));
+                System.out.println("  tryb: getenv " + env.get("tryb") + ", getProperty " + System.getProperty("tryb"));
+                System.out.println("  puste haslo: [" + env.getOrDefault("SKLEP_HASLO", "domyslne") + "], isBlank " + env.get("SKLEP_HASLO").isBlank());
+                System.out.println("  PROD=" + env.get("PROD") + ", warunek != null: " + (env.get("PROD") != null) + ", porownanie: " + "true".equals(env.get("PROD")));
+            }
+        }
+        """;
+Path katalog = Files.createTempDirectory("zmienne");
+Path plik = katalog.resolve("Dziecko.java");
+try {
+    Files.writeString(plik, dziecko);
+    String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+    ProcessBuilder start = new ProcessBuilder(java, "-Dtryb=test", plik.toString());
+    start.environment().put("SKLEP_URL", "jdbc:h2:mem:sklep");
+    start.environment().put("SKLEP_HASLO", "");
+    start.environment().put("PROD", "false");
+    Process proces = start.redirectErrorStream(true).start();
+    System.out.print("dziecko:\n" + new String(proces.getInputStream().readAllBytes(), StandardCharsets.UTF_8).replace("\r", ""));
+    proces.waitFor();
+} finally {
+    Files.deleteIfExists(plik);
+    Files.delete(katalog);
+}
+System.out.println("rodzic: SKLEP_URL = " + System.getenv("SKLEP_URL"));
+try {
+    System.getenv().put("SKLEP_URL", "x");
+} catch (UnsupportedOperationException e) {
+    System.out.println("zmiana mapy: UnsupportedOperationException");
+}
+// dziecko:
+//   SKLEP_URL: getenv jdbc:h2:mem:sklep, getProperty null
+//   tryb: getenv null, getProperty test
+//   puste haslo: [], isBlank true
+//   PROD=false, warunek != null: true, porownanie: false
+// rodzic: SKLEP_URL = null
+// zmiana mapy: UnsupportedOperationException`,
+    grafika: { plik: 'co-gdy-brak', svg: ['tabele', { title: 'Co zrobić, gdy zmiennej brakuje', alt: 'Tabela sześciu zmiennych. Rozmiar strony i poziom logu mogą mieć wartość domyślną. Klucz do wysyłki SMS może tylko wyłączyć tę funkcję. Adres bazy, hasło i nazwa środowiska mają zatrzymać start albo wybrać ostrzejsze zasady.', note: 'Zapytaj: co się stanie, jeśli ktoś o niej zapomni?', tables: [{ name: 'Zmienna i reakcja na brak', cols: ['zmienna', 'gdy brak', 'dlaczego'], rows: [['PAGE_SIZE', 'domyślnie 20', 'nic się nie stanie'], ['LOG_LEVEL', 'domyślnie INFO', 'nic się nie stanie'], ['SMS_KEY', 'wyłącz SMS-y', 'reszta działa bez nich'], ['APP_ENV', 'jak produkcja', 'ostrzejsze zasady'], ['DB_URL', 'zatrzymaj start', 'dane trafią w złe miejsce'], ['DB_PASSWORD', 'zatrzymaj start', 'domyślne zna każdy']], cell: { '0,1': 'ok', '1,1': 'ok', '2,1': 'net', '3,1': 'host', '4,1': 'no', '5,1': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: start serwera', t: 'Cały start w jednej klasie `Startup`. Dostaje mapę, więc sprawdzimy go na kilku różnych serwerach bez ustawiania czegokolwiek w systemie.\n\n1. **Wymagane zmienne** są sprawdzane razem. Opis błędu podaje same nazwy, nigdy wartości.\n2. **Hasło z pliku.** Gdy jest `DB_PASSWORD_FILE`, czytamy plik i usuwamy Enter z końca. Tak działają sekrety w Dockerze.\n3. **Środowisko z listy.** Nieznana nazwa zatrzymuje start. Brak nazwy znaczy produkcję.\n4. **Tryb ograniczony.** Bez klucza do SMS-ów sklep działa, tylko ich nie wysyła. Informacja trafia do logu.\n5. **Włączanie po trochu.** `NEW_CART_PERCENT=25` pokazuje nowy koszyk co czwartej osobie. O wyborze decyduje numer klienta, więc ta sama osoba zawsze widzi to samo.\n\nWpis z logu startu mówi, z czym program ruszył. Hasła w nim nie ma.', k: String.raw`enum AppEnv { DEV, TEST, PROD }
+
+record Startup(AppEnv env, String dbUrl, String dbPassword, boolean sms, int newCartPercent) {
+    static Startup from(Map<String, String> env) {
+        List<String> missing = new ArrayList<>();
+        String url = env.getOrDefault("DB_URL", "").strip();
+        if (url.isEmpty()) missing.add("DB_URL");
+        String password = secret(env, "DB_PASSWORD");
+        if (password.isEmpty()) missing.add("DB_PASSWORD lub DB_PASSWORD_FILE");
+        if (!missing.isEmpty()) throw new IllegalStateException("Ustaw: " + String.join(", ", missing));
+
+        return new Startup(environment(env.get("APP_ENV")), url, password,
+                !env.getOrDefault("SMS_KEY", "").isBlank(), percent(env.getOrDefault("NEW_CART_PERCENT", "0")));
+    }
+
+    private static String secret(Map<String, String> env, String name) {
+        String file = env.get(name + "_FILE");
+        if (file == null) return env.getOrDefault(name, "").strip();
+        try {
+            return Files.readString(Path.of(file)).strip();                // bez Entera z końca pliku
+        } catch (IOException e) {
+            throw new IllegalStateException("Nie można odczytać pliku z " + name + "_FILE", e);
+        }
+    }
+
+    private static AppEnv environment(String name) {
+        if (name == null || name.isBlank()) return AppEnv.PROD;            // ostrzejsze zasady
+        try {
+            return AppEnv.valueOf(name.strip().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("APP_ENV: nie znam " + name + ", wybierz z " + Arrays.toString(AppEnv.values()));
+        }
+    }
+
+    private static int percent(String text) {
+        try {
+            int n = Integer.parseInt(text.strip());
+            if (n >= 0 && n <= 100) return n;
+        } catch (NumberFormatException e) { /* ten sam opis co niżej */ }
+        throw new IllegalStateException("NEW_CART_PERCENT: liczba od 0 do 100, a jest " + text);
+    }
+
+    boolean newCartFor(int clientId) { return Math.floorMod(clientId, 100) < newCartPercent; }
+
+    @Override public String toString() {
+        return env + ", baza " + dbUrl + ", SMS-y " + (sms ? "włączone" : "wyłączone: brak SMS_KEY") + ", nowy koszyk " + newCartPercent + "%";
+    }
+}
+
+static void uruchom(String nazwa, Map<String, String> env) {
+    try {
+        System.out.println(nazwa + ": " + Startup.from(env));
+    } catch (IllegalStateException e) {
+        System.out.println(nazwa + ": STOP. " + e.getMessage());
+    }
+}
+
+Path sekret = Files.createTempFile("haslo", ".txt");
+try {
+    Files.writeString(sekret, "Kot-1234\n");
+    String url = "jdbc:postgresql://baza/sklep";
+    uruchom("pusty serwer", Map.of());
+    uruchom("literówka", Map.of("DB_URL", url, "DB_PASSWORD", "x", "APP_ENV", "prdo"));
+    uruchom("zły procent", Map.of("DB_URL", url, "DB_PASSWORD", "x", "NEW_CART_PERCENT", "ćwierć"));
+    uruchom("bez SMS", Map.of("DB_URL", url, "DB_PASSWORD_FILE", sekret.toString()));
+
+    Startup s = Startup.from(Map.of("DB_URL", url, "DB_PASSWORD_FILE", sekret.toString(), "NEW_CART_PERCENT", "25"));
+    System.out.println("długość hasła z pliku: " + s.dbPassword().length());
+    System.out.println("nowy koszyk: klient 7 " + s.newCartFor(7) + ", klient 80 " + s.newCartFor(80)
+            + ", z tysiąca " + IntStream.range(0, 1000).filter(s::newCartFor).count());
+} finally {
+    Files.delete(sekret);
+}
+// pusty serwer: STOP. Ustaw: DB_URL, DB_PASSWORD lub DB_PASSWORD_FILE
+// literówka: STOP. APP_ENV: nie znam prdo, wybierz z [DEV, TEST, PROD]
+// zły procent: STOP. NEW_CART_PERCENT: liczba od 0 do 100, a jest ćwierć
+// bez SMS: PROD, baza jdbc:postgresql://baza/sklep, SMS-y wyłączone: brak SMS_KEY, nowy koszyk 0%
+// długość hasła z pliku: 8
+// nowy koszyk: klient 7 true, klient 80 false, z tysiąca 250` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **`getenv` daje `null`, choć zmienna jest ustawiona.** Program lub IDE ruszyły wcześniej. Uruchom je ponownie.\n- **W Linuksie `echo` pokazuje wartość, a Java nie.** Zabrakło `export`.\n- **Hasło z pliku nie działa, a wpisane ręcznie tak.** Na końcu pliku jest Enter.\n- **Hasło ze znakiem `$` jest krótsze.** Powłoka podstawiła swoją zmienną. Użyj pojedynczego cudzysłowu.\n- **Dane znikają po restarcie serwera.** Adres bazy ma wartość domyślną w pamięci, a na serwerze jest literówka w nazwie.\n- **`PROD=false` włącza produkcję.** Warunek sprawdza tylko, czy zmienna istnieje.\n- **Na Windows działa, w Linuksie nie.** Inna wielkość liter w nazwie.\n- **Hasło jest w raporcie z awarii.** Wypisano całą mapę `getenv()`.' },
+];

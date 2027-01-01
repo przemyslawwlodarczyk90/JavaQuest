@@ -168,3 +168,185 @@ module.exports = {
     100: 'Dzięki temu pulę zmienisz w jednym miejscu, a w teście podasz inną bazę. Ta sama zasada działa dla innych zależności, np. zegara albo wysyłki e-maili. Samego DataSource nie myl z pulą.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: jedno DAO i cztery źródła', t: 'Klasa `UserDao` nie zmienia się ani o literę. Podajemy jej kolejno cztery różne źródła.\n\n1. **Własne źródło na `DriverManager`.** `DataSource` to zwykły interfejs, więc można go napisać. Trzeba dostarczyć wszystkie metody. Rzadko używane rzucają `SQLFeatureNotSupportedException`, na co interfejs pozwala.\n2. **Klasa ze sterownika H2.** Robi to samo, tylko jest gotowa.\n3. **Pula.** DAO widzi ten sam wynik. Różnicę pokazuje numer sesji: pula dwa razy daje to samo połączenie, a zwykłe źródła za każdym razem nowe.\n4. **Źródło, które zawsze zawodzi.** Tak sprawdzisz obsługę awarii bez wyłączania bazy.\n\nInterfejs obiecuje więc tylko „dam połączenie albo wyjątek”. Nie mówi, czy będzie nowe i jak szybko przyjdzie.', k: String.raw`import java.sql.*;
+import javax.sql.DataSource;
+import com.zaxxer.hikari.*;
+import org.h2.jdbcx.JdbcDataSource;
+
+static abstract class SimpleSource implements DataSource {             // wspólna reszta metod
+    public Connection getConnection(String user, String password) throws SQLException { throw new SQLFeatureNotSupportedException(); }
+    public PrintWriter getLogWriter() { return null; }
+    public void setLogWriter(PrintWriter out) { }
+    public void setLoginTimeout(int seconds) { }
+    public int getLoginTimeout() { return 0; }
+    public java.util.logging.Logger getParentLogger() throws SQLFeatureNotSupportedException { throw new SQLFeatureNotSupportedException(); }
+    public <T> T unwrap(Class<T> type) throws SQLException { throw new SQLFeatureNotSupportedException(); }
+    public boolean isWrapperFor(Class<?> type) { return false; }
+}
+
+static class DriverManagerSource extends SimpleSource {
+    private final String url;
+    DriverManagerSource(String url) { this.url = url; }
+    public Connection getConnection() throws SQLException { return DriverManager.getConnection(url); }
+}
+
+static class FailingSource extends SimpleSource {
+    public Connection getConnection() throws SQLException { throw new SQLException("brak połączenia", "08001"); }
+}
+
+record UserDao(DataSource source) {
+    long count() throws SQLException { return number("SELECT COUNT(*) FROM osoby"); }
+    long session() throws SQLException { return number("SELECT SESSION_ID()"); }
+    private long number(String sql) throws SQLException {
+        try (Connection c = source.getConnection(); PreparedStatement p = c.prepareStatement(sql); ResultSet r = p.executeQuery()) {
+            r.next();
+            return r.getLong(1);
+        }
+    }
+}
+
+static void sprawdz(String nazwa, DataSource source) {
+    UserDao dao = new UserDao(source);
+    try {
+        System.out.println(nazwa + ": osób " + dao.count() + ", dwa razy to samo połączenie: " + (dao.session() == dao.session()));
+    } catch (SQLException e) {
+        System.out.println(nazwa + ": " + e.getMessage());
+    }
+}
+
+String url = "jdbc:h2:mem:zrodla;DB_CLOSE_DELAY=-1";
+try (Connection c = DriverManager.getConnection(url); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE osoby (imie VARCHAR(20))");
+    s.execute("INSERT INTO osoby VALUES ('Anna'), ('Olek')");
+}
+sprawdz("DriverManager", new DriverManagerSource(url));
+JdbcDataSource h2 = new JdbcDataSource();
+h2.setURL(url);
+sprawdz("sterownik H2", h2);
+HikariConfig config = new HikariConfig();
+config.setJdbcUrl(url);
+config.setMaximumPoolSize(1);
+try (HikariDataSource pool = new HikariDataSource(config)) {
+    sprawdz("pula", pool);
+}
+sprawdz("awaria", new FailingSource());
+// DriverManager: osób 2, dwa razy to samo połączenie: false
+// sterownik H2: osób 2, dwa razy to samo połączenie: false
+// pula: osób 2, dwa razy to samo połączenie: true
+// awaria: brak połączenia`,
+    grafika: { plik: 'zrodla', svg: ['tabele', { title: 'Które źródło do czego', alt: 'Tabela pięciu źródeł połączeń. Pula na serwer: close oddaje połączenie. Klasa ze sterownika do małych programów i testów: close rozłącza. Licznik i bezpiecznik opakowują inne źródło. Źródło, które zawsze zawodzi, służy do testów awarii.', note: 'DAO przyjmuje każde z nich, bo zna tylko interfejs DataSource.', tables: [{ name: 'Źródła połączeń', cols: ['źródło', 'do czego', 'close() połączenia'], rows: [['HikariDataSource', 'serwer', 'oddaje do puli'], ['JdbcDataSource (H2)', 'test, mały program', 'rozłącza'], ['licznik, log', 'owija inne źródło', 'jak w środku'], ['bezpiecznik', 'owija inne źródło', 'jak w środku'], ['zawsze wyjątek', 'test awarii', 'nie ma czego zamknąć']], cell: { '0,2': 'ok', '1,2': 'host', '2,2': 'net', '3,2': 'net', '4,2': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: licznik, bezpiecznik i ogólne repozytorium', t: 'Składamy źródło z warstw. DAO na końcu nie wie o żadnej z nich.\n\n1. **Wspólna klasa `Wrapper`** przekazuje wszystko do środka. Konkretne opakowanie zmienia jedną metodę.\n2. **`CountingSource`** liczy wypożyczenia. Dwie książki z autorami kosztują trzy wypożyczenia zamiast jednego, czyli to N+1.\n3. **`BreakerSource`** to bezpiecznik. Po trzech nieudanych próbach z rzędu przestaje pytać bazę i od razu odmawia. Klient nie czeka, a baza ma czas wstać. Gdy `reset()` go włączy, próbuje znowu.\n4. **Kolejność warstw.** Licznik jest w środku, pod bezpiecznikiem. Widzi więc tylko próby, które naprawdę poszły do bazy: trzy z pięciu.\n5. **`SimpleRepository<T>`** dostaje źródło i sposób zamiany wiersza. Jedna klasa obsługuje książki i autorów.\n\nW prawdziwym programie bezpiecznik włącza się sam po czasie. Gotowy ma np. biblioteka Resilience4j.', k: String.raw`import java.sql.*;
+import javax.sql.DataSource;
+import org.h2.jdbcx.JdbcDataSource;
+
+static class Wrapper implements DataSource {
+    protected final DataSource inner;
+    Wrapper(DataSource inner) { this.inner = Objects.requireNonNull(inner); }
+    public Connection getConnection() throws SQLException { return inner.getConnection(); }
+    public Connection getConnection(String user, String password) throws SQLException { return inner.getConnection(user, password); }
+    public PrintWriter getLogWriter() throws SQLException { return inner.getLogWriter(); }
+    public void setLogWriter(PrintWriter out) throws SQLException { inner.setLogWriter(out); }
+    public void setLoginTimeout(int seconds) throws SQLException { inner.setLoginTimeout(seconds); }
+    public int getLoginTimeout() throws SQLException { return inner.getLoginTimeout(); }
+    public java.util.logging.Logger getParentLogger() throws SQLFeatureNotSupportedException { return inner.getParentLogger(); }
+    public <T> T unwrap(Class<T> type) throws SQLException { return type.isInstance(inner) ? type.cast(inner) : inner.unwrap(type); }
+    public boolean isWrapperFor(Class<?> type) throws SQLException { return type.isInstance(inner) || inner.isWrapperFor(type); }
+}
+
+static class CountingSource extends Wrapper {
+    final AtomicInteger count = new AtomicInteger();
+    CountingSource(DataSource inner) { super(inner); }
+    @Override public Connection getConnection() throws SQLException {
+        count.incrementAndGet();
+        return super.getConnection();
+    }
+}
+
+static class BreakerSource extends Wrapper {
+    private final int limit;
+    private int failures;
+    BreakerSource(DataSource inner, int limit) { super(inner); this.limit = limit; }
+    @Override public synchronized Connection getConnection() throws SQLException {
+        if (failures >= limit) throw new SQLException("bezpiecznik: nie pytam bazy", "08000");
+        try {
+            Connection c = super.getConnection();
+            failures = 0;
+            return c;
+        } catch (SQLException e) {
+            failures++;
+            throw e;
+        }
+    }
+    synchronized void reset() { failures = 0; }
+}
+
+static class SwitchSource extends Wrapper {                  // udaje bazę, którą można wyłączyć
+    boolean on = true;
+    SwitchSource(DataSource inner) { super(inner); }
+    @Override public Connection getConnection() throws SQLException {
+        if (!on) throw new SQLException("baza nie odpowiada", "08001");
+        return super.getConnection();
+    }
+}
+
+interface RowMapper<T> { T map(ResultSet r) throws SQLException; }
+
+record SimpleRepository<T>(DataSource source, RowMapper<T> mapper) {
+    List<T> find(String sql, Object... values) throws SQLException {
+        try (Connection c = source.getConnection(); PreparedStatement p = c.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+            try (ResultSet r = p.executeQuery()) {
+                List<T> result = new ArrayList<>();
+                while (r.next()) result.add(mapper.map(r));
+                return result;
+            }
+        }
+    }
+}
+
+record Book(String title, int authorId) { }
+
+JdbcDataSource h2 = new JdbcDataSource();
+h2.setURL("jdbc:h2:mem:warstwy;DB_CLOSE_DELAY=-1");
+try (Connection c = h2.getConnection(); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE autorzy (id INT, nazwa VARCHAR(20))");
+    s.execute("CREATE TABLE ksiazki (tytul VARCHAR(20), autor INT)");
+    s.execute("INSERT INTO autorzy VALUES (1, 'Lem'), (2, 'Tokarczuk')");
+    s.execute("INSERT INTO ksiazki VALUES ('Solaris', 1), ('Bieguni', 2)");
+}
+SwitchSource baza = new SwitchSource(h2);
+CountingSource licznik = new CountingSource(baza);
+BreakerSource source = new BreakerSource(licznik, 3);        // bezpiecznik na zewnątrz
+
+SimpleRepository<Book> books = new SimpleRepository<>(source, r -> new Book(r.getString("tytul"), r.getInt("autor")));
+SimpleRepository<String> names = new SimpleRepository<>(source, r -> r.getString("nazwa"));
+for (Book b : books.find("SELECT * FROM ksiazki ORDER BY tytul")) {
+    System.out.println(b.title() + ": " + names.find("SELECT nazwa FROM autorzy WHERE id = ?", b.authorId()).getFirst());
+}
+System.out.println("wypożyczeń: " + licznik.count.getAndSet(0));
+
+baza.on = false;
+for (int i = 1; i <= 5; i++) {
+    try {
+        names.find("SELECT nazwa FROM autorzy");
+    } catch (SQLException e) {
+        System.out.println("próba " + i + ": " + e.getMessage());
+    }
+}
+System.out.println("do bazy dotarły: " + licznik.count.get());
+baza.on = true;
+source.reset();
+System.out.println("po włączeniu: " + names.find("SELECT nazwa FROM autorzy ORDER BY id"));
+// Bieguni: Tokarczuk
+// Solaris: Lem
+// wypożyczeń: 3
+// próba 1: baza nie odpowiada
+// próba 2: baza nie odpowiada
+// próba 3: baza nie odpowiada
+// próba 4: bezpiecznik: nie pytam bazy
+// próba 5: bezpiecznik: nie pytam bazy
+// do bazy dotarły: 3
+// po włączeniu: [Lem, Tokarczuk]` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **„HikariDataSource … has been closed”.** Jakaś klasa zamknęła wspólną pulę. Daj jej typ `DataSource`, wtedy nie będzie mogła.\n- **`ClassCastException` tylko w teście.** DAO rzutuje źródło na konkretną klasę.\n- **Serwer jest wolny, choć zapytania są szybkie.** Źródło bez puli loguje się za każdym razem od nowa.\n- **Drugi zapis nie cofa się razem z pierwszym.** Każde DAO wzięło własne połączenie.\n- **Tabela znika w teście.** Baza H2 `mem` żyje tak długo, jak połączenie. Dodaj `DB_CLOSE_DELAY=-1`.\n- **Licznik pokazuje mniej niż powinien.** Stoi pod warstwą, która część próśb zatrzymuje.\n- **Raport czyta ze złej bazy.** Dwa źródła mają ten sam typ i ktoś je zamienił.' },
+];
