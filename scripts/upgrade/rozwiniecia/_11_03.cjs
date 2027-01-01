@@ -192,3 +192,138 @@ module.exports = {
     100: 'Z tą wiedzą odnajdziesz się w większości starych plików build.xml. Przepisanie na nowsze narzędzie to osobna decyzja, a nie pierwszy krok.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: co naprawdę wykona Ant', t: 'Ant można uruchomić z programu w Javie. Robią tak inne narzędzia, a nam pozwala to zebrać wyniki w jednym miejscu. Potrzebna jest biblioteka `ant`. Każdy cel wypisuje swoją nazwę przez `<echo>`.\n\n1. **Jeden cel.** Prosimy o `goscie`. Zakupy są potrzebne dwa razy, a wykonują się raz.\n2. **Dwa cele w jednym poleceniu.** To dwa przebiegi, więc zakupy są dwa razy.\n3. **Właściwość z zewnątrz.** `-Dwersja=9` wygrywa z wartością w pliku. Druga `<property>` o tej samej nazwie też nic nie zmienia.\n4. **`if="debug"`.** Przy `debug=false` cel i tak się wykonuje, bo właściwość istnieje.\n5. **`if="${debug}"`** patrzy na wartość i cel pomija.\n6. **Nieznana właściwość.** Zostaje goły tekst `${katalog}`. Wyobraź go sobie w `<delete>`.\n\nW pracy najczęściej zobaczysz punkty 3 i 4: „zmieniłem w pliku, a nie działa” oraz „wyłączyłem, a i tak się robi”.', k: String.raw`import org.apache.tools.ant.*;
+
+static class Echo implements BuildListener {                 // zbiera tylko napisy z <echo>
+    final List<String> lines = new ArrayList<>();
+    public void messageLogged(BuildEvent e) { if (e.getTask() != null && "echo".equals(e.getTask().getTaskName()) && e.getPriority() <= Project.MSG_WARN) lines.add(e.getMessage()); }
+    public void buildStarted(BuildEvent e) { }
+    public void buildFinished(BuildEvent e) { }
+    public void targetStarted(BuildEvent e) { }
+    public void targetFinished(BuildEvent e) { }
+    public void taskStarted(BuildEvent e) { }
+    public void taskFinished(BuildEvent e) { }
+}
+
+static List<String> ant(Path file, Map<String, String> properties, String... targets) {
+    Project project = new Project();
+    Echo echo = new Echo();
+    project.addBuildListener(echo);
+    project.init();
+    properties.forEach(project::setUserProperty);            // to samo co -Dnazwa=wartość
+    ProjectHelper.configureProject(project, file.toFile());
+    project.executeTargets(new Vector<>(List.of(targets)));
+    return echo.lines;
+}
+
+Path plik = Files.createTempFile("build", ".xml");
+try {
+    Files.writeString(plik, """
+            <project default="goscie">
+                <property name="wersja" value="1"/>
+                <property name="wersja" value="2"/>
+
+                <target name="zakupy"><echo>zakupy</echo></target>
+                <target name="obiad" depends="zakupy"><echo>obiad</echo></target>
+                <target name="sprzatanie" depends="zakupy"><echo>sprzatanie</echo></target>
+                <target name="goscie" depends="obiad, sprzatanie"><echo>goscie</echo></target>
+
+                <target name="wersja"><echo>${'$'}{wersja}</echo></target>
+                <target name="zle" if="debug"><echo>szczegoly</echo></target>
+                <target name="dobrze" if="${'$'}{debug}"><echo>szczegoly</echo></target>
+                <target name="nieznana"><echo>usuwam ${'$'}{katalog}/stare</echo></target>
+            </project>""");
+    System.out.println("ant goscie: " + ant(plik, Map.of(), "goscie"));
+    System.out.println("ant obiad sprzatanie: " + ant(plik, Map.of(), "obiad", "sprzatanie"));
+    System.out.println("ant wersja: " + ant(plik, Map.of(), "wersja"));
+    System.out.println("ant -Dwersja=9 wersja: " + ant(plik, Map.of("wersja", "9"), "wersja"));
+    System.out.println("-Ddebug=false, if=debug: " + ant(plik, Map.of("debug", "false"), "zle"));
+    System.out.println("-Ddebug=false, if=wartość: " + ant(plik, Map.of("debug", "false"), "dobrze"));
+    System.out.println("-Ddebug=true, if=wartość: " + ant(plik, Map.of("debug", "true"), "dobrze"));
+    System.out.println("nieznana: " + ant(plik, Map.of(), "nieznana"));
+} finally {
+    Files.delete(plik);
+}
+// ant goscie: [zakupy, obiad, sprzatanie, goscie]
+// ant obiad sprzatanie: [zakupy, obiad, zakupy, sprzatanie]
+// ant wersja: [1]
+// ant -Dwersja=9 wersja: [9]
+// -Ddebug=false, if=debug: [szczegoly]
+// -Ddebug=false, if=wartość: []
+// -Ddebug=true, if=wartość: [szczegoly]
+// nieznana: [usuwam ${'$'}{katalog}/stare]`,
+    grafika: { plik: 'warunek-if', svg: ['tabele', { title: 'Kiedy cel się wykona', alt: 'Tabela trzech zapisów warunku i czterech wartości właściwości debug. Zapis if równe debug wykonuje cel zawsze, gdy właściwość istnieje, nawet dla false. Zapis z dolarem i klamrami wykonuje cel tylko dla true. Zapis unless działa odwrotnie do pierwszego.', note: 'if="debug" pyta „czy istnieje?”, a if="${debug}" pyta „czy to prawda?”.', tables: [{ name: 'Właściwość debug i warunek celu', cols: ['polecenie', 'if="debug"', 'if="${debug}"', 'unless="debug"'], rows: [['ant', 'pomija', 'pomija', 'wykona'], ['ant -Ddebug=true', 'wykona', 'wykona', 'pomija'], ['ant -Ddebug=false', 'wykona!', 'pomija', 'pomija!']], cell: { '0,1': 'net', '0,2': 'net', '0,3': 'ok', '1,1': 'ok', '1,2': 'ok', '1,3': 'net', '2,1': 'no', '2,2': 'net', '2,3': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: cały build.xml', t: 'Oto pełny plik dla małego programu. Program w Javie tworzy projekt, uruchamia Anta i sprawdza wynik. Sam `build.xml` możesz skopiować do swojego katalogu i wpisać `ant`.\n\n1. **Nazwy na górze.** Katalogi są w dwóch właściwościach. Zmiana jednej linii zmienia cały plik.\n2. **Strażnik przed `clean`.** `<fail>` z `unless` pilnuje, żeby nie usuwać niczego przy pustej nazwie.\n3. **Łańcuch** `jar` → `test` → `compile`. Nikt nie musi pamiętać o testach.\n4. **Pierwsze uruchomienie** się udaje i powstaje działający plik.\n5. **Usterka w kodzie.** Test kończy się kodem 1, `failonerror` zatrzymuje budowanie, a pliku JAR nie ma.\n6. **Ten sam plik bez `failonerror`.** Ant zgłasza sukces i pakuje zepsuty program. Wynik 2 − 3 trafiłby do klienta.\n\nPorównaj dwa ostatnie wyniki. Różnią się jednym atrybutem.', k: String.raw`import org.apache.tools.ant.*;
+
+static Path dir;
+
+static String ant(String... targets) {
+    Project project = new Project();
+    project.init();
+    project.setBaseDir(dir.toFile());
+    ProjectHelper.configureProject(project, dir.resolve("build.xml").toFile());
+    try {
+        project.executeTargets(new Vector<>(List.of(targets)));
+        return "BUILD SUCCESSFUL";
+    } catch (BuildException e) {
+        return "BUILD FAILED";
+    }
+}
+static void write(String name, String text) throws IOException {
+    Files.createDirectories(dir.resolve(name).getParent());
+    Files.writeString(dir.resolve(name), text);
+}
+static String program() throws Exception {
+    if (!Files.exists(dir.resolve("dist/app.jar"))) return "brak pliku JAR";
+    Process p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", dir.resolve("dist/app.jar").toString()).redirectErrorStream(true).start();
+    return new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
+}
+
+String buildXml = """
+        <project name="kalkulator" default="jar">
+            <property name="out"  value="build"/>
+            <property name="dist" value="dist"/>
+
+            <target name="clean" description="Usuwa wyniki">
+                <fail unless="out" message="brak nazwy katalogu"/>
+                <delete dir="${'$'}{out}"/>
+                <delete dir="${'$'}{dist}"/>
+            </target>
+            <target name="compile" description="Kompiluje program i testy">
+                <mkdir dir="${'$'}{out}"/>
+                <javac srcdir="src" destdir="${'$'}{out}" includeantruntime="false" encoding="UTF-8"/>
+            </target>
+            <target name="test" depends="compile" description="Uruchamia testy">
+                <java classname="Tests" classpath="${'$'}{out}" fork="true" failonerror="true"/>
+            </target>
+            <target name="jar" depends="test" description="Pakuje program">
+                <mkdir dir="${'$'}{dist}"/>
+                <jar destfile="${'$'}{dist}/app.jar" basedir="${'$'}{out}" excludes="Tests.class">
+                    <manifest><attribute name="Main-Class" value="Main"/></manifest>
+                </jar>
+            </target>
+        </project>""";
+
+dir = Files.createTempDirectory("ant");
+try {
+    write("build.xml", buildXml);
+    write("src/Main.java", "class Main { static int sum(int a, int b) { return a + b; } public static void main(String[] x) { System.out.println(\"2 i 3 daje \" + sum(2, 3)); } }");
+    write("src/Tests.java", "class Tests { public static void main(String[] x) { if (Main.sum(2, 3) != 5) System.exit(1); } }");
+    System.out.println("dobry kod: " + ant("clean", "jar") + ", " + program());
+
+    write("src/Main.java", Files.readString(dir.resolve("src/Main.java")).replace("a + b", "a - b"));
+    System.out.println("usterka: " + ant("clean", "jar") + ", " + program());
+
+    write("build.xml", buildXml.replace(" failonerror=\"true\"", ""));
+    System.out.println("usterka bez failonerror: " + ant("clean", "jar") + ", " + program());
+} finally {
+    try (Stream<Path> files = Files.walk(dir)) {
+        for (Path p : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
+    }
+}
+// dobry kod: BUILD SUCCESSFUL, 2 i 3 daje 5
+// usterka: BUILD FAILED, brak pliku JAR
+// usterka bez failonerror: BUILD SUCCESSFUL, 2 i 3 daje -1` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **BUILD SUCCESSFUL, a program jest zepsuty.** `<java>` lub `<exec>` nie ma `failonerror="true"`.\n- **Zmiana właściwości w pliku nic nie daje.** Wartość ustawiono wcześniej: w pliku ustawień albo przez `-D`.\n- **Na dysku jest katalog o nazwie `${out}`.** Właściwości nie ma albo w nazwie jest literówka.\n- **Wyłączony cel i tak działa.** Warunek `if="debug"` sprawdza tylko istnienie.\n- **Usunięta klasa nadal działa.** `javac` w Ancie porównuje daty i nie usuwa starych plików. Zacznij od `clean`.\n- **„Target … does not exist”.** Literówka w nazwie celu. Sprawdź `ant -p`.\n- **Program działa z Antem, a sam nie.** Używa klas Anta. Dodaj `includeantruntime="false"`.\n- **Polskie litery są zepsute po kompilacji.** Brakuje `encoding="UTF-8"` w `<javac>`.' },
+];

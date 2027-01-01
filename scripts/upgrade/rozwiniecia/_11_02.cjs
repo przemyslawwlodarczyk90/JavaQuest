@@ -206,3 +206,160 @@ module.exports = {
     100: 'Jaka klasa, z którego pliku i czy przy kompilacji, czy przy uruchomieniu. Z odpowiedzi od razu wynika, którą listę bibliotek poprawić.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: osiem uruchomień tego samego programu', t: 'Mamy klasę `shop.Main` i bibliotekę `Tool` w dwóch wersjach. Kod się nie zmienia. Zmienia się tylko polecenie.\n\n1. **Wersja 1 przed 2.** Java bierze pierwszą znalezioną klasę.\n2. **Kolejność odwrotna.** Ten sam program używa wersji 2. Ostrzeżenia nie ma w żadnym przypadku.\n3. **Bez biblioteki.** `Main` był kompilowany z klasą `Tool`, a teraz jej brakuje: `NoClassDefFoundError`.\n4. **Klasa po nazwie.** O tę samą klasę prosi tekst w `Class.forName`. Brak to teraz `ClassNotFoundException`.\n5. **`-cp` razem z `-jar`.** Biblioteka jest podana, a Java jej nie widzi.\n6. **`Class-Path` w manifeście.** Działa, bo `java -jar` czyta tylko manifest.\n7. **`-D` przed nazwą klasy** ustawia właściwość.\n8. **`-D` po nazwie klasy** staje się zwykłym argumentem programu. Właściwości nie ma.\n\nPrzy każdym błędzie zacznij od pytania: co dokładnie jest na classpath i w jakiej kolejności?', k: String.raw`import java.util.spi.ToolProvider;
+
+static Path dir;
+
+static String at(String name) { return dir.resolve(name).toString(); }
+static void write(String name, String text) throws IOException {
+    Files.createDirectories(dir.resolve(name).getParent());
+    Files.writeString(dir.resolve(name), text);
+}
+static void tool(String name, String... args) {
+    if (ToolProvider.findFirst(name).orElseThrow().run(System.out, System.err, args) != 0) throw new IllegalStateException(name);
+}
+static String cp(String... entries) { return Arrays.stream(entries).map(e -> at(e)).collect(Collectors.joining(File.pathSeparator)); }
+
+static void java(String opis, String... args) throws Exception {
+    List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString()));
+    command.addAll(List.of(args));
+    Process p = new ProcessBuilder(command).redirectErrorStream(true).start();
+    String first = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).lines().findFirst().orElse("");
+    Matcher m = Pattern.compile("(NoClassDefFoundError|ClassNotFoundException)").matcher(first);
+    System.out.println(opis + ": " + (m.find() ? m.group() : first));
+}
+
+dir = Files.createTempDirectory("classpath");
+try {
+    for (String v : List.of("1", "2")) {
+        write("lib" + v + "/Tool.java", "package tool; public class Tool { public static String version() { return \"" + v + "\"; } }");
+        tool("javac", "-d", at("out" + v), at("lib" + v + "/Tool.java"));
+        tool("jar", "--create", "--file", at("tool-" + v + ".jar"), "-C", at("out" + v), ".");
+    }
+    write("src/shop/Main.java", """
+            package shop;
+            public class Main {
+                public static void main(String[] args) throws Exception {
+                    if (args.length > 0 && args[0].equals("nazwa")) Class.forName("tool.Tool");
+                    else System.out.println("Tool " + tool.Tool.version() + ", kolor " + System.getProperty("kolor") + ", argumentow " + args.length);
+                }
+            }""");
+    tool("javac", "-cp", at("tool-1.jar"), "-d", at("classes"), at("src/shop/Main.java"));
+    tool("jar", "--create", "--file", at("app.jar"), "--main-class", "shop.Main", "-C", at("classes"), ".");
+    write("manifest/m.txt", "Main-Class: shop.Main\nClass-Path: tool-1.jar\n");
+    tool("jar", "--create", "--file", at("app-cp.jar"), "--manifest", at("manifest/m.txt"), "-C", at("classes"), ".");
+
+    java("1. wersja 1 pierwsza", "-cp", cp("classes", "tool-1.jar", "tool-2.jar"), "shop.Main");
+    java("2. wersja 2 pierwsza", "-cp", cp("classes", "tool-2.jar", "tool-1.jar"), "shop.Main");
+    java("3. bez biblioteki", "-cp", cp("classes"), "shop.Main");
+    java("4. klasa po nazwie", "-cp", cp("classes"), "shop.Main", "nazwa");
+    java("5. -cp i -jar", "-cp", cp("tool-1.jar"), "-jar", at("app.jar"));
+    java("6. Class-Path w manifeście", "-jar", at("app-cp.jar"));
+    java("7. -D przed klasą", "-Dkolor=zielony", "-cp", cp("classes", "tool-1.jar"), "shop.Main");
+    java("8. -D po klasie", "-cp", cp("classes", "tool-1.jar"), "shop.Main", "-Dkolor=zielony");
+} finally {
+    try (Stream<Path> files = Files.walk(dir)) {
+        for (Path p : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
+    }
+}
+// 1. wersja 1 pierwsza: Tool 1, kolor null, argumentow 0
+// 2. wersja 2 pierwsza: Tool 2, kolor null, argumentow 0
+// 3. bez biblioteki: NoClassDefFoundError
+// 4. klasa po nazwie: ClassNotFoundException
+// 5. -cp i -jar: NoClassDefFoundError
+// 6. Class-Path w manifeście: Tool 1, kolor null, argumentow 0
+// 7. -D przed klasą: Tool 1, kolor zielony, argumentow 0
+// 8. -D po klasie: Tool 1, kolor null, argumentow 1`,
+    grafika: { plik: 'gdzie-szuka', svg: ['tabele', { title: 'Gdzie Java szuka klas', alt: 'Tabela pięciu poleceń. Przy java -cp liczy się lista z polecenia i trzeba podać nazwę klasy. Przy java -jar liczy się tylko plik i wpis Class-Path w manifeście, a podane -cp jest pomijane. Przy java z plikiem źródłowym klasa jest kompilowana w pamięci.', note: 'java -jar czyta manifest i niczego więcej nie słucha.', tables: [{ name: 'Polecenie i classpath', cols: ['polecenie', 'skąd klasy', 'skąd main'], rows: [['java -cp A;B shop.Main', 'A, potem B', 'z polecenia'], ['java -jar app.jar', 'app.jar i Class-Path', 'z manifestu'], ['java -cp B -jar app.jar', 'B jest pomijane', 'z manifestu'], ['java shop.Main', 'bieżący katalog', 'z polecenia'], ['java Main.java', 'kompilacja w pamięci', 'pierwsza klasa']], cell: { '0,1': 'ok', '1,1': 'ok', '2,1': 'no', '3,1': 'host', '4,1': 'net' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: jeden duży JAR i zgubiona usługa', t: 'Sklep ma dwie wtyczki płatności, każdą w osobnym pliku JAR. Pakujemy wszystko do jednego pliku. Robimy to najpierw naiwnie, a potem poprawnie.\n\n1. **Dwa pliki o tej samej nazwie.** Każda wtyczka ma `META-INF/services/shop.Payment` z nazwą swojej klasy. Tak działa `ServiceLoader`, a tak samo zgłaszają się sterowniki baz.\n2. **`duplicates`** wypisuje nazwy, które powtarzają się między plikami. Uruchom coś takiego zawsze, zanim połączysz biblioteki.\n3. **Naiwne łączenie** zostawia pierwszy plik usługi, a drugi pomija. Klasy obu wtyczek są w środku, ale program widzi tylko kartę.\n4. **Łączenie usług.** Treści plików z `META-INF/services` sklejamy. Program widzi obie wtyczki.\n5. **Manifest** piszemy sami. Manifesty bibliotek są tu niepotrzebne.\n\nW Mavenie robi to `ServicesResourceTransformer` we wtyczce Shade, a w Gradle `mergeServiceFiles()`. Spring Boot unika problemu, bo wkłada całe pliki JAR bez rozpakowywania.', k: String.raw`import java.util.jar.*;
+import java.util.spi.ToolProvider;
+
+static Path dir;
+
+static String at(String name) { return dir.resolve(name).toString(); }
+static void write(String name, String text) throws IOException {
+    Files.createDirectories(dir.resolve(name).getParent());
+    Files.writeString(dir.resolve(name), text);
+}
+static void tool(String name, String... args) {
+    if (ToolProvider.findFirst(name).orElseThrow().run(System.out, System.err, args) != 0) throw new IllegalStateException(name);
+}
+
+static Map<String, List<byte[]>> read(List<Path> jars) throws IOException {             // nazwa -> treści z kolejnych plików
+    Map<String, List<byte[]>> all = new TreeMap<>();
+    for (Path jar : jars) {
+        try (JarFile file = new JarFile(jar.toFile())) {
+            for (JarEntry e : Collections.list(file.entries())) {
+                if (e.isDirectory() || e.getName().equals("META-INF/MANIFEST.MF")) continue;
+                try (InputStream in = file.getInputStream(e)) { all.computeIfAbsent(e.getName(), n -> new ArrayList<>()).add(in.readAllBytes()); }
+            }
+        }
+    }
+    return all;
+}
+static void fatJar(Path target, String mainClass, List<Path> jars, boolean mergeServices) throws IOException {
+    Manifest manifest = new Manifest();
+    manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+    manifest.getMainAttributes().put(Attributes.Name.MAIN_CLASS, mainClass);
+    try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(target), manifest)) {
+        for (var entry : read(jars).entrySet()) {
+            out.putNextEntry(new JarEntry(entry.getKey()));
+            if (mergeServices && entry.getKey().startsWith("META-INF/services/")) {
+                for (byte[] part : entry.getValue()) { out.write(part); out.write('\n'); }
+            } else {
+                out.write(entry.getValue().getFirst());                                 // pierwszy wygrywa, reszta przepada
+            }
+            out.closeEntry();
+        }
+    }
+}
+static String java(Path jar) throws Exception {
+    Process p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", jar.toString()).redirectErrorStream(true).start();
+    return new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
+}
+
+dir = Files.createTempDirectory("fatjar");
+try {
+    write("src/shop/Payment.java", "package shop; public interface Payment { String name(); }");
+    write("src/shop/Main.java", """
+            package shop;
+            import java.util.*;
+            public class Main {
+                public static void main(String[] args) {
+                    List<String> names = new ArrayList<>();
+                    for (Payment p : ServiceLoader.load(Payment.class)) names.add(p.name());
+                    Collections.sort(names);
+                    System.out.println("platnosci " + names);
+                }
+            }""");
+    tool("javac", "-d", at("app"), at("src/shop/Payment.java"), at("src/shop/Main.java"));
+    tool("jar", "--create", "--file", at("app.jar"), "-C", at("app"), ".");
+    for (String name : List.of("Card", "Blik")) {
+        write("src/" + name + ".java", "package pay; public class " + name + " implements shop.Payment { public String name() { return \"" + name + "\"; } }");
+        tool("javac", "-cp", at("app"), "-d", at(name), at("src/" + name + ".java"));
+        write(name + "/META-INF/services/shop.Payment", "pay." + name);
+        tool("jar", "--create", "--file", at(name + ".jar"), "-C", at(name), ".");
+    }
+    List<Path> jars = List.of(dir.resolve("app.jar"), dir.resolve("Card.jar"), dir.resolve("Blik.jar"));
+
+    List<String> duplicates = read(jars).entrySet().stream().filter(e -> e.getValue().size() > 1).map(Map.Entry::getKey).toList();
+    System.out.println("powtórzone nazwy: " + duplicates);
+    for (boolean merge : new boolean[] {false, true}) {
+        Path fat = dir.resolve("fat-" + merge + ".jar");
+        fatJar(fat, "shop.Main", jars, merge);
+        try (JarFile file = new JarFile(fat.toFile())) {
+            long classes = file.stream().filter(e -> e.getName().endsWith(".class")).count();
+            System.out.println((merge ? "z łączeniem usług" : "naiwnie") + ": klas " + classes + ", " + java(fat));
+        }
+    }
+} finally {
+    try (Stream<Path> files = Files.walk(dir)) {
+        for (Path p : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
+    }
+}
+// powtórzone nazwy: [META-INF/services/shop.Payment]
+// naiwnie: klas 4, platnosci [Card]
+// z łączeniem usług: klas 4, platnosci [Blik, Card]` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **`NoClassDefFoundError` po wgraniu na serwer.** Biblioteka była przy kompilacji, a nie ma jej obok programu.\n- **`NoSuchMethodError`.** Klasa jest, ale w starszej wersji. Sprawdź `-verbose:class`, z którego pliku pochodzi.\n- **„no main manifest attribute”.** W manifeście brakuje `Main-Class`.\n- **„Could not find or load main class shop.Main”.** Na classpath podano katalog `shop` zamiast katalogu nad nim.\n- **„No suitable driver” tylko w dużym JAR.** Pliki z `META-INF/services` nadpisały się nawzajem.\n- **Ustawienie z `-D` nie działa.** Stoi po nazwie klasy albo po `-jar app.jar`.\n- **Polecenie z `:` działa w Linuksie, a w Windows nie.** Tam wpisy rozdziela `;`.\n- **`Class-Path` z manifestu jest pomijany.** Plik manifestu nie kończy się pustą linią.' },
+];

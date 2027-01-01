@@ -184,3 +184,166 @@ module.exports = {
     100: 'Przepis leży w Git obok kodu i zmienia się razem z nim. IDE jednej osoby nie jest przepisem, a czekanie do stu klas tylko podnosi koszt.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: ręczne budowanie i trzy ciche błędy', t: 'Program tworzy w katalogu tymczasowym mały projekt i buduje go prawdziwym kompilatorem. Uruchamiaj go na JDK, bo sam JRE nie ma kompilatora.\n\n1. **Wszystko razem.** Kod 0 znaczy sukces. Program pisze VAT 23.\n2. **Zmieniamy VAT na 8 i kompilujemy tylko `Price`.** Kompilator nie zgłasza nic, a program dalej pisze 23. Stała `static final` została przepisana do `Main.class` przy pierwszej kompilacji.\n3. **Kompilujemy oba pliki.** Dopiero teraz jest 8.\n4. **Usuwamy `Old.java`.** Budowanie nadal się udaje, bo na dysku leży stary `Old.class`. U ciebie działa.\n5. **Czysty katalog**, czyli to, co zobaczy kolega albo serwer. Ten sam kod nie daje się zbudować.\n6. **Plik z ustawieniami.** Kompilator go nie skopiował, więc program go nie widzi.\n\nTylko punkt 5 kończy się błędem kompilacji. Pozostałe wyglądają na sukces, i to jest właśnie powód, dla którego powstały narzędzia budowania.', k: String.raw`import javax.tools.*;
+
+static Path dir;
+
+static void write(String name, String text) throws IOException {
+    Path file = dir.resolve(name);
+    Files.createDirectories(file.getParent());
+    Files.writeString(file, text);
+}
+static int javac(String... files) {
+    List<String> args = new ArrayList<>(List.of("-d", dir.resolve("classes").toString(), "-cp", dir.resolve("classes").toString()));
+    for (String f : files) args.add(dir.resolve(f).toString());
+    OutputStream quiet = OutputStream.nullOutputStream();
+    return ToolProvider.getSystemJavaCompiler().run(null, quiet, quiet, args.toArray(String[]::new));      // 0 = sukces
+}
+static String java() throws Exception {
+    Process p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp", dir.resolve("classes").toString(), "Main")
+            .redirectErrorStream(true).start();
+    return new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).lines().findFirst().orElse("");
+}
+static void delete(Path start) throws IOException {
+    if (!Files.exists(start)) return;
+    try (Stream<Path> files = Files.walk(start)) {
+        for (Path p : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
+    }
+}
+
+dir = Files.createTempDirectory("budowanie");
+try {
+    Files.createDirectories(dir.resolve("classes"));
+    write("src/Price.java", "class Price { static final int VAT = 23; }");
+    write("src/Old.java", "class Old { static String text() { return \"stara klasa\"; } }");
+    write("src/Main.java", """
+            class Main {
+                public static void main(String[] args) {
+                    System.out.println("VAT " + Price.VAT + ", " + Old.text() + ", ustawienia: " + (Main.class.getResource("/config.properties") != null));
+                }
+            }""");
+    write("src/config.properties", "sklep=kubki");
+
+    System.out.println("1. wszystko razem: kod " + javac("src/Price.java", "src/Old.java", "src/Main.java") + ", " + java());
+
+    write("src/Price.java", "class Price { static final int VAT = 8; }");
+    System.out.println("2. tylko Price: kod " + javac("src/Price.java") + ", " + java());
+    System.out.println("3. Price i Main: kod " + javac("src/Price.java", "src/Main.java") + ", " + java());
+
+    Files.delete(dir.resolve("src/Old.java"));
+    System.out.println("4. bez Old.java: kod " + javac("src/Price.java", "src/Main.java") + ", " + java());
+
+    delete(dir.resolve("classes"));
+    Files.createDirectories(dir.resolve("classes"));
+    System.out.println("5. to samo od zera: kod " + javac("src/Price.java", "src/Main.java"));
+
+    write("src/Old.java", "class Old { static String text() { return \"jest\"; } }");
+    javac("src/Price.java", "src/Old.java", "src/Main.java");
+    Files.copy(dir.resolve("src/config.properties"), dir.resolve("classes/config.properties"));
+    System.out.println("6. z kopią ustawień: " + java());
+} finally {
+    delete(dir);
+}
+// 1. wszystko razem: kod 0, VAT 23, stara klasa, ustawienia: false
+// 2. tylko Price: kod 0, VAT 23, stara klasa, ustawienia: false
+// 3. Price i Main: kod 0, VAT 8, stara klasa, ustawienia: false
+// 4. bez Old.java: kod 0, VAT 8, stara klasa, ustawienia: false
+// 5. to samo od zera: kod 1
+// 6. z kopią ustawień: VAT 8, jest, ustawienia: true`,
+    grafika: { plik: 'co-pominac', svg: ['tabele', { title: 'Które kroki trzeba powtórzyć', alt: 'Tabela czterech sytuacji i czterech kroków budowania. Bez zmian nie powtarza się nic. Po zmianie ustawień powtarzają się zasoby, testy i pakowanie. Po zmianie kodu kompilacja, testy i pakowanie. Gdy test się nie uda, pakowanie się nie zaczyna.', note: 'Narzędzie powtarza tylko to, czego dotyczy zmiana, i zatrzymuje się na błędzie.', tables: [{ name: 'Zmiana i kroki', cols: ['co się zmieniło', 'kompilacja', 'zasoby', 'testy', 'jar'], rows: [['nic', 'pomija', 'pomija', 'pomija', 'pomija'], ['ustawienia', 'pomija', 'robi', 'robi', 'robi'], ['kod', 'robi', 'pomija', 'robi', 'robi'], ['kod z usterką', 'robi', 'pomija', 'błąd', 'nie zaczyna']], cell: { '1,2': 'ok', '1,3': 'ok', '1,4': 'ok', '2,1': 'ok', '2,3': 'ok', '2,4': 'ok', '3,1': 'ok', '3,3': 'no', '3,4': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: własne narzędzie budowania', t: 'W stu liniach zbudujesz to, co w Mavenie i Gradle jest najważniejsze: kroki, zależności, pomijanie i zatrzymanie na błędzie.\n\n1. **`Step`** ma nazwę, listę wcześniejszych kroków, pliki wejściowe i pracę do wykonania.\n2. **Prosisz o `jar`**, a narzędzie samo dochodzi, co musi być wcześniej.\n3. **Odcisk plików.** Z ich treści liczymy skrót. Jeśli jest taki jak poprzednio i żaden wcześniejszy krok nic nie zrobił, krok można pominąć.\n4. **Zmiana ustawień** uruchamia zasoby, testy i pakowanie. Kompilacji nie.\n5. **Usterka w kodzie.** Kompilacja się udaje, ale test kończy się kodem 1. Pakowanie się nie zaczyna, więc zepsuty program nie powstanie.\n\nGradle działa bardzo podobnie i pisze przy pominiętych krokach `UP-TO-DATE`. Maven ma kolejność kroków ustaloną z góry.', k: String.raw`import java.util.spi.ToolProvider;
+import java.security.MessageDigest;
+
+interface Work { boolean run() throws Exception; }
+record Step(String name, List<String> needs, List<String> inputs, Work work) { }
+
+static Path dir;
+
+static class Build {
+    private final Map<String, Step> steps = new LinkedHashMap<>();
+    private final Map<String, String> prints = new HashMap<>();        // odciski z poprzedniego razu
+    private Map<String, Boolean> changed;                             // kto coś zrobił w tym przebiegu
+    private List<String> log;
+
+    void add(Step step) { steps.put(step.name(), step); }
+
+    String run(String name) throws Exception {
+        changed = new HashMap<>();
+        log = new ArrayList<>();
+        boolean ok = execute(steps.get(name));
+        return String.join(", ", log) + (ok ? " -> SUKCES" : " -> STOP");
+    }
+    private boolean execute(Step step) throws Exception {
+        if (changed.containsKey(step.name())) return true;            // ten krok już był
+        boolean before = false;
+        for (String need : step.needs()) {
+            if (!execute(steps.get(need))) return false;
+            before |= changed.get(need);
+        }
+        String print = fingerprint(step.inputs());
+        if (!before && print.equals(prints.get(step.name()))) {
+            log.add(step.name() + " pominięte");
+            changed.put(step.name(), false);
+            return true;
+        }
+        if (!step.work().run()) {
+            prints.remove(step.name());
+            log.add(step.name() + " BŁĄD");
+            return false;
+        }
+        prints.put(step.name(), print);
+        log.add(step.name());
+        changed.put(step.name(), true);
+        return true;
+    }
+    private static String fingerprint(List<String> files) throws Exception {
+        MessageDigest sha = MessageDigest.getInstance("SHA-256");
+        for (String f : files) sha.update(Files.readAllBytes(dir.resolve(f)));
+        return HexFormat.of().formatHex(sha.digest());
+    }
+}
+
+static String at(String name) { return dir.resolve(name).toString(); }
+static boolean tool(String name, String... args) {
+    PrintStream quiet = new PrintStream(OutputStream.nullOutputStream());
+    return ToolProvider.findFirst(name).orElseThrow().run(quiet, quiet, args) == 0;
+}
+static boolean java(String... args) throws Exception {
+    List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString()));
+    command.addAll(List.of(args));
+    return new ProcessBuilder(command).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start().waitFor() == 0;
+}
+
+dir = Files.createTempDirectory("narzedzie");
+try {
+    Files.writeString(dir.resolve("Price.java"), "class Price { static int sum(int a, int b) { return a + b; } }");
+    Files.writeString(dir.resolve("Tests.java"), "class Tests { public static void main(String[] a) { if (Price.sum(2, 3) != 5) System.exit(1); } }");
+    Files.writeString(dir.resolve("config.properties"), "sklep=kubki");
+
+    Build build = new Build();
+    build.add(new Step("kompilacja", List.of(), List.of("Price.java", "Tests.java"), () -> tool("javac", "-d", at("classes"), at("Price.java"), at("Tests.java"))));
+    build.add(new Step("zasoby", List.of("kompilacja"), List.of("config.properties"), () -> {
+        Files.copy(dir.resolve("config.properties"), dir.resolve("classes/config.properties"), StandardCopyOption.REPLACE_EXISTING);
+        return true;
+    }));
+    build.add(new Step("testy", List.of("kompilacja", "zasoby"), List.of(), () -> java("-cp", at("classes"), "Tests")));
+    build.add(new Step("jar", List.of("testy"), List.of(), () -> tool("jar", "--create", "--file", at("app.jar"), "-C", at("classes"), ".")));
+
+    System.out.println("pierwszy raz: " + build.run("jar"));
+    System.out.println("bez zmian: " + build.run("jar"));
+    Files.writeString(dir.resolve("config.properties"), "sklep=lampy");
+    System.out.println("inne ustawienia: " + build.run("jar"));
+    Files.writeString(dir.resolve("Price.java"), "class Price { static int sum(int a, int b) { return a - b; } }");
+    System.out.println("usterka: " + build.run("jar"));
+} finally {
+    try (Stream<Path> files = Files.walk(dir)) {
+        for (Path p : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
+    }
+}
+// pierwszy raz: kompilacja, zasoby, testy, jar -> SUKCES
+// bez zmian: kompilacja pominięte, zasoby pominięte, testy pominięte, jar pominięte -> SUKCES
+// inne ustawienia: kompilacja pominięte, zasoby, testy, jar -> SUKCES
+// usterka: kompilacja, zasoby, testy BŁĄD -> STOP` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Zmieniłem stałą, a program pokazuje starą.** Klasy, które jej używają, nie zostały skompilowane od nowa.\n- **U mnie się buduje, u kolegi nie.** Na twoim dysku leży stary `.class` albo biblioteka dodana tylko w IDE.\n- **„cannot find symbol” przy klasie, która istnieje.** Kompilujesz pliki osobno, w złej kolejności.\n- **Program działa w IDE, a z JAR nie znajduje pliku.** Zasób nie został skopiowany.\n- **Klient dostał program, który nie przechodzi testów.** Wynik testów nikogo nie zatrzymał.\n- **Na serwerze błąd „class file version”.** Zbudowano nowszym JDK niż to, które uruchamia program.\n- **Dwa razy to samo polecenie i dwa różne wyniki.** W katalogu wynikowym są resztki. Zacznij od `clean`.' },
+];

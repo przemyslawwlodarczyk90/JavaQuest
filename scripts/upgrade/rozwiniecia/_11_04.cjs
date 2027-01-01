@@ -208,3 +208,160 @@ module.exports = {
     100: 'Te trzy nawyki działają też w Mavenie i Gradle. Do starej wersji wracasz przez kod w Git, a nie przez trzymanie tam wyników.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: copy, sync i uszkodzony obrazek', t: 'Prawdziwy Ant kopiuje pliki na cztery sposoby, a program po każdym razie zagląda do katalogu. Potrzebna jest biblioteka `ant`.\n\n1. **`copy` pierwszy raz.** Są oba pliki.\n2. **Usuwamy `promocja.txt` ze źródeł i robimy `copy` znowu.** Plik dalej jest w wyniku. Klient zobaczy promocję, która się skończyła.\n3. **`sync` do osobnego katalogu.** Starego pliku już nie ma, czyli tak, jak chcemy.\n4. **`sync` do katalogu z klasami.** Zniknęła `Main.class`, bo nie ma jej w `resources`. Dlatego `sync` kieruj tylko do katalogu, do którego nie pisze nikt inny.\n5. **Podstawianie wersji.** W pliku tekstowym `@WERSJA@` zmienia się w `1.4`. Obrazek z tym samym filtrem ma inną liczbę bajtów i nie da się go otworzyć, mimo że nie było w nim żadnego `@WERSJA@`.\n\nW praktyce są dwa dobre wyjścia: `copy` po `clean` albo `sync` do `build/resources`.', k: String.raw`import org.apache.tools.ant.*;
+
+static Path dir;
+
+static void ant(String tasks) throws IOException {
+    Files.writeString(dir.resolve("build.xml"), "<project default=\"go\"><target name=\"go\">" + tasks + "</target></project>");
+    Project project = new Project();
+    project.init();
+    project.setBaseDir(dir.toFile());
+    ProjectHelper.configureProject(project, dir.resolve("build.xml").toFile());
+    project.executeTarget("go");
+}
+static List<String> pliki(String folder) throws IOException {
+    try (Stream<Path> files = Files.list(dir.resolve(folder))) { return files.map(p -> p.getFileName().toString()).sorted().toList(); }
+}
+static void write(String name, byte[] data) throws IOException {
+    Files.createDirectories(dir.resolve(name).getParent());
+    Files.write(dir.resolve(name), data);
+}
+
+dir = Files.createTempDirectory("zasoby");
+try {
+    write("resources/menu.txt", "wersja @WERSJA@".getBytes(StandardCharsets.UTF_8));
+    write("resources/promocja.txt", "-50%".getBytes(StandardCharsets.UTF_8));
+    write("classes/Main.class", new byte[] {1, 2, 3});                       // udaje skompilowaną klasę
+
+    String copy = "<copy todir=\"classes\"><fileset dir=\"resources\"/></copy>";
+    ant(copy);
+    System.out.println("copy: " + pliki("classes"));
+    Files.delete(dir.resolve("resources/promocja.txt"));
+    ant(copy);
+    System.out.println("copy po usunięciu: " + pliki("classes"));
+
+    write("tylko-zasoby/promocja.txt", new byte[] {1});
+    ant("<sync todir=\"tylko-zasoby\"><fileset dir=\"resources\"/></sync>");
+    System.out.println("sync osobno: " + pliki("tylko-zasoby"));
+    ant("<sync todir=\"classes\"><fileset dir=\"resources\"/></sync>");
+    System.out.println("sync do klas: " + pliki("classes"));
+
+    byte[] obrazek = new byte[256];
+    for (int i = 0; i < 256; i++) obrazek[i] = (byte) i;                     // każdy możliwy bajt
+    write("resources/logo.png", obrazek);
+    ant("""
+        <copy todir="gotowe" encoding="UTF-8">
+            <fileset dir="resources"/>
+            <filterset><filter token="WERSJA" value="1.4"/></filterset>
+        </copy>""");
+    System.out.println("tekst: " + Files.readString(dir.resolve("gotowe/menu.txt")));
+    System.out.println("obrazek taki sam: " + Arrays.equals(obrazek, Files.readAllBytes(dir.resolve("gotowe/logo.png"))));
+    ant("""
+        <copy todir="gotowe2" encoding="UTF-8">
+            <fileset dir="resources" includes="**/*.txt"/>
+            <filterset><filter token="WERSJA" value="1.4"/></filterset>
+        </copy>
+        <copy todir="gotowe2"><fileset dir="resources" excludes="**/*.txt"/></copy>""");
+    System.out.println("osobno, tekst: " + Files.readString(dir.resolve("gotowe2/menu.txt")) + ", obrazek taki sam: " + Arrays.equals(obrazek, Files.readAllBytes(dir.resolve("gotowe2/logo.png"))));
+} finally {
+    try (Stream<Path> files = Files.walk(dir)) {
+        for (Path p : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
+    }
+}
+// copy: [Main.class, menu.txt, promocja.txt]
+// copy po usunięciu: [Main.class, menu.txt, promocja.txt]
+// sync osobno: [menu.txt]
+// sync do klas: [menu.txt]
+// tekst: wersja 1.4
+// obrazek taki sam: false
+// osobno, tekst: wersja 1.4, obrazek taki sam: true`,
+    grafika: { plik: 'git-czy-wynik', svg: ['tabele', { title: 'Co do Git, a co do klienta', alt: 'Tabela sześciu katalogów. Kod, testy i zasoby trafiają do Git. Katalogi build i dist można odtworzyć, więc do Git nie trafiają. Klient dostaje tylko zawartość dist, a hasła nie ma ani w Git, ani w paczce.', note: 'Da się odtworzyć jednym poleceniem? To nie ma dla niego miejsca w Git.', tables: [{ name: 'Katalog i jego miejsce', cols: ['katalog', 'do Git', 'do klienta', 'clean usuwa'], rows: [['src', 'tak', 'jako klasy', 'nie'], ['test', 'tak', 'nie', 'nie'], ['resources', 'tak', 'w JAR', 'nie'], ['build', 'nie', 'nie', 'tak'], ['dist', 'nie', 'tak', 'tak'], ['plik z hasłem', 'nie', 'nie', 'nie']], cell: { '0,1': 'ok', '1,1': 'ok', '2,1': 'ok', '3,1': 'no', '4,1': 'no', '5,1': 'no', '4,2': 'ok', '1,2': 'no', '3,2': 'no', '5,2': 'no', '3,3': 'host', '4,3': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: paczka sprawdzona oczami klienta', t: 'Budujemy projekt z kodem, testem, zasobem i szkicem, a potem sprawdzamy paczkę tak, jak zobaczy ją klient: w pustym katalogu.\n\n1. **`compile`** ma dwa osobne wyniki. Test widzi program, a program nie widzi testu.\n2. **`resources`** pomija pliki `.draft`. Szkic z notatkami nie wyjdzie poza firmę.\n3. **`dist`** zależy od testów i pakuje wyłącznie `build/classes`.\n4. **Kontrola zawartości.** W środku są klasa, ustawienia i manifest. Testu ani szkicu nie ma.\n5. **Pusty katalog.** Program działa bez reszty projektu, a polskie litery są w porządku.\n6. **Ten sam plik u innego klienta.** Obok programu leży `config.properties` z inną nazwą sklepu. Program najpierw szuka go na dysku, a dopiero potem w środku. Nie trzeba budować drugiej wersji.\n\nPunkty 4 i 5 warto zapisać jako cel `verify` i uruchamiać na serwerze przed każdym wydaniem.', k: String.raw`import java.util.jar.JarFile;
+import org.apache.tools.ant.*;
+
+static Path dir;
+
+static void write(Path file, String text) throws IOException {
+    Files.createDirectories(file.getParent());
+    Files.writeString(file, text);
+}
+static String java(Path where, String jar) throws Exception {
+    Process p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Dstdout.encoding=UTF-8", "-jar", jar)
+            .directory(where.toFile()).redirectErrorStream(true).start();
+    return new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
+}
+
+dir = Files.createTempDirectory("paczka");
+try {
+    write(dir.resolve("src/Main.java"), """
+            import java.io.*;
+            import java.nio.charset.StandardCharsets;
+            import java.nio.file.*;
+            import java.util.Properties;
+            class Main {
+                static Properties config() throws IOException {
+                    Properties p = new Properties();
+                    Path outside = Path.of("config.properties");
+                    try (InputStream in = Files.exists(outside) ? Files.newInputStream(outside) : Main.class.getResourceAsStream("/config.properties")) {
+                        if (in == null) throw new IllegalStateException("brak config.properties w programie");
+                        p.load(new InputStreamReader(in, StandardCharsets.UTF_8));
+                    }
+                    return p;
+                }
+                public static void main(String[] args) throws IOException { System.out.println("Sklep: " + config().getProperty("nazwa")); }
+            }""");
+    write(dir.resolve("test/MainTest.java"), "class MainTest { public static void main(String[] a) throws Exception { if (Main.config().getProperty(\"nazwa\") == null) System.exit(1); } }");
+    write(dir.resolve("resources/config.properties"), "nazwa=Żółty kubek");
+    write(dir.resolve("resources/pomysly.draft"), "podnieść ceny po świętach");
+    write(dir.resolve("build.xml"), """
+            <project default="dist">
+                <target name="clean"><delete dir="build"/><delete dir="dist"/></target>
+                <target name="resources">
+                    <mkdir dir="build/classes"/>
+                    <copy todir="build/classes"><fileset dir="resources" excludes="**/*.draft"/></copy>
+                </target>
+                <target name="compile">
+                    <mkdir dir="build/classes"/><mkdir dir="build/test"/>
+                    <javac srcdir="src" destdir="build/classes" includeantruntime="false" encoding="UTF-8"/>
+                    <javac srcdir="test" destdir="build/test" classpath="build/classes" includeantruntime="false" encoding="UTF-8"/>
+                </target>
+                <target name="test" depends="compile, resources">
+                    <java classname="MainTest" classpath="build/classes;build/test" fork="true" failonerror="true"/>
+                </target>
+                <target name="dist" depends="clean, test">
+                    <jar destfile="dist/app.jar" basedir="build/classes">
+                        <manifest><attribute name="Main-Class" value="Main"/></manifest>
+                    </jar>
+                </target>
+            </project>""");
+
+    Project project = new Project();
+    project.init();
+    project.setBaseDir(dir.toFile());
+    ProjectHelper.configureProject(project, dir.resolve("build.xml").toFile());
+    project.executeTarget("dist");
+
+    try (JarFile jar = new JarFile(dir.resolve("dist/app.jar").toFile())) {
+        System.out.println("w środku: " + jar.stream().filter(e -> !e.isDirectory()).map(e -> e.getName()).sorted().toList());
+    }
+    for (String klient : List.of("klient1", "klient2")) {
+        Files.createDirectories(dir.resolve(klient));
+        Files.copy(dir.resolve("dist/app.jar"), dir.resolve(klient + "/app.jar"));
+    }
+    write(dir.resolve("klient2/config.properties"), "nazwa=Zielona łyżka");
+    System.out.println("klient 1: " + java(dir.resolve("klient1"), "app.jar"));
+    System.out.println("klient 2: " + java(dir.resolve("klient2"), "app.jar"));
+    System.out.println("ten sam plik: " + (Files.mismatch(dir.resolve("klient1/app.jar"), dir.resolve("klient2/app.jar")) == -1));
+} finally {
+    try (Stream<Path> files = Files.walk(dir)) {
+        for (Path p : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
+    }
+}
+// w środku: [META-INF/MANIFEST.MF, Main.class, config.properties]
+// klient 1: Sklep: Żółty kubek
+// klient 2: Sklep: Zielona łyżka
+// ten sam plik: true` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Program działa u ciebie, a u klienta nie ma ustawień.** Czytasz plik z katalogu projektu, a w JAR go brakuje.\n- **Klient widzi usunięty plik.** `copy` nie kasuje. Buduj od `clean` albo użyj `sync`.\n- **Po dodaniu `sync` zniknęły wszystkie klasy.** Celem był katalog, do którego pisze też `javac`.\n- **Logo się nie otwiera.** Podstawianie tekstu objęło obrazki. Ogranicz filtr do plików tekstowych.\n- **Zamiast „ł” jest krzak.** Plik odczytano bez podania UTF-8.\n- **W Windows działa, w Linuksie nie znajduje zasobu.** Inna wielkość liter w nazwie.\n- **Git pokazuje setki zmienionych plików `.class`.** `build` nie jest w `.gitignore`.\n- **W paczce są testy.** `basedir` wskazuje za wysoki katalog.' },
+];
