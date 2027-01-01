@@ -208,3 +208,157 @@ module.exports = {
     100: 'I jeszcze: commit należy do tego, kto zna całą operację. existsByEmail pomaga pokazać miły komunikat, ale przed dwoma zapisami w tej samej chwili nie obroni.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: dwa sposoby na zgubiony błąd', t: 'DAO jest małą klasą, a potrafi oszukać cały program. Zobacz dwa takie przypadki.\n\n1. **Połknięty wyjątek.** Ktoś zmienił nazwę tabeli. Pierwsze DAO łapie błąd i oddaje `false`, więc program słyszy „adres wolny”. To nieprawda: nikt nie wie, czy jest wolny. Drugie DAO puszcza wyjątek i od razu widać awarię.\n2. **Dwie osoby naraz.** Obie pytają o ten sam adres, zanim którakolwiek zapisze. Obie słyszą „wolny”. Bez `UNIQUE` powstają dwa konta.\n3. **To samo z `UNIQUE`.** Sprawdzenie znowu niczego nie wykrywa, ale drugi zapis odrzuca baza. DAO rozpoznaje kod 23505 i mówi to słowami programu: `EmailTakenException`.\n\nSprawdzenie przed zapisem zostaw, bo daje ładny komunikat w zwykłym przypadku. Pewność daje jednak dopiero reguła w tabeli.', k: String.raw`import java.sql.*;
+
+static class EmailTakenException extends RuntimeException {
+    EmailTakenException(String email, Throwable cause) { super("adres zajęty: " + email, cause); }
+}
+
+static boolean istnieje(Connection c, String tabela, String email) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement("SELECT 1 FROM " + tabela + " WHERE email = ?")) {
+        p.setString(1, email);
+        try (ResultSet r = p.executeQuery()) { return r.next(); }
+    }
+}
+
+static boolean istniejeCicho(Connection c, String tabela, String email) {
+    try {
+        return istnieje(c, tabela, email);
+    } catch (SQLException e) {
+        return false;                                        // awaria udaje odpowiedź
+    }
+}
+
+static void dodaj(Connection c, String tabela, String email) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement("INSERT INTO " + tabela + " VALUES (?)")) {
+        p.setString(1, email);
+        p.executeUpdate();
+    } catch (SQLException e) {
+        if ("23505".equals(e.getSQLState())) throw new EmailTakenException(email, e);
+        throw e;                                             // innych nie udajemy, że rozumiemy
+    }
+}
+
+static void dwieOsoby(Connection c, String tabela) throws SQLException {
+    boolean annaWidzi = istnieje(c, tabela, "a@x.pl");
+    boolean olekWidzi = istnieje(c, tabela, "a@x.pl");       // Anna jeszcze nie zapisała
+    if (!annaWidzi) dodaj(c, tabela, "a@x.pl");
+    try {
+        if (!olekWidzi) dodaj(c, tabela, "a@x.pl");
+        System.out.println(tabela + ": dwa konta na jeden adres");
+    } catch (EmailTakenException e) {
+        System.out.println(tabela + ": " + e.getMessage());
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:bledy"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE luzne (email VARCHAR(50))");
+    s.execute("CREATE TABLE pilnowane (email VARCHAR(50) UNIQUE)");
+
+    System.out.println("cicho: zajęty = " + istniejeCicho(c, "uzytkownicy", "a@x.pl"));
+    try {
+        istnieje(c, "uzytkownicy", "a@x.pl");
+    } catch (SQLException e) {
+        System.out.println("głośno: błąd " + e.getSQLState());        // nie ma takiej tabeli
+    }
+    dwieOsoby(c, "luzne");
+    dwieOsoby(c, "pilnowane");
+}
+// cicho: zajęty = false
+// głośno: błąd 42S02
+// luzne: dwa konta na jeden adres
+// pilnowane: adres zajęty: a@x.pl`,
+    grafika: { plik: 'gdzie-wpisac', svg: ['tabele', { title: 'Gdzie wpisać ten kod', alt: 'Tabela siedmiu zadań. Zapytanie, zamiana wiersza na obiekt i rozpoznanie kodu błędu bazy należą do DAO. Sprawdzenie formatu, limit, commit i treść komunikatu zostają poza DAO.', note: 'Zmienia się razem z tabelą? DAO. Zmienia się razem z decyzją firmy? Kod zasad.', tables: [{ name: 'Zadanie i jego miejsce', cols: ['zadanie', 'miejsce', 'dlaczego'], rows: [['SELECT … WHERE email = ?', 'DAO', 'zna tabelę'], ['wiersz na obiekt User', 'DAO', 'zna kolumny'], ['kod 23505 na wyjątek programu', 'DAO', 'zna bazę'], ['czy adres ma znak @', 'zasady', 'baza niepotrzebna'], ['najwyżej 3 konta na osobę', 'zasady', 'decyzja firmy'], ['commit()', 'nad DAO', 'łączy kilka zapisów'], ['„ten adres jest zajęty”', 'nad DAO', 'zależy od ekranu']], cell: { '0,1': 'net', '1,1': 'net', '2,1': 'net', '3,1': 'host', '4,1': 'host', '5,1': 'host', '6,1': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: jedno DAO, dwa wejścia i test', t: 'Ta sama rejestracja obsługuje formularz i import z pliku. Na końcu sprawdzamy zasady bez żadnej bazy.\n\n1. **`UserDao`** ma trzy metody. Tylko ta klasa zna tabelę `uzytkownicy`. `insert` robi dwie rzeczy, zapis i odczyt numeru, ale razem są jedną operacją.\n2. **`Registration`** ma zasady i ani jednego słowa SQL. Oddaje napis, niczego nie wypisuje.\n3. **Formularz i import** wołają tę samą metodę. Nowa zasada zadziała od razu w obu miejscach.\n4. **Test bez bazy.** `FakeUserDao` trzyma adresy w zbiorze. Zamiast połączenia dostaje `null`, bo nigdy go nie użyje. Dodatkowo liczy pytania, więc widać, że zły adres nie dotarł do DAO.\n\nDziedziczenie po prawdziwym DAO to rozwiązanie na początek. W lekcji o interfejsie zrobisz to czyściej.', k: String.raw`import java.sql.*;
+
+record User(int id, String email, String name) { }
+
+static class UserDao {
+    private final Connection connection;
+    UserDao(Connection connection) { this.connection = connection; }
+
+    boolean existsByEmail(String email) throws SQLException {
+        try (PreparedStatement p = connection.prepareStatement("SELECT 1 FROM uzytkownicy WHERE email = ?")) {
+            p.setString(1, email);
+            try (ResultSet row = p.executeQuery()) { return row.next(); }
+        }
+    }
+
+    int insert(String email, String name) throws SQLException {
+        String sql = "INSERT INTO uzytkownicy (email, imie) VALUES (?, ?)";
+        try (PreparedStatement p = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            p.setString(1, email);
+            p.setString(2, name);
+            p.executeUpdate();
+            try (ResultSet keys = p.getGeneratedKeys()) {
+                keys.next();
+                return keys.getInt(1);
+            }
+        }
+    }
+
+    Optional<User> findById(int id) throws SQLException {
+        try (PreparedStatement p = connection.prepareStatement("SELECT id, email, imie FROM uzytkownicy WHERE id = ?")) {
+            p.setInt(1, id);
+            try (ResultSet row = p.executeQuery()) {
+                if (!row.next()) return Optional.empty();
+                return Optional.of(new User(row.getInt("id"), row.getString("email"), row.getString("imie")));
+            }
+        }
+    }
+}
+
+static class Registration {
+    private final UserDao users;
+    Registration(UserDao users) { this.users = users; }
+
+    String register(String email, String name) throws SQLException {
+        if (!email.contains("@")) return "zły adres";
+        if (users.existsByEmail(email)) return "adres zajęty";
+        return "konto nr " + users.insert(email, name);
+    }
+}
+
+static class FakeUserDao extends UserDao {
+    final Set<String> emails = new HashSet<>();
+    int questions = 0;
+    FakeUserDao() { super(null); }                           // połączenie niepotrzebne
+    @Override boolean existsByEmail(String email) { questions++; return emails.contains(email); }
+    @Override int insert(String email, String name) { emails.add(email); return emails.size(); }
+}
+
+static void check(String what, boolean ok) { System.out.println((ok ? "OK   " : "BŁĄD ") + what); }
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:dao")) {
+    try (Statement s = c.createStatement()) {
+        s.execute("CREATE TABLE uzytkownicy (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(50) UNIQUE, imie VARCHAR(50))");
+    }
+    UserDao users = new UserDao(c);
+    Registration registration = new Registration(users);
+
+    System.out.println("formularz: " + registration.register("anna@x.pl", "Anna"));
+    for (String line : List.of("olek@x.pl;Olek", "zly-adres;Ewa", "anna@x.pl;Anna")) {
+        String[] parts = line.split(";");
+        System.out.println("import " + parts[0] + ": " + registration.register(parts[0], parts[1]));
+    }
+    System.out.println(users.findById(2) + ", nr 9: " + users.findById(9));
+}
+
+FakeUserDao fake = new FakeUserDao();
+Registration tested = new Registration(fake);
+check("zły adres odrzucony", tested.register("abc", "X").equals("zły adres"));
+check("zły adres nie pyta DAO", fake.questions == 0);
+check("nowy adres przyjęty", tested.register("a@x.pl", "X").equals("konto nr 1"));
+check("powtórka odrzucona", tested.register("a@x.pl", "X").equals("adres zajęty"));
+// formularz: konto nr 1
+// import olek@x.pl: konto nr 2
+// import zly-adres: zły adres
+// import anna@x.pl: adres zajęty
+// Optional[User[id=2, email=olek@x.pl, name=Olek]], nr 9: Optional.empty
+// OK   zły adres odrzucony
+// OK   zły adres nie pyta DAO
+// OK   nowy adres przyjęty
+// OK   powtórka odrzucona` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Lista jest pusta, a w tabeli są dane.** DAO połknęło wyjątek i oddało pustą listę.\n- **Dwa konta na jeden adres.** Jest sprawdzenie w Javie, a brakuje `UNIQUE` w tabeli.\n- **Zmiana nazwy kolumny psuje pięć klas.** SQL jest poza DAO.\n- **Test zasady wymaga bazy.** Klasa z zasadami sama tworzy DAO albo połączenie.\n- **Nie da się cofnąć dwóch zapisów razem.** DAO samo woła `commit()`.\n- **Import wypisuje komunikaty dla strony.** Treść dla człowieka siedzi w DAO.\n- **Po kilku godzinach brakuje połączeń.** Metoda oddała `ResultSet` na zewnątrz i nikt go nie zamknął.' },
+];

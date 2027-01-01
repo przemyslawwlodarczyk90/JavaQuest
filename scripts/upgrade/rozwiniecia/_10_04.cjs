@@ -185,3 +185,183 @@ module.exports = {
     100: 'Pętla, zamykanie i zamiana wyjątków mieszkają w jednym miejscu, a nazwy kolumn w mapperze. Połączenie i commit należą do tego, kto prowadzi całą operację. mapRow zajmuje się jednym wierszem, nie całym wynikiem.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: pięć adresów, trzy sposoby', t: 'Zapisujemy listę pięciu adresów, a trzeci z nich już jest w bazie. Startujemy za każdym razem z jednym wierszem.\n\n1. **Zwykła pętla.** Wchodzą dwa adresy, trzeci rzuca wyjątek, a dwóch ostatnich nikt nie próbuje. W tabeli są trzy wiersze. Druga próba z tą samą listą padnie już na pierwszym.\n2. **Transakcja.** Po błędzie wszystko się cofa. W tabeli jest znowu jeden wiersz i listę można poprawić i wysłać jeszcze raz.\n3. **Raport.** Każdy adres osobno, zły trafia na listę. W tabeli jest pięć wierszy, a my wiemy, kogo brakuje.\n\nŻaden sposób nie jest najlepszy zawsze. Zły jest tylko pierwszy, bo zostawia stan, którego nikt nie wybrał.\n\nNa końcu zobacz dwie drobne pomyłki w odczycie. `mapRow`, które samo woła `next()`, gubi co drugi wiersz, a przy nieparzystej liczbie wierszy kończy się wyjątkiem.', k: String.raw`import java.sql.*;
+
+static class DataException extends RuntimeException { DataException(String m, Throwable c) { super(m, c); } }
+
+static void save(Connection c, String email) {
+    try (PreparedStatement p = c.prepareStatement("INSERT INTO uzytkownicy VALUES (?)")) {
+        p.setString(1, email);
+        p.executeUpdate();
+    } catch (SQLException e) {
+        throw new DataException("Nie zapisano " + email, e);
+    }
+}
+
+static int ile(Connection c) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT COUNT(*) FROM uzytkownicy")) {
+        r.next();
+        return r.getInt(1);
+    }
+}
+
+static void odNowa(Connection c) throws SQLException {
+    try (Statement s = c.createStatement()) { s.execute("DELETE FROM uzytkownicy"); }
+    save(c, "c@x.pl");
+}
+
+static String zlyMapRow(ResultSet r) throws SQLException {
+    r.next();                                                // tego tu być nie powinno
+    return r.getString(1);
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:lista"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE uzytkownicy (email VARCHAR(50) PRIMARY KEY)");
+    List<String> lista = List.of("a@x.pl", "b@x.pl", "c@x.pl", "d@x.pl", "e@x.pl");
+
+    odNowa(c);
+    try {
+        for (String e : lista) save(c, e);
+    } catch (DataException e) {
+        System.out.println("pętla: " + e.getMessage() + ", w tabeli " + ile(c));
+    }
+
+    odNowa(c);
+    c.setAutoCommit(false);
+    try {
+        for (String e : lista) save(c, e);
+        c.commit();
+    } catch (DataException e) {
+        c.rollback();
+        System.out.println("transakcja: " + e.getMessage() + ", w tabeli " + ile(c));
+    } finally {
+        c.setAutoCommit(true);
+    }
+
+    odNowa(c);
+    List<String> odrzucone = new ArrayList<>();
+    for (String e : lista) {
+        try { save(c, e); } catch (DataException x) { odrzucone.add(e); }
+    }
+    System.out.println("raport: odrzucone " + odrzucone + ", w tabeli " + ile(c));
+
+    List<String> przeczytane = new ArrayList<>();
+    try (ResultSet r = s.executeQuery("SELECT email FROM uzytkownicy ORDER BY email")) {
+        while (r.next()) przeczytane.add(zlyMapRow(r));
+    } catch (SQLException e) {
+        System.out.println("zły mapRow: " + przeczytane + ", potem błąd " + e.getSQLState());
+    }
+}
+// pętla: Nie zapisano c@x.pl, w tabeli 3
+// transakcja: Nie zapisano c@x.pl, w tabeli 1
+// raport: odrzucone [c@x.pl], w tabeli 5
+// zły mapRow: [b@x.pl, d@x.pl], potem błąd 02000`,
+    grafika: { plik: 'piec-adresow', svg: ['tabele', { title: 'Lista pięciu adresów, trzeci zajęty', alt: 'Porównanie trzech sposobów zapisu listy. Zwykła pętla zapisuje a i b, a dalszych nie próbuje. Transakcja nie zostawia żadnego. Raport zapisuje cztery i wymienia odrzucony adres.', note: 'Powiązane dane: transakcja. Niezależne wiersze: raport. Sama pętla: nigdy.', tables: [{ name: 'Co zostaje w tabeli', cols: ['adres', 'sama pętla', 'transakcja', 'raport'], rows: [['a@x.pl', 'zapisany', 'cofnięty', 'zapisany'], ['b@x.pl', 'zapisany', 'cofnięty', 'zapisany'], ['c@x.pl', 'błąd', 'błąd', 'odrzucony'], ['d@x.pl', 'nie próbowano', 'nie próbowano', 'zapisany'], ['e@x.pl', 'nie próbowano', 'nie próbowano', 'zapisany']], cell: { '0,1': 'ok', '1,1': 'ok', '2,1': 'no', '3,1': 'no', '4,1': 'no', '0,2': 'net', '1,2': 'net', '2,2': 'no', '0,3': 'ok', '1,3': 'ok', '2,3': 'host', '3,3': 'ok', '4,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: dwa DAO z jednej foremki', t: 'Powtarzalna część trafia do klasy `Db`. Oba DAO mają już tylko SQL i zamianę wiersza.\n\n1. **`query`** zamyka zasoby, wstawia wartości i zbiera wiersze. **`insert`** oddaje numer z bazy. Obie zamieniają `SQLException` na `DataException` i dołączają treść zapytania.\n2. **Wartości nie trafiają do opisu błędu.** Mogą być wśród nich hasła albo adresy. Samo zapytanie ze znakami `?` jest bezpieczne.\n3. **`JdbcUserDao` i `JdbcOrderDao`** wyglądają prawie tak samo. Różnią się kolumnami i typami.\n4. **Wspólne połączenie** pozwala objąć oba zapisy jedną transakcją. Trzecie zamówienie ma kwotę ujemną, więc znika razem z użytkownikiem.\n5. **Pusty opis** czytamy jako `null`, a kwotę jako `BigDecimal`.\n\nNa końcu widać przyczynę: nasz opis po polsku, a w środku kod bazy. Kod 23513 znaczy, że wartość nie spełnia warunku `CHECK`.', k: String.raw`import java.sql.*;
+
+static class DataException extends RuntimeException { DataException(String m, Throwable c) { super(m, c); } }
+interface RowMapper<T> { T map(ResultSet row) throws SQLException; }
+
+record Db(Connection connection) {
+    private static void fill(PreparedStatement p, Object[] values) throws SQLException {
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+    }
+    <T> List<T> query(String sql, RowMapper<T> mapper, Object... values) {
+        try (PreparedStatement p = connection.prepareStatement(sql)) {
+            fill(p, values);
+            try (ResultSet row = p.executeQuery()) {
+                List<T> result = new ArrayList<>();
+                while (row.next()) result.add(mapper.map(row));
+                return result;
+            }
+        } catch (SQLException e) {
+            throw new DataException("Nie udało się: " + sql, e);
+        }
+    }
+    int insert(String sql, Object... values) {
+        try (PreparedStatement p = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            fill(p, values);
+            p.executeUpdate();
+            try (ResultSet keys = p.getGeneratedKeys()) { keys.next(); return keys.getInt(1); }
+        } catch (SQLException e) {
+            throw new DataException("Nie udało się: " + sql, e);
+        }
+    }
+}
+
+record User(int id, String email) { }
+record Order(int id, int userId, BigDecimal amount, String note) { }
+
+record JdbcUserDao(Db db) {
+    private static final String SELECT = "SELECT id, email FROM uzytkownicy";
+    private static User mapRow(ResultSet row) throws SQLException { return new User(row.getInt("id"), row.getString("email")); }
+
+    User save(String email) { return new User(db.insert("INSERT INTO uzytkownicy (email) VALUES (?)", email), email); }
+    List<User> findAll() { return db.query(SELECT + " ORDER BY email", row -> mapRow(row)); }
+    Optional<User> findByEmail(String email) {
+        return db.query(SELECT + " WHERE email = ?", row -> mapRow(row), email).stream().findFirst();
+    }
+}
+
+record JdbcOrderDao(Db db) {
+    private static Order mapRow(ResultSet row) throws SQLException {
+        return new Order(row.getInt("id"), row.getInt("uzytkownik"), row.getBigDecimal("kwota"), row.getString("opis"));
+    }
+    int save(int userId, String amount, String note) {
+        return db.insert("INSERT INTO zamowienia (uzytkownik, kwota, opis) VALUES (?, ?, ?)", userId, new BigDecimal(amount), note);
+    }
+    List<Order> findByUser(int userId) {
+        return db.query("SELECT id, uzytkownik, kwota, opis FROM zamowienia WHERE uzytkownik = ? ORDER BY id", row -> mapRow(row), userId);
+    }
+}
+
+static void naraz(Connection c, Runnable praca) throws SQLException {
+    c.setAutoCommit(false);
+    try {
+        praca.run();
+        c.commit();
+    } catch (RuntimeException e) {
+        c.rollback();
+        throw e;
+    } finally {
+        c.setAutoCommit(true);
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:foremka")) {
+    try (Statement s = c.createStatement()) {
+        s.execute("CREATE TABLE uzytkownicy (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(50) UNIQUE)");
+        s.execute("CREATE TABLE zamowienia (id INT AUTO_INCREMENT PRIMARY KEY, uzytkownik INT REFERENCES uzytkownicy, "
+                + "kwota DECIMAL(10, 2) CHECK (kwota > 0), opis VARCHAR(50))");
+    }
+    Db db = new Db(c);
+    JdbcUserDao users = new JdbcUserDao(db);
+    JdbcOrderDao orders = new JdbcOrderDao(db);
+
+    naraz(c, () -> {
+        User olek = users.save("olek@x.pl");
+        orders.save(olek.id(), "19.90", "na prezent");
+        orders.save(olek.id(), "5", null);
+    });
+    try {
+        naraz(c, () -> {
+            User anna = users.save("anna@x.pl");
+            orders.save(anna.id(), "-1", null);
+        });
+    } catch (DataException e) {
+        System.out.println(e.getMessage());
+        System.out.println("przyczyna: " + ((SQLException) e.getCause()).getSQLState());
+    }
+    System.out.println(users.findAll());
+    System.out.println("Anna: " + users.findByEmail("anna@x.pl"));
+    for (Order o : orders.findByUser(1)) System.out.println(o);
+}
+// Nie udało się: INSERT INTO zamowienia (uzytkownik, kwota, opis) VALUES (?, ?, ?)
+// przyczyna: 23513
+// [User[id=1, email=olek@x.pl]]
+// Anna: Optional.empty
+// Order[id=1, userId=1, amount=19.90, note=na prezent]
+// Order[id=2, userId=1, amount=5.00, note=null]` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Brakuje co drugiego wiersza.** `mapRow` samo woła `next()`.\n- **`No data is available` w H2 (po polsku „Dane nie są dostępne”).** Czytasz wiersz bez wcześniejszego `next()` albo już za ostatnim.\n- **Po błędzie w tabeli jest połowa listy.** Pętla bez transakcji i bez raportu.\n- **W logu widać tylko „błąd zapisu”.** Wyjątek nie dostał przyczyny jako drugiego argumentu.\n- **Drugie DAO dostaje „połączenie zamknięte”.** Pierwsze zamknęło cudze połączenie.\n- **Przy wielu użytkownikach znikają czyjeś zmiany.** Wątki dzielą jedno połączenie i jeden cofa pracę drugiego.\n- **`getGeneratedKeys()` nic nie oddaje.** Zabrakło `RETURN_GENERATED_KEYS` przy `prepareStatement`.\n- **Każde nowe DAO ma 200 linii.** Powtarzasz pętlę i zamykanie. Przenieś je do wspólnej metody.' },
+];

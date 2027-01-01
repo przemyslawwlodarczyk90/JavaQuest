@@ -189,3 +189,196 @@ module.exports = {
     100: 'Podpisy sprawdza kompilator, a zachowanie dopiero wspólny test. Trzy rzeczy ustal zawsze: brak danych, powtórkę i kolejność. Atrapa, która działa inaczej niż baza, daje zielone testy i błędny program.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: atrapa, która kłamie', t: 'Trzy klasy mają te same metody: baza, dobra wersja w pamięci i wersja napisana w pośpiechu. Kompilator przyjmuje wszystkie. Ten sam test umowy pokazuje różnice.\n\n1. **Brak wiersza.** `Optional.of(null)` rzuca `NullPointerException`. Baza oddaje `Optional.empty()`.\n2. **Powtórzony adres.** Baza ma `UNIQUE`, a pospieszna atrapa przyjmuje drugi raz to samo. Test usługi oparty na niej nigdy nie zobaczy odmowy.\n3. **Oddana lista.** `findAll()` daje prawdziwą listę. Ktoś ją czyści i czyści też „bazę”.\n4. **Usuwanie nieistniejącego.** Obietnica mówi `false`, a atrapa zawsze odpowiada `true`.\n\nTest umowy jest jeden i przyjmuje `UserDao`. Nie wie, kogo sprawdza, dlatego każda nowa wersja dostaje go za darmo.', k: String.raw`import java.sql.*;
+
+record User(int id, String email) { }
+static class TakenException extends RuntimeException { }
+
+interface UserDao {
+    User insert(String email);              // powtórzony adres: TakenException
+    Optional<User> findById(int id);        // brak: Optional.empty()
+    List<User> findAll();                   // według numeru, nigdy null
+    boolean deleteById(int id);             // false, gdy numeru nie ma
+}
+
+static class MemoryUserDao implements UserDao {
+    private final Map<Integer, User> rows = new TreeMap<>();
+    private int lastId;
+    public User insert(String email) {
+        if (rows.values().stream().anyMatch(u -> u.email().equals(email))) throw new TakenException();
+        User user = new User(++lastId, email);
+        rows.put(user.id(), user);
+        return user;
+    }
+    public Optional<User> findById(int id) { return Optional.ofNullable(rows.get(id)); }
+    public List<User> findAll() { return List.copyOf(rows.values()); }
+    public boolean deleteById(int id) { return rows.remove(id) != null; }
+}
+
+static class HastyUserDao implements UserDao {
+    private final List<User> rows = new ArrayList<>();
+    public User insert(String email) { User u = new User(rows.size() + 1, email); rows.add(u); return u; }
+    public Optional<User> findById(int id) { return Optional.of(rows.stream().filter(u -> u.id() == id).findFirst().orElse(null)); }
+    public List<User> findAll() { return rows; }
+    public boolean deleteById(int id) { rows.removeIf(u -> u.id() == id); return true; }
+}
+
+static class JdbcUserDao implements UserDao {
+    private final Connection c;
+    JdbcUserDao(Connection c) { this.c = c; }
+    interface Work<T> { T run(PreparedStatement p) throws SQLException; }
+    private <T> T run(String sql, Work<T> work) {
+        try (PreparedStatement p = c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            return work.run(p);
+        } catch (SQLException e) {
+            if ("23505".equals(e.getSQLState())) throw new TakenException();
+            throw new IllegalStateException(sql, e);
+        }
+    }
+    private static List<User> read(PreparedStatement p) throws SQLException {
+        try (ResultSet row = p.executeQuery()) {
+            List<User> users = new ArrayList<>();
+            while (row.next()) users.add(new User(row.getInt("id"), row.getString("email")));
+            return users;
+        }
+    }
+    public User insert(String email) {
+        return run("INSERT INTO uzytkownicy (email) VALUES (?)", p -> {
+            p.setString(1, email);
+            p.executeUpdate();
+            try (ResultSet keys = p.getGeneratedKeys()) { keys.next(); return new User(keys.getInt(1), email); }
+        });
+    }
+    public Optional<User> findById(int id) {
+        return run("SELECT id, email FROM uzytkownicy WHERE id = ?", p -> { p.setInt(1, id); return read(p).stream().findFirst(); });
+    }
+    public List<User> findAll() { return run("SELECT id, email FROM uzytkownicy ORDER BY id", p -> read(p)); }
+    public boolean deleteById(int id) {
+        return run("DELETE FROM uzytkownicy WHERE id = ?", p -> { p.setInt(1, id); return p.executeUpdate() == 1; });
+    }
+}
+
+static String proba(Callable<Boolean> krok) {
+    try {
+        return krok.call() ? "tak" : "NIE";
+    } catch (Exception e) {
+        return e.getClass().getSimpleName();
+    }
+}
+
+static boolean odmawia(Runnable krok) {
+    try { krok.run(); return false; } catch (TakenException e) { return true; }
+}
+
+static void umowa(String nazwa, UserDao dao) {
+    User anna = dao.insert("anna@x.pl");
+    dao.insert("olek@x.pl");
+    System.out.println(nazwa
+            + ": brak to empty " + proba(() -> dao.findById(anna.id() + 100).isEmpty())
+            + ", powtórka odrzucona " + proba(() -> odmawia(() -> dao.insert("anna@x.pl")))
+            + ", drugie usunięcie to false " + proba(() -> dao.deleteById(anna.id()) && !dao.deleteById(anna.id()))
+            + ", lista jest kopią " + proba(() -> {
+                int przed = dao.findAll().size();
+                try { dao.findAll().clear(); } catch (UnsupportedOperationException e) { /* też dobrze */ }
+                return dao.findAll().size() == przed;
+            }));
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:umowa"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE uzytkownicy (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(50) UNIQUE)");
+    umowa("baza", new JdbcUserDao(c));
+    umowa("pamięć", new MemoryUserDao());
+    umowa("pośpiech", new HastyUserDao());
+}
+// baza: brak to empty tak, powtórka odrzucona tak, drugie usunięcie to false tak, lista jest kopią tak
+// pamięć: brak to empty tak, powtórka odrzucona tak, drugie usunięcie to false tak, lista jest kopią tak
+// pośpiech: brak to empty NullPointerException, powtórka odrzucona NIE, drugie usunięcie to false NIE, lista jest kopią NIE`,
+    grafika: { plik: 'obietnice', svg: ['tabele', { title: 'Cztery obietnice umowy', alt: 'Tabela czterech sytuacji. Baza i dobra wersja w pamięci zachowują się tak samo. Wersja pisana w pośpiechu rzuca wyjątek przy braku wiersza, przyjmuje powtórkę, zawsze mówi true przy usuwaniu i oddaje prawdziwą listę.', note: 'Podpisy metod są identyczne. Różnicę widzi tylko test umowy.', tables: [{ name: 'Ta sama metoda, różne zachowanie', cols: ['sytuacja', 'baza', 'dobra pamięć', 'pośpiech'], rows: [['nie ma wiersza', 'empty', 'empty', 'wyjątek'], ['powtórzony adres', 'TakenException', 'TakenException', 'przyjmuje'], ['usunięcie braku', 'false', 'false', 'true'], ['lista z findAll', 'nowa', 'kopia', 'prawdziwa']], cell: { '0,1': 'ok', '0,2': 'ok', '0,3': 'no', '1,1': 'ok', '1,2': 'ok', '1,3': 'no', '2,1': 'ok', '2,2': 'ok', '2,3': 'no', '3,1': 'ok', '3,2': 'ok', '3,3': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: licznik, wąska umowa i kopia danych', t: 'Jeden interfejs wystarczy, żeby dołożyć cztery rzeczy bez zmiany istniejących klas.\n\n1. **`UserReader` i `UserWriter`** to dwie małe umowy. `UserDao` łączy je w jedną.\n2. **Raport** dostaje tylko `UserReader`. Nie skasuje nikogo przez pomyłkę, bo nie widzi takiej metody.\n3. **`existsById`** jest metodą `default`. Nikt jej nie pisał w klasie, a i tak działa.\n4. **`CountingUserDao`** to dekorator. Ma w środku inne DAO, liczy wywołania i przekazuje je dalej. Ten sam pomysł służy do logów i pomiaru czasu.\n5. **`copy`** przenosi dane między dowolnymi wersjami. Tu z pamięci do pliku i z pliku do nowej pamięci. Numery nadaje odbiorca, więc mogą się zmienić. Dlatego do porównania bierzemy adresy.\n\nUsługa nie wie, czy ma licznik, plik czy mapę. Decyduje o tym jedno miejsce na dole programu.', k: String.raw`record User(int id, String email) { }
+
+interface UserReader {
+    Optional<User> findById(int id);
+    List<User> findAll();
+    default boolean existsById(int id) { return findById(id).isPresent(); }
+}
+interface UserWriter { User insert(String email); }
+interface UserDao extends UserReader, UserWriter { }
+
+static class MemoryUserDao implements UserDao {
+    private final Map<Integer, User> rows = new TreeMap<>();
+    private int lastId;
+    public User insert(String email) { User u = new User(++lastId, email); rows.put(u.id(), u); return u; }
+    public Optional<User> findById(int id) { return Optional.ofNullable(rows.get(id)); }
+    public List<User> findAll() { return List.copyOf(rows.values()); }
+}
+
+static class FileUserDao implements UserDao {
+    private final Path file;
+    FileUserDao(Path file) { this.file = file; }
+    public List<User> findAll() {
+        try {
+            List<User> users = new ArrayList<>();
+            for (String line : Files.readAllLines(file)) {
+                String[] parts = line.split(";");
+                users.add(new User(Integer.parseInt(parts[0]), parts[1]));
+            }
+            return users;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);               // umowa nie wspomina o plikach
+        }
+    }
+    public Optional<User> findById(int id) { return findAll().stream().filter(u -> u.id() == id).findFirst(); }
+    public User insert(String email) {
+        int id = findAll().stream().mapToInt(User::id).max().orElse(100) + 1;
+        try {
+            Files.writeString(file, id + ";" + email + "\n", StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return new User(id, email);
+    }
+}
+
+static class CountingUserDao implements UserDao {
+    private final UserDao target;
+    final Map<String, Integer> calls = new TreeMap<>();
+    CountingUserDao(UserDao target) { this.target = target; }
+    private UserDao count(String name) { calls.merge(name, 1, Integer::sum); return target; }
+    public User insert(String email) { return count("insert").insert(email); }
+    public Optional<User> findById(int id) { return count("findById").findById(id); }
+    public List<User> findAll() { return count("findAll").findAll(); }
+}
+
+static void copy(UserReader source, UserWriter target) {
+    for (User user : source.findAll()) target.insert(user.email());
+}
+
+static String report(UserReader users) {                     // tylko czyta
+    return users.findAll().size() + " kont, nr 1: " + users.existsById(1) + ", nr 101: " + users.existsById(101);
+}
+
+Path file = Files.createTempFile("uzytkownicy", ".txt");
+try {
+    UserDao memory = new MemoryUserDao();
+    memory.insert("anna@x.pl");
+    memory.insert("olek@x.pl");
+    CountingUserDao onDisk = new CountingUserDao(new FileUserDao(file));
+    copy(memory, onDisk);
+    UserDao back = new MemoryUserDao();
+    copy(onDisk, back);
+
+    System.out.println("pamięć: " + report(memory));
+    System.out.println("plik:   " + report(onDisk));
+    System.out.println("wywołania: " + onDisk.calls);
+    System.out.println("adresy te same: " + memory.findAll().stream().map(User::email).toList()
+            .equals(back.findAll().stream().map(User::email).toList()));
+} finally {
+    Files.delete(file);
+}
+// pamięć: 2 kont, nr 1: true, nr 101: false
+// plik:   2 kont, nr 1: false, nr 101: true
+// wywołania: {findAll=2, findById=2, insert=2}
+// adresy te same: true` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Testy są zielone, a program na bazie rzuca wyjątek.** Atrapa zachowuje się inaczej niż baza. Uruchom dla obu ten sam test umowy.\n- **Test raz przechodzi, raz nie.** `HashMap` w atrapie albo brak `ORDER BY` w zapytaniu.\n- **Zmiana JDBC na Hibernate wymaga poprawek w usługach.** Umowa ma `throws SQLException` albo usługa zna klasę `JdbcUserDao`.\n- **Dane w atrapie same znikają.** `findAll()` oddało prawdziwą listę i ktoś ją zmienił.\n- **`NullPointerException` w pętli po wyniku.** `findAll()` oddało `null` zamiast pustej listy.\n- **Trzeba pisać puste metody, których klasa nie potrzebuje.** Umowa jest za szeroka. Podziel ją.\n- **Licznik pokazuje mniej wywołań niż było.** Ktoś dostał DAO bez dekoratora.' },
+];

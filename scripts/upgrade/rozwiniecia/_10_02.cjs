@@ -186,3 +186,184 @@ module.exports = {
     100: 'Każda prośba o zapis przechodzi przez Service, a zależności idą tylko w dół. Liczba warstw sama nie daje jakości, kody HTTP zna Controller, a kolumny DAO. Transakcją rządzi Service, bo widzi całą operację.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: jeden błąd w trzech językach', t: 'Ten sam kłopot nazywa się inaczej na każdym piętrze. Program wypisuje, co widzi każda warstwa.\n\n1. **Zajęty adres.** Baza mówi kodem 23505. DAO zamienia go na `TakenException`. Controller odpowiada `409` i zwykłym zdaniem.\n2. **Brak tabeli.** To awaria, a nie wina użytkownika. DAO nie zna tego kodu, więc rzuca ogólne `DataException`. Controller odpowiada `500`, a pełna przyczyna idzie do logu.\n3. **Zły adres.** Service zatrzymuje go sam. DAO niczego się nie dowiaduje, więc w wyniku nie ma linii „baza”.\n\nZwróć uwagę na `cause`. Każdy nowy wyjątek niesie w środku poprzedni. Użytkownik go nie widzi, ale w logu zostaje cała droga aż do kodu bazy.', k: String.raw`import java.sql.*;
+
+static class RuleException extends RuntimeException { RuleException(String m, Throwable c) { super(m, c); } }
+static class TakenException extends RuleException { TakenException(Throwable c) { super("adres zajęty", c); } }
+static class DataException extends RuntimeException { DataException(String m, Throwable c) { super(m, c); } }
+
+record UserDao(Connection connection) {
+    void insert(String email) {
+        try (PreparedStatement p = connection.prepareStatement("INSERT INTO uzytkownicy VALUES (?)")) {
+            p.setString(1, email);
+            p.executeUpdate();
+        } catch (SQLException e) {
+            System.out.println("  baza: " + e.getSQLState());
+            if ("23505".equals(e.getSQLState())) throw new TakenException(e);
+            throw new DataException("zapis użytkownika", e);
+        }
+    }
+}
+
+record UserService(UserDao users) {
+    void register(String email) {
+        if (!email.contains("@")) throw new RuleException("zły adres", null);
+        users.insert(email);
+    }
+}
+
+record UserController(UserService service) {
+    String post(String email) {
+        try {
+            service.register(email);
+            return "201 konto założone";
+        } catch (TakenException e) {
+            return "409 " + e.getMessage();
+        } catch (RuleException e) {
+            return "400 " + e.getMessage();
+        } catch (DataException e) {
+            System.out.println("  log: " + e.getMessage() + " <- " + e.getCause().getClass().getSimpleName());
+            return "500 spróbuj później";
+        }
+    }
+}
+
+static void prosba(UserController controller, String email) {
+    System.out.println("prośba: " + email);
+    System.out.println("  odpowiedź: " + controller.post(email));
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:jezyki"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE uzytkownicy (email VARCHAR(50) UNIQUE)");
+    UserController controller = new UserController(new UserService(new UserDao(c)));
+    prosba(controller, "anna@x.pl");
+    prosba(controller, "anna@x.pl");
+    prosba(controller, "bez-malpy");
+    s.execute("DROP TABLE uzytkownicy");
+    s.execute("CREATE TABLE inna (id INT)");
+    prosba(controller, "olek@x.pl");
+}
+// prośba: anna@x.pl
+//   odpowiedź: 201 konto założone
+// prośba: anna@x.pl
+//   baza: 23505
+//   odpowiedź: 409 adres zajęty
+// prośba: bez-malpy
+//   odpowiedź: 400 zły adres
+// prośba: olek@x.pl
+//   baza: 42S02
+//   log: zapis użytkownika <- JdbcSQLSyntaxErrorException
+//   odpowiedź: 500 spróbuj później`,
+    grafika: { plik: 'ktora-warstwa', svg: ['tabele', { title: 'Która warstwa?', alt: 'Tabela ośmiu kawałków kodu. Odczyt formularza i kod odpowiedzi należą do Controllera. Limit, kolejność kroków i transakcja do Service. Zapytanie, mapowanie wiersza i kod błędu bazy do DAO.', note: 'Przydałoby się też przy imporcie z pliku? To Service.', tables: [{ name: 'Kawałek kodu i jego piętro', cols: ['kawałek kodu', 'warstwa'], rows: [['odczyt pól formularza', 'Controller'], ['kod 409 i treść odpowiedzi', 'Controller'], ['najwyżej 5 zamówień dziennie', 'Service'], ['najpierw zapas, potem zamówienie', 'Service'], ['commit() i rollback()', 'Service'], ['SELECT i INSERT', 'DAO'], ['wiersz zamieniony na obiekt', 'DAO'], ['kod 23505 na TakenException', 'DAO']], cell: { '0,1': 'net', '1,1': 'net', '2,1': 'ok', '3,1': 'ok', '4,1': 'ok', '5,1': 'host', '6,1': 'host', '7,1': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: sklep z dwoma wejściami', t: 'Zamówienie dotyka dwóch tabel: zapasu i zamówień. Składa je strona oraz plik z hurtowni.\n\n1. **Dwa DAO** znają po jednej tabeli i nic nie wiedzą o sobie.\n2. **`OrderService`** pilnuje kolejności i transakcji. Najpierw zdejmuje towar, potem zapisuje zamówienie. Gdy drugi krok się nie uda, pierwszy też znika.\n3. **Oczekiwana odmowa to wynik, a nie wyjątek.** Brak towaru zdarza się codziennie, więc metoda oddaje rekord `Result` z powodem. Awaria nadal leci jako wyjątek.\n4. **Strona i plik** dostają ten sam `Result` i każde mówi po swojemu: strona kodem, plik raportem.\n5. **Warunek `sztuk >= ?` jest w `UPDATE`.** DAO nie decyduje, co to znaczy. Oddaje tylko `true` albo `false`, a Service nazywa to brakiem towaru.\n\nOstatnia linia sprawdza, czy zapas i zamówienia nadal do siebie pasują.', k: String.raw`import java.sql.*;
+
+static class DataException extends RuntimeException { DataException(Throwable c) { super("awaria bazy", c); } }
+
+record StockDao(Connection c) {
+    boolean take(String product, int quantity) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("UPDATE zapas SET sztuk = sztuk - ? WHERE produkt = ? AND sztuk >= ?")) {
+            p.setInt(1, quantity);
+            p.setString(2, product);
+            p.setInt(3, quantity);
+            return p.executeUpdate() == 1;
+        }
+    }
+}
+
+record OrderDao(Connection c) {
+    int insert(String product, int quantity) throws SQLException {
+        String sql = "INSERT INTO zamowienia (produkt, sztuk) VALUES (?, ?)";
+        try (PreparedStatement p = c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            p.setString(1, product);
+            p.setInt(2, quantity);
+            p.executeUpdate();
+            try (ResultSet keys = p.getGeneratedKeys()) { keys.next(); return keys.getInt(1); }
+        }
+    }
+}
+
+record Result(int orderId, String refusal) {
+    static Result ok(int id) { return new Result(id, null); }
+    static Result no(String why) { return new Result(0, why); }
+    boolean isOk() { return refusal == null; }
+}
+
+record OrderService(Connection c, StockDao stock, OrderDao orders) {
+    Result order(String product, int quantity) {
+        if (product.isBlank()) return Result.no("podaj produkt");
+        if (quantity < 1) return Result.no("zła ilość");
+        try {
+            c.setAutoCommit(false);
+            try {
+                if (!stock.take(product, quantity)) {
+                    c.rollback();
+                    return Result.no("brak towaru");
+                }
+                int id = orders.insert(product, quantity);
+                c.commit();
+                return Result.ok(id);
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        } catch (SQLException e) {
+            throw new DataException(e);
+        }
+    }
+}
+
+record WebController(OrderService service) {
+    String post(String product, String quantity) {
+        try {
+            Result r = service.order(product, Integer.parseInt(quantity));
+            return r.isOk() ? "201 zamówienie " + r.orderId() : "422 " + r.refusal();
+        } catch (NumberFormatException e) {
+            return "400 ilość nie jest liczbą";              // to sprawa formularza
+        } catch (DataException e) {
+            return "500 spróbuj później";
+        }
+    }
+}
+
+record FileImport(OrderService service) {
+    String run(List<String> lines) {
+        int done = 0;
+        List<String> refused = new ArrayList<>();
+        for (int i = 0; i < lines.size(); i++) {
+            String[] parts = lines.get(i).split(";");
+            Result r = service.order(parts[0], Integer.parseInt(parts[1]));
+            if (r.isOk()) done++; else refused.add("linia " + (i + 1) + ": " + r.refusal());
+        }
+        return "przyjęte " + done + ", odrzucone " + refused;
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:sklep"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE zapas (produkt VARCHAR(20) PRIMARY KEY, sztuk INT)");
+    s.execute("CREATE TABLE zamowienia (id INT AUTO_INCREMENT PRIMARY KEY, produkt VARCHAR(20), sztuk INT CHECK (sztuk <= 50))");
+    s.execute("INSERT INTO zapas VALUES ('kubek', 10), ('talerz', 100)");
+    OrderService service = new OrderService(c, new StockDao(c), new OrderDao(c));
+    WebController web = new WebController(service);
+
+    System.out.println(web.post("kubek", "3"));
+    System.out.println(web.post("kubek", "dwa"));
+    System.out.println(web.post("kubek", "8"));
+    System.out.println(web.post("talerz", "60"));            // zapas wystarczy, ale zapis się nie uda
+    System.out.println(new FileImport(service).run(List.of("talerz;5", "kubek;0", "lampa;1", "kubek;7")));
+
+    try (ResultSet r = s.executeQuery("SELECT (SELECT SUM(sztuk) FROM zapas), (SELECT SUM(sztuk) FROM zamowienia)")) {
+        r.next();
+        System.out.println("zapas " + r.getInt(1) + " + zamówione " + r.getInt(2) + " = " + (r.getInt(1) + r.getInt(2)));
+    }
+}
+// 201 zamówienie 1
+// 400 ilość nie jest liczbą
+// 422 brak towaru
+// 500 spróbuj później
+// przyjęte 2, odrzucone [linia 2: zła ilość, linia 3: brak towaru]
+// zapas 95 + zamówione 15 = 110` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Import przyjmuje dane, które strona odrzuca.** Zasada jest w Controllerze, a powinna być w Service.\n- **Użytkownik widzi nazwy tabel.** Treść `SQLException` trafiła do odpowiedzi.\n- **Zajęty adres daje 500.** DAO nie rozpoznaje kodu 23505 albo Controller nie ma na to osobnej gałęzi.\n- **Zawsze wychodzi 400, nigdy 409.** Controller łapie tylko `RuleException`, a `TakenException` po niej dziedziczy, więc wpada do tej samej gałęzi. Dodaj dla niej osobny `catch` i postaw go wyżej.\n- **W logu jest „awaria” bez powodu.** Nowy wyjątek nie dostał przyczyny.\n- **Towar zniknął, a zamówienia nie ma.** Dwa DAO zapisały osobno, bo Service nie objął ich transakcją.\n- **Zmiana bazy wymaga poprawek w Controllerze.** Jakaś warstwa przepuszcza klasy z `java.sql`.' },
+];
