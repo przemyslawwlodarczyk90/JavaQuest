@@ -217,3 +217,129 @@ module.exports = {
     100: 'I pamiętaj o null oraz o @Valid dla obiektów w środku. Każda bramka łapie coś innego, więc żadna nie zastąpi pozostałych.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: która adnotacja przepuści null?', t: 'Sprawdzamy pięć adnotacji na pięciu tekstach. Do tego nie potrzeba bazy, wystarczy `Validator`.\n\n1. **Kolumna `null`.** Zatrzymują ją tylko `@NotNull`, `@NotEmpty` i `@NotBlank`. `@Size` i `@Email` przepuszczają brak wartości.\n2. **Pusty tekst.** `@NotNull` go przepuszcza, bo to nie `null`. `@Email` też.\n3. **Same spacje.** Zatrzymuje je `@NotBlank`. `@Size(min = 2)` liczy spacje jak zwykłe znaki.\n4. **`@Email` sprawdza tylko wygląd.** Adres `a@b` przechodzi, choć pewnie nikt go nie ma. Prawdziwy test to wysłany link.\n5. **Obiekt w środku.** Bez `@Valid` zły adres przechodzi. Z `@Valid` dostajesz pełną ścieżkę: `address.city`.\n\nWniosek na co dzień: pole wymagane ma `@NotBlank`, a pole opcjonalne `@Size` lub `@Email` bez niego.', k: String.raw`import jakarta.validation.*;
+import jakarta.validation.constraints.*;
+
+class Fields {
+    @NotNull String notNull;
+    @NotEmpty String notEmpty;
+    @NotBlank String notBlank;
+    @Size(min = 2, max = 5) String size;
+    @Email String email;
+}
+
+record Address(@NotBlank String city) { }
+
+record WithoutValid(@NotNull Address address) { }
+
+record WithValid(@NotNull @Valid Address address) { }
+
+try (ValidatorFactory validators = Validation.buildDefaultValidatorFactory()) {
+    Validator validator = validators.getValidator();
+    String[] values = {null, "", "   ", "ala", "a@b"};
+    System.out.println("            null   \"\"     spacje ala    a@b");
+    for (String field : List.of("notNull", "notEmpty", "notBlank", "size", "email")) {
+        StringBuilder line = new StringBuilder(String.format("%-12s", field));
+        for (String value : values) line.append(String.format("%-7s", validator.validateValue(Fields.class, field, value).isEmpty() ? "ok" : "BLAD"));
+        System.out.println(line.toString().stripTrailing());
+    }
+    Address empty = new Address("");
+    System.out.println("bez @Valid: bledow " + validator.validate(new WithoutValid(empty)).size());
+    for (var violation : validator.validate(new WithValid(empty))) System.out.println("z @Valid: " + violation.getPropertyPath());
+}
+// Wynik:
+//             null   ""     spacje ala    a@b
+// notNull     BLAD   ok     ok     ok     ok
+// notEmpty    BLAD   BLAD   ok     ok     ok
+// notBlank    BLAD   BLAD   BLAD   ok     ok
+// size        ok     BLAD   ok     ok     ok
+// email       ok     ok     BLAD   BLAD   ok
+// bez @Valid: bledow 0
+// z @Valid: address.city`,
+    grafika: { plik: 'droga-danych', svg: ['tabele', { title: 'Która droga omija którą bramkę?', alt: 'Tabela pięciu dróg, którymi dane trafiają do bazy: formularz z Valid, import przez encje, HQL update, natywny SQL i psql. Pokazano, czy działa sprawdzenie rekordu, adnotacje encji i ograniczenia bazy. Baza działa zawsze.', note: 'Tylko prawa kolumna działa zawsze. Dlatego ważne reguły wpisz też do tabeli.', tables: [{ name: 'Pięć dróg do tej samej tabeli', cols: ['skąd przychodzą dane', '@Valid na wejściu', 'adnotacje encji', 'ograniczenia bazy'], rows: [['formularz lub REST', 'działa', 'działają', 'działają'], ['import przez persist', 'omija', 'działają', 'działają'], ['update w HQL', 'omija', 'omija', 'działają'], ['natywny SQL', 'omija', 'omija', 'działają'], ['ręcznie w psql', 'omija', 'omija', 'działają']], cell: { '0,1': 'ok', '0,2': 'ok', '0,3': 'ok', '1,1': 'host', '1,2': 'ok', '1,3': 'ok', '2,1': 'host', '2,2': 'no', '2,3': 'ok', '3,1': 'host', '3,2': 'no', '3,3': 'ok', '4,1': 'host', '4,2': 'no', '4,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: zapisy na obóz', t: 'Rodzic wysyła zgłoszenie dziecka. Każda reguła jest sprawdzana tam, gdzie najłatwiej o dobry komunikat.\n\n1. **Rekord z formularza** ma wszystkie proste reguły. Metoda `errors` zamienia naruszenia na mapę „pole → powód”. `TreeMap` układa je zawsze w tej samej kolejności.\n2. **Własne komunikaty** podajemy w `message`. Bez nich biblioteka użyje języka komputera, więc testy na innym komputerze dałyby inny tekst.\n3. **Reguła dla dwóch pól naraz** to metoda `boolean` z `@AssertTrue`. Jej nazwa musi zaczynać się od `is`.\n4. **Unikalność** sprawdza baza. Jej wyjątek zamieniamy na zwykłą odpowiedź.\n5. **Import** omija formularz, ale zatrzyma go encja.\n6. **Masowe `update`** omija też encję. Zatrzyma je `CHECK`, który Hibernate utworzył z `@Min`.\n\nPodobny program w Springu ma krótszy kod, ale te same trzy bramki.', k: String.raw`import jakarta.persistence.*;
+import jakarta.validation.*;
+import jakarta.validation.constraints.*;
+import org.hibernate.JDBCException;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+record Application(
+        @NotBlank(message = "podaj imie") @Size(max = 20, message = "najwyzej 20 znakow") String name,
+        @NotBlank(message = "podaj e-mail") @Email(message = "to nie jest e-mail") String email,
+        @NotNull(message = "podaj wiek") @Min(value = 7, message = "od 7 lat") Integer age,
+        String guardian) {
+    @AssertTrue(message = "przed 16. rokiem zycia podaj opiekuna")
+    boolean isGuardianGiven() {
+        return age == null || age >= 16 || guardian != null && !guardian.isBlank();
+    }
+}
+
+@Entity
+class Camper {
+    @Id @GeneratedValue Integer id;
+    @NotBlank @Size(max = 20) String name;
+    @NotBlank @Email @Column(unique = true) String email;
+    @Min(7) int age;
+
+    Camper() { }
+    Camper(String name, String email, int age) { this.name = name; this.email = email; this.age = age; }
+}
+
+class Camp {
+    private final SessionFactory factory;
+    private final Validator validator;
+    Camp(SessionFactory factory, Validator validator) { this.factory = factory; this.validator = validator; }
+
+    Map<String, String> apply(Application form) {
+        Map<String, String> errors = new TreeMap<>();
+        for (var violation : validator.validate(form)) errors.put(violation.getPropertyPath().toString(), violation.getMessage());
+        if (!errors.isEmpty()) return errors;
+        try {
+            factory.inTransaction(session -> session.persist(new Camper(form.name(), form.email(), form.age())));
+            return Map.of();
+        } catch (org.hibernate.exception.ConstraintViolationException e) {      // blad z bazy
+            return Map.of("email", "ten adres jest juz zapisany");
+        }
+    }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+
+SessionFactory factory = factory(Camper.class);
+try (ValidatorFactory validators = Validation.buildDefaultValidatorFactory()) {
+    Camp camp = new Camp(factory, validators.getValidator());
+    System.out.println("zle pola:  " + camp.apply(new Application(" ", "ola", null, null)));
+    System.out.println("opiekun:   " + camp.apply(new Application("Ola", "ola@x.pl", 10, "")));
+    System.out.println("dobre:     " + camp.apply(new Application("Ola", "ola@x.pl", 10, "Jan")));
+    System.out.println("powtorka:  " + camp.apply(new Application("Ola", "ola@x.pl", 17, null)));
+}
+try {
+    factory.inTransaction(session -> session.persist(new Camper("", "bez-malpy", 3)));
+} catch (jakarta.validation.ConstraintViolationException e) {                    // regula z encji
+    System.out.println("import:    " + e.getConstraintViolations().stream().map(v -> v.getPropertyPath().toString()).sorted().toList());
+}
+try {
+    factory.inTransaction(session -> session.createMutationQuery("update Camper set age = 3").executeUpdate());
+} catch (JDBCException e) {
+    System.out.println("HQL:       zatrzymala baza");
+}
+factory.inSession(session -> System.out.println("w bazie:   " + session.createSelectionQuery("select name || ' ' || cast(age as String) from Camper", String.class).getResultList()));
+factory.close();
+// Wynik:
+// zle pola:  {age=podaj wiek, email=to nie jest e-mail, name=podaj imie}
+// opiekun:   {guardianGiven=przed 16. rokiem zycia podaj opiekuna}
+// dobre:     {}
+// powtorka:  {email=ten adres jest juz zapisany}
+// import:    [age, email, name]
+// HQL:       zatrzymala baza
+// w bazie:   [Ola 10]` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Adnotacje są, a złe dane przechodzą.** Brakuje biblioteki albo `@Valid` w kontrolerze.\n- **Puste pole przeszło przez `@Size` lub `@Email`.** `null` jest dla nich poprawny. Dodaj `@NotBlank`.\n- **Klient dostaje błąd 500 zamiast 400.** Regułę sprawdziła dopiero encja. Dodaj ją też do rekordu.\n- **`catch` nie łapie wyjątku.** Zaimportowano drugi `ConstraintViolationException`.\n- **Zły adres w środku obiektu przeszedł.** Brakuje `@Valid` nad polem.\n- **Nie da się zmienić telefonu starego klienta.** Inne jego pole łamie nową regułę. Popraw stare dane migracją.\n- **Wiek 0 zamiast błędu.** Pole jest typu `int`. Użyj `Integer` z `@NotNull`.\n- **Test sprawdza tekst komunikatu i raz przechodzi, raz nie.** Język zależy od komputera. Sprawdzaj nazwę pola.' },
+];

@@ -216,3 +216,168 @@ module.exports = {
     100: 'Gdy ktoś zapyta o stare dane, będzie już za późno, by odtworzyć przeszłość. Śledzenie wszystkiego kosztuje za to miejsce i czas przy każdym zapisie.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: kiedy przybywa rewizji?', t: 'Produkt ma cenę i licznik wyświetleń, którego nie śledzimy. Po każdym kroku wypisujemy numery rewizji.\n\n1. **Dodanie.** Rewizja 1.\n2. **Zmiana ceny na 20.** Rewizja 2.\n3. **Dwie zmiany w jednej transakcji: 25, potem 30.** Jedna rewizja, a w niej tylko 30. Wartości 25 nikt już nie zobaczy.\n4. **Zmiana licznika.** Nic nowego, bo pole ma `@NotAudited`.\n5. **Wycofana transakcja.** Nic nowego.\n6. **Masowe `update` w HQL.** W tabeli jest 99, a ostatnia rewizja nadal mówi 30. Historia i dane się rozjechały.\n7. **Usunięcie.** Jest nowa rewizja. Pytanie o stan w tej chwili daje `null`, ale stare stany nadal da się odczytać.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+import org.hibernate.envers.AuditReader;
+import org.hibernate.envers.AuditReaderFactory;
+import org.hibernate.envers.Audited;
+import org.hibernate.envers.NotAudited;
+
+@Audited
+@Entity
+class Product {
+    @Id Integer id;
+    int price;
+    @NotAudited int views;
+    Product() { }
+    Product(Integer id, int price) { this.id = id; this.price = price; }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static void show(SessionFactory factory, String title) {
+    factory.inSession(session -> {
+        AuditReader reader = AuditReaderFactory.get(session);
+        List<Number> revisions = reader.getRevisions(Product.class, 1);
+        Product last = reader.find(Product.class, 1, revisions.getLast()), now = session.find(Product.class, 1);
+        System.out.println(title + ": rewizje " + revisions + ", ostatnia cena " + (last == null ? null : last.price) + ", w tabeli " + (now == null ? null : now.price));
+    });
+}
+
+SessionFactory factory = factory(Product.class);
+factory.inTransaction(session -> session.persist(new Product(1, 10)));
+show(factory, "1. dodanie");
+factory.inTransaction(session -> session.find(Product.class, 1).price = 20);
+show(factory, "2. zmiana");
+factory.inTransaction(session -> {
+    Product product = session.find(Product.class, 1);
+    product.price = 25;
+    session.flush();
+    product.price = 30;
+});
+show(factory, "3. dwie zmiany");
+factory.inTransaction(session -> session.find(Product.class, 1).views++);
+show(factory, "4. licznik");
+try {
+    factory.inTransaction(session -> {
+        session.find(Product.class, 1).price = 77;
+        throw new IllegalStateException("awaria");
+    });
+} catch (IllegalStateException e) {
+    show(factory, "5. rollback");
+}
+factory.inTransaction(session -> session.createMutationQuery("update Product set price = 99").executeUpdate());
+show(factory, "6. HQL");
+factory.inTransaction(session -> session.remove(session.find(Product.class, 1)));
+show(factory, "7. usuniecie");
+factory.inSession(session -> System.out.println("   stan z rewizji 2: " + AuditReaderFactory.get(session).find(Product.class, 1, 2).price));
+factory.close();
+// Wynik:
+// 1. dodanie: rewizje [1], ostatnia cena 10, w tabeli 10
+// 2. zmiana: rewizje [1, 2], ostatnia cena 20, w tabeli 20
+// 3. dwie zmiany: rewizje [1, 2, 3], ostatnia cena 30, w tabeli 30
+// 4. licznik: rewizje [1, 2, 3], ostatnia cena 30, w tabeli 30
+// 5. rollback: rewizje [1, 2, 3], ostatnia cena 30, w tabeli 30
+// 6. HQL: rewizje [1, 2, 3], ostatnia cena 30, w tabeli 99
+// 7. usuniecie: rewizje [1, 2, 3, 4], ostatnia cena null, w tabeli null
+//    stan z rewizji 2: 20`,
+    grafika: { plik: 'ktore-narzedzie', svg: ['tabele', { title: 'Jak zapamiętać, kto zmienił dane?', alt: 'Porównanie czterech sposobów: pola updatedAt i updatedBy, Version, Envers i trigger w bazie. Kolumny pokazują, czy znamy ostatnią osobę, wszystkie stare wartości i zmiany spoza aplikacji.', note: 'Jeśli wystarczy „kto ostatnio”, nie potrzebujesz całej historii.', tables: [{ name: 'Cztery sposoby', cols: ['sposób', 'kto ostatnio', 'stare wartości', 'zmiany z psql', 'koszt zapisu'], rows: [['updatedAt, updatedBy', 'tak', 'nie', 'nie', 'żaden'], ['@Version', 'nie', 'nie', 'nie', 'żaden'], ['Envers', 'po dopisaniu osoby', 'tak', 'nie', 'dodatkowy INSERT'], ['trigger w bazie', 'tylko konto bazy', 'tak', 'tak', 'dodatkowy INSERT']], cell: { '0,1': 'ok', '0,2': 'no', '0,3': 'no', '1,1': 'no', '1,2': 'no', '1,3': 'no', '2,1': 'ok', '2,2': 'ok', '2,3': 'no', '3,1': 'host', '3,2': 'ok', '3,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: kto zmienił cenę kubka?', t: 'Budujemy ekran „historia zmian”. Dla każdej rewizji pokazuje osobę oraz to, co było i co jest. Potem przywracamy dawną cenę.\n\n1. **Własna encja rewizji** ma pole `who`. Wypełnia je `WhoListener` tuż przed zapisem rewizji.\n2. **Aktualną osobę** trzymamy w `ScopedUser`. Poza zalogowanym użytkownikiem wpisuje „system”. W Springu byłby to `SecurityContextHolder`.\n3. **Jedno zapytanie o całą historię.** `forRevisionsOfEntity` zwraca trójki: stan, rewizja i rodzaj zmiany. Ostatni parametr `true` dołącza usunięcia.\n4. **Różnice** liczymy sami: porównujemy stan z poprzednim. Envers zapisuje całe wiersze, a nie różnice.\n5. **Przywrócenie** to zwykła zmiana encji. Powstaje **nowa** rewizja, a historia niczego nie traci.\n6. **Pytanie o próg.** `AuditEntity.property("price").gt(25)` znajduje rewizje z ceną powyżej 25.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+import org.hibernate.envers.*;
+import org.hibernate.envers.query.AuditEntity;
+
+@Audited
+@Entity
+class Product {
+    @Id Integer id;
+    String name;
+    int price;
+    Product() { }
+    Product(Integer id, String name, int price) { this.id = id; this.name = name; this.price = price; }
+}
+
+@Entity
+@RevisionEntity(WhoListener.class)
+class Revision {
+    @Id @GeneratedValue @RevisionNumber int id;
+    @RevisionTimestamp long changedAt;
+    String who;
+}
+
+class ScopedUser {
+    private static final ThreadLocal<String> CURRENT = ThreadLocal.withInitial(() -> "system");
+    static String name() { return CURRENT.get(); }
+    static void run(String name, Runnable work) {
+        CURRENT.set(name);
+        try { work.run(); } finally { CURRENT.remove(); }
+    }
+}
+
+class WhoListener implements RevisionListener {
+    @Override public void newRevision(Object revision) { ((Revision) revision).who = ScopedUser.name(); }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+@SuppressWarnings("unchecked")
+static List<String> history(Session session, int id) {
+    List<Object[]> rows = AuditReaderFactory.get(session).createQuery().forRevisionsOfEntity(Product.class, false, true)
+            .add(AuditEntity.id().eq(id)).addOrder(AuditEntity.revisionNumber().asc()).getResultList();
+    List<String> lines = new ArrayList<>();
+    Product before = null;
+    for (Object[] row : rows) {
+        Product now = (Product) row[0];
+        String change = switch ((RevisionType) row[2]) {
+            case ADD -> "dodano: " + now.name + " " + now.price;
+            case DEL -> "usunieto";
+            case MOD -> (before.name.equals(now.name) ? "" : "nazwa " + before.name + " -> " + now.name + " ")
+                    + (before.price == now.price ? "" : "cena " + before.price + " -> " + now.price);
+        };
+        lines.add(((Revision) row[1]).who + ": " + change.strip());
+        before = now;
+    }
+    return lines;
+}
+
+SessionFactory factory = factory(Product.class, Revision.class);
+factory.inTransaction(session -> session.persist(new Product(1, "kubek", 10)));
+ScopedUser.run("Ala", () -> factory.inTransaction(session -> session.find(Product.class, 1).price = 30));
+ScopedUser.run("Olek", () -> factory.inTransaction(session -> session.find(Product.class, 1).name = "kubek bialy"));
+
+ScopedUser.run("Ala", () -> factory.inTransaction(session -> {                     // przywracamy cene z pierwszej rewizji
+    AuditReader reader = AuditReaderFactory.get(session);
+    int oldPrice = reader.find(Product.class, 1, reader.getRevisions(Product.class, 1).getFirst()).price;
+    session.find(Product.class, 1).price = oldPrice;
+}));
+factory.inTransaction(session -> session.remove(session.find(Product.class, 1)));
+
+factory.inSession(session -> {
+    history(session, 1).forEach(System.out::println);
+    System.out.println("rewizji z cena powyzej 25: " + AuditReaderFactory.get(session).createQuery()
+            .forRevisionsOfEntity(Product.class, true, false).add(AuditEntity.property("price").gt(25)).getResultList().size());
+});
+factory.close();
+// Wynik:
+// system: dodano: kubek 10
+// Ala: cena 10 -> 30
+// Olek: nazwa kubek -> kubek bialy
+// Ala: cena 30 -> 10
+// system: usunieto
+// rewizji z cena powyzej 25: 2` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Zmiana jest w tabeli, a nie ma jej w historii.** Zrobiło ją HQL, natywny SQL albo psql.\n- **Test nie widzi żadnej rewizji.** Transakcja testu się wycofuje. Rewizja powstaje dopiero przy `commit`.\n- **„An audited relation … to a not audited entity”.** Oznacz drugą encję albo ustaw `NOT_AUDITED`.\n- **Po dodaniu pola zapis kończy się błędem SQL.** Kolumny brakuje w tabeli `_AUD`. Dopisz ją w migracji.\n- **W kolumnie z osobą wszędzie jest „system”.** Zapis odbywa się w innym wątku niż logowanie. Przekaż tam nazwę.\n- **`reader.find` zwraca `null`.** W tej chwili wiersza jeszcze nie było albo już go usunięto.\n- **Tabela `_AUD` rośnie szybciej niż dane.** Śledzisz licznik lub datę ostatniego logowania. Dodaj `@NotAudited`.\n- **Usunięto dane klienta, a historia nadal je ma.** Tabele `_AUD` trzeba czyścić osobno.' },
+];

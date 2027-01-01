@@ -215,3 +215,241 @@ module.exports = {
     100: 'Wygoda i wiedza idą razem: Hibernate oszczędza pisania, a ty pilnujesz wyniku. Gratulacje! Masz komplet podstaw do pracy ze Spring Data JPA.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: jeden ekran, cztery wersje', t: 'Ekran pokazuje 20 wypożyczeń: czytelnik, tytuł i autor. Dla każdej wersji podajemy liczbę zapytań i liczbę obiektów trzymanych w sesji.\n\n1. **Pętla po encjach.** 41 zapytań: jedno po listę, 20 po książki i 20 po autorów.\n2. **`join fetch`.** Jedno zapytanie, ale w sesji jest 60 obiektów. Dobre, gdy coś zmieniasz.\n3. **Rekord.** Jedno zapytanie i zero obiektów. Dobre do wyświetlania.\n4. **Krótka transakcja.** Ustawiamy pulę na **jedno** połączenie. Gdy wolna praca jest w transakcji, drugi klient dostaje błąd. Gdy jest po niej, oboje dostają odpowiedź.\n\nW prawdziwej aplikacji pula ma np. 10 połączeń, więc błąd pojawi się dopiero przy większym ruchu. Przyczyna jest ta sama.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.HibernateException;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Author {
+    @Id Integer id;
+    private String name;
+    Author() { }
+    Author(Integer id, String name) { this.id = id; this.name = name; }
+    String name() { return name; }
+}
+
+@Entity
+class Book {
+    @Id Integer id;
+    private String title;
+    @ManyToOne(fetch = FetchType.LAZY) private Author author;
+    Book() { }
+    Book(Integer id, String title, Author author) { this.id = id; this.title = title; this.author = author; }
+    String title() { return title; }
+    Author author() { return author; }
+}
+
+@Entity
+class Loan {
+    @Id Integer id;
+    String reader;
+    @ManyToOne(fetch = FetchType.LAZY) Book book;
+    Loan() { }
+    Loan(Integer id, String reader, Book book) { this.id = id; this.reader = reader; this.book = book; }
+}
+
+record LoanRow(String reader, String title, String author) { }
+
+static SessionFactory factory(int poolSize) {
+    return new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:library;DB_CLOSE_DELAY=-1")
+            .setProperty("hibernate.connection.pool_size", String.valueOf(poolSize))
+            .setProperty("hibernate.hbm2ddl.auto", "update")
+            .setProperty("hibernate.generate_statistics", "true")
+            .addAnnotatedClass(Author.class).addAnnotatedClass(Book.class).addAnnotatedClass(Loan.class).buildSessionFactory();
+}
+static void measure(SessionFactory factory, String title, java.util.function.Function<Session, List<LoanRow>> screen) {
+    factory.getStatistics().clear();
+    factory.inSession(session -> {
+        int rows = screen.apply(session).size();
+        System.out.println(title + ": wierszy " + rows + ", zapytan " + factory.getStatistics().getPrepareStatementCount() + ", obiektow " + session.getStatistics().getEntityCount());
+    });
+}
+static LoanRow row(Loan loan) { return new LoanRow(loan.reader, loan.book.title(), loan.book.author().name()); }
+static String otherClient(SessionFactory factory) {
+    try {
+        return "dostal " + factory.fromTransaction(session -> session.createSelectionQuery("select count(*) from Loan", Long.class).getSingleResult());
+    } catch (HibernateException e) {
+        return "brak wolnego polaczenia";
+    }
+}
+
+SessionFactory factory = factory(5);
+factory.inTransaction(session -> {
+    for (int i = 1; i <= 20; i++) {
+        Author author = new Author(i, "Autor " + i);
+        Book book = new Book(i, "Tytul " + i, author);
+        session.persist(author);
+        session.persist(book);
+        session.persist(new Loan(i, "Czytelnik " + i, book));
+    }
+});
+measure(factory, "1. petla", s -> s.createSelectionQuery("from Loan", Loan.class).getResultList().stream().map(l -> row(l)).toList());
+measure(factory, "2. join fetch", s -> s.createSelectionQuery("from Loan l join fetch l.book b join fetch b.author", Loan.class).getResultList().stream().map(l -> row(l)).toList());
+measure(factory, "3. rekord", s -> s.createSelectionQuery("select l.reader, b.title, a.name from Loan l join l.book b join b.author a", LoanRow.class).getResultList());
+factory.close();
+
+SessionFactory small = factory(1);                              // jedno polaczenie
+small.inTransaction(session -> {
+    session.createSelectionQuery("from Loan", Loan.class).getResultList();
+    System.out.println("4. raport w transakcji, drugi klient: " + otherClient(small));
+});
+List<LoanRow> rows = small.fromTransaction(session -> session.createSelectionQuery("select l.reader, l.book.title, l.book.author.name from Loan l", LoanRow.class).getResultList());
+System.out.println("   raport po transakcji (" + rows.size() + "), drugi klient: " + otherClient(small));
+small.close();
+// Wynik:
+// 1. petla: wierszy 20, zapytan 41, obiektow 60
+// 2. join fetch: wierszy 20, zapytan 1, obiektow 60
+// 3. rekord: wierszy 20, zapytan 1, obiektow 0
+// 4. raport w transakcji, drugi klient: brak wolnego polaczenia
+//    raport po transakcji (20), drugi klient: dostal 20`,
+    grafika: { plik: 'nawyki', svg: ['tabele', { title: 'Pięć nawyków i to, przed czym chronią', alt: 'Tabela pięciu nawyków: relacje leniwe, rekordy na ekran, krótkie transakcje, Version i czytanie logu SQL. Przy każdym podano awarię, której zapobiega, i lekcję, w której był omawiany.', note: 'Gdy coś się psuje, znajdź objaw w środkowej kolumnie.', tables: [{ name: 'Nawyki', cols: ['nawyk', 'chroni przed', 'lekcja'], rows: [['LAZY i join fetch', 'setką zapytań', '15'], ['rekordy na ekran', 'wyjątkiem poza sesją', '15, 19'], ['krótkie transakcje', 'brakiem połączeń', '8'], ['@Version', 'zgubioną zmianą', '25'], ['log SQL', 'wolnym ekranem', '17, 20']], cell: { '0,1': 'no', '1,1': 'no', '2,1': 'no', '3,1': 'no', '4,1': 'no', '0,0': 'ok', '1,0': 'ok', '2,0': 'ok', '3,0': 'ok', '4,0': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: działająca biblioteka', t: 'To cały rozdział w jednym programie. Każdy fragment znasz z wcześniejszej lekcji.\n\n1. **Encje.** Relacje są leniwe, a `Book` ma `@Version`. Książka sama pilnuje reguły „nie wypożyczaj zajętej” w metodzie `take`.\n2. **Wypożyczenie** zmienia książkę i dodaje wiersz w jednej transakcji.\n3. **Zwrot** szuka otwartego wypożyczenia. Brak to czytelny wyjątek, a nie `NullPointerException`.\n4. **Spóźnieni** to rekordy. Datę podajemy z zewnątrz, więc program daje ten sam wynik każdego dnia.\n5. **Dwie osoby, jedna książka.** Osiem wątków próbuje wziąć ją naraz. Udaje się dokładnie jednej. Reszta dostaje odmowę: część z reguły, a część z `@Version`.\n6. **Ranking** liczy baza. `left join` zostawia autorów, których nikt nie czyta.\n7. **Kontrola na końcu.** Liczba zajętych książek musi równać się liczbie otwartych wypożyczeń.\n\nDodaj do niego rezerwacje: nową encję, metodę `reserve` i regułę, że zarezerwowaną książkę może wziąć tylko rezerwujący. To dobre ćwiczenie na cały rozdział.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Author {
+    @Id @GeneratedValue Integer id;
+    String name;
+    Author() { }
+    Author(String name) { this.name = name; }
+}
+
+@Entity
+class Book {
+    @Id @GeneratedValue Integer id;
+    String title;
+    private boolean available = true;
+    @Version int version;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false) Author author;
+
+    Book() { }
+    Book(String title, Author author) { this.title = title; this.author = author; }
+    void take() {
+        if (!available) throw new IllegalStateException("zajeta: " + title);
+        available = false;
+    }
+    void giveBack() { available = true; }
+}
+
+@Entity
+class Loan {
+    @Id @GeneratedValue Integer id;
+    String reader;
+    LocalDate due;
+    LocalDate returned;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false) Book book;
+
+    Loan() { }
+    Loan(String reader, Book book, LocalDate due) { this.reader = reader; this.book = book; this.due = due; }
+}
+
+record LateRow(String reader, String title, LocalDate due) { }
+
+record AuthorRow(String author, Long loans) { }
+
+class Library {
+    private final SessionFactory factory;
+    Library(SessionFactory factory) { this.factory = factory; }
+
+    int addBook(String title, Author author) {
+        return factory.fromTransaction(session -> {
+            Book book = new Book(title, author);
+            session.persist(book);
+            return book.id;
+        });
+    }
+    boolean lend(int bookId, String reader, LocalDate today) {
+        try {
+            factory.inTransaction(session -> {
+                Book book = session.find(Book.class, bookId);
+                book.take();
+                session.persist(new Loan(reader, book, today.plusDays(14)));
+            });
+            return true;
+        } catch (IllegalStateException | OptimisticLockException e) {
+            return false;                                       // zajeta albo ktos byl szybszy
+        }
+    }
+    void giveBack(int bookId, LocalDate today) {
+        factory.inTransaction(session -> {
+            Loan loan = session.createSelectionQuery("from Loan l join fetch l.book b where b.id = :id and l.returned is null", Loan.class)
+                    .setParameter("id", bookId).getSingleResultOrNull();
+            if (loan == null) throw new IllegalArgumentException("ta ksiazka nie jest wypozyczona");
+            loan.returned = today;
+            loan.book.giveBack();
+        });
+    }
+    List<LateRow> late(LocalDate today) {
+        return factory.fromSession(session -> session.createSelectionQuery("""
+                select l.reader, b.title, l.due from Loan l join l.book b
+                where l.returned is null and l.due < :today order by l.due, l.id""", LateRow.class)
+                .setParameter("today", today).getResultList());
+    }
+    List<AuthorRow> ranking() {
+        return factory.fromSession(session -> session.createSelectionQuery("""
+                select a.name, count(l) from Author a left join Book b on b.author = a left join Loan l on l.book = b
+                group by a.id, a.name order by count(l) desc, a.name""", AuthorRow.class).getResultList());
+    }
+    boolean consistent() {
+        return factory.fromSession(session -> session.createSelectionQuery("select count(*) from Book where available = false", Long.class).getSingleResult()
+                .equals(session.createSelectionQuery("select count(*) from Loan where returned is null", Long.class).getSingleResult()));
+    }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+
+SessionFactory factory = factory(Author.class, Book.class, Loan.class);
+Author lem = new Author("Lem"), prus = new Author("Prus"), nobody = new Author("Nieznany");
+factory.inTransaction(session -> { session.persist(lem); session.persist(prus); session.persist(nobody); });
+Library library = new Library(factory);
+LocalDate day = LocalDate.of(2027, 1, 4);
+int solaris = library.addBook("Solaris", lem), lalka = library.addBook("Lalka", prus);
+
+System.out.println("Ala bierze Solaris: " + library.lend(solaris, "Ala", day));
+System.out.println("Olek bierze Solaris: " + library.lend(solaris, "Olek", day));
+System.out.println("spoznieni 18 stycznia: " + library.late(day.plusDays(14)));
+System.out.println("spoznieni 19 stycznia: " + library.late(day.plusDays(15)));
+library.giveBack(solaris, day.plusDays(15));
+try {
+    library.giveBack(solaris, day.plusDays(16));
+} catch (IllegalArgumentException e) {
+    System.out.println("drugi zwrot: " + e.getMessage());
+}
+System.out.println("Olek po zwrocie: " + library.lend(solaris, "Olek", day.plusDays(16)));
+
+int lucky = 0;
+try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
+    List<Callable<Boolean>> readers = new ArrayList<>();
+    for (int i = 0; i < 8; i++) {
+        String reader = "czytelnik" + i;
+        readers.add(() -> library.lend(lalka, reader, day));
+    }
+    for (Future<Boolean> answer : pool.invokeAll(readers)) if (answer.get()) lucky++;
+}
+System.out.println("osmiu chetnych na Lalke, udalo sie: " + lucky);
+System.out.println("ranking: " + library.ranking());
+System.out.println("dane spojne: " + library.consistent());
+factory.close();
+// Wynik:
+// Ala bierze Solaris: true
+// Olek bierze Solaris: false
+// spoznieni 18 stycznia: []
+// spoznieni 19 stycznia: [LateRow[reader=Ala, title=Solaris, due=2027-01-18]]
+// drugi zwrot: ta ksiazka nie jest wypozyczona
+// Olek po zwrocie: true
+// osmiu chetnych na Lalke, udalo sie: 1
+// ranking: [AuthorRow[author=Lem, loans=2], AuthorRow[author=Prus, loans=1], AuthorRow[author=Nieznany, loans=0]]
+// dane spojne: true` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Ekran zwalnia razem z liczbą wierszy.** N+1. Policz zapytania dla 2 i dla 20 wierszy.\n- **`LazyInitializationException`.** Encja wyszła poza sesję bez potrzebnych danych. Oddaj rekord.\n- **„Connection pool … no connection is currently available”.** Transakcje trwają za długo albo ktoś nie zamyka sesji.\n- **Książkę mają dwie osoby.** Brakuje `@Version` albo sprawdzenie i zapis są w dwóch transakcjach.\n- **Test przechodzi, a na produkcji jest źle.** Test ma jeden wiersz, jeden wątek albo czyta z pamięci sesji.\n- **Wynik testu zależy od dnia.** Kod sam bierze dzisiejszą datę. Podawaj ją z zewnątrz.\n- **Zmiana jednej klasy psuje ekran w innym miejscu.** Encja trafia prosto do JSON. Wstaw rekord pomiędzy.\n- **Nie wiesz, od czego zacząć.** Od logu SQL i najmniejszego testu, który pokazuje kłopot.' },
+];
