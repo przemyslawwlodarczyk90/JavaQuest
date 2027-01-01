@@ -186,3 +186,160 @@ module.exports = {
     100: 'Każda adnotacja to metoda, z której ktoś skorzysta, i skutek, za który odpowiadasz. Zacznij od @Getter i dokładaj resztę, gdy jest potrzebna. A jeśli dane się nie zmieniają, weź rekord i obejdź się bez biblioteki.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: pięć niespodzianek z Lombokiem', t: 'Każda z tych klas się kompiluje. Dopiero uruchomienie pokazuje, co Lombok naprawdę dopisał.\n\n1. **Dziedziczenie bez `callSuper`.** Ola i Jan z IT są „równi”, więc zbiór trzyma jedną osobę. Z `callSuper = true` są dwie.\n2. **Zmiana obiektu w `HashSet`.** Po zmianie nazwy `contains` mówi „nie ma”, choć zbiór nadal ma jeden element.\n3. **Hasło w `toString`.** Zwykłe `@Data` je wypisuje. Z `@ToString.Exclude` nie.\n4. **Pole `isOpen`.** Getter to `isOpen`, a setter `setOpen`. Biblioteki JSON zobaczą więc pole `open`.\n5. **Dwa obiekty wskazują na siebie.** `toString` kręci się w kółko, aż skończy się stos.\n\nPunkt 4 sprawdzamy refleksją, czyli pytamy klasę o listę jej metod. Tak samo podejrzysz każdą inną klasę z Lombokiem.', k: String.raw`import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.ToString;
+
+@Data
+class Person { private String name; }
+
+@Data
+class Worker extends Person { private String department; }
+
+@Data
+@EqualsAndHashCode(callSuper = true)
+@ToString(callSuper = true)
+class GoodWorker extends Person { private String department; }
+
+@Data
+class Account {
+    private String login;
+    private String password;
+}
+
+@Data
+class SafeAccount {
+    private String login;
+    @ToString.Exclude private String password;
+}
+
+@Getter
+@Setter
+class Door { private boolean isOpen; }
+
+@Data
+class Node { private Node other; }
+
+static <T extends Person> T named(T person, String name) { person.setName(name); return person; }
+
+Worker ola = named(new Worker(), "Ola"), jan = named(new Worker(), "Jan");
+ola.setDepartment("IT");
+jan.setDepartment("IT");
+GoodWorker goodOla = named(new GoodWorker(), "Ola"), goodJan = named(new GoodWorker(), "Jan");
+goodOla.setDepartment("IT");
+goodJan.setDepartment("IT");
+System.out.println("1. bez callSuper: " + new HashSet<>(List.of(ola, jan)).size() + ", z callSuper: " + new HashSet<>(List.of(goodOla, goodJan)).size());
+
+Person person = named(new Person(), "Ewa");
+Set<Person> people = new HashSet<>(List.of(person));
+person.setName("Ewelina");
+System.out.println("2. contains: " + people.contains(person) + ", size: " + people.size());
+
+Account account = new Account();
+account.setLogin("ola");
+account.setPassword("kot123");
+SafeAccount safe = new SafeAccount();
+safe.setLogin("ola");
+safe.setPassword("kot123");
+System.out.println("3. " + account + " / " + safe);
+
+System.out.println("4. " + Arrays.stream(Door.class.getDeclaredMethods()).map(method -> method.getName()).sorted().toList());
+
+Node first = new Node(), second = new Node();
+first.setOther(second);
+second.setOther(first);
+try {
+    first.toString();
+} catch (StackOverflowError e) {
+    System.out.println("5. StackOverflowError");
+}
+// Wynik:
+// 1. bez callSuper: 1, z callSuper: 2
+// 2. contains: false, size: 1
+// 3. Account(login=ola, password=kot123) / SafeAccount(login=ola)
+// 4. [isOpen, setOpen]
+// 5. StackOverflowError`,
+    grafika: { plik: 'co-do-klasy', svg: ['tabele', { title: 'Co dać do której klasy?', alt: 'Tabela pięciu rodzajów klas i zalecanych narzędzi: dane niezmienne dostają rekord, formularz Data, klasa z regułami Getter i własne metody, encja Getter, a klasa dziedzicząca Data z callSuper.', note: 'Zacznij od rekordu. Lombok przydaje się tam, gdzie rekord nie pasuje.', tables: [{ name: 'Wybór dla pięciu klas', cols: ['klasa', 'wybór', 'dlaczego'], rows: [['dane się nie zmieniają', 'record', 'jest w samej Javie'], ['formularz, ustawienia', '@Data', 'zmienne, bez reguł'], ['zamówienie z regułami', '@Getter + metody', 'bez publicznych setterów'], ['encja Hibernate', '@Getter', 'equals i toString ruszą relacje'], ['klasa, która dziedziczy', '@Data + callSuper', 'inaczej gubi pola wyżej']], cell: { '0,1': 'ok', '1,1': 'ok', '2,1': 'ok', '3,1': 'host', '4,1': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: zamówienie, którego nie da się zepsuć', t: 'Trzy klasy i trzy różne wybory. `OrderForm` to dane z formularza, `Item` to niezmienna pozycja, a `Order` ma reguły.\n\n1. **`@Data` dla formularza.** Wszystko można zmieniać i nic złego z tego nie wyniknie.\n2. **Rekord dla pozycji.** Lombok niepotrzebny.\n3. **`@Getter` dla zamówienia.** Nie ma `setStatus`, więc jedyną drogą do „opłacone” jest `pay()`.\n4. **`@RequiredArgsConstructor`** robi konstruktor z polami `final`. `@NonNull` dopisuje sprawdzenie i podaje w wyjątku nazwę pola.\n5. **Własny getter listy.** Lombok zobaczy, że `getItems` już jest, i go nie ruszy. Nasza wersja oddaje kopię, więc nikt nie dopisze pozycji z boku.\n6. **Własny setter z kontrolą.** `setDiscount` pilnuje zakresu.\n\nLombok oszczędza tu kilkanaście linii, ale reguły nadal piszesz sam.', k: String.raw`import lombok.Data;
+import lombok.Getter;
+import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
+import lombok.ToString;
+
+@Data
+class OrderForm {
+    private String customer;
+    private List<Item> items = new ArrayList<>();
+}
+
+record Item(String name, int price) { }
+
+enum Status { NEW, PAID }
+
+@Getter
+@ToString
+@RequiredArgsConstructor
+class Order {
+    private final int id;
+    @NonNull private final String customer;
+    private final List<Item> items = new ArrayList<>();
+    private Status status = Status.NEW;
+    private int discount;
+
+    List<Item> getItems() { return List.copyOf(items); }         // Lombok zostawi te metode w spokoju
+
+    void add(Item item) {
+        if (status == Status.PAID) throw new IllegalStateException("zamowienie jest juz oplacone");
+        items.add(item);
+    }
+    void setDiscount(int percent) {
+        if (percent < 0 || percent > 50) throw new IllegalArgumentException("rabat od 0 do 50, a nie " + percent);
+        discount = percent;
+    }
+    int total() { return items.stream().mapToInt(Item::price).sum() * (100 - discount) / 100; }
+    void pay() {
+        if (items.isEmpty()) throw new IllegalStateException("puste zamowienie");
+        status = Status.PAID;
+    }
+}
+
+static void attempt(String title, Runnable work) {
+    try {
+        work.run();
+        System.out.println(title + ": ok");
+    } catch (RuntimeException e) {
+        System.out.println(title + ": " + e.getClass().getSimpleName() + " - " + e.getMessage());
+    }
+}
+
+OrderForm form = new OrderForm();
+form.setCustomer("Ala");
+form.getItems().add(new Item("kubek", 20));
+form.getItems().add(new Item("talerz", 30));
+
+Order order = new Order(1, form.getCustomer());
+form.getItems().forEach(order::add);
+order.setDiscount(10);
+System.out.println(order);
+System.out.println("razem: " + order.total());
+
+attempt("rabat 90", () -> order.setDiscount(90));
+attempt("dopisanie z boku", () -> order.getItems().add(new Item("gratis", 0)));
+attempt("zaplata", order::pay);
+attempt("pozycja po zaplacie", () -> order.add(new Item("lyzka", 5)));
+attempt("brak klienta", () -> new Order(2, new OrderForm().getCustomer()));
+System.out.println("status: " + order.getStatus() + ", pozycji: " + order.getItems().size());
+// Wynik:
+// Order(id=1, customer=Ala, items=[Item[name=kubek, price=20], Item[name=talerz, price=30]], status=NEW, discount=10)
+// razem: 45
+// rabat 90: IllegalArgumentException - rabat od 0 do 50, a nie 90
+// dopisanie z boku: UnsupportedOperationException - null
+// zaplata: ok
+// pozycja po zaplacie: IllegalStateException - zamowienie jest juz oplacone
+// brak klienta: NullPointerException - customer is marked non-null but is null
+// status: PAID, pozycji: 2` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **„cannot find symbol: getName()”.** Procesor się nie uruchomił. Dodaj `annotationProcessorPaths`.\n- **Maven buduje, a IntelliJ podkreśla na czerwono.** Włącz annotation processing w ustawieniach.\n- **Po zmianie wersji Javy Lombok przestał działać.** Jest za stary. Podnieś jego wersję.\n- **Obiekt jest w zbiorze, a `contains` mówi, że nie.** Ktoś zmienił pole po dodaniu.\n- **Dwie różne osoby są równe.** Brakuje `callSuper = true`.\n- **Hasło w logu.** Dodaj `@ToString.Exclude`.\n- **`LazyInitializationException` przy zwykłym logowaniu encji.** `toString` z `@Data` rusza leniwą listę.\n- **W JSON jest `open` zamiast `isOpen`.** Nazwa pola zaczyna się od `is`. Zmień ją.' },
+];

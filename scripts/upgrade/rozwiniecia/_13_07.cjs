@@ -178,3 +178,125 @@ module.exports = {
     100: 'Każdy element chroni przed innym kłopotem: dobór narzędzia przed zbędną biblioteką, UTF-8 przed zepsutymi literami, a try (...) przed zgubionym błędem. Do tego sprawdzaj ścieżki, które przychodzą z zewnątrz.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: co zostało na dysku?', t: 'Pracujemy w katalogu tymczasowym. Po każdym kroku sprawdzamy, co naprawdę jest na dysku.\n\n1. **Kopiowanie do istniejącego katalogu.** Plik `a.txt` zostaje nadpisany, a dawny `stary.txt` nadal tam jest. To scalenie, a nie dokładna kopia.\n2. **Szukanie po rozszerzeniu.** `txt` nie znajduje `RAPORT.TXT`. Z filtrem bez względu na wielkość liter są oba.\n3. **Zły katalog.** `listFiles` zwraca pustą listę, jakby plików po prostu nie było.\n4. **Kopiowanie i przenoszenie na istniejący plik.** `copyFile` nadpisuje po cichu, `moveFile` rzuca wyjątek.\n5. **Strumień przeczytany dwa razy.** Za drugim razem jest pusty.\n6. **Nazwa od użytkownika.** `../../hasla.txt` po złożeniu i wyrównaniu ścieżki wychodzi poza katalog. Porównanie `startsWith` to wykrywa.', k: String.raw`import java.nio.charset.StandardCharsets;
+import org.apache.commons.io.FileExistsException;
+import org.apache.commons.io.FileUtils;
+import org.apache.commons.io.FilenameUtils;
+import org.apache.commons.io.IOCase;
+import org.apache.commons.io.IOUtils;
+import org.apache.commons.io.filefilter.SuffixFileFilter;
+import org.apache.commons.io.filefilter.TrueFileFilter;
+
+static List<String> names(File directory) {
+    return FileUtils.listFiles(directory, null, true).stream().map(File::getName).sorted().toList();
+}
+
+File root = Files.createTempDirectory("lekcja").toFile();
+try {
+    File source = new File(root, "raporty"), target = new File(root, "kopia");
+    FileUtils.writeStringToFile(new File(source, "a.txt"), "nowa", StandardCharsets.UTF_8);
+    FileUtils.writeStringToFile(new File(source, "maj/RAPORT.TXT"), "maj", StandardCharsets.UTF_8);
+    FileUtils.writeStringToFile(new File(target, "a.txt"), "stara", StandardCharsets.UTF_8);
+    FileUtils.writeStringToFile(new File(target, "stary.txt"), "x", StandardCharsets.UTF_8);
+
+    FileUtils.copyDirectory(source, target);
+    System.out.println("1. " + names(target) + ", a.txt: " + FileUtils.readFileToString(new File(target, "a.txt"), StandardCharsets.UTF_8));
+
+    int exact = FileUtils.listFiles(source, new String[] {"txt"}, true).size();
+    int any = FileUtils.listFiles(source, new SuffixFileFilter(".txt", IOCase.INSENSITIVE), TrueFileFilter.INSTANCE).size();
+    System.out.println("2. txt: " + exact + ", bez wielkosci liter: " + any);
+    System.out.println("3. zly katalog: " + FileUtils.listFiles(new File(root, "rapotry"), null, true));
+
+    File a = new File(source, "a.txt"), old = new File(target, "stary.txt");
+    FileUtils.copyFile(a, old);
+    System.out.println("4. copyFile: " + FileUtils.readFileToString(old, StandardCharsets.UTF_8));
+    try {
+        FileUtils.moveFile(a, old);
+    } catch (FileExistsException e) {
+        System.out.println("   moveFile: FileExistsException");
+    }
+
+    InputStream input = IOUtils.toInputStream("dane", StandardCharsets.UTF_8);
+    System.out.println("5. [" + IOUtils.toString(input, StandardCharsets.UTF_8) + "] [" + IOUtils.toString(input, StandardCharsets.UTF_8) + "]");
+
+    Path uploads = root.toPath().resolve("upload");
+    for (String name : List.of("kot.jpg", "../../hasla.txt")) {
+        Path path = uploads.resolve(name).normalize();
+        System.out.println("6. " + name + ": w katalogu " + path.startsWith(uploads) + ", sama nazwa " + FilenameUtils.getName(name));
+    }
+} finally {
+    FileUtils.deleteDirectory(root);
+}
+System.out.println("posprzatane: " + !root.exists());
+// Wynik:
+// 1. [RAPORT.TXT, a.txt, stary.txt], a.txt: nowa
+// 2. txt: 1, bez wielkosci liter: 2
+// 3. zly katalog: []
+// 4. copyFile: nowa
+//    moveFile: FileExistsException
+// 5. [dane] []
+// 6. kot.jpg: w katalogu true, sama nazwa kot.jpg
+// 6. ../../hasla.txt: w katalogu false, sama nazwa hasla.txt
+// posprzatane: true`,
+    grafika: { plik: 'istnieje-juz', svg: ['tabele', { title: 'Plik lub katalog już istnieje. Co się stanie?', alt: 'Tabela pięciu operacji, gdy cel już istnieje: copyFile i copyDirectory nadpisują, moveFile, Files.copy i Files.move rzucają wyjątek.', note: 'W samej Javie zgodę na nadpisanie dajesz wprost: REPLACE_EXISTING.', tables: [{ name: 'Cel już istnieje', cols: ['operacja', 'co się stanie', 'na co uważać'], rows: [['FileUtils.copyFile', 'nadpisze', 'bez pytania'], ['FileUtils.copyDirectory', 'scali katalogi', 'stare pliki zostaną'], ['FileUtils.moveFile', 'wyjątek', 'nic nie zginie'], ['Files.copy', 'wyjątek', 'chyba że REPLACE_EXISTING'], ['Files.move', 'wyjątek', 'chyba że REPLACE_EXISTING']], cell: { '0,1': 'no', '1,1': 'host', '2,1': 'ok', '3,1': 'ok', '4,1': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: kopia zapasowa z kontrolą', t: 'Program kopiuje katalog z dokumentami, sprawdza kopię i zostawia tylko dwie ostatnie. Nazwa kopii zawiera datę podaną z zewnątrz, więc wynik jest zawsze taki sam.\n\n1. **Najpierw katalog z końcówką `.tmp`.** Gdy zabraknie miejsca w połowie, nikt nie weźmie niepełnej kopii za dobrą.\n2. **Filtr** pomija pliki tymczasowe. Katalogi muszą przejść przez filtr, inaczej nie wejdziemy do środka.\n3. **Kontrola.** Porównujemy każdy plik bajt po bajcie przez `contentEquals`.\n4. **Zmiana nazwy na końcu.** Dopiero teraz kopia jest „prawdziwa”.\n5. **Rotacja.** Nazwy z datą rok–miesiąc–dzień układają się same. Usuwamy najstarsze ponad limit, i to **po** udanej nowej kopii, a nie przed.\n6. **Odtworzenie.** Na końcu naprawdę przywracamy plik. Kopia, której nikt nie odtworzył, to tylko nadzieja.', k: String.raw`import java.nio.charset.StandardCharsets;
+import org.apache.commons.io.FileUtils;
+import org.apache.commons.io.FilenameUtils;
+
+record Backup(File source, File store, int keep) {
+    private static final FileFilter USEFUL = file -> file.isDirectory() || !FilenameUtils.isExtension(file.getName(), "tmp", "bak");
+
+    File run(LocalDate day) throws IOException {
+        File working = new File(store, day + ".tmp"), ready = new File(store, day.toString());
+        if (working.exists()) FileUtils.deleteDirectory(working);               // resztka po przerwanej probie
+        FileUtils.copyDirectory(source, working, USEFUL);
+        check(working);
+        FileUtils.moveDirectory(working, ready);
+        rotate();
+        return ready;
+    }
+    private void check(File copy) throws IOException {
+        for (File file : FileUtils.listFiles(copy, null, true)) {
+            Path relative = copy.toPath().relativize(file.toPath());
+            if (!FileUtils.contentEquals(file, source.toPath().resolve(relative).toFile())) throw new IOException("zla kopia: " + relative);
+        }
+    }
+    private void rotate() throws IOException {
+        List<String> names = list();
+        for (String old : names.subList(0, Math.max(0, names.size() - keep))) FileUtils.deleteDirectory(new File(store, old));
+    }
+    List<String> list() {
+        String[] names = store.list();
+        return names == null ? List.of() : Arrays.stream(names).filter(name -> !name.endsWith(".tmp")).sorted().toList();
+    }
+}
+
+File root = Files.createTempDirectory("kopie").toFile();
+try {
+    File documents = new File(root, "dokumenty"), store = new File(root, "kopie");
+    File letter = new File(documents, "listy/ola.txt");
+    FileUtils.writeStringToFile(letter, "Zażółć gęślą jaźń", StandardCharsets.UTF_8);
+    FileUtils.writeStringToFile(new File(documents, "notatki.txt"), "mleko", StandardCharsets.UTF_8);
+    FileUtils.writeStringToFile(new File(documents, "robocze.tmp"), "smieci", StandardCharsets.UTF_8);
+
+    Backup backup = new Backup(documents, store, 2);
+    LocalDate monday = LocalDate.of(2027, 1, 4);
+    for (int i = 0; i < 3; i++) backup.run(monday.plusDays(i));
+    System.out.println("kopie: " + backup.list());
+
+    File last = new File(store, backup.list().getLast());
+    System.out.println("plikow: " + FileUtils.listFiles(last, null, true).size() + ", bajtow: " + FileUtils.sizeOfDirectory(last));
+
+    FileUtils.writeStringToFile(letter, "zepsute", StandardCharsets.UTF_8);      // wypadek
+    FileUtils.copyFile(new File(last, "listy/ola.txt"), letter);                 // odtworzenie
+    System.out.println("odtworzone: " + FileUtils.readFileToString(letter, StandardCharsets.UTF_8));
+} finally {
+    FileUtils.deleteDirectory(root);
+}
+// Wynik:
+// kopie: [2027-01-05, 2027-01-06]
+// plikow: 2, bajtow: 31
+// odtworzone: Zażółć gęślą jaźń` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **W pliku są znaczki zamiast polskich liter.** Zapis i odczyt użyły innego kodowania. Podaj `UTF_8` w obu miejscach.\n- **`OutOfMemoryError` przy dużym pliku.** `readFileToString` wczytuje całość. Czytaj po linii.\n- **W Windows nie da się usunąć pliku.** Coś trzyma go otwartego, zwykle `Files.lines` bez `try (...)`.\n- **Program mówi „zapisano”, a plik jest ucięty.** Błąd zamknięcia połknęło `closeQuietly`.\n- **Nie znaleziono plików, choć są.** Literówka w katalogu albo wielkie litery w rozszerzeniu.\n- **W kopii są pliki, których w źródle już nie ma.** `copyDirectory` scala. Kopiuj do nowego katalogu.\n- **Drugi odczyt strumienia jest pusty.** Strumień czyta się raz. Zapamiętaj wynik.\n- **`FileExistsException`.** `moveFile` nie nadpisuje. Zdecyduj, co zrobić ze starym plikiem.' },
+];

@@ -161,3 +161,109 @@ module.exports = {
     100: 'Najwięcej błędów bierze się z oddania własnej listy albo z wzięcia widoku za kopię. final zawartości nie chroni. Narzędzie jest mniej ważne: w prostych przypadkach wystarczą List.of i List.copyOf.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: kopia, widok i liczenie od nowa', t: 'Zaczynamy od listy `[1]` i robimy z niej kilka rzeczy naraz.\n\n1. **Kopia i widok.** Po dodaniu 2 do oryginału kopia ma nadal `[1]`, a widok `[1, 2]`.\n2. **Kopia kopii.** `copyOf` niezmiennej listy oddaje **ten sam** obiekt. Nic nie kopiuje.\n3. **`Lists.transform` to widok.** Liczymy wywołania funkcji. Dwa wypisania listy z trzema elementami to sześć wywołań. Gotowa kopia liczy trzy razy i koniec.\n4. **Zmienny obiekt w środku.** Lista jest niezmienna, a jej zawartość i tak się zmieniła.\n5. **Pytanie o `null`.** `List.of` rzuca wyjątek, Guava odpowiada `false`.\n6. **Powtórzony klucz.** `build()` rzuca wyjątek, `buildKeepingLast()` bierze ostatni.', k: String.raw`import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.Lists;
+
+List<Integer> numbers = new ArrayList<>(List.of(1));
+ImmutableList<Integer> copy = ImmutableList.copyOf(numbers);
+List<Integer> view = Collections.unmodifiableList(numbers);
+numbers.add(2);
+System.out.println("1. kopia " + copy + ", widok " + view);
+System.out.println("2. copyOf kopii to ten sam obiekt: " + (ImmutableList.copyOf(copy) == copy));
+
+int[] calls = {0};
+List<String> lazy = Lists.transform(List.of("a", "b", "c"), text -> { calls[0]++; return text.toUpperCase(); });
+String twice = "" + lazy + lazy;
+int lazyCalls = calls[0];
+calls[0] = 0;
+List<String> ready = ImmutableList.copyOf(lazy);
+twice = "" + ready + ready;
+System.out.println("3. widok: wywolan " + lazyCalls + ", kopia: " + calls[0]);
+
+ImmutableList<StringBuilder> builders = ImmutableList.of(new StringBuilder("kot"));
+builders.getFirst().append("ka");
+System.out.println("4. w srodku: " + builders);
+
+try {
+    List.of(1).contains(null);
+} catch (NullPointerException e) {
+    System.out.println("5. List.of: NullPointerException, Guava: " + ImmutableList.of(1).contains(null));
+}
+
+ImmutableMap.Builder<String, Integer> prices = ImmutableMap.<String, Integer>builder().put("kubek", 20).put("kubek", 25);
+try {
+    prices.buildOrThrow();
+} catch (IllegalArgumentException e) {
+    System.out.println("6. powtorzony klucz: wyjatek, buildKeepingLast: " + prices.buildKeepingLast());
+}
+// Wynik:
+// 1. kopia [1], widok [1, 2]
+// 2. copyOf kopii to ten sam obiekt: true
+// 3. widok: wywolan 6, kopia: 3
+// 4. w srodku: [kotka]
+// 5. List.of: NullPointerException, Guava: false
+// 6. powtorzony klucz: wyjatek, buildKeepingLast: {kubek=25}`,
+    grafika: { plik: 'kopia-widok', svg: ['tabele', { title: 'Kopia, widok czy zwykła lista?', alt: 'Tabela sześciu sposobów oddania listy: zwykła lista, final, Arrays.asList, unmodifiableList, List.copyOf i ImmutableList.copyOf. Pokazano, czy odbiorca może ją zmienić i czy zobaczy późniejsze zmiany oryginału. Kopie chronią w obu przypadkach.', note: 'Dwa razy „nie” daje tylko kopia.', tables: [{ name: 'Oddajesz swoją listę', cols: ['co oddajesz', 'odbiorca ją zmieni?', 'zobaczy twoje zmiany?'], rows: [['samą listę', 'tak', 'tak'], ['pole z final', 'tak', 'tak'], ['Arrays.asList(tablica)', 'set tak, add nie', 'tak'], ['unmodifiableList', 'nie', 'tak'], ['List.copyOf', 'nie', 'nie'], ['ImmutableList.copyOf', 'nie', 'nie']], cell: { '0,1': 'no', '0,2': 'no', '1,1': 'no', '1,2': 'no', '2,1': 'host', '2,2': 'no', '3,1': 'ok', '3,2': 'host', '4,1': 'ok', '4,2': 'ok', '5,1': 'ok', '5,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: ustawienia, których nikt nie podmieni', t: 'Program ma ustawienia i listę serwerów. Przy ponownym wczytaniu pokazuje, **co** się zmieniło, i dzieli serwery na paczki.\n\n1. **`Settings` kopiuje na wejściu.** Kto podał mapę, nadal ją trzyma i może zmienić. Nasza kopia już tego nie zobaczy.\n2. **Na wyjściu kopia nie jest potrzebna.** Pola są niezmienne, więc oddajemy je wprost.\n3. **Typ `ImmutableMap` w polu rekordu** mówi czytelnikowi, że nikt tego nie ruszy. Konstruktor przyjmuje zwykłe `Map` i `List` w metodzie `of`.\n4. **`Maps.difference`** dzieli klucze na cztery grupy: takie same, zmienione, tylko stare i tylko nowe.\n5. **Podmiana całości.** Nowe ustawienia to nowy obiekt. Inny wątek widzi albo komplet starych, albo komplet nowych, nigdy mieszankę. Dlatego pole jest `volatile`.\n6. **`Lists.partition`** tnie listę na paczki po dwa.', k: String.raw`import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.Lists;
+import com.google.common.collect.MapDifference;
+import com.google.common.collect.Maps;
+
+record Settings(ImmutableMap<String, String> values, ImmutableList<String> servers) {
+    static Settings of(Map<String, String> values, List<String> servers) {
+        return new Settings(ImmutableMap.copyOf(values), ImmutableList.copyOf(servers));
+    }
+}
+
+class Application {
+    private volatile Settings settings;
+    Application(Settings settings) { this.settings = settings; }
+
+    Settings settings() { return settings; }
+
+    List<String> reload(Settings next) {
+        MapDifference<String, String> difference = Maps.difference(settings.values(), next.values());
+        List<String> report = new ArrayList<>();
+        difference.entriesDiffering().forEach((key, pair) -> report.add("zmiana " + key + ": " + pair.leftValue() + " -> " + pair.rightValue()));
+        difference.entriesOnlyOnLeft().forEach((key, value) -> report.add("usunieto " + key));
+        difference.entriesOnlyOnRight().forEach((key, value) -> report.add("dodano " + key + "=" + value));
+        settings = next;                                        // jedna podmiana, komplet nowych ustawien
+        return report;
+    }
+}
+
+Map<String, String> fromFile = new LinkedHashMap<>();
+fromFile.put("port", "8080");
+fromFile.put("jezyk", "pl");
+fromFile.put("debug", "true");
+List<String> servers = new ArrayList<>(List.of("s1", "s2", "s3", "s4", "s5"));
+
+Application application = new Application(Settings.of(fromFile, servers));
+fromFile.put("port", "1");                                      // ktos psuje mape po fakcie
+servers.clear();
+System.out.println("po zabawie z oryginalem: " + application.settings());
+
+try {
+    application.settings().servers().add("obcy");
+} catch (UnsupportedOperationException e) {
+    System.out.println("dopisanie z zewnatrz: odmowa");
+}
+
+Map<String, String> next = new LinkedHashMap<>(application.settings().values());
+next.put("port", "9090");
+next.remove("debug");
+next.put("limit", "50");
+application.reload(Settings.of(next, application.settings().servers())).forEach(System.out::println);
+System.out.println("paczki: " + Lists.partition(application.settings().servers(), 2));
+// Wynik:
+// po zabawie z oryginalem: Settings[values={port=8080, jezyk=pl, debug=true}, servers=[s1, s2, s3, s4, s5]]
+// dopisanie z zewnatrz: odmowa
+// zmiana port: 8080 -> 9090
+// usunieto debug
+// dodano limit=50
+// paczki: [[s1, s2], [s3, s4], [s5]]` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **`UnsupportedOperationException` przy `add`.** Lista jest niezmienna. Zrób `new ArrayList<>(lista)`, jeśli chcesz ją zmieniać.\n- **Lista zmienia się sama.** Masz widok albo ktoś trzyma oryginał. Zrób kopię.\n- **Program zwalnia przy zwykłym czytaniu.** `transform` lub `intersection` liczy od nowa. Dodaj `copyOf`.\n- **`NullPointerException: at index 2`.** W danych jest `null`. Odfiltruj go przed kopiowaniem.\n- **„Multiple entries with same key”.** Dwa takie same klucze. Sprawdź dane albo użyj `buildKeepingLast`.\n- **Test raz przechodzi, raz nie.** Kolejność w `Set.of` i `Map.of` jest losowa. Porównuj zbiory albo użyj Guavy.\n- **`NoSuchMethodError` w klasie z `com.google`.** Dwie wersje Guavy. Sprawdź `mvn dependency:tree`.\n- **Zmienił się obiekt w niezmiennej liście.** Zamrożona jest lista, a nie jej elementy.' },
+];

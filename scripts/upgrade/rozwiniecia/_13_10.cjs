@@ -171,3 +171,118 @@ module.exports = {
     100: 'Pytanie „ile razy?” prowadzi do Multiset, „co ma ten klucz?” do Multimap, „czyj to numer?” do BiMap, a „kto i z czego?” do Table. Do jednorazowego grupowania wystarczy strumień.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: co naprawdę jest w środku?', t: 'Każdy krok to jedna pomyłka, którą łatwo popełnić, gdy myśli się o tych strukturach jak o zwykłych mapach.\n\n1. **`size()` w `Multimap`.** Ala ma dwie oceny, Jan jedną. Wynik to 3, a nie 2.\n2. **`get` daje widok.** Dodajemy 6 do listy zwróconej przez `get` i ocena trafia do dziennika.\n3. **Uczeń bez ocen.** Po usunięciu jedynej oceny Jan znika także z `keySet`.\n4. **Lista i zbiór.** Dwie piątki Ali: `ArrayListMultimap` trzyma obie, `HashMultimap` jedną.\n5. **`Multiset.remove`** zabiera jedną sztukę.\n6. **`BiMap`.** `put` z zajętym nazwiskiem rzuca wyjątek. `forcePut` kasuje starą parę.\n7. **Pusta komórka w `Table`** to `null`, a nie pusta wartość. Przypisanie do `int` dałoby wyjątek.', k: String.raw`import com.google.common.collect.*;
+
+ListMultimap<String, Integer> grades = ArrayListMultimap.create();
+grades.put("Ala", 5);
+grades.put("Ala", 5);
+grades.put("Jan", 3);
+System.out.println("1. size " + grades.size() + ", uczniow " + grades.keySet().size());
+
+grades.get("Ala").add(6);
+System.out.println("2. po dodaniu do widoku: " + grades.get("Ala"));
+
+grades.remove("Jan", 3);
+System.out.println("3. Jan jest: " + grades.containsKey("Jan") + ", jego oceny: " + grades.get("Jan"));
+
+SetMultimap<String, Integer> unique = HashMultimap.create(grades);
+System.out.println("4. lista: " + grades.get("Ala").size() + ", zbior: " + unique.get("Ala").size());
+
+Multiset<String> words = HashMultiset.create(List.of("kot", "pies", "kot", "kot"));
+words.remove("kot");
+System.out.println("5. kot: " + words.count("kot") + ", wszystkich " + words.size() + ", roznych " + words.elementSet().size());
+
+BiMap<Integer, String> register = HashBiMap.create();
+register.put(1, "Nowak");
+try {
+    register.put(7, "Nowak");
+} catch (IllegalArgumentException e) {
+    System.out.println("6. put: " + e.getMessage());
+}
+register.forcePut(7, "Nowak");
+System.out.println("   forcePut: " + register + ", numer Nowaka: " + register.inverse().get("Nowak"));
+
+Table<String, String, Integer> table = HashBasedTable.create();
+table.put("Ala", "polski", 4);
+System.out.println("7. Ala z matematyki: " + table.get("Ala", "matematyka") + ", wiersz Jana: " + table.row("Jan"));
+// Wynik:
+// 1. size 3, uczniow 2
+// 2. po dodaniu do widoku: [5, 5, 6]
+// 3. Jan jest: false, jego oceny: []
+// 4. lista: 3, zbior: 2
+// 5. kot: 2, wszystkich 3, roznych 2
+// 6. put: value already present: Nowak
+//    forcePut: {7=Nowak}, numer Nowaka: 7
+// 7. Ala z matematyki: null, wiersz Jana: {}`,
+    grafika: { plik: 'pytanie-struktura', svg: ['tabele', { title: 'Od pytania do struktury', alt: 'Tabela pięciu pytań z pasującą strukturą i odpowiedzią przy braku danych: Multimap zwraca pustą listę, Multiset zero, BiMap null, Table null, RangeMap null.', note: 'Sprawdź ostatnią kolumnę, zanim przypiszesz wynik do int.', tables: [{ name: 'Pięć pytań', cols: ['pytanie', 'struktura', 'gdy nic nie ma'], rows: [['jakie oceny ma Ala?', 'Multimap', 'pusta lista'], ['ile razy padło słowo?', 'Multiset', '0'], ['czyj jest numer 7?', 'BiMap', 'null'], ['co Ala ma z polskiego?', 'Table', 'null'], ['w którym progu jest 17?', 'RangeMap', 'null']], cell: { '0,1': 'net', '1,1': 'net', '2,1': 'net', '3,1': 'net', '4,1': 'net', '0,2': 'ok', '1,2': 'ok', '2,2': 'host', '3,2': 'host', '4,2': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: dziennik klasy', t: 'Oceny napływają przez cały rok, więc dziennik trzyma je w gotowych strukturach zamiast liczyć wszystko od nowa.\n\n1. **`register`** to `BiMap`: numer i uczeń. Nauczyciel podaje numer, a rodzic pyta o nazwisko.\n2. **`grades`** to `Table`, w której każda komórka ma listę ocen. Dzięki temu jedno `add` obsługuje dowolny przedmiot.\n3. **`levels`** to `RangeMap`. Średnia 4,75 trafia prosto do „bardzo dobry”. Przedziały stykają się i nie ma dziur.\n4. **`counter`** to `Multiset` wszystkich wystawionych stopni. `copyHighestCountFirst` układa je od najczęstszego.\n5. **Na zewnątrz zwykłe typy.** Metody zwracają `Map` i `String`. Kto używa dziennika, nie musi znać Guavy.\n6. **Nieznany numer** daje wyjątek z komunikatem, a nie `null`, który wybuchnie trzy metody dalej.', k: String.raw`import com.google.common.collect.*;
+
+class SchoolRegister {
+    private final BiMap<Integer, String> register = HashBiMap.create();
+    private final Table<String, String, List<Integer>> grades = TreeBasedTable.create();
+    private final Multiset<Integer> counter = TreeMultiset.create();
+    private final RangeMap<Double, String> levels = ImmutableRangeMap.<Double, String>builder()
+            .put(Range.closedOpen(1.0, 1.75), "niedostateczny")
+            .put(Range.closedOpen(1.75, 3.5), "dostateczny")
+            .put(Range.closedOpen(3.5, 4.75), "dobry")
+            .put(Range.closed(4.75, 6.0), "bardzo dobry")
+            .build();
+
+    void enroll(int number, String name) { register.put(number, name); }
+
+    void grade(int number, String subject, int grade) {
+        String name = register.get(number);
+        if (name == null) throw new IllegalArgumentException("nie ma numeru " + number);
+        if (!grades.contains(name, subject)) grades.put(name, subject, new ArrayList<>());
+        grades.get(name, subject).add(grade);
+        counter.add(grade);
+    }
+    int numberOf(String name) { return register.inverse().get(name); }
+
+    Map<String, String> report(String name) {                   // przedmiot -> srednia i slowna ocena
+        Map<String, String> report = new LinkedHashMap<>();
+        grades.row(name).forEach((subject, list) -> {
+            double average = list.stream().mapToInt(Integer::intValue).average().orElseThrow();
+            report.put(subject, average + " " + levels.get(average));
+        });
+        return report;
+    }
+    Map<String, List<Integer>> subject(String subject) { return new TreeMap<>(grades.column(subject)); }
+
+    String popular() {
+        return Multisets.copyHighestCountFirst(counter).entrySet().stream()
+                .map(entry -> entry.getElement() + " (" + entry.getCount() + ")").collect(Collectors.joining(", "));
+    }
+}
+
+SchoolRegister school = new SchoolRegister();
+school.enroll(1, "Ala");
+school.enroll(7, "Nowak");
+for (int grade : new int[] {5, 4, 5, 5}) school.grade(1, "polski", grade);
+school.grade(1, "matematyka", 3);
+school.grade(7, "polski", 1);
+school.grade(7, "polski", 2);
+
+System.out.println("Ala: " + school.report("Ala"));
+System.out.println("Nowak, numer " + school.numberOf("Nowak") + ": " + school.report("Nowak"));
+System.out.println("polski: " + school.subject("polski"));
+System.out.println("najczestsze: " + school.popular());
+System.out.println("nieobecna Zoe: " + school.report("Zoe"));
+for (Runnable mistake : List.<Runnable>of(() -> school.grade(9, "polski", 5), () -> school.enroll(8, "Ala"))) {
+    try {
+        mistake.run();
+    } catch (IllegalArgumentException e) {
+        System.out.println("odmowa: " + e.getMessage());
+    }
+}
+// Wynik:
+// Ala: {matematyka=3.0 dostateczny, polski=4.75 bardzo dobry}
+// Nowak, numer 7: {polski=1.5 niedostateczny}
+// polski: {Ala=[5, 4, 5, 5], Nowak=[1, 2]}
+// najczestsze: 5 (3), 1 (1), 2 (1), 3 (1), 4 (1)
+// nieobecna Zoe: {}
+// odmowa: nie ma numeru 9
+// odmowa: value already present: Ala` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Uczniów jest więcej, niż powinno.** `Multimap.size()` liczy pary. Użyj `keySet().size()`.\n- **Mapa zmienia się „sama”.** Ktoś dopisał coś do listy z `get`. To widok. Oddawaj kopię.\n- **`ConcurrentModificationException`.** Zmieniasz `Multimap` w pętli po jej widoku.\n- **Zginął drugi taki sam zakup.** To `HashMultimap`. Weź `ArrayListMultimap`.\n- **`NullPointerException` przy `int`.** `Table.get` zwróciło `null`. Przypisz do `Integer` i sprawdź.\n- **„value already present”.** Ta wartość ma już inny klucz w `BiMap`. Sprawdź dane, zanim użyjesz `forcePut`.\n- **Po `forcePut` brakuje wpisu.** Usunęło starą parę. Tak ma działać.\n- **Wynik zależy od kolejności wątków.** Żadna z tych struktur nie chroni się sama.' },
+];

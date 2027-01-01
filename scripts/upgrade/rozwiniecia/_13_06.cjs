@@ -172,3 +172,99 @@ module.exports = {
     100: 'Biblioteka daje wygodę przy danych z zewnątrz, ale nie decyduje, czy null jest normalny, czy jest błędem. To pytanie zostaje dla ciebie. I pamiętaj o wersji 3.18.0 lub nowszej.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: jeden napis, kilka odpowiedzi', t: 'Te same dane wkładamy do podobnych metod. Różnice są małe, a potrafią popsuć import pliku.\n\n1. **Puste czy nie?** `isEmpty` przepuszcza same spacje, `isBlank` nie.\n2. **`trimToNull` i `trimToEmpty`.** Ta sama praca, inny wynik dla pustego tekstu. Do bazy zwykle chcesz `null`, na ekran pusty tekst.\n3. **Dzielenie `a,,c`.** `split` z Commons daje dwa pola i przesuwa kolumny. `splitPreserveAllTokens` daje trzy.\n4. **Koniec linii `a,b,,`.** Tu potyka się sama Java: `String.split` ucina puste pola z końca.\n5. **Sklejanie z `null`.** Java wpisuje słowo „null”, Commons zostawia puste miejsce.\n6. **Czy to liczba?** `isNumeric` zna tylko cyfry, więc odrzuca `-1` i `1.5`. `isParsable` je przyjmuje.\n7. **`toInt` z wartością zastępczą.** Literówka „12o” zamienia się po cichu w zero.', k: String.raw`import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
+import org.apache.commons.lang3.math.NumberUtils;
+
+String[] values = {null, "", "   ", " ola "};
+for (String value : values) {
+    System.out.println("1-2. [" + value + "] isEmpty " + StringUtils.isEmpty(value) + ", isBlank " + StringUtils.isBlank(value)
+            + ", trimToNull [" + StringUtils.trimToNull(value) + "], trimToEmpty [" + StringUtils.trimToEmpty(value) + "]");
+}
+System.out.println("3. split: " + Arrays.toString(StringUtils.split("a,,c", ',')) + ", PreserveAllTokens: " + Arrays.toString(StringUtils.splitPreserveAllTokens("a,,c", ',')));
+System.out.println("4. Java: " + "a,b,,".split(",").length + " pola, z limitem -1: " + "a,b,,".split(",", -1).length + ", Commons: " + StringUtils.splitPreserveAllTokens("a,b,,", ',').length);
+List<String> parts = Arrays.asList("Ala", null, "Nowak");
+System.out.println("5. Java: " + String.join("-", parts) + ", Commons: " + StringUtils.join(parts, "-"));
+for (String text : List.of("12", "-1", "1.5", "12o")) {
+    System.out.println("6. " + text + ": isNumeric " + StringUtils.isNumeric(text) + ", isParsable " + NumberUtils.isParsable(text));
+}
+System.out.println("7. toInt: " + NumberUtils.toInt("12o", 0));
+System.out.println("8. bez wielkosci liter: " + Strings.CI.equals("OLA", "ola") + ", z null: " + Strings.CI.equals("OLA", null));
+// Wynik:
+// 1-2. [null] isEmpty true, isBlank true, trimToNull [null], trimToEmpty []
+// 1-2. [] isEmpty true, isBlank true, trimToNull [null], trimToEmpty []
+// 1-2. [   ] isEmpty false, isBlank true, trimToNull [null], trimToEmpty []
+// 1-2. [ ola ] isEmpty false, isBlank false, trimToNull [ola], trimToEmpty [ola]
+// 3. split: [a, c], PreserveAllTokens: [a, , c]
+// 4. Java: 2 pola, z limitem -1: 4, Commons: 4
+// 5. Java: Ala-null-Nowak, Commons: Ala--Nowak
+// 6. 12: isNumeric true, isParsable true
+// 6. -1: isNumeric false, isParsable true
+// 6. 1.5: isNumeric false, isParsable true
+// 6. 12o: isNumeric false, isParsable false
+// 7. toInt: 0
+// 8. bez wielkosci liter: true, z null: false`,
+    grafika: { plik: 'java-commons', svg: ['tabele', { title: 'Commons Lang i to samo w samej Javie', alt: 'Tabela sześciu zadań z metodą z Commons Lang i odpowiednikiem w samej Javie. Dla porównania, powtarzania i wartości zastępczej Java wystarcza. Dla skracania, dopełniania z lewej i wycinania między znacznikami nie ma jednej metody.', note: 'Gdy środkowa kolumna jest zielona, biblioteka nie jest potrzebna.', tables: [{ name: 'Czy potrzebujesz biblioteki?', cols: ['zadanie', 'sama Java', 'Commons Lang'], rows: [['porównaj z null', 'Objects.equals(a, b)', 'Strings.CS.equals(a, b)'], ['wartość zastępcza', 'requireNonNullElse(a, b)', 'getIfNull(a, b)'], ['powtórz tekst', '"ab".repeat(3)', 'repeat("ab", 3)'], ['pusty lub null', 'a == null || a.isBlank()', 'isBlank(a)'], ['skróć z kropkami', 'kilka linii', 'abbreviate(a, 10)'], ['tekst między znakami', 'kilka linii', 'substringBetween(...)']], cell: { '0,1': 'ok', '1,1': 'ok', '2,1': 'ok', '3,1': 'host', '4,1': 'no', '5,1': 'no', '3,2': 'ok', '4,2': 'ok', '5,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: import klientów z pliku', t: 'Plik ma kolumny: imię, miasto, wiek, telefon. Dane są brudne: spacje, puste pola, literówki. Dobre wiersze zamieniamy w rekordy, a złe zbieramy z numerem linii.\n\n1. **Podział z zachowaniem pustych pól.** Liczba kolumn musi się zgadzać, bo inaczej miasto trafi do wieku.\n2. **Czyszczenie.** `trimToNull` dla danych, `defaultIfBlank` dla pola, które może być puste.\n3. **Wiek sprawdzamy, zanim go zamienimy.** `toInt` z zerem ukryłby literówkę.\n4. **Rekord pilnuje siebie.** `Validate` w konstruktorze rzuca wyjątek z naszym komunikatem. Pętla go łapie i zapisuje linię.\n5. **Tabela na ekran.** `rightPad` i `leftPad` wyrównują kolumny, `abbreviate` skraca długie imię.\n6. **Ukryty telefon.** Zostawiamy trzy ostatnie cyfry.\n\nProgram przetwarza cały plik mimo złych linii. Użytkownik dostaje pełną listę poprawek za jednym razem.', k: String.raw`import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Validate;
+import org.apache.commons.lang3.math.NumberUtils;
+
+record Client(String name, String city, int age, String phone) {
+    Client {
+        Validate.notBlank(name, "brak imienia");
+        Validate.inclusiveBetween(0, 130, age, "wiek poza zakresem: " + age);
+    }
+    String hiddenPhone() {
+        return phone == null ? "-" : StringUtils.repeat('*', Math.max(0, phone.length() - 3)) + StringUtils.right(phone, 3);
+    }
+}
+
+static Client parse(String line) {
+    String[] fields = StringUtils.splitPreserveAllTokens(line, ';');
+    Validate.isTrue(fields.length == 4, "kolumn %d zamiast 4", fields.length);
+    String age = StringUtils.trimToEmpty(fields[2]);
+    Validate.isTrue(NumberUtils.isDigits(age), "wiek to nie liczba: '%s'", age);
+    return new Client(StringUtils.capitalize(StringUtils.trimToEmpty(fields[0])),
+            StringUtils.defaultIfBlank(fields[1], "nieznane").strip(),
+            NumberUtils.toInt(age), StringUtils.trimToNull(StringUtils.deleteWhitespace(fields[3])));
+}
+
+String file = """
+        ola;Krakow;31;600 100 200
+          jan ;;45;
+        ;Opole;20;1
+        ewa;Gdynia;3o;5
+        ala;Opole
+        krzysztof jerzy;Lodz;52;501502503
+        zofia;Ustka;200;7
+        """;
+
+List<Client> clients = new ArrayList<>();
+List<String> problems = new ArrayList<>();
+int number = 0;
+for (String line : file.lines().toList()) {
+    number++;
+    try {
+        clients.add(parse(line));
+    } catch (IllegalArgumentException e) {
+        problems.add("linia " + number + ": " + e.getMessage());
+    }
+}
+for (Client client : clients) {
+    System.out.println(StringUtils.rightPad(StringUtils.abbreviate(client.name(), 10), 11) + StringUtils.rightPad(client.city(), 9)
+            + StringUtils.leftPad(String.valueOf(client.age()), 3) + "  " + client.hiddenPhone());
+}
+System.out.println("--- do poprawy: " + problems.size());
+problems.forEach(System.out::println);
+// Wynik:
+// Ola        Krakow    31  ******200
+// Jan        nieznane  45  -
+// Krzyszt... Lodz      52  ******503
+// --- do poprawy: 4
+// linia 3: brak imienia
+// linia 4: wiek to nie liczba: '3o'
+// linia 5: kolumn 2 zamiast 4
+// linia 7: wiek poza zakresem: 200` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **„package org.apache.commons.lang does not exist”.** Brakuje trójki w nazwie pakietu albo zależności w `pom.xml`.\n- **Kolumny w imporcie są przesunięte.** `split` zgubił puste pole. Użyj `splitPreserveAllTokens`.\n- **Nowy element nie pojawił się w tablicy.** `ArrayUtils.add` zwraca nową. Zapisz wynik.\n- **Cena jest równa zeru.** `toInt` z wartością zastępczą ukrył literówkę.\n- **Liczba ujemna jest odrzucana.** `isNumeric` zna tylko cyfry. Użyj `isParsable`.\n- **Pole „puste” przechodzi przez `isBlank`.** Ma w środku twardą spację. Zamień ją na zwykłą.\n- **W tekście pojawiło się słowo „null”.** Skleiła je Java. Użyj `StringUtils.join` albo odrzuć braki.\n- **IDE przekreśla `StringUtils.equals`.** Od wersji 3.18 jest `Strings.CS` i `Strings.CI`.' },
+];
