@@ -213,3 +213,163 @@ module.exports = {
     100: 'Przy kilku serwerach dolicz pamięć rozproszoną albo krótki TTL. Kolejność też ma znaczenie: najpierw dobre zapytania i indeksy, a pamięć na końcu.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: która zmiana wyrzuca wpis?', t: 'Kraj jest w pamięci drugiego poziomu. Po każdej zmianie pytamy o niego w nowej sesji i liczymy zapytania. 0 znaczy, że odpowiedziała pamięć.\n\n1. **Pierwszy odczyt** pyta bazę, drugi już nie.\n2. **Zmiana przez encję.** Pamięć od razu ma nową nazwę. Zero zapytań.\n3. **Masowe `update` miast.** Kraj zostaje w pamięci, bo Hibernate wie, że zmieniły się tylko miasta.\n4. **Masowe `update` krajów.** Wpisy krajów znikają.\n5. **Natywny `update` miast.** Kraj też wypada, choć nikt go nie ruszał. Hibernate nie czyta twojego SQL, więc na wszelki wypadek czyści wszystko.\n6. **Zmiana poza Hibernate**, zwykłym JDBC. Zero zapytań i **stara nazwa**. To najgroźniejszy przypadek.\n7. **Ręczne `evict`.** Następny odczyt pyta bazę i jest dobry.\n\nMetoda `read` czeka chwilę przed odczytem. Sesja otwarta w tej samej milisekundzie co zapis mogłaby jeszcze nie skorzystać z nowego wpisu.', k: String.raw`import jakarta.persistence.*;
+import java.sql.DriverManager;
+import org.hibernate.SessionFactory;
+import org.hibernate.annotations.Cache;
+import org.hibernate.annotations.CacheConcurrencyStrategy;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+@Cacheable
+@Cache(usage = CacheConcurrencyStrategy.READ_WRITE)
+class Country {
+    @Id Integer id;
+    String name;
+    Country() { }
+    Country(Integer id, String name) { this.id = id; this.name = name; }
+}
+
+@Entity
+class Town {
+    @Id Integer id;
+    String name;
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create")
+            .setProperty("hibernate.generate_statistics", "true")
+            .setProperty("hibernate.cache.region.factory_class", "jcache")
+            .setProperty("hibernate.javax.cache.missing_cache_strategy", "create")
+            .setProperty("hibernate.cache.use_query_cache", "true");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static void read(SessionFactory factory, String title) throws InterruptedException {
+    Thread.sleep(20);
+    factory.getStatistics().clear();
+    String name = factory.fromSession(session -> session.find(Country.class, 1).name);
+    System.out.println(title + ": " + name + ", zapytan " + factory.getStatistics().getPrepareStatementCount());
+}
+
+SessionFactory factory = factory(Country.class, Town.class);
+factory.inTransaction(session -> session.persist(new Country(1, "Polska")));
+factory.getCache().evictAllRegions();
+
+read(factory, "1. pierwszy odczyt");
+read(factory, "   drugi odczyt");
+factory.inTransaction(session -> session.find(Country.class, 1).name = "Czechy");
+read(factory, "2. zmiana przez encje");
+factory.inTransaction(session -> session.createMutationQuery("update Town set name = 'x'").executeUpdate());
+read(factory, "3. HQL o miastach");
+factory.inTransaction(session -> session.createMutationQuery("update Country set name = 'Litwa'").executeUpdate());
+read(factory, "4. HQL o krajach");
+factory.inTransaction(session -> session.createNativeMutationQuery("update Town set name = 'y'").executeUpdate());
+read(factory, "5. natywny o miastach");
+
+try (var connection = DriverManager.getConnection("jdbc:h2:mem:shop"); var statement = connection.createStatement()) {
+    statement.executeUpdate("update Country set name = 'Estonia'");                 // obok Hibernate
+}
+read(factory, "6. zmiana z zewnatrz");
+factory.getCache().evict(Country.class, 1);
+read(factory, "7. po evict");
+factory.close();
+// Wynik:
+// 1. pierwszy odczyt: Polska, zapytan 1
+//    drugi odczyt: Polska, zapytan 0
+// 2. zmiana przez encje: Czechy, zapytan 0
+// 3. HQL o miastach: Czechy, zapytan 0
+// 4. HQL o krajach: Litwa, zapytan 1
+// 5. natywny o miastach: Litwa, zapytan 1
+// 6. zmiana z zewnatrz: Litwa, zapytan 0
+// 7. po evict: Estonia, zapytan 1`,
+    grafika: { plik: 'co-zapamietac', svg: ['tabele', { title: 'Czy te dane nadają się do wspólnej pamięci?', alt: 'Tabela sześciu rodzajów danych: kraje, role, kategorie produktów, stan magazynu, saldo konta i dane zmieniane przez inny program. Trzy pierwsze nadają się do pamięci drugiego poziomu, trzy ostatnie nie.', note: 'Trzy razy „tak”: często czytane, rzadko zmieniane, tylko ta aplikacja.', tables: [{ name: 'Trzy pytania przed @Cacheable', cols: ['dane', 'często czytane', 'rzadko zmieniane', 'tylko ta aplikacja', 'decyzja'], rows: [['kraje, waluty', 'tak', 'tak', 'tak', 'zapamiętaj'], ['role, ustawienia', 'tak', 'tak', 'tak', 'zapamiętaj'], ['kategorie', 'tak', 'tak', 'tak', 'zapamiętaj'], ['stan magazynu', 'tak', 'nie', 'tak', 'nie'], ['saldo konta', 'tak', 'nie', 'nie', 'nie'], ['cennik z importu', 'tak', 'tak', 'nie', 'nie lub krótki TTL']], cell: { '0,4': 'ok', '1,4': 'ok', '2,4': 'ok', '3,2': 'no', '4,2': 'no', '4,3': 'no', '5,3': 'no', '3,4': 'no', '4,4': 'no', '5,4': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: słownik walut i pomiar', t: 'Raport pokazuje 30 zamówień, a każde ma jedną z trzech walut. Waluta jest leniwa, więc bez pomocy powstaje kilka dodatkowych zapytań. Włączamy pamięć i sprawdzamy, czy pomogła.\n\n1. **Zamówień nie zapamiętujemy.** Zmieniają się często. Zapamiętujemy tylko słownik walut.\n2. **Pierwszy raport.** Jedno zapytanie po zamówienia i trzy po waluty.\n3. **Drugi raport.** Jedno. Waluty przychodzą z pamięci.\n4. **Lista walut do formularza.** Zapytanie z `setCacheable(true)`. Za drugim razem nie ma ani jednego polecenia.\n5. **Nowa waluta** unieważnia zapamiętaną listę, więc formularz od razu ją pokaże.\n6. **Pomiar.** `hits` to trafienia, `misses` to pudła. Gdy trafień jest mało, pamięć tylko przeszkadza.\n\nGdyby waluty nigdy się nie zmieniały, wystarczyłoby prostsze `READ_ONLY`.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.annotations.Cache;
+import org.hibernate.annotations.CacheConcurrencyStrategy;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+@Cacheable
+@Cache(usage = CacheConcurrencyStrategy.READ_WRITE)
+class Currency {
+    @Id String code;
+    private int decimals;
+
+    Currency() { }
+    Currency(String code, int decimals) { this.code = code; this.decimals = decimals; }
+    int decimals() { return decimals; }
+}
+
+@Entity
+@Table(name = "orders")
+class Order {
+    @Id Integer id;
+    @ManyToOne(fetch = FetchType.LAZY) Currency currency;
+    Order() { }
+    Order(Integer id, Currency currency) { this.id = id; this.currency = currency; }
+}
+
+class Shop {
+    private final SessionFactory factory;
+    Shop(SessionFactory factory) { this.factory = factory; }
+
+    int report() {                                              // suma miejsc po przecinku: uzywa kazdej waluty
+        return factory.fromSession(session -> session.createSelectionQuery("from Order", Order.class)
+                .getResultList().stream().mapToInt(order -> order.currency.decimals()).sum());
+    }
+    List<String> currencies() {
+        return factory.fromSession(session -> session.createSelectionQuery("select code from Currency order by code", String.class)
+                .setCacheable(true).getResultList());
+    }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create")
+            .setProperty("hibernate.generate_statistics", "true")
+            .setProperty("hibernate.cache.region.factory_class", "jcache")
+            .setProperty("hibernate.javax.cache.missing_cache_strategy", "create")
+            .setProperty("hibernate.cache.use_query_cache", "true");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static void measure(SessionFactory factory, String title, java.util.function.Supplier<?> work) throws InterruptedException {
+    Thread.sleep(20);
+    factory.getStatistics().clear();
+    Object result = work.get();
+    System.out.println(title + ": " + result + ", zapytan " + factory.getStatistics().getPrepareStatementCount());
+}
+
+SessionFactory factory = factory(Currency.class, Order.class);
+factory.inTransaction(session -> {
+    List<Currency> all = List.of(new Currency("PLN", 2), new Currency("EUR", 2), new Currency("JPY", 0));
+    all.forEach(session::persist);
+    for (int i = 1; i <= 30; i++) session.persist(new Order(i, all.get(i % 3)));
+});
+factory.getCache().evictAllRegions();
+Shop shop = new Shop(factory);
+
+measure(factory, "raport 1", shop::report);
+measure(factory, "raport 2", shop::report);
+System.out.println("trafienia " + factory.getStatistics().getSecondLevelCacheHitCount() + ", pudla " + factory.getStatistics().getSecondLevelCacheMissCount());
+
+measure(factory, "lista 1", shop::currencies);
+measure(factory, "lista 2", shop::currencies);
+factory.inTransaction(session -> session.persist(new Currency("CHF", 2)));
+measure(factory, "po dodaniu CHF", shop::currencies);
+factory.close();
+// Wynik:
+// raport 1: 40, zapytan 4
+// raport 2: 40, zapytan 1
+// trafienia 3, pudla 0
+// lista 1: [EUR, JPY, PLN], zapytan 1
+// lista 2: [EUR, JPY, PLN], zapytan 0
+// po dodaniu CHF: [CHF, EUR, JPY, PLN], zapytan 1` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Adnotacje są, a zapytań tyle samo.** Brakuje biblioteki `hibernate-jcache` albo ustawienia `factory_class`.\n- **Aplikacja pokazuje stary kraj, a w bazie jest nowy.** Zmiana przyszła z zewnątrz. Użyj `evict` albo TTL.\n- **Na jednym serwerze nowe dane, na drugim stare.** Każdy ma własną pamięć.\n- **Po włączeniu pamięci zapytań przybyło.** Zapamiętana lista trzyma numery, a elementy nie mają `@Cacheable`.\n- **Trafień prawie nie ma.** Dane zmieniają się za często albo zapytania mają ciągle inne parametry.\n- **Wyjątek przy zmianie słownika.** Ustawiono `READ_ONLY`. Użyj `READ_WRITE`.\n- **Po jednym natywnym `update` wszystko zwalnia.** Hibernate wyczyścił całą pamięć. Dodaj `addSynchronizedEntityClass`.\n- **`@Cacheable` nad metodą Springa nie działa na encje.** To inna adnotacja. Sprawdź import.' },
+];

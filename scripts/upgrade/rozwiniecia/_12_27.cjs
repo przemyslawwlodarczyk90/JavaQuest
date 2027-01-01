@@ -215,3 +215,176 @@ module.exports = {
     100: 'A gdy różni się tylko nazwa typu, wystarczy enum. Status i rola też są polami, bo się zmieniają, a obiekt nie może zmienić klasy.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: te same pojazdy, trzy strategie', t: 'Trzy rodziny klas różnią się tylko jednym słowem w `@Inheritance`. W każdej zapisujemy auto i motocykl, a potem pytamy o wszystkie pojazdy. Podglądamy tabele i SQL.\n\n1. **`SINGLE_TABLE`.** Jedna tabela, jeden `insert` na pojazd. Pytanie o wszystkie nie ma ani `join`, ani `union`.\n2. **`JOINED`.** Trzy tabele, dwa `insert` na pojazd. Pytanie o wszystkie robi dwa złączenia, po jednym na podklasę.\n3. **`TABLE_PER_CLASS`.** Dwie tabele, bo klasa główna jest abstrakcyjna. Pytanie o wszystkie skleja je przez `union`.\n4. **Pytanie o same auta.** W `JOINED` zostaje jedno złączenie, w pozostałych nie ma żadnego.\n\nWynik w Javie jest za każdym razem ten sam: lista obiektów dwóch klas. Koszt widać dopiero w SQL, więc zaglądaj do logu, zanim wybierzesz.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
+
+@Entity @Inheritance(strategy = InheritanceType.SINGLE_TABLE)
+abstract class SingleVehicle { @Id Integer id; String brand; }
+
+@Entity
+class SingleCar extends SingleVehicle { Integer doors; }
+
+@Entity
+class SingleMotor extends SingleVehicle { Boolean sidecar; }
+
+@Entity @Inheritance(strategy = InheritanceType.JOINED)
+abstract class JoinedVehicle { @Id Integer id; String brand; }
+
+@Entity
+class JoinedCar extends JoinedVehicle { Integer doors; }
+
+@Entity
+class JoinedMotor extends JoinedVehicle { Boolean sidecar; }
+
+@Entity @Inheritance(strategy = InheritanceType.TABLE_PER_CLASS)
+abstract class EachVehicle { @Id Integer id; String brand; }
+
+@Entity
+class EachCar extends EachVehicle { Integer doors; }
+
+@Entity
+class EachMotor extends EachVehicle { Boolean sidecar; }
+
+static final List<String> LOG = new ArrayList<>();
+static int words(String word) { return LOG.stream().mapToInt(sql -> sql.split("\\b" + word + "\\b", -1).length - 1).sum(); }
+
+static void family(String name, Class<?> root, Class<?> car, Class<?> motor) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:" + name)
+            .setProperty("hibernate.hbm2ddl.auto", "create")
+            .addAnnotatedClass(root).addAnnotatedClass(car).addAnnotatedClass(motor);
+    StatementInspector inspector = sql -> { LOG.add(sql); return sql; };
+    configuration.getProperties().put("hibernate.session_factory.statement_inspector", inspector);
+    try (SessionFactory factory = configuration.buildSessionFactory()) {
+        // tabele HT... Hibernate tworzy sam, do masowych zmian w rodzinie klas
+        long tables = factory.fromSession(s -> s.createNativeQuery("select count(*) from information_schema.tables where table_schema = 'PUBLIC' and table_name not like 'HT%'", Long.class).getSingleResult());
+        LOG.clear();
+        factory.inTransaction(session -> {
+            int id = 1;
+            for (Class<?> type : List.of(car, motor)) {
+                try {
+                    Object vehicle = type.getDeclaredConstructor().newInstance();
+                    var field = root.getDeclaredField("id");
+                    field.set(vehicle, id++);
+                    session.persist(vehicle);
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        });
+        String line = name + ": tabel " + tables + ", insert " + words("insert");
+        LOG.clear();
+        List<String> types = factory.fromSession(s -> s.createSelectionQuery("from " + root.getSimpleName() + " order by id", Object.class).getResultList().stream().map(v -> v.getClass().getSimpleName()).toList());
+        line += " | wszystkie: join " + words("join") + ", union " + words("union");
+        LOG.clear();
+        factory.inSession(s -> s.createSelectionQuery("from " + car.getSimpleName(), Object.class).getResultList());
+        System.out.println(line + " | auta: join " + words("join") + ", union " + words("union"));
+        System.out.println("   " + types);
+    }
+}
+
+family("SINGLE_TABLE", SingleVehicle.class, SingleCar.class, SingleMotor.class);
+family("JOINED", JoinedVehicle.class, JoinedCar.class, JoinedMotor.class);
+family("TABLE_PER_CLASS", EachVehicle.class, EachCar.class, EachMotor.class);
+// Wynik:
+// SINGLE_TABLE: tabel 1, insert 2 | wszystkie: join 0, union 0 | auta: join 0, union 0
+//    [SingleCar, SingleMotor]
+// JOINED: tabel 3, insert 4 | wszystkie: join 2, union 0 | auta: join 1, union 0
+//    [JoinedCar, JoinedMotor]
+// TABLE_PER_CLASS: tabel 2, insert 2 | wszystkie: join 0, union 1 | auta: join 0, union 0
+//    [EachCar, EachMotor]`,
+    grafika: { plik: 'strategie-koszt', svg: ['tabele', { title: 'Ile kosztuje każda strategia?', alt: 'Porównanie trzech strategii dziedziczenia dla dwóch podklas: liczba tabel, liczba INSERT na obiekt, zapytanie o wszystkie, puste kolumny, pola obowiązkowe w bazie i działanie z IDENTITY.', note: 'Dwie podklasy. Przy dziesięciu JOINED zrobi dziesięć złączeń.', tables: [{ name: 'Rodzina: Car i Motorcycle', cols: ['pytanie', 'SINGLE_TABLE', 'JOINED', 'TABLE_PER_CLASS'], rows: [['ile tabel', '1', '3', '2'], ['INSERT na obiekt', '1', '2', '1'], ['from Vehicle', 'zwykły SELECT', '2 × LEFT JOIN', 'UNION ALL'], ['puste kolumny', 'tak', 'nie', 'nie'], ['NOT NULL w podklasie', 'tylko przez CHECK', 'tak', 'tak'], ['IDENTITY', 'działa', 'działa', 'nie działa']], cell: { '1,1': 'ok', '1,2': 'host', '1,3': 'ok', '2,1': 'ok', '2,2': 'host', '2,3': 'host', '3,1': 'host', '3,2': 'ok', '3,3': 'ok', '4,1': 'host', '4,2': 'ok', '4,3': 'ok', '5,1': 'ok', '5,2': 'ok', '5,3': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: płatności w sklepie', t: 'Zamówienie opłaca się kartą albo przelewem. Obie płatności są w jednej tabeli i mają wspólny rodzaj zachowania: opis oraz prowizję.\n\n1. **`BaseEntity`** daje numer każdej encji. Nie ma własnej tabeli.\n2. **Stałe nazwy typów.** W bazie jest `CARD` i `TRANSFER`, więc zmiana nazwy klasy niczego nie zepsuje.\n3. **Różnice są w metodach.** `fee()` ma inną treść w każdej podklasie. Kod, który liczy prowizję, nie musi pytać o typ.\n4. **Leniwa relacja i `instanceof`.** W polu stoi zastępca klasy `Payment`, a nie `CardPayment`. Odpowiedź brzmi `false`, choć to karta. `Hibernate.unproxy` daje prawdziwy obiekt. Nadpisana metoda działa od razu.\n5. **Raport według typu** liczy baza, a `treat` pozwala zapytać o pole tylko jednej podklasy.\n6. **Zły zapis** zatrzymuje warunek `CHECK`: karta bez numeru nie przejdzie, a przelew bez numeru karty tak.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.Hibernate;
+import org.hibernate.SessionFactory;
+import org.hibernate.annotations.Check;
+import org.hibernate.cfg.Configuration;
+import org.hibernate.exception.ConstraintViolationException;
+
+@MappedSuperclass
+abstract class BaseEntity {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) Integer id;
+}
+
+@Entity
+@DiscriminatorColumn(name = "kind")
+@Check(constraints = "kind <> 'CARD' or last_digits is not null")
+abstract class Payment extends BaseEntity {
+    int amount;
+    abstract int fee();
+    abstract String describe();
+}
+
+@Entity
+@DiscriminatorValue("CARD")
+class CardPayment extends Payment {
+    @Column(name = "last_digits") String lastDigits;
+    CardPayment() { }
+    CardPayment(int amount, String lastDigits) { this.amount = amount; this.lastDigits = lastDigits; }
+    int fee() { return amount / 100; }
+    String describe() { return "karta *" + lastDigits; }
+}
+
+@Entity
+@DiscriminatorValue("TRANSFER")
+class TransferPayment extends Payment {
+    String title;
+    TransferPayment() { }
+    TransferPayment(int amount, String title) { this.amount = amount; this.title = title; }
+    int fee() { return 0; }
+    String describe() { return "przelew: " + title; }
+}
+
+@Entity
+@Table(name = "orders")
+class Order extends BaseEntity {
+    @OneToOne(fetch = FetchType.LAZY, cascade = CascadeType.ALL) Payment payment;
+    Order() { }
+    Order(Payment payment) { this.payment = payment; }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+
+SessionFactory factory = factory(Payment.class, CardPayment.class, TransferPayment.class, Order.class);
+factory.inTransaction(session -> {
+    session.persist(new Order(new CardPayment(500, "1234")));
+    session.persist(new Order(new CardPayment(300, "9876")));
+    session.persist(new Order(new TransferPayment(800, "faktura 7")));
+});
+
+factory.inSession(session -> {
+    Payment payment = session.find(Order.class, 1).payment;
+    System.out.println("instanceof: " + (payment instanceof CardPayment) + ", po unproxy: " + (Hibernate.unproxy(payment) instanceof CardPayment));
+    System.out.println("metoda: " + payment.describe() + ", prowizja " + payment.fee());
+});
+factory.inSession(session -> {
+    System.out.println("typy w bazie: " + session.createNativeQuery("select kind from Payment order by id", String.class).getResultList());
+    System.out.println("prowizje razem: " + session.createSelectionQuery("from Payment", Payment.class).getResultList().stream().mapToInt(Payment::fee).sum());
+    System.out.println("karty: " + session.createSelectionQuery("select sum(p.amount) from Payment p where type(p) = CardPayment", Long.class).getSingleResult());
+    System.out.println("treat: " + session.createSelectionQuery("select p.amount from Payment p where treat(p as CardPayment).lastDigits = '9876'", Integer.class).getSingleResult());
+});
+try {
+    factory.inTransaction(session -> session.persist(new CardPayment(100, null)));
+} catch (ConstraintViolationException e) {
+    System.out.println("karta bez numeru odrzucona");
+}
+factory.close();
+// Wynik:
+// instanceof: false, po unproxy: true
+// metoda: karta *1234, prowizja 5
+// typy w bazie: [CARD, CARD, TRANSFER]
+// prowizje razem: 8
+// karty: 800
+// treat: 300
+// karta bez numeru odrzucona` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Motocykla nie da się zapisać, auto tak.** W jednej tabeli jest `NOT NULL` na polu auta. Użyj `@Check` albo `JOINED`.\n- **`instanceof` daje `false` dla właściwego obiektu.** To zastępca leniwej relacji. Użyj `Hibernate.unproxy` lub metody.\n- **`ClassCastException` przy rzutowaniu.** Ta sama przyczyna.\n- **Po zmianie nazwy klasy stare wiersze się nie wczytują.** W kolumnie `DTYPE` jest dawna nazwa. Ustaw `@DiscriminatorValue`.\n- **Aplikacja nie startuje z `TABLE_PER_CLASS`.** Numery nadaje `IDENTITY`. Wybierz `SEQUENCE`.\n- **Pola z klasy bazowej nie trafiły do tabeli.** Brakuje `@MappedSuperclass`.\n- **Zapytanie o wszystkie jest wolne.** `JOINED` łączy każdą podklasę. Wybierz tylko wspólne pola.\n- **Nie da się zmienić typu obiektu.** Typ nie jest stanem. Status trzymaj w enumie.' },
+];

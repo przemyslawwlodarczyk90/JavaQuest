@@ -216,3 +216,170 @@ module.exports = {
     100: 'A gdy blokujesz kilka wierszy, rób to zawsze w tej samej kolejności. Sprawdzenie jest po blokadzie, a na człowieka transakcja nigdy nie czeka.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: kto czeka, a kto nie?', t: 'Wątek A blokuje konto 1 i zmienia je ze 100 na 150, ale jeszcze nie zatwierdza. Wtedy wchodzi wątek B i próbuje kilku rzeczy.\n\n1. **Zwykły odczyt konta 1.** Nie czeka. Widzi 100, czyli ostatnie zatwierdzone dane.\n2. **Blokada konta 2.** Nie czeka, bo to inny wiersz.\n3. **Blokada konta 1.** Tutaj B staje w kolejce.\n4. **A zatwierdza.** Dopiero teraz B rusza dalej. Dlatego „A oddaje” jest na liście przed „B ma blokadę”.\n5. **Stary obiekt.** B czytał konto wcześniej, więc `find` z blokadą oddaje obiekt z pamięci sesji, nadal ze 100. Gdyby B dodał teraz 50, wpłata A by zniknęła.\n6. **`refresh` z blokadą.** Wczytuje 150. Od tej chwili można bezpiecznie liczyć.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Account {
+    @Id Integer id;
+    int money;
+    Account() { }
+    Account(Integer id, int money) { this.id = id; this.money = money; }
+}
+
+static final List<String> LOG = Collections.synchronizedList(new ArrayList<>());
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+
+SessionFactory factory = factory(Account.class);
+factory.inTransaction(session -> {
+    session.persist(new Account(1, 100));
+    session.persist(new Account(2, 100));
+});
+
+CountDownLatch locked = new CountDownLatch(1), waiting = new CountDownLatch(1);
+Thread a = Thread.ofPlatform().start(() -> factory.inTransaction(session -> {
+    session.find(Account.class, 1, LockModeType.PESSIMISTIC_WRITE).money = 150;
+    session.flush();
+    LOG.add("A: zablokowal konto 1");
+    locked.countDown();
+    try {
+        waiting.await();
+        Thread.sleep(300);                                      // B stoi teraz w kolejce
+    } catch (InterruptedException e) {
+        throw new IllegalStateException(e);
+    }
+    LOG.add("A: oddaje blokade");
+}));
+
+locked.await();
+Thread b = Thread.ofPlatform().start(() -> factory.inTransaction(session -> {
+    LOG.add("B: zwykly odczyt " + session.find(Account.class, 1).money);
+    session.find(Account.class, 2, LockModeType.PESSIMISTIC_WRITE);
+    LOG.add("B: zablokowal konto 2");
+    waiting.countDown();
+    Account account = session.find(Account.class, 1, LockModeType.PESSIMISTIC_WRITE);       // czeka
+    LOG.add("B: ma blokade konta 1, obiekt pokazuje " + account.money);
+    session.refresh(account, LockModeType.PESSIMISTIC_WRITE);
+    LOG.add("B: po refresh " + account.money);
+}));
+a.join();
+b.join();
+LOG.forEach(System.out::println);
+factory.close();
+// Wynik:
+// A: zablokowal konto 1
+// B: zwykly odczyt 100
+// B: zablokowal konto 2
+// A: oddaje blokade
+// B: ma blokade konta 1, obiekt pokazuje 100
+// B: po refresh 150`,
+    grafika: { plik: 'optymistycznie-czy', svg: ['tabele', { title: 'Wersja, blokada czy jedno polecenie?', alt: 'Porównanie trzech sposobów ochrony wiersza: Version, PESSIMISTIC_WRITE i jedno polecenie update z warunkiem. Porównano czekanie, powtarzanie, regułę w Javie, ruch i przykład.', note: 'Zacznij od prawej strony: czy wystarczy jedno polecenie?', tables: [{ name: 'Trzy sposoby na ten sam kłopot', cols: ['pytanie', '@Version', 'PESSIMISTIC_WRITE', 'jedno update'], rows: [['czy ktoś czeka?', 'nie', 'tak', 'bardzo krótko'], ['czy trzeba powtarzać?', 'tak', 'nie', 'nie'], ['reguły w Javie', 'tak', 'tak', 'tylko warunek w SQL'], ['duży tłok', 'dużo konfliktów', 'kolejka', 'dobrze'], ['człowiek przy formularzu', 'dobrze', 'nigdy', 'nie dotyczy']], cell: { '0,1': 'ok', '0,2': 'host', '0,3': 'ok', '1,1': 'host', '1,2': 'ok', '1,3': 'ok', '2,1': 'ok', '2,2': 'ok', '2,3': 'host', '3,1': 'no', '3,2': 'ok', '3,3': 'ok', '4,1': 'ok', '4,2': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: kino i przelewy', t: 'Dwudziestu chętnych kupuje bilety na seans z pięcioma miejscami. Potem dwa wątki robią przelewy w przeciwne strony. Wszystko dzieje się naraz, a wynik musi być zawsze taki sam.\n\n1. **Blokujemy seans, a nie miejsce.** Nowych biletów jeszcze nie ma, więc nie ma czego blokować. Seans jest wspólnym wierszem, przy którym wszyscy stają w kolejce.\n2. **Liczymy po zdobyciu blokady.** Policzone wcześniej mogłoby być nieaktualne.\n3. **Brak miejsc** to zwykła odpowiedź `false`, a nie wyjątek.\n4. **Przelewy** biorą konta zawsze od mniejszego numeru. Dwieście przelewów w obie strony kończy się bez zakleszczenia.\n5. **Suma na kontach** się nie zmienia. To najprostszy test, czy niczego nie zgubiono.\n\nSpróbuj usunąć `LockModeType.PESSIMISTIC_WRITE` z `buy`. Sprzedanych biletów zwykle będzie więcej niż pięć.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Show {
+    @Id Integer id;
+    int seats;
+    Show() { }
+    Show(Integer id, int seats) { this.id = id; this.seats = seats; }
+}
+
+@Entity
+class Ticket {
+    @Id @GeneratedValue Integer id;
+    String buyer;
+    @ManyToOne(fetch = FetchType.LAZY) Show show;
+    Ticket() { }
+    Ticket(String buyer, Show show) { this.buyer = buyer; this.show = show; }
+}
+
+@Entity
+class Account {
+    @Id Integer id;
+    int money;
+    Account() { }
+    Account(Integer id, int money) { this.id = id; this.money = money; }
+}
+
+class Cinema {
+    private final SessionFactory factory;
+    Cinema(SessionFactory factory) { this.factory = factory; }
+
+    boolean buy(int showId, String buyer) {
+        return factory.fromTransaction(session -> {
+            Show show = session.find(Show.class, showId, LockModeType.PESSIMISTIC_WRITE);   // kolejka
+            long sold = session.createSelectionQuery("select count(t) from Ticket t where t.show = :show", Long.class)
+                    .setParameter("show", show).getSingleResult();
+            if (sold >= show.seats) return false;
+            session.persist(new Ticket(buyer, show));
+            return true;
+        });
+    }
+
+    void transfer(int fromId, int toId, int amount) {
+        factory.inTransaction(session -> {
+            Account first = session.find(Account.class, Math.min(fromId, toId), LockModeType.PESSIMISTIC_WRITE);
+            Account second = session.find(Account.class, Math.max(fromId, toId), LockModeType.PESSIMISTIC_WRITE);
+            Account from = first.id == fromId ? first : second, to = from == first ? second : first;
+            from.money -= amount;
+            to.money += amount;
+        });
+    }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static <T> List<T> together(List<Callable<T>> jobs) throws Exception {
+    try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
+        List<T> results = new ArrayList<>();
+        for (Future<T> job : pool.invokeAll(jobs)) results.add(job.get());                  // get pokaze blad watku
+        return results;
+    }
+}
+
+SessionFactory factory = factory(Show.class, Ticket.class, Account.class);
+factory.inTransaction(session -> {
+    session.persist(new Show(1, 5));
+    session.persist(new Account(1, 1000));
+    session.persist(new Account(2, 1000));
+});
+Cinema cinema = new Cinema(factory);
+
+List<Callable<Boolean>> buyers = new ArrayList<>();
+for (int i = 1; i <= 20; i++) {
+    String name = "osoba" + i;
+    buyers.add(() -> cinema.buy(1, name));
+}
+List<Boolean> answers = together(buyers);
+System.out.println("kupione: " + Collections.frequency(answers, true) + ", odmowy: " + Collections.frequency(answers, false));
+System.out.println("biletow w bazie: " + factory.fromSession(s -> s.createSelectionQuery("select count(*) from Ticket", Long.class).getSingleResult()));
+
+List<Callable<Void>> transfers = new ArrayList<>();
+for (int i = 0; i < 200; i++) {
+    boolean there = i % 2 == 0;
+    transfers.add(() -> { cinema.transfer(there ? 1 : 2, there ? 2 : 1, there ? 3 : 1); return null; });
+}
+together(transfers);
+factory.inSession(session -> System.out.println("konta: " + session.find(Account.class, 1).money + " i " + session.find(Account.class, 2).money));
+factory.close();
+// Wynik:
+// kupione: 5, odmowy: 15
+// biletow w bazie: 5
+// konta: 800 i 1200` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Program stoi i nic nie zgłasza.** Czeka na blokadę. PostgreSQL domyślnie czeka bez końca. Ustaw `lock_timeout`.\n- **`Deadlock detected`.** Wiersze blokowane w różnej kolejności. Bierz je od mniejszego numeru.\n- **Wpłata zniknęła mimo blokady.** Obiekt był już w sesji i pokazał stare dane. Użyj `refresh` z blokadą.\n- **Sprzedano więcej biletów niż miejsc.** Policzono je przed zdobyciem blokady albo zablokowano bilet zamiast seansu.\n- **Limit 300 ms nie działa.** Ta baza go pomija. Sprawdź na tej samej co produkcja.\n- **`TransactionRequiredException` przy `find` z blokadą.** Brakuje transakcji.\n- **Cała aplikacja zwolniła.** Blokada trwa, gdy program czeka na inną usługę. Wyjmij to z transakcji.\n- **Test działa, a dwa wątki nie.** Test był jednowątkowy. Blokady sprawdzaj na dwóch połączeniach.' },
+];

@@ -214,3 +214,176 @@ module.exports = {
     100: 'Powtarzaj zawsze całą operację w nowej transakcji. Sam ponowny zapis to nadpisanie cudzej zmiany, a transakcje są nadal potrzebne, by cofnąć całość.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: dwie wpłaty po 50 zł', t: 'Na koncie jest 100 zł. Pierwsza transakcja odczytuje konto, potem druga wpłaca 50 i kończy, a na końcu pierwsza wpłaca swoje 50. Powinno być 200.\n\n1. **Bez `@Version`.** Jest 150. Jedna wpłata zniknęła i nikt się nie dowiedział.\n2. **Z `@Version`.** Pierwsza transakcja dostaje wyjątek. Na koncie jest 150, ale **wiemy**, że trzeba powtórzyć. Po ponowieniu jest 200.\n3. **Druga transakcja użyła zwykłego HQL.** Wersja się nie zmieniła, więc ochrona nie zadziałała. Znów 150.\n4. **`update versioned`.** Wersja wzrosła i konflikt został wykryty.\n5. **Obie wpłaty jednym poleceniem `money = money + 50`.** Jest 200 bez żadnego konfliktu. Baza czyta i zapisuje w jednym kroku.\n\nZagnieżdżenie ustala kolejność, dlatego wynik jest zawsze taki sam.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class PlainAccount {
+    @Id Integer id;
+    int money;
+}
+
+@Entity
+class Account {
+    @Id Integer id;
+    int money;
+    @Version int version;
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static void reset(SessionFactory factory) {
+    factory.inTransaction(session -> {
+        session.createMutationQuery("delete from PlainAccount").executeUpdate();
+        session.createMutationQuery("delete from Account").executeUpdate();
+        PlainAccount plain = new PlainAccount();
+        plain.id = 1; plain.money = 100;
+        Account account = new Account();
+        account.id = 1; account.money = 100;
+        session.persist(plain);
+        session.persist(account);
+    });
+}
+static void show(SessionFactory factory, String title, Class<?> entity) {
+    System.out.println(title + ": " + factory.fromSession(session -> session.createSelectionQuery("select money from " + entity.getSimpleName(), Integer.class).getSingleResult()));
+}
+static void overtaken(SessionFactory factory, String title, java.util.function.Consumer<Session> faster) {
+    reset(factory);
+    try {
+        factory.inTransaction(session -> {
+            Account account = session.find(Account.class, 1);
+            factory.inTransaction(faster);
+            account.money += 50;
+        });
+        show(factory, title + " bez konfliktu", Account.class);
+    } catch (OptimisticLockException e) {
+        show(factory, title + " konflikt wykryty", Account.class);
+    }
+}
+
+SessionFactory factory = factory(PlainAccount.class, Account.class);
+reset(factory);
+factory.inTransaction(session -> {
+    PlainAccount account = session.find(PlainAccount.class, 1);
+    factory.inTransaction(other -> other.find(PlainAccount.class, 1).money += 50);
+    account.money += 50;
+});
+show(factory, "1. bez wersji", PlainAccount.class);
+
+overtaken(factory, "2. z wersja,", other -> other.find(Account.class, 1).money += 50);
+factory.inTransaction(session -> session.find(Account.class, 1).money += 50);
+show(factory, "   po ponowieniu", Account.class);
+
+overtaken(factory, "3. HQL,", other -> other.createMutationQuery("update Account set money = money + 50").executeUpdate());
+overtaken(factory, "4. HQL versioned,", other -> other.createMutationQuery("update versioned Account set money = money + 50").executeUpdate());
+
+reset(factory);
+for (int i = 0; i < 2; i++) factory.inTransaction(session -> session.createMutationQuery("update versioned Account set money = money + 50").executeUpdate());
+show(factory, "5. jedno polecenie", Account.class);
+factory.close();
+// Wynik:
+// 1. bez wersji: 150
+// 2. z wersja, konflikt wykryty: 150
+//    po ponowieniu: 200
+// 3. HQL, bez konfliktu: 150
+// 4. HQL versioned, konflikt wykryty: 150
+// 5. jedno polecenie: 200`,
+    grafika: { plik: 'co-wersja-widzi', svg: ['tabele', { title: 'Którą zmianę zauważy @Version?', alt: 'Tabela sześciu rodzajów zmian. Wersja rośnie przy zmianie pola encji, przy usunięciu konflikt też jest wykrywany, rośnie przy update versioned. Nie rośnie przy zwykłym HQL, przy zmianie z psql ani przy zmianie pozycji zamówienia.', note: 'Wersja chroni tylko wtedy, gdy podnosi ją każdy, kto zmienia wiersz.', tables: [{ name: 'Ktoś zmienił dane między twoim odczytem a zapisem', cols: ['jak zmienił', 'wersja rośnie?', 'dostaniesz wyjątek?'], rows: [['zmiana pola encji', 'tak', 'tak'], ['remove(encja)', 'wiersza nie ma', 'tak'], ['update versioned w HQL', 'tak', 'tak'], ['zwykłe update w HQL', 'nie', 'nie, zmiana zginie'], ['update w psql', 'nie', 'nie, zmiana zginie'], ['zmiana pozycji zamówienia', 'nie w zamówieniu', 'nie']], cell: { '0,1': 'ok', '0,2': 'ok', '1,2': 'ok', '2,1': 'ok', '2,2': 'ok', '3,1': 'no', '3,2': 'no', '4,1': 'no', '4,2': 'no', '5,1': 'host', '5,2': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: formularz i automat', t: 'To samo konto zmieniają ludzie przez formularz i automat, który księguje wpłaty. Każdy potrzebuje innej reakcji na konflikt.\n\n1. **Formularz dostaje numer wersji** razem z danymi i go odsyła.\n2. **Serwer porównuje numery sam.** Przypisanie wersji do wczytanej encji nic nie daje, bo Hibernate je pomija.\n3. **Konflikt u człowieka.** Zwracamy aktualne dane i niczego nie zapisujemy. Człowiek decyduje.\n4. **Automat powtarza całą operację**, za każdym razem w nowej transakcji i na świeżych danych. Liczba prób ma limit.\n5. **Próba na wątkach.** Osiem wątków robi po 5 wpłat. Konfliktów jest dużo, ale suma się zgadza. Bez wersji część wpłat by zniknęła.\n\nMała losowa przerwa przed kolejną próbą rozdziela wątki. Bez niej zderzałyby się znowu w tej samej chwili.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Account {
+    @Id Integer id;
+    String owner;
+    int money;
+    @Version private int version;
+
+    Account() { }
+    Account(Integer id, String owner, int money) { this.id = id; this.owner = owner; this.money = money; }
+    int version() { return version; }
+}
+
+record AccountForm(Integer id, String owner, int version) { }
+
+record Answer(int status, AccountForm current) { }
+
+class Accounts {
+    private final SessionFactory factory;
+    Accounts(SessionFactory factory) { this.factory = factory; }
+
+    private static AccountForm form(Account account) { return new AccountForm(account.id, account.owner, account.version()); }
+
+    AccountForm open(int id) { return factory.fromSession(session -> form(session.find(Account.class, id))); }
+
+    Answer save(AccountForm form) {
+        try {
+            return factory.fromTransaction(session -> {
+                Account account = session.find(Account.class, form.id());
+                if (account.version() != form.version()) return new Answer(409, form(account));
+                account.owner = form.owner();
+                session.flush();                                // tu tez moze wyjsc konflikt
+                return new Answer(200, form(account));
+            });
+        } catch (OptimisticLockException e) {
+            return new Answer(409, open(form.id()));
+        }
+    }
+
+    void deposit(int id, int amount) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                factory.inTransaction(session -> session.find(Account.class, id).money += amount);
+                return;
+            } catch (OptimisticLockException e) {
+                if (attempt == 200) throw e;
+                java.util.concurrent.locks.LockSupport.parkNanos(ThreadLocalRandom.current().nextLong(1_000_000, 5_000_000));
+            }
+        }
+    }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+
+SessionFactory factory = factory(Account.class);
+factory.inTransaction(session -> session.persist(new Account(1, "Ala", 0)));
+Accounts accounts = new Accounts(factory);
+
+AccountForm ola = accounts.open(1), jan = accounts.open(1);     // oboje maja wersje 0
+System.out.println("Ola: " + accounts.save(new AccountForm(ola.id(), "Alicja", ola.version())));
+Answer late = accounts.save(new AccountForm(jan.id(), "Ala K.", jan.version()));
+System.out.println("Jan: " + late);
+System.out.println("Jan drugi raz: " + accounts.save(new AccountForm(1, "Alicja K.", late.current().version())).status());
+
+try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
+    List<Future<?>> jobs = new ArrayList<>();
+    for (int i = 0; i < 8; i++) jobs.add(pool.submit(() -> { for (int j = 0; j < 5; j++) accounts.deposit(1, 10); }));
+    for (Future<?> job : jobs) job.get();                       // pokaze wyjatek z watku
+}
+factory.inSession(session -> {
+    Account account = session.find(Account.class, 1);
+    System.out.println("wplaty 40 x 10: " + account.money + ", wersja " + account.version() + ", wlasciciel " + account.owner);
+});
+factory.close();
+// Wynik:
+// Ola: Answer[status=200, current=AccountForm[id=1, owner=Alicja, version=1]]
+// Jan: Answer[status=409, current=AccountForm[id=1, owner=Alicja, version=1]]
+// Jan drugi raz: 200
+// wplaty 40 x 10: 400, wersja 42, wlasciciel Alicja K.` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Zmiana znika bez błędu.** Encja nie ma `@Version` albo ktoś zmienił wiersz zwykłym HQL.\n- **`catch` nigdy się nie wykonuje.** Jest w środku transakcji. Wyjątek wychodzi dopiero przy `commit`.\n- **Ponowienie zawsze się nie udaje.** Używasz tej samej sesji i starych danych. Otwórz nową.\n- **Zapis z formularza nigdy nie zgłasza konfliktu.** Formularz nie odsyła wersji albo nikt jej nie porównuje.\n- **Stare wiersze zgłaszają błąd po dodaniu wersji.** Kolumna ma `NULL`. Wpisz 0 w migracji.\n- **Klient dostał trzy e-maile.** Wysyłka jest w środku powtarzanej operacji.\n- **Dwie osoby zmieniły różne pozycje i suma jest zła.** Wersja pozycji nie chroni zamówienia. Użyj `OPTIMISTIC_FORCE_INCREMENT`.\n- **Konflikt jest przy co drugiej próbie.** Zbyt wielu chętnych na jeden wiersz. Przejdź na jedno `update` albo blokadę.' },
+];
