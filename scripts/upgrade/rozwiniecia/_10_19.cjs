@@ -181,3 +181,227 @@ module.exports = {
     100: 'Prosta wersja to jedna metoda execute, którą napiszesz sam. Pełna śledzi też obiekty, jak w Hibernate. E-maili nie cofnie żadna, bo nie należą do bazy.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: mała sesja, która pamięta obiekty', t: 'Budujemy maleńką wersję tego, co robi Hibernate. Sesja wypisuje każde polecenie SQL, więc widać, kiedy naprawdę rozmawia z bazą.\n\n1. **Pierwsze `find(1)`** wysyła `SELECT`. Sesja zapamiętuje obiekt oraz kopię jego pól.\n2. **Drugie `find(1)`** nie wysyła nic. Dostajesz ten sam obiekt.\n3. **Zmiany pól** to zwykła Java. Cena idzie na 25, potem na 27, a baza milczy.\n4. **Lampa** dostaje nową cenę i zaraz starą. Przy porównaniu nic się nie różni.\n5. **Koc** dodajemy, a **krzesło** dodajemy i od razu usuwamy.\n6. **`flush`** wysyła tylko dwa polecenia: jeden `UPDATE` z ostatnią ceną i jeden `INSERT`.\n7. **`rollback`** cofa bazę, ale nie Javę. W bazie jest 20, a w obiekcie nadal 27. Takiej sesji nie wolno dalej używać.\n\nW Hibernate nie ma wywołania `save` przy zmianie ceny. Teraz wiesz, skąd bierze się ten `UPDATE`.', k: String.raw`import java.sql.*;
+
+static class Product {
+    final int id;
+    String name;
+    int price;
+    Product(int id, String name, int price) { this.id = id; this.name = name; this.price = price; }
+    List<Object> fields() { return List.of(name, price); }
+}
+
+static class Session {
+    private final Connection c;
+    private final Map<Integer, Product> known = new LinkedHashMap<>();       // identity map
+    private final Map<Integer, List<Object>> copies = new HashMap<>();       // pola po wczytaniu
+    private final Map<Integer, Product> added = new LinkedHashMap<>();
+    private final Map<Integer, Product> removed = new LinkedHashMap<>();
+    Session(Connection c) { this.c = c; }
+
+    Product find(int id) throws SQLException {
+        if (known.containsKey(id)) return known.get(id);
+        System.out.println("  SELECT " + id);
+        try (PreparedStatement p = c.prepareStatement("SELECT nazwa, cena FROM towary WHERE id = ?")) {
+            p.setInt(1, id);
+            try (ResultSet r = p.executeQuery()) {
+                if (!r.next()) return null;
+                Product product = new Product(id, r.getString(1), r.getInt(2));
+                known.put(id, product);
+                copies.put(id, product.fields());
+                return product;
+            }
+        }
+    }
+    void add(Product p) { added.put(p.id, p); }
+    void remove(Product p) { if (added.remove(p.id) == null) removed.put(p.id, p); }
+
+    void flush() throws SQLException {
+        for (Product p : added.values()) {
+            run("INSERT INTO towary VALUES (?, ?, ?)", p.id, p.name, p.price);
+            known.put(p.id, p);
+            copies.put(p.id, p.fields());
+        }
+        for (Product p : known.values()) {
+            if (removed.containsKey(p.id) || p.fields().equals(copies.get(p.id))) continue;   // bez zmian
+            run("UPDATE towary SET nazwa = ?, cena = ? WHERE id = ?", p.name, p.price, p.id);
+            copies.put(p.id, p.fields());
+        }
+        for (Product p : removed.values()) {
+            run("DELETE FROM towary WHERE id = ?", p.id);
+            known.remove(p.id);
+        }
+        added.clear();
+        removed.clear();
+    }
+    private void run(String sql, Object... values) throws SQLException {
+        System.out.println("  " + sql.substring(0, 6) + " " + Arrays.toString(values));
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+            p.executeUpdate();
+        }
+    }
+}
+
+static String baza(String url) throws SQLException {
+    try (Connection c = DriverManager.getConnection(url); Statement s = c.createStatement();
+         ResultSet r = s.executeQuery("SELECT nazwa || ' ' || cena FROM towary ORDER BY id")) {
+        List<String> rows = new ArrayList<>();
+        while (r.next()) rows.add(r.getString(1));
+        return rows.toString();
+    }
+}
+
+String url = "jdbc:h2:mem:sesja;DB_CLOSE_DELAY=-1";
+try (Connection c = DriverManager.getConnection(url); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE towary (id INT PRIMARY KEY, nazwa VARCHAR(20), cena INT)");
+    s.execute("INSERT INTO towary VALUES (1, 'kubek', 20), (2, 'lampa', 90)");
+}
+for (boolean zatwierdz : new boolean[] {false, true}) {
+    try (Connection c = DriverManager.getConnection(url)) {
+        c.setAutoCommit(false);
+        Session session = new Session(c);
+        Product mug = session.find(1);
+        System.out.println("ten sam obiekt: " + (mug == session.find(1)));
+        mug.price = 25;
+        mug.price = 27;
+        Product lamp = session.find(2);
+        lamp.price = 95;
+        lamp.price = 90;
+        session.add(new Product(3, "koc", 60));
+        Product chair = new Product(4, "krzesło", 150);
+        session.add(chair);
+        session.remove(chair);
+        System.out.println("flush:");
+        session.flush();
+        System.out.println("inni widzą: " + baza(url));
+        if (zatwierdz) c.commit(); else c.rollback();
+        System.out.println((zatwierdz ? "commit" : "rollback") + ": w bazie " + baza(url) + ", w Javie " + mug.price);
+    }
+}
+//   SELECT 1
+// ten sam obiekt: true
+//   SELECT 2
+// flush:
+//   INSERT [3, koc, 60]
+//   UPDATE [kubek, 27, 1]
+// inni widzą: [kubek 20, lampa 90]
+// rollback: w bazie [kubek 20, lampa 90], w Javie 27
+//   SELECT 1
+// ten sam obiekt: true
+//   SELECT 2
+// flush:
+//   INSERT [3, koc, 60]
+//   UPDATE [kubek, 27, 1]
+// inni widzą: [kubek 20, lampa 90]
+// commit: w bazie [kubek 27, lampa 90, koc 60], w Javie 27`,
+    grafika: { plik: 'co-cofnie', svg: ['tabele', { title: 'Co cofnie rollback', alt: 'Tabela sześciu skutków w jednostce pracy. Rollback cofa nowy wiersz i zmieniony wiersz. Nie cofa numeru z licznika bazy, pola obiektu w Javie, zmiennej spoza lambdy ani wysłanego e-maila.', note: 'Rollback zna tylko wiersze w bazie. O resztę musisz zadbać sam.', tables: [{ name: 'Skutek w środku execute', cols: ['skutek', 'po rollback', 'co zrobić'], rows: [['nowy wiersz', 'znika', 'nic'], ['zmieniony wiersz', 'stara wartość', 'nic'], ['numer z licznika bazy', 'przepada, jest dziura', 'nie licz na ciągłość'], ['pole obiektu w Javie', 'zostaje nowe', 'wczytaj od nowa'], ['licznik spoza lambdy', 'zostaje zwiększony', 'licz po commit'], ['e-mail', 'już wysłany', 'wyślij po commit']], cell: { '0,1': 'ok', '1,1': 'ok', '2,1': 'host', '3,1': 'no', '4,1': 'no', '5,1': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: gotowa klasa UnitOfWork', t: 'Klasa, którą można wziąć do małego projektu z JDBC. Praca dostaje obiekt `Tx`: połączenie i listę rzeczy do zrobienia po zatwierdzeniu.\n\n1. **Reguła sklepu przechodzi bez opakowania.** Usługa łapie `OutOfStockException` po nazwie. Błąd bazy jest opakowany, a pierwotny kod zostaje w przyczynie.\n2. **`afterCommit`.** E-mail czeka na liście. Po wycofaniu lista przepada i nikt nic nie dostaje.\n3. **`executeWithRetry`.** Pierwsza próba kończy się konfliktem, druga się udaje. Wiadomość wychodzi raz. Licznik spoza lambdy pokazuje 2, bo `rollback` o nim nie wie.\n4. **`execute` w `execute`.** Wewnętrzna praca ma drugie połączenie i nie widzi zapisu z zewnętrznej.\n5. **Wiele wątków.** Osiem wątków po 25 dopisań daje równo 200. Każde wywołanie ma własne połączenie, więc jedna klasa obsługuje wszystkich.\n\nW projekcie ze Springiem to samo daje `TransactionTemplate`. Zasady z punktów 2–4 obowiązują tam tak samo.', k: String.raw`import java.sql.*;
+
+static class DataException extends RuntimeException {
+    DataException(SQLException cause) { super("błąd bazy", cause); }
+}
+static class OutOfStockException extends RuntimeException { }
+static class ConflictException extends RuntimeException { }
+
+record Tx(Connection connection, List<Runnable> actions) {
+    void afterCommit(Runnable action) { actions.add(action); }
+    int run(String sql, Object... values) throws SQLException {
+        try (PreparedStatement p = connection.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+            return p.executeUpdate();
+        }
+    }
+    int number(String sql) throws SQLException {
+        try (Statement s = connection.createStatement(); ResultSet r = s.executeQuery(sql)) { r.next(); return r.getInt(1); }
+    }
+}
+interface Work<T> { T run(Tx tx) throws SQLException; }
+
+static class UnitOfWork {
+    private final String url;
+    UnitOfWork(String url) { this.url = url; }
+
+    <T> T execute(Work<T> work) {
+        List<Runnable> actions = new ArrayList<>();
+        T result;
+        try (Connection c = DriverManager.getConnection(url)) {
+            c.setAutoCommit(false);
+            try {
+                result = work.run(new Tx(c, actions));
+                c.commit();
+            } catch (Throwable error) {
+                try { c.rollback(); } catch (SQLException e) { error.addSuppressed(e); }
+                throw error;
+            }
+        } catch (SQLException e) {
+            throw new DataException(e);
+        }
+        actions.forEach(Runnable::run);                      // dopiero teraz, po oddaniu połączenia
+        return result;
+    }
+
+    <T> T executeWithRetry(int attempts, Work<T> work) {
+        for (int n = 1; ; n++) {
+            try {
+                return execute(work);
+            } catch (ConflictException e) {
+                if (n == attempts) throw e;
+                LockSupport.parkNanos(10_000_000L * n);
+            }
+        }
+    }
+}
+
+UnitOfWork unit = new UnitOfWork("jdbc:h2:mem:jednostka;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000");
+unit.execute(tx -> tx.run("CREATE TABLE zamowienia (id INT PRIMARY KEY)"));
+unit.execute(tx -> tx.run("CREATE TABLE licznik (ile INT)"));
+unit.execute(tx -> tx.run("INSERT INTO licznik VALUES (0)"));
+List<String> poczta = new ArrayList<>();
+
+try {
+    unit.execute(tx -> {
+        tx.run("INSERT INTO zamowienia VALUES (1)");
+        tx.afterCommit(() -> poczta.add("zamówienie 1"));
+        throw new OutOfStockException();
+    });
+} catch (OutOfStockException e) {
+    System.out.println("reguła: " + e.getClass().getSimpleName() + ", zamówień " + unit.execute(tx -> tx.number("SELECT COUNT(*) FROM zamowienia")) + ", poczta " + poczta);
+}
+
+unit.execute(tx -> tx.run("INSERT INTO zamowienia VALUES (2)"));
+try {
+    unit.execute(tx -> tx.run("INSERT INTO zamowienia VALUES (2)"));
+} catch (DataException e) {
+    System.out.println("baza: " + e.getMessage() + ", kod w przyczynie " + ((SQLException) e.getCause()).getSQLState());
+}
+
+AtomicInteger proby = new AtomicInteger();
+int id = unit.executeWithRetry(3, tx -> {
+    int n = proby.incrementAndGet();
+    tx.run("INSERT INTO zamowienia VALUES (3)");
+    tx.afterCommit(() -> poczta.add("zamówienie 3"));
+    if (n == 1) throw new ConflictException();
+    return 3;
+});
+System.out.println("powtórka: numer " + id + ", licznik prób " + proby + ", poczta " + poczta);
+
+String widok = unit.execute(tx -> {
+    tx.run("INSERT INTO zamowienia VALUES (4)");
+    int wewnatrz = unit.execute(inner -> inner.number("SELECT COUNT(*) FROM zamowienia"));
+    return "zewnętrzna widzi " + tx.number("SELECT COUNT(*) FROM zamowienia") + ", wewnętrzna " + wewnatrz;
+});
+System.out.println("execute w execute: " + widok);
+
+try (ExecutorService threads = Executors.newFixedThreadPool(8)) {
+    for (int i = 0; i < 200; i++) threads.submit(() -> unit.execute(tx -> tx.run("UPDATE licznik SET ile = ile + 1")));
+}
+System.out.println("200 wywołań z 8 wątków: " + unit.execute(tx -> tx.number("SELECT ile FROM licznik")));
+// reguła: OutOfStockException, zamówień 0, poczta []
+// baza: błąd bazy, kod w przyczynie 23505
+// powtórka: numer 3, licznik prób 2, poczta [zamówienie 3]
+// execute w execute: zewnętrzna widzi 3, wewnętrzna 2
+// 200 wywołań z 8 wątków: 200` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Klient dostał dwa takie same e-maile.** Wysyłka jest w lambdzie, a praca została powtórzona.\n- **W bazie jest stara cena, a na ekranie nowa.** Po `rollback` dalej używasz tych samych obiektów.\n- **Wewnętrzna praca nie widzi zapisu z zewnętrznej.** `execute` w środku `execute` ma drugie połączenie. Przekaż `Tx`.\n- **Usługa łapie `RuntimeException` i zgaduje.** Klasa opakowuje też reguły sklepu. Opakuj tylko `SQLException`.\n- **W logu jest błąd `rollback`, a prawdziwej przyczyny brak.** Dodaj go przez `addSuppressed`.\n- **Hibernate wysyła `UPDATE`, którego nikt nie pisał.** Ktoś zmienił pole wczytanego obiektu.\n- **Zmiana pola nie trafia do bazy.** Obiekt pochodzi z innej, zamkniętej już sesji.\n- **Import zwalnia z każdym tysiącem wierszy.** Sesja pamięta i porównuje wszystkie obiekty. Czyść ją co porcję.' },
+];

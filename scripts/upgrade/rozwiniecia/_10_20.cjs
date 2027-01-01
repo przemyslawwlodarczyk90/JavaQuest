@@ -175,3 +175,196 @@ module.exports = {
     100: 'Reszta wynika z tego: tłumaczenie w DAO i jedna obsługa na brzegu. Dokładny opis z bazy pomaga atakującemu, a null zamiast wyjątku tylko przenosi kłopot dalej.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: od kodu bazy do kodu HTTP', t: 'Wywołamy prawdziwe błędy w bazie i przetłumaczymy każdy z nich. Dwa ostatnie przygotujemy ręcznie, bo trudno je wywołać na zawołanie.\n\n1. **23505.** Ten e-mail już jest. Klient może podać inny, więc to odmowa: 409.\n2. **23513 i 23506.** Baza odrzuciła dane: złamany warunek albo nieistniejące miasto. Też odmowa, 422. PostgreSQL ma tu inne numery, 23514 i 23503, ale ta sama klasa 23 wystarcza.\n3. **42S02.** W zapytaniu jest zła nazwa tabeli. To nasza pomyłka, a nie klienta: 500.\n4. **08001.** Brak połączenia. Za chwilę może się udać: 503.\n5. **Pusty kod.** Niektóre sterowniki go nie podają. Nieznane traktujemy jak awarię.\n\nOstatnie linie pokazują dwie ważne rzeczy. Po przetłumaczeniu metoda nie ma już `throws SQLException`, a mimo to pierwotny kod nadal da się odczytać z przyczyny.', k: String.raw`import java.sql.*;
+
+static abstract class BusinessException extends RuntimeException {             // odmowa
+    BusinessException(String message, Throwable cause) { super(message, cause); }
+}
+static class ConflictException extends BusinessException { ConflictException(String m, Throwable c) { super(m, c); } }
+static class InvalidException extends BusinessException { InvalidException(String m, Throwable c) { super(m, c); } }
+static class DataException extends RuntimeException {                           // awaria
+    DataException(String message, Throwable cause) { super(message, cause); }
+}
+static class UnavailableException extends DataException { UnavailableException(Throwable c) { super("baza nie odpowiada", c); } }
+
+static RuntimeException translate(SQLException e) {
+    String state = Objects.toString(e.getSQLState(), "");
+    if (state.equals("23505")) return new ConflictException("Taka wartość już istnieje", e);
+    if (state.startsWith("23")) return new InvalidException("Baza odrzuciła dane", e);
+    if (state.startsWith("08")) return new UnavailableException(e);
+    return new DataException("błąd bazy", e);
+}
+static int http(RuntimeException e) {
+    return switch (e) {
+        case ConflictException c -> 409;
+        case BusinessException b -> 422;
+        case UnavailableException u -> 503;
+        default -> 500;
+    };
+}
+
+interface Zapis { void run() throws SQLException; }
+
+static void pokaz(String nazwa, Zapis zapis) {
+    try {
+        zapis.run();
+    } catch (SQLException e) {
+        RuntimeException t = translate(e);
+        System.out.printf("%-14s %-6s %-21s %d %s%n", nazwa, e.getSQLState(), t.getClass().getSimpleName(), http(t), t instanceof BusinessException ? "odmowa" : "awaria");
+    }
+}
+
+static class ClientDao {
+    private final Connection c;
+    ClientDao(Connection c) { this.c = c; }
+    public void rename(int id, String email) {                                 // bez throws SQLException
+        try (PreparedStatement p = c.prepareStatement("UPDATE klienci SET email = ? WHERE id = ?")) {
+            p.setString(1, email);
+            p.setInt(2, id);
+            p.executeUpdate();
+        } catch (SQLException e) {
+            throw translate(e);
+        }
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:kody"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE miasta (id INT PRIMARY KEY)");
+    s.execute("INSERT INTO miasta VALUES (1)");
+    s.execute("CREATE TABLE klienci (id INT PRIMARY KEY, email VARCHAR(40) UNIQUE, wiek INT CHECK (wiek >= 18), miasto INT REFERENCES miasta(id))");
+    s.execute("INSERT INTO klienci VALUES (1, 'ola@x.pl', 30, 1), (2, 'jan@x.pl', 40, 1)");
+
+    pokaz("ten sam e-mail", () -> s.execute("INSERT INTO klienci VALUES (3, 'ola@x.pl', 30, 1)"));
+    pokaz("wiek 12", () -> s.execute("INSERT INTO klienci VALUES (3, 'x@x.pl', 12, 1)"));
+    pokaz("miasto 99", () -> s.execute("INSERT INTO klienci VALUES (3, 'x@x.pl', 30, 99)"));
+    pokaz("literówka", () -> s.execute("SELECT * FROM kliencii"));
+    pokaz("brak serwera", () -> { throw new SQLException("odmowa połączenia", "08001"); });
+    pokaz("bez kodu", () -> { throw new SQLException("coś poszło źle"); });
+
+    try {
+        new ClientDao(c).rename(2, "ola@x.pl");
+    } catch (ConflictException e) {
+        System.out.println("z DAO: " + e.getMessage() + ", kod w przyczynie " + ((SQLException) e.getCause()).getSQLState());
+    }
+    System.out.println("wyjątki sprawdzane metody rename: " + ClientDao.class.getMethod("rename", int.class, String.class).getExceptionTypes().length);
+}
+// ten sam e-mail 23505  ConflictException     409 odmowa
+// wiek 12        23513  InvalidException      422 odmowa
+// miasto 99      23506  InvalidException      422 odmowa
+// literówka      42S02  DataException         500 awaria
+// brak serwera   08001  UnavailableException  503 awaria
+// bez kodu       null   DataException         500 awaria
+// z DAO: Taka wartość już istnieje, kod w przyczynie 23505
+// wyjątki sprawdzane metody rename: 0`,
+    grafika: { plik: 'kto-lapie', svg: ['tabele', { title: 'Odmowa czy awaria', alt: 'Tabela pięciu błędów. Zajęty e-mail, złe dane i brak klienta to odmowy z kodami 409, 422 i 404, których nie powtarzamy i nie zgłaszamy alarmem. Brak połączenia to awaria 503, którą warto powtórzyć. Literówka w SQL to awaria 500 z alarmem, a powtórka nic nie da.', note: 'Powtarzaj tylko to, co samo może minąć.', tables: [{ name: 'Co zrobić z błędem', cols: ['błąd', 'HTTP', 'powtórzyć?', 'alarm?'], rows: [['zajęty e-mail', '409', 'nie', 'nie'], ['dane złamały warunek', '422', 'nie', 'nie'], ['nie ma klienta', '404', 'nie', 'nie'], ['brak połączenia', '503', 'tak, kilka razy', 'tak'], ['literówka w SQL', '500', 'nie', 'tak']], cell: { '0,1': 'host', '1,1': 'host', '2,1': 'host', '3,1': 'no', '4,1': 'no', '3,2': 'ok', '3,3': 'no', '4,3': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: błąd od bazy do klienta', t: 'Cała droga w jednym pliku: DAO, usługa i jedno miejsce na brzegu, które układa odpowiedź i log.\n\n1. **Kilka błędów w formularzu naraz.** `InvalidException` niesie listę. Klient poprawia wszystko za jednym podejściem.\n2. **Brak klienta.** DAO oddaje pusty `Optional`, a dopiero usługa mówi, że to problem.\n3. **Chwilowa awaria.** `retry` powtarza tylko `UnavailableException`. Dwie próby się nie udały, trzecia tak, a klient nic nie zauważył.\n4. **Odmowy nie powtarzamy.** Licznik pokazuje jedną próbę. Za drugim razem klienta też by nie było.\n5. **Nieznany błąd.** Klient dostaje numer, a log ten sam numer oraz prawdziwy powód. W odpowiedzi nie ma nazwy tabeli.\n6. **Log milczy przy odmowach.** Zawiera tylko to, co ktoś musi naprawić.\n\nDAO nie zna kodów HTTP, a brzeg nie zna kodów SQL. Każdą z tych części można zmienić osobno.', k: String.raw`import java.sql.*;
+
+static abstract class BusinessException extends RuntimeException { BusinessException(String m) { super(m); } }
+static class NotFoundException extends BusinessException { NotFoundException(String m) { super(m); } }
+static class InvalidException extends BusinessException {
+    final List<String> problems;
+    InvalidException(List<String> problems) { super(String.join("; ", problems)); this.problems = problems; }
+}
+static class DataException extends RuntimeException { DataException(String m, Throwable c) { super(m, c); } }
+static class UnavailableException extends DataException { UnavailableException(Throwable c) { super("baza nie odpowiada", c); } }
+
+record Client(int id, String email) { }
+record Response(int status, String body) { }
+
+static class ClientDao {
+    private final Connection c;
+    int calls, failNext;
+    String table = "klienci";
+    ClientDao(Connection c) { this.c = c; }
+
+    Optional<Client> find(int id) {
+        calls++;
+        try {
+            if (failNext-- > 0) throw new SQLException("odmowa połączenia", "08001");   // udajemy awarię
+            try (PreparedStatement p = c.prepareStatement("SELECT email FROM " + table + " WHERE id = ?")) {
+                p.setInt(1, id);
+                try (ResultSet r = p.executeQuery()) {
+                    return r.next() ? Optional.of(new Client(id, r.getString(1))) : Optional.empty();
+                }
+            }
+        } catch (SQLException e) {
+            if (Objects.toString(e.getSQLState(), "").startsWith("08")) throw new UnavailableException(e);
+            throw new DataException("odczyt klienta " + id, e);
+        }
+    }
+}
+
+static <T> T retry(int attempts, Supplier<T> work) {
+    for (int n = 1; ; n++) {
+        try {
+            return work.get();
+        } catch (UnavailableException e) {                   // tylko to, co może minąć
+            if (n == attempts) throw e;
+            LockSupport.parkNanos(5_000_000L * n);
+        }
+    }
+}
+
+record ClientService(ClientDao dao) {
+    Client find(int id) {
+        return retry(3, () -> dao.find(id)).orElseThrow(() -> new NotFoundException("klient " + id + " nie istnieje"));
+    }
+    void check(String email, int age) {
+        List<String> problems = new ArrayList<>();
+        if (!email.contains("@")) problems.add("e-mail bez znaku @");
+        if (age < 18) problems.add("wiek poniżej 18");
+        if (!problems.isEmpty()) throw new InvalidException(problems);
+    }
+}
+
+static class Edge {                                          // jedno miejsce na odpowiedzi
+    final List<String> log = new ArrayList<>();
+    Response handle(Supplier<String> action) {
+        try {
+            return new Response(200, action.get());
+        } catch (NotFoundException e) {
+            return new Response(404, e.getMessage());
+        } catch (InvalidException e) {
+            return new Response(422, e.problems.toString());
+        } catch (UnavailableException e) {
+            log.add("503 " + e.getMessage());
+            return new Response(503, "Spróbuj za chwilę");
+        } catch (RuntimeException e) {
+            String id = UUID.randomUUID().toString();
+            log.add(id + " " + e.getMessage() + ", przyczyna: " + ((SQLException) e.getCause()).getSQLState());
+            return new Response(500, "Podaj nam numer " + id);
+        }
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:brzeg"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE klienci (id INT PRIMARY KEY, email VARCHAR(40))");
+    s.execute("INSERT INTO klienci VALUES (1, 'ola@x.pl')");
+    ClientDao dao = new ClientDao(c);
+    ClientService service = new ClientService(dao);
+    Edge edge = new Edge();
+
+    System.out.println(edge.handle(() -> { service.check("ola", 12); return "ok"; }));
+    System.out.println(edge.handle(() -> service.find(7).email()) + ", prób " + dao.calls);
+    dao.calls = 0;
+    dao.failNext = 2;
+    System.out.println(edge.handle(() -> service.find(1).email()) + ", prób " + dao.calls);
+    dao.failNext = 99;
+    System.out.println(edge.handle(() -> service.find(1).email()));
+    dao.failNext = 0;
+    dao.table = "kliencii";                                  // literówka programisty
+    Response r = edge.handle(() -> service.find(1).email());
+    String id = r.body().substring(r.body().lastIndexOf(' ') + 1);
+    System.out.println(r.status() + " " + r.body().replace(id, "[numer]") + ", nazwa tabeli w odpowiedzi: " + r.body().contains("kliencii"));
+    edge.log.forEach(line -> System.out.println("log: " + line.replace(id, "[numer]")));
+}
+// Response[status=422, body=[e-mail bez znaku @, wiek poniżej 18]]
+// Response[status=404, body=klient 7 nie istnieje], prób 1
+// Response[status=200, body=ola@x.pl], prób 3
+// Response[status=503, body=Spróbuj za chwilę]
+// 500 Podaj nam numer [numer], nazwa tabeli w odpowiedzi: false
+// log: 503 baza nie odpowiada
+// log: [numer] odczyt klienta 1, przyczyna: 42S02` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Baza leży, a klienci czytają „nie ma takiego konta”.** DAO łapie `SQLException` i oddaje pusty wynik.\n- **W logu jest „błąd bazy” i nic więcej.** Nowy wyjątek powstał bez przyczyny.\n- **Jeden błąd zajmuje w logu pięć miejsc.** Każda warstwa loguje i rzuca dalej. Loguj tylko na brzegu.\n- **Klient widzi nazwę tabeli.** `e.getMessage()` trafia prosto do odpowiedzi.\n- **Zajęty e-mail kończy się kodem 500.** Nikt nie przetłumaczył kodu 23505.\n- **Telefon dzwoni w nocy, bo ktoś wpisał zły numer.** Alarm jest ustawiony też na 4xx.\n- **Odmowa przychodzi po kilku sekundach.** `retry` powtarza także błędy, które same nie miną.\n- **Na H2 działa, na PostgreSQL nie.** Porównujesz pełne kody 23513 i 23506. Sprawdzaj klasę 23.' },
+];

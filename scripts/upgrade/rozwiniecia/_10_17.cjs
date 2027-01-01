@@ -186,3 +186,228 @@ module.exports = {
     100: 'Do tego krótko i ze sprawdzeniem liczby zmienionych wierszy. Commit w każdym DAO zostawia połowę pracy, a długa transakcja blokuje innych. E-maili i płatności rollback nie cofnie nigdy.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: jedno nieudane zamówienie, pięć sposobów', t: 'Klient chce 99 sztuk, a w magazynie jest 10. Zamówienie zapisujemy jako pierwsze, a brak towaru wychodzi dopiero w drugim kroku. Zobacz, co zostaje w bazie.\n\n1. **Bez transakcji.** Zapis zamówienia zatwierdził się sam, zanim sprawdziliśmy towar. Zostaje zamówienie, którego nikt nie wyśle.\n2. **Transakcja i wyjątek.** `rollback` cofa wszystko, a wołający dostaje wyjątek.\n3. **Wyjątek złapany w środku.** Transakcja nie wie o kłopocie, więc robi `commit`. Skutek jest taki sam jak bez niej.\n4. **Dziennik w tej samej transakcji.** Wpis „próba nieudana” znika razem z zamówieniem. Po tygodniu nikt nie wie, że ktoś próbował kupić.\n5. **Dziennik osobno.** Zapisuje go druga transakcja na drugim połączeniu, już po cofnięciu pierwszej. Zamówienia nie ma, a ślad został.\n\nW punktach 1 i 3 stan bazy jest identyczny. Samo słowo „transakcja” w kodzie jeszcze niczego nie gwarantuje.', k: String.raw`import java.sql.*;
+
+static final String URL = "jdbc:h2:mem:granice;DB_CLOSE_DELAY=-1";
+
+static class OutOfStockException extends RuntimeException {
+    OutOfStockException() { super("za mało sztuk"); }
+}
+interface Work<T> { T run(Connection c) throws SQLException; }
+
+static <T> T inTransaction(Work<T> work) throws SQLException {
+    try (Connection c = DriverManager.getConnection(URL)) {
+        c.setAutoCommit(false);
+        try {
+            T result = work.run(c);
+            c.commit();
+            return result;
+        } catch (SQLException | RuntimeException e) {
+            c.rollback();
+            throw e;
+        }
+    }
+}
+static int run(Connection c, String sql, Object... values) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+        return p.executeUpdate();
+    }
+}
+static int count(Connection c, String table) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT COUNT(*) FROM " + table)) { r.next(); return r.getInt(1); }
+}
+
+static boolean zamow(Connection c, int ile) throws SQLException {
+    run(c, "INSERT INTO zamowienia (ile) VALUES (?)", ile);
+    if (run(c, "UPDATE towary SET sztuk = sztuk - ? WHERE sztuk >= ?", ile, ile) == 0) throw new OutOfStockException();
+    return true;
+}
+
+interface Sposob { boolean place(int ile) throws SQLException; }
+
+static void proba(String nazwa, Sposob sposob) throws SQLException {
+    String wynik;
+    try {
+        wynik = "wynik " + sposob.place(99);
+    } catch (OutOfStockException e) {
+        wynik = "wyjątek";
+    }
+    try (Connection c = DriverManager.getConnection(URL)) {
+        System.out.println(nazwa + ": " + wynik + ", zamówienia " + count(c, "zamowienia") + ", dziennik " + count(c, "dziennik"));
+        run(c, "DELETE FROM zamowienia");
+        run(c, "DELETE FROM dziennik");
+    }
+}
+
+try (Connection c = DriverManager.getConnection(URL)) {
+    run(c, "CREATE TABLE towary (sztuk INT)");
+    run(c, "CREATE TABLE zamowienia (id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, ile INT)");
+    run(c, "CREATE TABLE dziennik (opis VARCHAR(60))");
+    run(c, "INSERT INTO towary VALUES (10)");
+}
+proba("1. bez transakcji", ile -> {
+    try (Connection c = DriverManager.getConnection(URL)) { return zamow(c, ile); }
+});
+proba("2. transakcja", ile -> inTransaction(c -> zamow(c, ile)));
+proba("3. złapany w środku", ile -> inTransaction(c -> {
+    try { return zamow(c, ile); } catch (OutOfStockException e) { return false; }
+}));
+proba("4. dziennik w środku", ile -> inTransaction(c -> {
+    run(c, "INSERT INTO dziennik VALUES ('próba: ' || ?)", ile);
+    return zamow(c, ile);
+}));
+proba("5. dziennik osobno", ile -> {
+    try {
+        return inTransaction(c -> zamow(c, ile));
+    } catch (OutOfStockException e) {
+        inTransaction(c -> run(c, "INSERT INTO dziennik VALUES ('próba: ' || ?)", ile));   // druga transakcja
+        return false;
+    }
+});
+// 1. bez transakcji: wyjątek, zamówienia 1, dziennik 0
+// 2. transakcja: wyjątek, zamówienia 0, dziennik 0
+// 3. złapany w środku: wynik false, zamówienia 1, dziennik 0
+// 4. dziennik w środku: wyjątek, zamówienia 0, dziennik 0
+// 5. dziennik osobno: wynik false, zamówienia 0, dziennik 1`,
+    grafika: { plik: 'w-srodku-czy-po', svg: ['tabele', { title: 'W transakcji, przed nią czy po niej', alt: 'Tabela pięciu kroków zamówienia. Sprawdzenie formularza jest przed transakcją. Zapis zamówienia, pozycji i zmiana stanu są w środku. Dziennik nieudanych prób ma osobną transakcję. E-mail jest po zatwierdzeniu.', note: 'W środku tylko zapisy do tej samej bazy, które muszą udać się razem.', tables: [{ name: 'Kroki zamówienia', cols: ['krok', 'gdzie', 'dlaczego'], rows: [['sprawdzenie formularza', 'przed', 'nie potrzebuje bazy'], ['zamówienie i pozycje', 'w środku', 'razem albo wcale'], ['zmiana stanu', 'w środku, na końcu', 'krótka blokada wiersza'], ['dziennik nieudanych prób', 'osobna transakcja', 'ma przetrwać rollback'], ['e-mail', 'po commit', 'nie da się cofnąć']], cell: { '0,1': 'net', '1,1': 'ok', '2,1': 'ok', '3,1': 'host', '4,1': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: zamów, anuluj, zmień cenę', t: 'Trzy operacje sklepu, każda w swojej transakcji. DAO dostają połączenie w parametrze i nigdy nie wołają `commit`.\n\n1. **`OrderDao.insert` oddaje numer.** Baza nadaje go sama, a my odczytujemy go przez `getGeneratedKeys()`. Następne kroki używają go w tej samej transakcji.\n2. **Anulowanie też jest transakcją.** Zmienia status i oddaje towar. Warunek `status = \'NOWE\'` pilnuje, żeby drugie kliknięcie nie oddało towaru jeszcze raz.\n3. **Zmiana ceny z numerem wersji.** Ktoś inny zmienił towar między naszym odczytem a zapisem. `UPDATE` z warunkiem na wersję zmienia 0 wierszy, więc zgłaszamy konflikt.\n4. **Powtórka.** Konflikt jest chwilowy, dlatego powtarzamy całą pracę od odczytu. Przerwa rośnie i jest trochę losowa, żeby dwie osoby nie zderzały się w kółko.\n\nBraku towaru nie powtarzamy. Za chwilę towaru nadal nie będzie, a klient tylko dłużej poczeka.', k: String.raw`import java.sql.*;
+
+static final String URL = "jdbc:h2:mem:sklep17;DB_CLOSE_DELAY=-1";
+
+static class OutOfStockException extends RuntimeException { }
+static class ConflictException extends RuntimeException { }
+interface Work<T> { T run(Connection c) throws SQLException; }
+
+static <T> T inTransaction(Work<T> work) throws SQLException {
+    try (Connection c = DriverManager.getConnection(URL)) {
+        c.setAutoCommit(false);
+        try {
+            T result = work.run(c);
+            c.commit();
+            return result;
+        } catch (SQLException | RuntimeException e) {
+            c.rollback();
+            throw e;
+        }
+    }
+}
+static <T> T withRetry(int attempts, Work<T> work) throws SQLException {
+    for (int n = 1; ; n++) {
+        try {
+            return inTransaction(work);                       // za każdym razem nowa transakcja
+        } catch (ConflictException e) {
+            System.out.println("  próba " + n + ": konflikt");
+            if (n == attempts) throw e;
+            LockSupport.parkNanos((20L * n + ThreadLocalRandom.current().nextInt(20)) * 1_000_000);
+        }
+    }
+}
+
+static int run(Connection c, String sql, Object... values) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+        return p.executeUpdate();
+    }
+}
+
+record Product(int price, int stock, int version) { }
+
+static class ProductDao {
+    Product get(Connection c, int id) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("SELECT cena, sztuk, wersja FROM towary WHERE id = ?")) {
+            p.setInt(1, id);
+            try (ResultSet r = p.executeQuery()) { r.next(); return new Product(r.getInt(1), r.getInt(2), r.getInt(3)); }
+        }
+    }
+    boolean take(Connection c, int id, int quantity) throws SQLException {
+        return run(c, "UPDATE towary SET sztuk = sztuk - ? WHERE id = ? AND sztuk >= ?", quantity, id, quantity) == 1;
+    }
+    void giveBack(Connection c, int id, int quantity) throws SQLException {
+        run(c, "UPDATE towary SET sztuk = sztuk + ? WHERE id = ?", quantity, id);
+    }
+    boolean setPrice(Connection c, int id, int price, int version) throws SQLException {
+        return run(c, "UPDATE towary SET cena = ?, wersja = wersja + 1 WHERE id = ? AND wersja = ?", price, id, version) == 1;
+    }
+}
+
+static class OrderDao {
+    int insert(Connection c, int productId, int quantity) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("INSERT INTO zamowienia (towar, ile) VALUES (?, ?)", Statement.RETURN_GENERATED_KEYS)) {
+            p.setInt(1, productId);
+            p.setInt(2, quantity);
+            p.executeUpdate();
+            try (ResultSet keys = p.getGeneratedKeys()) { keys.next(); return keys.getInt(1); }
+        }
+    }
+    boolean cancel(Connection c, int id) throws SQLException {
+        return run(c, "UPDATE zamowienia SET status = 'ANULOWANE' WHERE id = ? AND status = 'NOWE'", id) == 1;
+    }
+    int quantity(Connection c, int id) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("SELECT ile FROM zamowienia WHERE id = ?")) {
+            p.setInt(1, id);
+            try (ResultSet r = p.executeQuery()) { r.next(); return r.getInt(1); }
+        }
+    }
+}
+
+record ShopService(ProductDao products, OrderDao orders) {
+    int place(int productId, int quantity) throws SQLException {
+        return inTransaction(c -> {
+            int id = orders.insert(c, productId, quantity);
+            if (!products.take(c, productId, quantity)) throw new OutOfStockException();
+            return id;
+        });
+    }
+    boolean cancel(int orderId, int productId) throws SQLException {
+        return inTransaction(c -> {
+            if (!orders.cancel(c, orderId)) return false;     // nic nie zmieniono, więc commit nie szkodzi
+            products.giveBack(c, productId, orders.quantity(c, orderId));
+            return true;
+        });
+    }
+    void raisePrice(int productId, int amount, Runnable meanwhile) throws SQLException {
+        withRetry(3, c -> {
+            Product p = products.get(c, productId);
+            meanwhile.run();                                  // tu wchodzi ktoś inny
+            if (!products.setPrice(c, productId, p.price() + amount, p.version())) throw new ConflictException();
+            return null;
+        });
+    }
+}
+
+static Product stan(ProductDao dao) throws SQLException { return inTransaction(c -> dao.get(c, 1)); }
+
+inTransaction(c -> run(c, "CREATE TABLE towary (id INT PRIMARY KEY, cena INT, sztuk INT, wersja INT)"));
+inTransaction(c -> run(c, "CREATE TABLE zamowienia (id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, towar INT, ile INT, status VARCHAR(10) DEFAULT 'NOWE')"));
+inTransaction(c -> run(c, "INSERT INTO towary VALUES (1, 20, 10, 0)"));
+ProductDao products = new ProductDao();
+ShopService shop = new ShopService(products, new OrderDao());
+
+int id = shop.place(1, 3);
+System.out.println("zamówienie " + id + ", stan " + stan(products).stock());
+try {
+    shop.place(1, 99);
+} catch (OutOfStockException e) {
+    System.out.println("99 sztuk: odmowa, stan " + stan(products).stock());
+}
+System.out.println("anulowanie: " + shop.cancel(id, 1) + ", stan " + stan(products).stock());
+System.out.println("drugie kliknięcie: " + shop.cancel(id, 1) + ", stan " + stan(products).stock());
+
+AtomicBoolean raz = new AtomicBoolean(true);
+shop.raisePrice(1, 5, () -> {
+    if (!raz.getAndSet(false)) return;
+    try {
+        inTransaction(c -> products.setPrice(c, 1, 30, 0));   // inna osoba: z 20 na 30
+    } catch (SQLException e) { throw new IllegalStateException(e); }
+});
+System.out.println("cena po obu zmianach: " + stan(products).price());
+// zamówienie 1, stan 7
+// 99 sztuk: odmowa, stan 7
+// anulowanie: true, stan 10
+// drugie kliknięcie: false, stan 10
+//   próba 1: konflikt
+// cena po obu zmianach: 35` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Klient widzi odmowę, a zamówienie jest w bazie.** Wyjątek złapano w środku transakcji albo zwrócono `false` po zapisie.\n- **`rollback` cofa tylko część zmian.** Jedno DAO wzięło własne połączenie albo samo zrobiło `commit`.\n- **W dzienniku nie ma nieudanych prób.** Wpis był w tej samej transakcji i zniknął razem z nią.\n- **Towar wraca do magazynu dwa razy.** Anulowanie nie sprawdza starego statusu w `UPDATE`.\n- **Zmiana jednej osoby znika bez błędu.** Odczyt, liczenie w Javie i zapis bez wersji lub blokady.\n- **Powtórka nic nie daje.** Powtarzasz sam zapis, a potrzebny jest nowy odczyt.\n- **Inni klienci czekają na ten sam towar.** Transakcja trwa długo, np. wysyła e-mail w środku.\n- **Po `CREATE TABLE` nie działa `rollback`.** H2 zatwierdziła wszystko, co było wcześniej.' },
+];

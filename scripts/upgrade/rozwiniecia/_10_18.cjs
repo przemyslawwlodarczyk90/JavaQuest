@@ -177,3 +177,193 @@ module.exports = {
     100: 'Wyjątki od tej zasady mają być świadome i nazwane. rollback cofa tylko swoje połączenie, a klucze obce wykryją sierotę, ale nie cofną dziennika ani stanu towaru.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: jeden błąd i trzy różne objawy', t: 'Usługa zapisuje zamówienie, potem DAO zapisuje pozycję, a na końcu coś się psuje i usługa robi `rollback`. Za każdym razem winne jest to samo: DAO wzięło własne połączenie. Objaw zależy jednak od tabel.\n\n1. **Bez klucza obcego.** Pozycja zatwierdziła się od razu i została. Zamówienia już nie ma. To sierota.\n2. **Z kluczem obcym.** Drugie połączenie nie widzi niezatwierdzonego zamówienia. Baza mówi „nie ma takiego rodzica”, choć linijkę wyżej go zapisaliśmy.\n3. **Ten sam wiersz.** Usługa zmieniła stan towaru i trzyma blokadę. DAO na drugim połączeniu chce zmienić ten sam wiersz, więc czeka. Usługa z kolei czeka na DAO. Po limicie przychodzi wyjątek z kodem `HYT00`.\n4. **Wspólne połączenie.** Ten sam numer sesji, a po `rollback` czysto.\n\nNumer sesji to najprostszy dowód. Dwa różne numery w jednej operacji oznaczają dwie transakcje.', k: String.raw`import java.sql.*;
+
+static final String URL = "jdbc:h2:mem:dwa;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=200";
+
+static int run(Connection c, String sql, Object... values) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+        return p.executeUpdate();
+    }
+}
+static int number(Connection c, String sql) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(sql)) { r.next(); return r.getInt(1); }
+}
+
+interface Krok { void run(Connection c) throws SQLException; }
+
+static void operacja(String nazwa, boolean wspolne, Krok pierwszy, Krok drugi) throws SQLException {
+    String opis;
+    try (Connection main = DriverManager.getConnection(URL)) {
+        main.setAutoCommit(false);
+        try {
+            pierwszy.run(main);
+            if (wspolne) {
+                drugi.run(main);
+                opis = "ta sama sesja";
+            } else {
+                try (Connection own = DriverManager.getConnection(URL)) {      // tak robi złe DAO
+                    opis = number(main, "SELECT SESSION_ID()") == number(own, "SELECT SESSION_ID()") ? "ta sama sesja" : "dwie sesje";
+                    drugi.run(own);
+                }
+            }
+            throw new IllegalStateException("coś się zepsuło na końcu");
+        } catch (SQLException e) {
+            main.rollback();
+            opis = "kod " + e.getSQLState();
+        } catch (IllegalStateException e) {
+            main.rollback();
+            opis = "zwykły błąd";
+        }
+    }
+    try (Connection c = DriverManager.getConnection(URL)) {
+        System.out.println(nazwa + ": " + opis + ", zamówienia " + number(c, "SELECT COUNT(*) FROM zamowienia")
+                + ", pozycje " + number(c, "SELECT (SELECT COUNT(*) FROM pozycje) + (SELECT COUNT(*) FROM pozycje_fk)")
+                + ", stan " + number(c, "SELECT sztuk FROM towary"));
+        run(c, "DELETE FROM pozycje");
+    }
+}
+
+try (Connection c = DriverManager.getConnection(URL)) {
+    run(c, "CREATE TABLE zamowienia (id INT PRIMARY KEY)");
+    run(c, "CREATE TABLE pozycje (zamowienie INT)");
+    run(c, "CREATE TABLE pozycje_fk (zamowienie INT REFERENCES zamowienia(id))");
+    run(c, "CREATE TABLE towary (sztuk INT)");
+    run(c, "INSERT INTO towary VALUES (10)");
+}
+Krok zamowienie = c -> run(c, "INSERT INTO zamowienia VALUES (1)");
+Krok pozycja = c -> run(c, "INSERT INTO pozycje VALUES (1)");
+Krok pozycjaFk = c -> run(c, "INSERT INTO pozycje_fk VALUES (1)");
+Krok stan = c -> run(c, "UPDATE towary SET sztuk = sztuk - 1");
+
+operacja("1. bez klucza", false, zamowienie, pozycja);
+operacja("2. z kluczem", false, zamowienie, pozycjaFk);
+operacja("3. ten sam wiersz", false, stan, stan);
+operacja("4. wspólne, z kluczem", true, zamowienie, pozycjaFk);
+operacja("5. wspólne, ten sam wiersz", true, stan, stan);
+// 1. bez klucza: zwykły błąd, zamówienia 0, pozycje 1, stan 10
+// 2. z kluczem: kod 23506, zamówienia 0, pozycje 0, stan 10
+// 3. ten sam wiersz: kod HYT00, zamówienia 0, pozycje 0, stan 10
+// 4. wspólne, z kluczem: zwykły błąd, zamówienia 0, pozycje 0, stan 10
+// 5. wspólne, ten sam wiersz: zwykły błąd, zamówienia 0, pozycje 0, stan 10`,
+    grafika: { plik: 'psuj-po-kroku', svg: ['tabele', { title: 'Co zostaje, gdy awaria przyjdzie po danym kroku', alt: 'Tabela czterech kroków operacji. Przy dzienniku z własnym połączeniem awaria po zamówieniu i po pozycji nie zostawia śladu, ale po dzienniku i po zmianie stanu zostaje wpis w dzienniku. Przy wspólnym połączeniu nie zostaje nic po żadnym kroku.', note: 'Test, który psuje tylko pierwszy krok, tego błędu nie znajdzie.', tables: [{ name: 'Dziennik ma własne połączenie albo wspólne', cols: ['awaria po kroku', 'własne', 'wspólne'], rows: [['1. zamówienie', 'czysto', 'czysto'], ['2. pozycja', 'czysto', 'czysto'], ['3. dziennik', 'zostaje wpis', 'czysto'], ['4. stan towaru', 'zostaje wpis', 'czysto']], cell: { '0,1': 'ok', '1,1': 'ok', '2,1': 'no', '3,1': 'no', '0,2': 'ok', '1,2': 'ok', '2,2': 'ok', '3,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: test, który psuje każdy krok', t: 'Ktoś poprawił dwa DAO z trzech. Dziennik nadal otwiera własne połączenie. Napiszemy test, który to wykryje, a potem posprzątamy dane.\n\n1. **`CountingSource` liczy otwarcia.** Jedna operacja powinna otworzyć jedno połączenie. Tu otwiera dwa.\n2. **Awaria po każdym kroku.** Operacja dostaje numer kroku, po którym ma się zepsuć. Potem test liczy wiersze we wszystkich tabelach.\n3. **Błąd widać dopiero od kroku 3.** Awarie po dwóch pierwszych krokach niczego nie pokazują.\n4. **Szukanie sierot.** Stara tabela ma zamówienie bez numeru. Z tego powodu `NOT IN` nie znajduje nic: porównanie z `NULL` nie daje ani prawdy, ani fałszu. `NOT EXISTS` znajduje obie sieroty.\n5. **Naprawa.** Najpierw raport, potem usunięcie, a na końcu klucz obcy. Od tej chwili baza sama pilnuje porządku.\n\nTaki test zostaw w projekcie. Złapie ten sam błąd za rok, gdy ktoś dopisze czwarte DAO.', k: String.raw`import java.sql.*;
+
+static class CountingSource {
+    private final String url;
+    int opened;
+    CountingSource(String url) { this.url = url; }
+    Connection get() throws SQLException { opened++; return DriverManager.getConnection(url); }
+}
+
+static int run(Connection c, String sql, Object... values) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+        return p.executeUpdate();
+    }
+}
+static List<Integer> numbers(Connection c, String sql) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(sql)) {
+        List<Integer> all = new ArrayList<>();
+        while (r.next()) all.add(r.getInt(1));
+        return all;
+    }
+}
+
+interface LogDao { void insert(Connection c, String text) throws SQLException; }
+
+static class SaleService {
+    private final CountingSource source;
+    private final LogDao log;
+    int breakAfter;                                          // 0 = bez awarii
+    SaleService(CountingSource source, LogDao log) { this.source = source; this.log = log; }
+
+    private void step(int n) { if (n == breakAfter) throw new IllegalStateException("awaria po kroku " + n); }
+
+    void sell(int orderId) throws SQLException {
+        try (Connection c = source.get()) {
+            c.setAutoCommit(false);
+            try {
+                run(c, "INSERT INTO zamowienia VALUES (?)", orderId);                 step(1);
+                run(c, "INSERT INTO pozycje VALUES (?, 'kubek')", orderId);           step(2);
+                log.insert(c, "sprzedano " + orderId);                                step(3);
+                run(c, "UPDATE towary SET sztuk = sztuk - 1");                        step(4);
+                c.commit();
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+}
+
+static void sprawdz(String nazwa, SaleService service, CountingSource source) throws SQLException {
+    source.opened = 0;
+    service.breakAfter = 0;
+    service.sell(1);
+    System.out.println(nazwa + ": otwarć na operację " + source.opened);
+    for (int step = 1; step <= 4; step++) {
+        service.breakAfter = step;
+        List<Integer> before = stan(source);
+        try { service.sell(100 + step); } catch (IllegalStateException e) { /* tego chcieliśmy */ }
+        List<Integer> after = stan(source);
+        System.out.println("  awaria po kroku " + step + ": " + (before.equals(after) ? "czysto" : "ŚLAD, było " + before + ", jest " + after));
+    }
+    try (Connection c = source.get()) { run(c, "DELETE FROM zamowienia"); run(c, "DELETE FROM pozycje"); run(c, "DELETE FROM dziennik"); }
+}
+static List<Integer> stan(CountingSource source) throws SQLException {
+    try (Connection c = source.get()) {
+        return numbers(c, "SELECT COUNT(*) FROM zamowienia UNION ALL SELECT COUNT(*) FROM pozycje UNION ALL SELECT COUNT(*) FROM dziennik UNION ALL SELECT sztuk FROM towary");
+    }
+}
+
+CountingSource source = new CountingSource("jdbc:h2:mem:test18;DB_CLOSE_DELAY=-1");
+try (Connection c = source.get()) {
+    run(c, "CREATE TABLE zamowienia (id INT)");              // stara tabela, bez klucza głównego
+    run(c, "CREATE TABLE pozycje (zamowienie INT, towar VARCHAR(20))");
+    run(c, "CREATE TABLE dziennik (opis VARCHAR(40))");
+    run(c, "CREATE TABLE towary (sztuk INT)");
+    run(c, "INSERT INTO towary VALUES (10)");
+}
+LogDao zly = (c, text) -> {
+    try (Connection own = source.get()) { run(own, "INSERT INTO dziennik VALUES (?)", text); }
+};
+LogDao dobry = (c, text) -> run(c, "INSERT INTO dziennik VALUES (?)", text);
+sprawdz("dziennik osobno", new SaleService(source, zly), source);
+sprawdz("dziennik wspólnie", new SaleService(source, dobry), source);
+
+try (Connection c = source.get()) {
+    run(c, "INSERT INTO zamowienia VALUES (1), (NULL)");
+    run(c, "INSERT INTO pozycje VALUES (1, 'kubek'), (7, 'lampa'), (8, 'koc')");
+    String brak = " WHERE NOT EXISTS (SELECT 1 FROM zamowienia z WHERE z.id = pozycje.zamowienie)";
+    System.out.println("NOT IN: " + numbers(c, "SELECT zamowienie FROM pozycje WHERE zamowienie NOT IN (SELECT id FROM zamowienia)"));
+    System.out.println("NOT EXISTS: " + numbers(c, "SELECT zamowienie FROM pozycje" + brak + " ORDER BY 1"));
+    c.setAutoCommit(false);
+    int removed = run(c, "DELETE FROM pozycje" + brak) + run(c, "DELETE FROM zamowienia WHERE id IS NULL");
+    c.commit();
+    run(c, "ALTER TABLE zamowienia ALTER COLUMN id SET NOT NULL");
+    run(c, "ALTER TABLE zamowienia ADD PRIMARY KEY (id)");
+    run(c, "ALTER TABLE pozycje ADD FOREIGN KEY (zamowienie) REFERENCES zamowienia(id)");
+    try {
+        run(c, "INSERT INTO pozycje VALUES (9, 'koc')");
+    } catch (SQLException e) {
+        System.out.println("usunięto " + removed + ", nowa sierota: kod " + e.getSQLState());
+    }
+}
+// dziennik osobno: otwarć na operację 2
+//   awaria po kroku 1: czysto
+//   awaria po kroku 2: czysto
+//   awaria po kroku 3: ŚLAD, było [1, 1, 1, 9], jest [1, 1, 2, 9]
+//   awaria po kroku 4: ŚLAD, było [1, 1, 2, 9], jest [1, 1, 3, 9]
+// dziennik wspólnie: otwarć na operację 1
+//   awaria po kroku 1: czysto
+//   awaria po kroku 2: czysto
+//   awaria po kroku 3: czysto
+//   awaria po kroku 4: czysto
+// NOT IN: []
+// NOT EXISTS: [7, 8]
+// usunięto 3, nowa sierota: kod 23506` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Pozycje bez zamówienia.** DAO pozycji zapisało je na własnym połączeniu, a tabela nie ma klucza obcego.\n- **„Nie ma rodzica”, choć linijkę wyżej go zapisano.** Drugie połączenie nie widzi niezatwierdzonych danych.\n- **Operacja stoi równo tyle, ile wynosi limit blokady.** Dwa połączenia tej samej operacji zmieniają jeden wiersz.\n- **Kłopot pojawia się tylko przy dużym ruchu.** Każda operacja bierze dwa połączenia i pula się kończy.\n- **„Połączenie jest zamknięte” w drugim kroku.** Pierwsze DAO zamknęło cudze połączenie.\n- **Zapytanie o sieroty nie zwraca nic, a sieroty są.** `NOT IN` trafiło na `NULL`. Użyj `NOT EXISTS`.\n- **W Springu rollback działa wszędzie poza jednym DAO.** Ono woła `dataSource.getConnection()` ręcznie.' },
+];
