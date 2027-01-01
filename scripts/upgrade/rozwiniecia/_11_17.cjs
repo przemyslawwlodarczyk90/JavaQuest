@@ -162,3 +162,148 @@ module.exports = {
     100: 'Na tej zasadzie działa zaufanie do bibliotek: 1.0 znaczy to samo u każdego i zawsze. Publikowanie przydaje się już przy dwóch projektach ze wspólnym kodem, a pośpiech tylko zwiększa liczbę złych numerów.',
   },
 };
+const D = '$';
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: od biblioteki do cudzego projektu', t: 'Serwer nie jest potrzebny. Repozytorium może być zwykłym katalogiem, a zasady są te same.\n\n1. **`mvn deploy`.** W katalogu `repo/releases` pojawia się JAR, `pom` i sumy kontrolne. Obok leży `maven-metadata.xml` z listą wersji.\n2. **Wersja SNAPSHOT** trafia do osobnego katalogu. W nazwie pliku zamiast słowa SNAPSHOT jest data. Każde wysłanie dokłada nowy plik, a nazwy są różne.\n3. **Drugi projekt** wpisuje adres repozytorium i bibliotekę. Maven ją pobiera.\n4. **Poprawka pod starym numerem.** Publikujemy znów 1.0. Katalog na to pozwala, a prawdziwy serwer zwykle odmówi. Drugi projekt nadal widzi **starą** wersję, bo ma ją w `~/.m2` i nie pyta drugi raz.\n5. **Nowy numer.** 1.0.1 dociera od razu.\n\nW punkcie 4 dwie osoby mają „tę samą” wersję 1.0 i inne wyniki. Dlatego wydania się nie zmienia.', k: String.raw`=== lib/pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>demo.price</groupId><artifactId>price</artifactId><version>1.0</version>
+    <properties><maven.compiler.release>21</maven.compiler.release></properties>
+    <distributionManagement>
+        <repository><id>firma</id><url>${D}{project.baseUri}../repo/releases</url></repository>
+        <snapshotRepository><id>firma</id><url>${D}{project.baseUri}../repo/snapshots</url></snapshotRepository>
+    </distributionManagement>
+</project>
+=== lib/src/main/java/price/Price.java ===
+package price;
+public class Price { public static int cup() { return 20; } }
+=== app/pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>demo.app</groupId><artifactId>app</artifactId><version>1.0</version>
+    <properties><maven.compiler.release>21</maven.compiler.release></properties>
+    <repositories>
+        <repository><id>firma</id><url>${D}{project.baseUri}../repo/releases</url></repository>
+    </repositories>
+    <dependencies>
+        <dependency><groupId>demo.price</groupId><artifactId>price</artifactId><version>1.0</version></dependency>
+    </dependencies>
+    <build>
+        <plugins>
+            <plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.5.0</version></plugin>
+        </plugins>
+    </build>
+</project>
+=== app/src/main/java/App.java ===
+public class App { public static void main(String[] args) { System.out.println("kubek: " + price.Price.cup()); } }
+=== polecenia ===
+(cd lib && mvn -q deploy)
+ls repo/releases/demo/price/price/1.0 | grep -v -E 'md5|sha1'
+# price-1.0.jar
+# price-1.0.pom
+sed -i 's|<version>1.0</version>|<version>1.1-SNAPSHOT</version>|' lib/pom.xml
+(cd lib && mvn -q deploy && mvn -q deploy)
+ls repo/snapshots/demo/price/price/1.1-SNAPSHOT | grep -c 'jar$'
+# 2
+rm -r ~/.m2/repository/demo/price
+cd app
+mvn -q compile exec:java -Dexec.mainClass=App
+# kubek: 20
+cp -r ~/.m2/repository/demo/price ../kopia-aplikacji
+sed -i 's|1.1-SNAPSHOT|1.0|' ../lib/pom.xml && sed -i 's/return 20/return 30/' ../lib/src/main/java/price/Price.java
+(cd ../lib && mvn -q deploy)
+rm -r ~/.m2/repository/demo/price && cp -r ../kopia-aplikacji ~/.m2/repository/demo/price
+mvn -q compile exec:java -Dexec.mainClass=App
+# kubek: 20
+sed -i 's|<version>1.0</version>|<version>1.0.1</version>|' ../lib/pom.xml
+(cd ../lib && mvn -q deploy)
+sed -i 's|<artifactId>price</artifactId><version>1.0<|<artifactId>price</artifactId><version>1.0.1<|' pom.xml
+mvn -q compile exec:java -Dexec.mainClass=App
+# kubek: 30`,
+    grafika: { plik: 'snapshot-wydanie', svg: ['tabele', { title: 'SNAPSHOT i wydanie', alt: 'Porównanie wersji roboczej i wydania w pięciu punktach. SNAPSHOT można wysłać wiele razy, Maven sprawdza go raz dziennie, można go usunąć i nie nadaje się na produkcję. Wydanie wysyła się raz, Maven pobiera je raz, zostaje na zawsze i nadaje się na produkcję.', note: 'Numer wydania ma znaczyć zawsze dokładnie ten sam plik.', tables: [{ name: 'Porównanie', cols: ['pytanie', '1.1-SNAPSHOT', '1.0'], rows: [['ile razy wysłać', 'ile chcesz', 'raz'], ['gdy jest nowszy plik', 'sprawdza raz dziennie', 'nie sprawdza'], ['nazwa pliku', 'z datą i numerem', 'zawsze ta sama'], ['po roku', 'może już nie być', 'jest'], ['na produkcję', 'nie', 'tak']], cell: { '0,1': 'host', '0,2': 'ok', '4,1': 'no', '4,2': 'ok', '3,1': 'no', '3,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: wydanie, które sprawdza klient', t: 'Skrypt `wydaj.sh` robi wydanie od zmiany numeru do próby w osobnym projekcie. Takie same kroki wykonuje serwer CI.\n\n1. **Dwie kontrole na początku.** Numer jest wymagany, a tag o tej nazwie nie może istnieć. Drugi raz tego samego numeru nie wydasz.\n2. **`versions:set`** zmienia numer w `pom.xml`. `generateBackupPoms=false` nie zostawia kopii pliku.\n3. **`mvn clean deploy`.** Testy, JAR, źródła i dopiero potem wysłanie. Gdy test nie przejdzie, nic nie zostanie opublikowane.\n4. **Commit i tag po udanym wysłaniu.** Tag `v1.1.0` wskazuje kod, z którego powstał plik.\n5. **Próba klienta.** Osobny projekt z pustą pamięcią podręczną pobiera bibliotekę z repozytorium. Tu wychodzą zapomniane zależności i zły zakres.\n6. **Nieudane wydanie 1.2.0.** Test nie przeszedł, więc w repozytorium nadal jest tylko 1.1.0. Numer w `pom.xml` już się zmienił. Przed kolejną próbą cofnij go przez `git checkout pom.xml`.\n\nW prawdziwym projekcie hasło podaje CI przez zmienną, a `settings.xml` zawiera tylko jej nazwę.', k: String.raw`=== lib/pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>demo.money</groupId><artifactId>money</artifactId><version>1.0.0</version>
+    <name>Money</name>
+    <description>Kwoty w groszach</description>
+    <properties>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+    <distributionManagement>
+        <repository><id>firma</id><url>${D}{project.baseUri}../repo</url></repository>
+    </distributionManagement>
+    <dependencies>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.12.2</version><scope>test</scope>
+        </dependency>
+    </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId><artifactId>maven-source-plugin</artifactId><version>3.3.1</version>
+                <executions><execution><goals><goal>jar-no-fork</goal></goals></execution></executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+=== lib/src/main/java/money/Money.java ===
+package money;
+public class Money { public static String show(int grosze) { return grosze / 100 + "," + "%02d".formatted(grosze % 100) + " zl"; } }
+=== lib/src/test/java/money/MoneyTest.java ===
+package money;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+class MoneyTest { @Test void keepsZero() { assertEquals("19,05 zl", Money.show(1905)); } }
+=== lib/.gitignore ===
+target/
+=== klient/pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>demo.client</groupId><artifactId>client</artifactId><version>1.0</version>
+    <properties><maven.compiler.release>21</maven.compiler.release><money>1.0.0</money></properties>
+    <repositories><repository><id>firma</id><url>${D}{project.baseUri}../repo</url></repository></repositories>
+    <dependencies>
+        <dependency><groupId>demo.money</groupId><artifactId>money</artifactId><version>${D}{money}</version></dependency>
+    </dependencies>
+    <build>
+        <plugins>
+            <plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.5.0</version></plugin>
+        </plugins>
+    </build>
+</project>
+=== klient/src/main/java/Client.java ===
+public class Client { public static void main(String[] args) { System.out.println("klient widzi " + money.Money.show(1905)); } }
+=== wydaj.sh ===
+set -e                                     # pierwszy blad konczy skrypt
+version=${D}{1:?podaj numer, np. 1.1.0}
+cd lib
+if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then echo "v$version juz wydano"; exit 1; fi
+mvn -q versions:set -DnewVersion=$version -DgenerateBackupPoms=false
+mvn -q clean deploy
+git commit -qam "Wersja $version"
+git tag v$version
+cd ../klient
+rm -rf ~/.m2/repository/demo/money         # klient nie ma jeszcze biblioteki
+mvn -q compile exec:java -Dexec.mainClass=Client -Dmoney=$version
+echo "wydano $version"
+=== polecenia ===
+(cd lib && git init -q && git config user.name Ania && git config user.email ania@example.com && git add . && git commit -qm "Start")
+bash wydaj.sh 1.1.0
+# klient widzi 19,05 zl
+# wydano 1.1.0
+ls repo/demo/money/money/1.1.0 | grep 'jar$'
+# money-1.1.0-sources.jar
+# money-1.1.0.jar
+git -C lib tag
+# v1.1.0
+bash wydaj.sh 1.1.0                                  # błąd
+# v1.1.0 juz wydano
+sed -i 's/%02d/%d/' lib/src/main/java/money/Money.java
+bash wydaj.sh 1.2.0                                  # błąd
+# …
+ls repo/demo/money/money | grep '^1'
+# 1.1.0` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **401 Unauthorized.** Inne `id` w `pom.xml` i w `settings.xml`, pusta zmienna albo nieważny token.\n- **403 Forbidden.** Hasło jest dobre, ale konto nie ma prawa publikować.\n- **400 lub 409 przy wydaniu.** Ten numer już istnieje. Podnieś wersję.\n- **„repository element was not specified in the POM”.** Brakuje `distributionManagement`.\n- **Klient ma 1.0 bez poprawki.** Poprawkę wydano pod starym numerem, a on pobrał plik wcześniej.\n- **Nie widać świeżego SNAPSHOT-a.** Uruchom Mavena z `-U`.\n- **U klienta brakuje klasy z cudzej biblioteki.** Zależność ma u ciebie zakres `provided` albo `test`.\n- **Maven Central odrzuca paczkę.** Brakuje źródeł, dokumentacji, podpisu albo opisu w `pom.xml`.' },
+];

@@ -177,3 +177,187 @@ module.exports = {
     100: 'To wystarczy, żeby zrozumieć każdy wpis w cudzym pom.xml. Sama obecność wtyczki w pliku albo w ~/.m2 niczego jeszcze nie uruchamia.',
   },
 };
+const D = '$';
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: wtyczka, która milczy, a potem gubi plik', t: 'Program wypisuje powitania ze wszystkich bibliotek, które znajdzie na classpath. Biblioteki `polish` i `english` mają po jednym. Chcemy jednego pliku JAR ze wszystkim.\n\n1. **Wtyczka bez `execution`.** Wpis jest, budowanie zielone, ale w logu nie ma linii `shade`. W pliku jest tylko nasza klasa.\n2. **Dodajemy `execution`.** Linia `shade` się pojawia i program działa. Wypisuje jednak jedno powitanie zamiast dwóch.\n3. **Dlaczego jedno?** Obie biblioteki mają plik `META-INF/services/greet.Greeting`. W jednym archiwum zmieścił się tylko jeden z nich. To ten sam kłopot, przez który gubi się sterownik bazy.\n4. **`ServicesResourceTransformer`** łączy treść takich plików. Teraz są oba powitania.\n\nW punkcie 2 nic nie zgłosiło błędu. Dlatego po dodaniu wtyczki sprawdzasz dwie rzeczy: log i działanie gotowego pliku.', k: String.raw`=== polish/pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>greet</groupId><artifactId>polish</artifactId><version>1.0</version>
+    <properties><maven.compiler.release>21</maven.compiler.release></properties>
+</project>
+=== polish/src/main/java/greet/Greeting.java ===
+package greet;
+public interface Greeting { String text(); }
+=== polish/src/main/java/greet/Polish.java ===
+package greet;
+public class Polish implements Greeting { public String text() { return "Dzien dobry"; } }
+=== polish/src/main/resources/META-INF/services/greet.Greeting ===
+greet.Polish
+=== english/pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>greet</groupId><artifactId>english</artifactId><version>1.0</version>
+    <properties><maven.compiler.release>21</maven.compiler.release></properties>
+    <dependencies>
+        <dependency><groupId>greet</groupId><artifactId>polish</artifactId><version>1.0</version></dependency>
+    </dependencies>
+</project>
+=== english/src/main/java/greet/en/English.java ===
+package greet.en;
+public class English implements greet.Greeting { public String text() { return "Good morning"; } }
+=== english/src/main/resources/META-INF/services/greet.Greeting ===
+greet.en.English
+=== app/pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>greet</groupId><artifactId>app</artifactId><version>1.0</version>
+    <properties><maven.compiler.release>21</maven.compiler.release></properties>
+    <dependencies>
+        <dependency><groupId>greet</groupId><artifactId>english</artifactId><version>1.0</version></dependency>
+    </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+                <version>3.6.0</version>
+                <!-- tu dopiszemy, kiedy ma dzialac -->
+            </plugin>
+        </plugins>
+    </build>
+</project>
+=== app/src/main/java/App.java ===
+import java.util.ServiceLoader;
+public class App {
+    public static void main(String[] args) {
+        for (greet.Greeting g : ServiceLoader.load(greet.Greeting.class)) System.out.println(g.text());
+    }
+}
+=== run1.txt ===
+                <executions><execution><phase>package</phase><goals><goal>shade</goal></goals></execution></executions>
+=== run2.txt ===
+                <configuration><transformers>
+                    <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                </transformers></configuration>
+=== polecenia ===
+for d in polish english; do (cd $d && mvn -q install); done
+cd app
+mvn clean package
+# [INFO] --- jar:3.5.0:jar (default-jar) @ app ---
+# [INFO] BUILD SUCCESS
+java -cp target/app-1.0.jar App                     # błąd
+# Exception in thread "main" java.lang.NoClassDefFoundError: greet/Greeting
+sed -i '/tu dopiszemy/r ../run1.txt' pom.xml
+mvn clean package
+# [INFO] --- shade:3.6.0:shade (default) @ app ---
+# [INFO] BUILD SUCCESS
+java -cp target/app-1.0.jar App
+# Good morning
+sed -i '/tu dopiszemy/r ../run2.txt' pom.xml
+mvn -q clean package
+java -cp target/app-1.0.jar App
+# Good morning
+# Dzien dobry`,
+    grafika: { plik: 'dlaczego-milczy', svg: ['tabele', { title: 'Wtyczka nic nie robi. Dlaczego?', alt: 'Tabela pięciu powodów, dla których wtyczka nie działa: brak execution, wpis tylko w pluginManagement, zbyt późna faza, profil niewłączony i literówka w ustawieniu. Obok każdego jest to, co widać w logu, i co zrobić.', note: 'Nie ma linii z nazwą wtyczki w logu? To znaczy, że nie działała.', tables: [{ name: 'Od logu do przyczyny', cols: ['przyczyna', 'w logu', 'co zrobić'], rows: [['brak execution', 'nie ma linii', 'dodaj fazę i goal'], ['tylko pluginManagement', 'nie ma linii', 'dopisz w plugins'], ['faza verify, a robisz package', 'nie ma linii', 'mvn verify'], ['jest w profilu', 'nie ma linii', 'włącz -Pnazwa'], ['literówka w ustawieniu', 'linia jest', 'help:describe']], cell: { '0,1': 'no', '1,1': 'no', '2,1': 'no', '3,1': 'no', '4,1': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: własna wtyczka', t: 'Wtyczka to zwykła klasa Javy. Nasza liczy w kodzie słowa TODO i zatrzymuje budowanie, gdy jest ich za dużo.\n\n1. **`packaging` równe `maven-plugin`.** Maven tworzy wtedy opis wtyczki, z którego potem czyta nazwy goali.\n2. **Klasa z `@Mojo`.** `name` to nazwa goala, a `defaultPhase` mówi, kiedy działa, gdy ktoś nie poda fazy.\n3. **`@Parameter`** to ustawienie. Wartość z `configuration` albo z `-Dtodo.max=…` trafia prosto do pola.\n4. **`getLog()`** pisze do logu Mavena, a `MojoFailureException` zatrzymuje budowanie z opisem.\n5. **Użycie.** Instalujemy wtyczkę u siebie i wpisujemy do projektu. Wystarczy podać goal, bo faza jest domyślna.\n\nNazwa `todo-maven-plugin` nie jest przypadkowa. Dzięki końcówce `-maven-plugin` w logu widać krótkie `todo:check`. Nazwa `maven-…-plugin` jest zarezerwowana dla twórców Mavena.\n\nZanim napiszesz własną, poszukaj gotowej. Ta ma sens, gdy regułę zna tylko twój zespół.', k: String.raw`=== plugin/pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>tools</groupId>
+    <artifactId>todo-maven-plugin</artifactId>
+    <version>1.0</version>
+    <packaging>maven-plugin</packaging>
+    <properties>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+    <dependencies>
+        <dependency>
+            <groupId>org.apache.maven</groupId><artifactId>maven-plugin-api</artifactId>
+            <version>3.9.9</version><scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.maven.plugin-tools</groupId><artifactId>maven-plugin-annotations</artifactId>
+            <version>3.15.1</version><scope>provided</scope>
+        </dependency>
+    </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-plugin-plugin</artifactId>
+                <version>3.15.1</version>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+=== plugin/src/main/java/tools/TodoMojo.java ===
+package tools;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.stream.Stream;
+import org.apache.maven.plugin.AbstractMojo;
+import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugin.MojoFailureException;
+import org.apache.maven.plugins.annotations.*;
+
+@Mojo(name = "check", defaultPhase = LifecyclePhase.VALIDATE)
+public class TodoMojo extends AbstractMojo {
+    @Parameter(defaultValue = "${D}{project.build.sourceDirectory}")
+    private File sources;
+
+    @Parameter(property = "todo.max", defaultValue = "0")
+    private int max;
+
+    @Override
+    public void execute() throws MojoExecutionException, MojoFailureException {
+        long count = 0;
+        try (Stream<Path> files = Files.walk(sources.toPath())) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".java")).toList()) {
+                count += Files.readString(file).lines().filter(line -> line.contains("TODO")).count();
+            }
+        } catch (IOException e) {
+            throw new MojoExecutionException("nie mozna odczytac " + sources, e);
+        }
+        getLog().info("TODO: " + count + ", dozwolone: " + max);
+        if (count > max) throw new MojoFailureException("Za duzo TODO: " + count);
+    }
+}
+=== app/pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>shop</groupId><artifactId>app</artifactId><version>1.0</version>
+    <properties><maven.compiler.release>21</maven.compiler.release></properties>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>tools</groupId>
+                <artifactId>todo-maven-plugin</artifactId>
+                <version>1.0</version>
+                <executions><execution><goals><goal>check</goal></goals></execution></executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+=== app/src/main/java/App.java ===
+public class App {
+    // TODO rabat dla stalych klientow
+    public static void main(String[] args) { System.out.println("sklep"); }   // TODO okno
+}
+=== polecenia ===
+(cd plugin && mvn -q install)
+cd app
+mvn compile                                # błąd
+# [INFO] --- todo:1.0:check (default) @ app ---
+# [INFO] TODO: 2, dozwolone: 0
+# [INFO] BUILD FAILURE
+# [ERROR] Failed to execute goal tools:todo-maven-plugin:1.0:check (default) on project app: Za duzo TODO: 2 …
+mvn compile -Dtodo.max=2
+# [INFO] TODO: 2, dozwolone: 2
+# [INFO] --- compiler:3.15.0:compile (default-compile) @ app ---
+# [INFO] BUILD SUCCESS
+mvn tools:todo-maven-plugin:1.0:check -Dtodo.max=5
+# [INFO] --- todo:1.0:check (default-cli) @ app ---
+# [INFO] TODO: 2, dozwolone: 5` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Wtyczka jest w `pom.xml`, a w logu jej nie ma.** Brakuje `execution` albo wpis stoi tylko w `pluginManagement`.\n- **Działa przy `verify`, a przy `package` nie.** Jest podpięta do późniejszej fazy.\n- **„no main manifest attribute”.** W `jar` lub `shade` nie podano klasy startowej.\n- **Duży JAR działa, ale czegoś w nim brakuje.** Pliki o tej samej nazwie się nadpisały. Dodaj transformer.\n- **Ustawienie nic nie zmienia.** Literówka. Sprawdź nazwę przez `help:describe`.\n- **`exec:java` uruchamia stary kod.** Przed nim nie ma `compile`.\n- **„No plugin found for prefix”.** Podano skrót wtyczki, której Maven nie zna. Wpisz pełny adres.\n- **U kolegi wtyczka zachowuje się inaczej.** Nie ma wpisanej wersji, a macie różne Maveny.' },
+];

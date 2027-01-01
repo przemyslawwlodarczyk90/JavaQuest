@@ -155,3 +155,140 @@ module.exports = {
     100: 'Pierwsze pokaże Tests run, drugie test zepsuty celowo albo PIT. Zielony wynik i wysokie pokrycie są pomocne, ale oba da się osiągnąć testami, które niczego nie porównują.',
   },
 };
+const D = '$';
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: test nie przechodzi, a budowanie jest zielone', t: 'Mamy jeden dobry test jednostkowy i jeden test integracyjny, który celowo nie przechodzi. Patrzymy, kiedy Maven to zauważy.\n\n1. **`mvn test`.** Uruchamia się tylko `PriceTest`. Nazwa `ShopIT` nie należy do surefire.\n2. **`mvn verify` bez failsafe.** Nadal jeden test. Nikt nie powiedział, kto ma uruchamiać klasy `*IT`.\n3. **Failsafe z samym goalem `integration-test`.** Test się uruchomił i nie przeszedł, a na końcu jest BUILD SUCCESS. Wynik zapisano w pliku, ale nikt go nie przeczytał.\n4. **Dodajemy goal `verify`.** Dopiero teraz budowanie się zatrzymuje.\n5. **Wybór jednego testu.** `-Dit.test=ShopIT` działa dla failsafe, a `-Dtest=…` dla surefire.\n\nPunkt 3 zdarza się w prawdziwych projektach miesiącami. Po skonfigurowaniu testów zawsze raz celowo zepsuj jeden z nich.', k: String.raw`=== pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>tests</groupId><artifactId>app</artifactId><version>1.0</version>
+    <properties><maven.compiler.release>21</maven.compiler.release></properties>
+    <dependencies>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.12.2</version><scope>test</scope>
+        </dependency>
+    </dependencies>
+    <build>
+        <plugins>
+        </plugins>
+    </build>
+</project>
+=== failsafe.txt ===
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <version>3.5.4</version>
+                <executions><execution><goals>
+                    <goal>integration-test</goal>
+                </goals></execution></executions>
+            </plugin>
+=== src/main/java/Price.java ===
+public class Price { public static int gross(int net) { return net + net * 23 / 100; } }
+=== src/test/java/PriceTest.java ===
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+class PriceTest { @Test void addsTax() { assertEquals(123, Price.gross(100)); } }
+=== src/test/java/ShopIT.java ===
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+class ShopIT { @Test void twoCups() { assertEquals(50, Price.gross(40)); } }
+=== polecenia ===
+mvn test
+# [INFO] Running PriceTest
+# [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+# [INFO] BUILD SUCCESS
+mvn verify
+# [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+# [INFO] BUILD SUCCESS
+sed -i '/<plugins>/r failsafe.txt' pom.xml
+mvn verify
+# [INFO] Running ShopIT
+# [ERROR]   ShopIT.twoCups:3 expected: <50> but was: <49>
+# [INFO] BUILD SUCCESS
+sed -i 's|<goal>integration-test</goal>|<goal>integration-test</goal><goal>verify</goal>|' pom.xml
+mvn verify                                   # błąd
+# [ERROR]   ShopIT.twoCups:3 expected: <50> but was: <49>
+# [INFO] BUILD FAILURE
+sed -i 's/assertEquals(50/assertEquals(49/' src/test/java/ShopIT.java
+mvn verify -Dit.test=ShopIT
+# [INFO] Running ShopIT
+# [INFO] BUILD SUCCESS`,
+    grafika: { plik: 'kto-uruchomi', svg: ['tabele', { title: 'Kto uruchomi ten test?', alt: 'Tabela pięciu nazw klas testowych. PriceTest i TestPrice uruchamia surefire w mvn test. ShopIT uruchamia failsafe w mvn verify. PriceCheck i PriceTestHelper nie uruchamia żadna wtyczka, choć mają adnotację Test.', note: 'IDE uruchomi każdą z tych klas. Maven patrzy najpierw na nazwę.', tables: [{ name: 'Każda klasa ma metodę z @Test', cols: ['nazwa klasy', 'wtyczka', 'mvn test', 'mvn verify'], rows: [['PriceTest', 'surefire', 'tak', 'tak'], ['TestPrice', 'surefire', 'tak', 'tak'], ['ShopIT', 'failsafe', 'nie', 'tak'], ['PriceCheck', 'żadna', 'nie', 'nie'], ['PriceTestHelper', 'żadna', 'nie', 'nie']], cell: { '0,2': 'ok', '0,3': 'ok', '1,2': 'ok', '1,3': 'ok', '2,2': 'host', '2,3': 'ok', '3,2': 'no', '3,3': 'no', '4,2': 'no', '4,3': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: pokrycie, które coś znaczy', t: 'Metoda `discount` daje rabat stałemu klientowi i przy dużym zamówieniu. JaCoCo mierzy, a `check` pilnuje progu 80% gałęzi.\n\n1. **Jeden test.** Sprawdza tylko stałego klienta. Linie i gałęzie drugiego rabatu są czerwone, więc `check` zatrzymuje budowanie.\n2. **Test bez asercji.** Dopisujemy wywołania, ale nie sprawdzamy wyniku. Pokrycie rośnie do pełnego i budowanie jest zielone.\n3. **Psujemy kod.** Rabat za duże zamówienie staje się dopłatą. Testy nadal przechodzą, a próg jest spełniony. Liczba 100% nic nie dała.\n4. **Prawdziwe testy.** Każdy przypadek ma oczekiwaną wartość. Usterka wychodzi od razu, z nazwą testu.\n5. **Naprawa** i znów zielono, tym razem słusznie.\n\nPlik `jacoco.csv` czyta się łatwo: `BRANCH_MISSED` i `BRANCH_COVERED` to gałęzie pominięte i przejrzane. Próg ustaw niewiele poniżej obecnego wyniku i podnoś go powoli.', k: String.raw`=== pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>tests</groupId><artifactId>cover</artifactId><version>1.0</version>
+    <properties><maven.compiler.release>21</maven.compiler.release></properties>
+    <dependencies>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.12.2</version><scope>test</scope>
+        </dependency>
+    </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>0.8.14</version>
+                <executions>
+                    <execution><id>agent</id><goals><goal>prepare-agent</goal></goals></execution>
+                    <execution><id>report</id><phase>test</phase><goals><goal>report</goal></goals></execution>
+                    <execution>
+                        <id>check</id>
+                        <goals><goal>check</goal></goals>
+                        <configuration>
+                            <rules><rule><limits><limit>
+                                <counter>BRANCH</counter><value>COVEREDRATIO</value><minimum>0.80</minimum>
+                            </limit></limits></rule></rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+=== src/main/java/Price.java ===
+public class Price {
+    public static int discount(int price, boolean vip) {
+        if (vip) return price - price / 10;
+        if (price >= 200) return price - price / 10;
+        return price;
+    }
+}
+=== src/test/java/PriceTest.java ===
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class PriceTest {
+    @Test void vip() { assertEquals(90, Price.discount(100, true)); }
+    // dalsze testy
+}
+=== puste.txt ===
+    @Test void runsEverything() { Price.discount(200, false); Price.discount(100, false); }
+=== dobre.txt ===
+    @Test void bigOrder() { assertEquals(180, Price.discount(200, false)); }
+    @Test void smallOrder() { assertEquals(199, Price.discount(199, false)); }
+=== polecenia ===
+mvn verify                                          # błąd
+# [WARNING] Rule violated for bundle cover: branches covered ratio is 0.25, but expected minimum is 0.80
+# [INFO] BUILD FAILURE
+cut -d, -f3,6,7 target/site/jacoco/jacoco.csv
+# CLASS,BRANCH_MISSED,BRANCH_COVERED
+# Price,3,1
+sed -i '/dalsze testy/r puste.txt' src/test/java/PriceTest.java
+mvn clean verify
+# [INFO] All coverage checks have been met.
+# [INFO] BUILD SUCCESS
+sed -i 's/200) return price - /200) return price + /' src/main/java/Price.java
+mvn clean verify
+# [INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+# [INFO] BUILD SUCCESS
+sed -i '/dalsze testy/r dobre.txt' src/test/java/PriceTest.java
+mvn clean verify                                    # błąd
+# [ERROR]   PriceTest.bigOrder:7 expected: <180> but was: <220>
+# [INFO] BUILD FAILURE
+sed -i 's/200) return price + /200) return price - /; ' src/main/java/Price.java
+mvn clean verify
+# [INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0
+# [INFO] BUILD SUCCESS` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **W IDE test działa, a w Mavenie go nie ma.** Nazwa klasy nie pasuje do wzorca wtyczki.\n- **`ShopIT` nie uruchamia się przy `mvn test`.** Tak ma być. Użyj `mvn verify` z failsafe.\n- **W logu są błędy testów `*IT`, a na końcu BUILD SUCCESS.** Brakuje goala `verify`.\n- **„missing execution data file”.** Zabrakło `prepare-agent` albo własne `argLine` usunęło agenta.\n- **Pokrycie testów integracyjnych wynosi zero.** Raport powstał w fazie `test`, zanim się uruchomiły.\n- **Pokrycie 100%, a klient zgłasza błąd.** Testy wywołują kod, ale nie sprawdzają wyniku.\n- **„No tests matching pattern … were executed”.** Literówka w `-Dtest`.\n- **Test przechodzi sam, a razem z innymi nie.** Testy dzielą stan i zależą od kolejności.' },
+];

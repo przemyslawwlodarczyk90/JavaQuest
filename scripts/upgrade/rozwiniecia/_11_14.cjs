@@ -153,3 +153,135 @@ module.exports = {
     100: 'Ustawienia środowiska podaje się przy starcie programu. Wchodzenie do katalogów modułów odrywa je od świeżych wersji sąsiadów.',
   },
 };
+const D = '$';
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: skąd moduł bierze drugi moduł?', t: 'Projekt ma moduły `app` i `core`. `app` używa klasy z `core`. Na liście celowo wpisaliśmy `app` jako pierwszy.\n\n1. **Budowanie z głównego katalogu.** Maven i tak zaczyna od `core`, bo `app` go potrzebuje. Kolejność wpisów nie ma znaczenia.\n2. **Budowanie z katalogu `app`.** Błąd. Maven widzi tylko ten jeden moduł i szuka `core` w `~/.m2`, a tam go nie ma.\n3. **`-pl app -am`** z głównego katalogu. Buduje `app` i to, czego on potrzebuje.\n4. **`mvn install`, a potem zmiana w `core`.** Teraz budowanie z katalogu `app` się udaje, ale używa **starej** kopii `core` z `~/.m2`. Program wypisuje 20 zamiast 30.\n\nPunkt 4 jest gorszy niż błąd, bo nic nie ostrzega. Dlatego buduj z głównego katalogu i nie używaj `install` jako lekarstwa.', k: String.raw`=== pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>mods</groupId><artifactId>shop</artifactId><version>1.0</version>
+    <packaging>pom</packaging>
+    <properties><maven.compiler.release>21</maven.compiler.release></properties>
+    <modules>
+        <module>app</module>
+        <module>core</module>
+    </modules>
+</project>
+=== core/pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <parent><groupId>mods</groupId><artifactId>shop</artifactId><version>1.0</version></parent>
+    <artifactId>core</artifactId>
+</project>
+=== core/src/main/java/core/Price.java ===
+package core;
+public class Price { public static int cup() { return 20; } }
+=== app/pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <parent><groupId>mods</groupId><artifactId>shop</artifactId><version>1.0</version></parent>
+    <artifactId>app</artifactId>
+    <dependencies>
+        <dependency><groupId>mods</groupId><artifactId>core</artifactId><version>${D}{project.version}</version></dependency>
+    </dependencies>
+    <build>
+        <plugins>
+            <plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.5.0</version></plugin>
+        </plugins>
+    </build>
+</project>
+=== app/src/main/java/app/App.java ===
+package app;
+public class App { public static void main(String[] args) { System.out.println("kubek: " + core.Price.cup()); } }
+=== polecenia ===
+mvn package
+# [INFO] Reactor Build Order:
+# [INFO] shop …
+# [INFO] core …
+# [INFO] app …
+# [INFO] BUILD SUCCESS
+(cd app && mvn package)                       # błąd
+# [INFO] BUILD FAILURE
+mvn -q package -pl app -am
+mvn -q install
+(cd app && mvn -q compile exec:java -Dexec.mainClass=app.App)
+# kubek: 20
+sed -i 's/return 20/return 30/' core/src/main/java/core/Price.java
+(cd app && mvn -q compile exec:java -Dexec.mainClass=app.App)
+# kubek: 20
+mvn -q package
+java -cp "core/target/core-1.0.jar;app/target/app-1.0.jar" app.App
+# kubek: 30`,
+    grafika: { plik: 'jaki-zakres', svg: ['tabele', { title: 'Co zbuduje polecenie?', alt: 'Projekt z modułami core, app i admin, w którym app i admin używają core. Tabela pięciu poleceń pokazuje, które moduły zostaną zbudowane. Samo mvn package buduje wszystkie trzy. Opcja pl app am buduje core i app. Opcja pl core amd buduje wszystkie trzy. Opcja pl app buduje tylko app. Opcja rf app pomija core.', note: '-am idzie do tego, czego potrzebuję. -amd idzie do tych, którzy potrzebują mnie.', tables: [{ name: 'app i admin używają core', cols: ['polecenie', 'core', 'app', 'admin'], rows: [['mvn package', 'tak', 'tak', 'tak'], ['-pl app', 'nie', 'tak', 'nie'], ['-pl app -am', 'tak', 'tak', 'nie'], ['-pl core -amd', 'tak', 'tak', 'tak'], ['-rf :app', 'nie', 'tak', 'tak']], cell: { '0,1': 'ok', '0,2': 'ok', '0,3': 'ok', '1,1': 'no', '1,2': 'ok', '1,3': 'no', '2,1': 'ok', '2,2': 'ok', '2,3': 'no', '3,1': 'ok', '3,2': 'ok', '3,3': 'ok', '4,1': 'no', '4,2': 'ok', '4,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: profil do wydania i jeden JAR', t: 'Jeden moduł, dwa profile i program, który adres bazy dostaje przy starcie.\n\n1. **Profil `dev`** jest włączony domyślnie i ustawia `mode` na „robocza”.\n2. **Profil `release`** dokłada JAR ze źródłami. Na co dzień nie jest potrzebny, więc nie spowalnia pracy.\n3. **Włączenie `release` wyłącza `dev`.** `activeByDefault` działa tylko wtedy, gdy nie włączono niczego innego. Wartość `mode` znika i w pliku zostaje goły tekst `${mode}`. Naprawia to zwykła wartość w `properties`.\n4. **Literówka.** `-Prelaese` nie zatrzymuje Mavena. Na końcu logu jest ostrzeżenie, a źródeł nie ma.\n5. **Jeden JAR.** Ten sam plik uruchamiamy z dwoma adresami. Nic nie budujemy drugi raz.\n6. **Brak adresu** to od razu czytelny błąd, a nie połączenie z przypadkową bazą.\n\nProfil odpowiada na pytanie „co zbudować”. Zmienna środowiskowa odpowiada na pytanie „z czym uruchomić”.', k: String.raw`=== pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>mods</groupId><artifactId>api</artifactId><version>1.0</version>
+    <properties>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+    <build>
+        <resources>
+            <resource><directory>src/main/resources</directory><filtering>true</filtering></resource>
+        </resources>
+    </build>
+    <profiles>
+        <profile>
+            <id>dev</id>
+            <activation><activeByDefault>true</activeByDefault></activation>
+            <properties><mode>robocza</mode></properties>
+        </profile>
+        <profile>
+            <id>release</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-source-plugin</artifactId>
+                        <version>3.3.1</version>
+                        <executions><execution><goals><goal>jar-no-fork</goal></goals></execution></executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>
+=== src/main/resources/app.properties ===
+mode=${D}{mode}
+=== src/main/java/Api.java ===
+import java.util.Properties;
+
+public class Api {
+    public static void main(String[] args) throws Exception {
+        Properties app = new Properties();
+        try (var in = Api.class.getResourceAsStream("/app.properties")) { app.load(in); }
+        String db = System.getenv("SHOP_DB");
+        if (db == null) throw new IllegalStateException("Ustaw zmienna SHOP_DB");
+        System.out.println("wersja " + app.getProperty("mode") + ", baza " + db);
+    }
+}
+=== polecenia ===
+mvn -q package
+SHOP_DB=test-db java -cp target/api-1.0.jar Api
+# wersja robocza, baza test-db
+mvn -q clean verify -Prelease
+ls target | grep jar
+# api-1.0-sources.jar
+# api-1.0.jar
+SHOP_DB=test-db java -cp target/api-1.0.jar Api
+# wersja ${D}{mode}, baza test-db
+sed -i 's|^    <properties>|    <properties>\n        <mode>wydanie</mode>|' pom.xml
+mvn clean verify -Prelaese
+# [INFO] BUILD SUCCESS
+# [WARNING] The requested profile "relaese" could not be activated because it does not exist.
+ls target | grep jar
+# api-1.0.jar
+mvn -q clean verify -Prelease
+SHOP_DB=test-db java -cp target/api-1.0.jar Api
+# wersja wydanie, baza test-db
+SHOP_DB=prod-db java -cp target/api-1.0.jar Api
+# wersja wydanie, baza prod-db
+java -cp target/api-1.0.jar Api                     # błąd
+# Exception in thread "main" java.lang.IllegalStateException: Ustaw zmienna SHOP_DB` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **„Could not find artifact …:core”.** Budujesz sam moduł. Przejdź do głównego katalogu i dodaj `-pl app -am`.\n- **Zmiana w `core` nie działa w `app`.** Używana jest stara kopia z `~/.m2`.\n- **Modułu nie ma w logu.** Brakuje go na liście `modules`.\n- **„The projects in the reactor contain a cyclic reference”.** Dwa moduły potrzebują siebie nawzajem. Wydziel wspólną część do trzeciego.\n- **Ustawienie znikło po włączeniu profilu.** Było w profilu z `activeByDefault`.\n- **Profil nic nie zmienia.** Literówka w nazwie. Przeczytaj ostrzeżenie na końcu logu.\n- **„Non-resolvable parent POM”.** Zła wersja rodzica albo złe `relativePath`.\n- **Na produkcji jest adres bazy testowej.** Adres został zaszyty w JAR przez profil.' },
+];
