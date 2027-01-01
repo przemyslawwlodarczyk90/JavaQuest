@@ -199,3 +199,160 @@ module.exports = {
     100: 'Te dwie zasady chronią przed zgubionym autorem i setkami zapytań. EAGER nie leczy N+1, tylko przenosi go do każdego ekranu. Listę dodawaj tam, gdzie są prawdziwe części całości.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: kiedy idzie zapytanie i kto zapisuje klucz', t: 'Mamy trzech autorów po dwie książki. Po każdym kroku wypisujemy, ile zapytań poszło do bazy.\n\n1. **Sam autor.** Jedno zapytanie. Książek jeszcze nie ma w pamięci.\n2. **`books.size()`.** Drugie zapytanie. Lista wczytała się w całości, choć chcieliśmy tylko liczby.\n3. **`select count`.** Jedno zapytanie i żadnej książki w pamięci.\n4. **Pętla po autorach.** Jedno zapytanie po autorów i trzy po książki. To problem N+1.\n5. **`left join fetch`.** Znów jedno.\n6. **Dodanie tylko do listy.** Książka jest w bazie, ale nie ma autora. Nowa sesja nie widzi jej na liście.\n\nLiczby nie zależą od szybkości komputera. Dlatego w testach sprawdza się liczbę zapytań, a nie czas.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Author {
+    @Id Integer id;
+    @OneToMany(mappedBy = "author", cascade = CascadeType.ALL) List<Book> books = new ArrayList<>();
+
+    Author() { }
+    Author(Integer id) { this.id = id; }
+}
+
+@Entity
+class Book {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) Integer id;
+    @ManyToOne(fetch = FetchType.LAZY) Author author;
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create")
+            .setProperty("hibernate.generate_statistics", "true");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static long queries(SessionFactory factory, java.util.function.Consumer<org.hibernate.Session> work) {
+    factory.getStatistics().clear();
+    factory.inSession(work);
+    return factory.getStatistics().getPrepareStatementCount();
+}
+
+SessionFactory factory = factory(Author.class, Book.class);
+factory.inTransaction(session -> {
+    for (int i = 1; i <= 3; i++) {
+        Author author = new Author(i);
+        for (int j = 0; j < 2; j++) {
+            Book book = new Book();
+            book.author = author;
+            author.books.add(book);
+        }
+        session.persist(author);
+    }
+});
+
+System.out.println("1. find: " + queries(factory, s -> s.find(Author.class, 1)));
+System.out.println("2. find i size: " + queries(factory, s -> s.find(Author.class, 1).books.size()));
+System.out.println("3. select count: " + queries(factory, s -> s.createSelectionQuery("select count(b) from Book b where b.author.id = 1", Long.class).getSingleResult()));
+System.out.println("4. petla: " + queries(factory, s -> {
+    for (Author author : s.createSelectionQuery("from Author", Author.class).getResultList()) author.books.size();
+}));
+System.out.println("5. join fetch: " + queries(factory, s -> {
+    for (Author author : s.createSelectionQuery("from Author a left join fetch a.books", Author.class).getResultList()) author.books.size();
+}));
+
+factory.inTransaction(session -> session.find(Author.class, 1).books.add(new Book()));          // tylko lista
+factory.inSession(session -> System.out.println("6. ksiazek razem: " + session.createSelectionQuery("select count(*) from Book", Long.class).getSingleResult()
+        + ", u autora 1: " + session.find(Author.class, 1).books.size()));
+factory.close();
+// Wynik:
+// 1. find: 1
+// 2. find i size: 2
+// 3. select count: 1
+// 4. petla: 4
+// 5. join fetch: 1
+// 6. ksiazek razem: 7, u autora 1: 2`,
+    grafika: { plik: 'czynnosc-zapytania', svg: ['tabele', { title: 'Co robisz z listą i ile to kosztuje?', alt: 'Tabela sześciu czynności na relacji autor i książki z liczbą zapytań: znalezienie autora 1, policzenie przez size 2, policzenie przez count 1, pętla po trzech autorach 4, join fetch 1, dodanie książki przez addBook 2 polecenia.', note: 'Czerwony wiersz rośnie razem z liczbą autorów. Pozostałe stoją w miejscu.', tables: [{ name: 'Trzech autorów po dwie książki', cols: ['czynność', 'zapytań', 'co trafia do pamięci'], rows: [['find(Author)', '1', 'autor'], ['books.size()', '2', 'autor i wszystkie książki'], ['select count(b)', '1', 'jedna liczba'], ['pętla po autorach', '1 + 3', 'wszystko, po kawałku'], ['left join fetch', '1', 'wszystko naraz'], ['addBook i commit', '1 + INSERT', 'autor i nowa książka']], cell: { '0,1': 'ok', '1,1': 'host', '2,1': 'ok', '3,1': 'no', '4,1': 'ok', '5,1': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: zamówienie z pozycjami', t: 'Zamówienie jest całością, a pozycje jego częściami. Wszystko, co dzieje się z pozycjami, przechodzi przez metody zamówienia.\n\n1. **`add`** ustawia obie strony i zwraca `this`, więc wywołania można łączyć.\n2. **Jedno `persist`.** Pozycje zapisują się razem z zamówieniem.\n3. **`removeCheaperThan`** chodzi po **kopii** listy. Usuwanie z listy w trakcie jej przeglądania kończy się wyjątkiem albo pominięciem elementu.\n4. **Wyjęta pozycja znika z bazy** dzięki `orphanRemoval`.\n5. **`items()` zwraca listę tylko do odczytu.** Nikt z zewnątrz nie doda pozycji z pominięciem `add`.\n6. **`@OrderBy`** ustala kolejność przy odczycie. Bez niego baza może oddać wiersze w dowolnej.\n7. **Usunięcie zamówienia** zabiera wszystkie pozycje.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+@Table(name = "orders")
+class Order {
+    @Id Integer id;
+    @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("price desc")
+    private List<Item> items = new ArrayList<>();
+
+    Order() { }
+    Order(Integer id) { this.id = id; }
+
+    Order add(String name, int price) {
+        Item item = new Item(name, price);
+        items.add(item);
+        item.order = this;                                      // to zapisze order_id
+        return this;
+    }
+    void removeCheaperThan(int limit) {
+        for (Item item : List.copyOf(items)) {
+            if (item.price < limit) {
+                items.remove(item);
+                item.order = null;
+            }
+        }
+    }
+    List<Item> items() { return Collections.unmodifiableList(items); }
+    int total() { return items.stream().mapToInt(item -> item.price).sum(); }
+}
+
+@Entity
+class Item {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) Integer id;
+    String name;
+    int price;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false) Order order;
+
+    Item() { }
+    Item(String name, int price) { this.name = name; this.price = price; }
+    @Override public String toString() { return name + " " + price; }      // bez order: nie ma petli
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static void show(SessionFactory factory, String title) {
+    factory.inSession(session -> {
+        Order order = session.find(Order.class, 1);
+        System.out.println(title + (order == null ? "brak" : order.items() + " = " + order.total()) + ", wierszy "
+                + session.createSelectionQuery("select count(*) from Item", Long.class).getSingleResult());
+    });
+}
+
+SessionFactory factory = factory(Order.class, Item.class);
+factory.inTransaction(session -> session.persist(new Order(1).add("lyzka", 5).add("kubek", 20).add("widelec", 6)));
+show(factory, "nowe: ");
+
+factory.inTransaction(session -> {
+    Order order = session.find(Order.class, 1);
+    order.removeCheaperThan(10);
+    order.add("dzbanek", 60);
+});
+show(factory, "po zmianie: ");
+
+factory.inSession(session -> {
+    try {
+        session.find(Order.class, 1).items().add(new Item("obok", 1));
+    } catch (UnsupportedOperationException e) {
+        System.out.println("pozycje dodasz tylko przez add");
+    }
+});
+factory.inTransaction(session -> session.remove(session.find(Order.class, 1)));
+show(factory, "usuniete: ");
+factory.close();
+// Wynik:
+// nowe: [kubek 20, widelec 6, lyzka 5] = 31, wierszy 3
+// po zmianie: [dzbanek 60, kubek 20] = 80, wierszy 2
+// pozycje dodasz tylko przez add
+// usuniete: brak, wierszy 0` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Książka jest w bazie, ale bez autora.** Dodano ją tylko do listy. Ustaw `book.author`.\n- **Powstała tabela `author_book`.** Przy `@OneToMany` brakuje `mappedBy`.\n- **`LazyInitializationException`.** Lista czytana po zamknięciu sesji. Pobierz ją przez `join fetch`.\n- **W logu jest sto takich samych zapytań.** Lista czytana w pętli po rodzicach.\n- **`ConcurrentModificationException`.** Usuwasz z listy, po której właśnie idziesz.\n- **Autorzy bez książek zniknęli z ekranu.** Jest `join fetch` bez `left`.\n- **Usunięta książka wraca.** Została na wczytanej liście i kaskada zapisała ją z powrotem.\n- **Usuwanie autora trwa bardzo długo w PostgreSQL.** Brakuje indeksu na `author_id`.' },
+];

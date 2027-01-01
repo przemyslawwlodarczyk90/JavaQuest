@@ -209,3 +209,168 @@ module.exports = {
     100: 'Szuflady jadą z komodą, a lampa zostaje. Kaskada nie zmniejsza liczby poleceń, oszczędza tylko kod. Relacja zapisze się i bez niej, jeśli sam wywołasz persist.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: trzy ustawienia, to samo polecenie', t: 'Trzy playlisty po trzy piosenki. Różni je tylko wpis przy relacji. Na każdej robimy to samo: wyjmujemy jedną piosenkę z listy, a potem usuwamy playlistę. Patrzymy, ile piosenek zostało.\n\n1. **Bez usuwania (`PERSIST`).** Po wyjęciu z listy wiersz zostaje, a usunięcie playlisty kończy się błędem klucza obcego. Niczego nie straciliśmy.\n2. **`ALL`.** Po wyjęciu z listy wiersz też zostaje. Wyjęta piosenka nadal ma wpisanego rodzica. Po ponownym wczytaniu jest więc z powrotem na liście i znika razem z playlistą.\n3. **`ALL` i `orphanRemoval`.** Wyjęta piosenka znika od razu. Reszta znika z playlistą.\n\nPrzed wpisaniem `ALL` odpowiedz na pytanie z tej tabeli: czy te wiersze mogą bezpowrotnie zniknąć?', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+import org.hibernate.exception.ConstraintViolationException;
+
+@Entity
+class Playlist {
+    @Id String name;
+    @OneToMany(mappedBy = "safe", cascade = CascadeType.PERSIST) List<Song> safe = new ArrayList<>();
+    @OneToMany(mappedBy = "all", cascade = CascadeType.ALL) List<Song> all = new ArrayList<>();
+    @OneToMany(mappedBy = "orphan", cascade = CascadeType.ALL, orphanRemoval = true) List<Song> orphan = new ArrayList<>();
+}
+
+@Entity
+class Song {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) Integer id;
+    @ManyToOne(fetch = FetchType.LAZY) Playlist safe;
+    @ManyToOne(fetch = FetchType.LAZY) Playlist all;
+    @ManyToOne(fetch = FetchType.LAZY) Playlist orphan;
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static long songs(SessionFactory factory, String field) {
+    return factory.fromSession(s -> s.createSelectionQuery("select count(*) from Song where " + field + ".name = :f", Long.class).setParameter("f", field).getSingleResult());
+}
+static List<Song> list(Playlist playlist) {
+    return switch (playlist.name) { case "safe" -> playlist.safe; case "all" -> playlist.all; default -> playlist.orphan; };
+}
+
+SessionFactory factory = factory(Playlist.class, Song.class);
+for (String kind : List.of("safe", "all", "orphan")) {
+    factory.inTransaction(session -> {
+        Playlist playlist = new Playlist();
+        playlist.name = kind;
+        for (int i = 0; i < 3; i++) {
+            Song song = new Song();
+            switch (kind) { case "safe" -> song.safe = playlist; case "all" -> song.all = playlist; default -> song.orphan = playlist; }
+            list(playlist).add(song);
+        }
+        session.persist(playlist);                              // piosenki zapisza sie same
+    });
+    factory.inTransaction(session -> list(session.find(Playlist.class, kind)).remove(0));
+    long afterTakingOut = songs(factory, kind);
+    String removing = "usunieta";
+    try {
+        factory.inTransaction(session -> session.remove(session.find(Playlist.class, kind)));
+    } catch (ConstraintViolationException e) {
+        removing = "blad klucza obcego";
+    }
+    System.out.println(kind + ": po wyjeciu " + afterTakingOut + ", playlista " + removing + ", piosenek " + songs(factory, kind));
+}
+factory.close();
+// Wynik:
+// safe: po wyjeciu 3, playlista blad klucza obcego, piosenek 3
+// all: po wyjeciu 3, playlista usunieta, piosenek 0
+// orphan: po wyjeciu 2, playlista usunieta, piosenek 0`,
+    grafika: { plik: 'kto-usuwa', svg: ['tabele', { title: 'Kto usuwa piosenki i kiedy?', alt: 'Porównanie czterech ustawień usuwania: brak kaskady, cascade REMOVE, orphanRemoval i OnDelete w bazie. Kolumny pokazują skutek wyjęcia z listy, skutek usunięcia playlisty, skutek polecenia SQL i liczbę poleceń przy 200 piosenkach.', note: 'ON DELETE w bazie działa także dla poleceń spoza twojego programu.', tables: [{ name: 'Playlista z 200 piosenkami', cols: ['ustawienie', 'wyjęcie z listy', 'remove(playlist)', 'DELETE w SQL', 'poleceń'], rows: [['nic', 'zostaje', 'błąd', 'błąd', '-'], ['REMOVE', 'zostaje', 'znikają', 'błąd', 'ponad 200'], ['orphanRemoval', 'znika', 'znikają', 'błąd', 'ponad 200'], ['@OnDelete', 'zostaje', 'znikają', 'znikają', '2']], cell: { '0,2': 'host', '0,3': 'host', '1,2': 'no', '1,3': 'host', '2,1': 'no', '2,2': 'no', '2,3': 'host', '3,2': 'no', '3,3': 'no', '3,4': 'ok', '1,4': 'host', '2,4': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: szuflada i lampa', t: 'Zamówienie ma pozycje (szuflady), a każda pozycja wskazuje na produkt (lampę). Usuwamy zamówienie i sprawdzamy **dwie** rzeczy: co zniknęło i co zostało. Potem mierzymy usuwanie dużej liczby wierszy.\n\n1. **Kaskada od zamówienia do pozycji.** `ALL` i `orphanRemoval`.\n2. **Od pozycji do produktu nie ma kaskady.** Produkt jest wspólny dla wielu zamówień.\n3. **Test obu stron.** Po usunięciu pozycji jest zero, a produktów tyle samo. Sam pierwszy warunek nie wykryłby, że skasowano też produkty.\n4. **Archiwum** ma 200 wpisów i `@OnDelete`. Hibernate wysyła jeden `DELETE`, a resztę robi baza.\n5. **Porównanie.** Zamówienie z 200 pozycjami potrzebuje ponad 200 poleceń.\n\nDla kilku pozycji różnica jest bez znaczenia, a kaskada Hibernate jest wygodniejsza. O `@OnDelete` pomyśl przy setkach wierszy.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Product {
+    @Id String name;
+    Product() { }
+    Product(String name) { this.name = name; }
+}
+
+@Entity
+@Table(name = "orders")
+class Order {
+    @Id Integer id;
+    @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true) List<Item> items = new ArrayList<>();
+
+    Order() { }
+    Order(Integer id) { this.id = id; }
+    void add(Product product) {
+        Item item = new Item();
+        item.product = product;
+        item.order = this;
+        items.add(item);
+    }
+}
+
+@Entity
+class Item {
+    @Id @GeneratedValue Integer id;
+    @ManyToOne(fetch = FetchType.LAZY) Order order;
+    @ManyToOne(fetch = FetchType.LAZY) Product product;         // bez kaskady
+}
+
+@Entity
+class Archive {
+    @Id Integer id;
+}
+
+@Entity
+class Entry {
+    @Id @GeneratedValue Integer id;
+    @ManyToOne(fetch = FetchType.LAZY) @OnDelete(action = OnDeleteAction.CASCADE) Archive archive;
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create")
+            .setProperty("hibernate.generate_statistics", "true");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static long count(SessionFactory factory, String entity) {
+    return factory.fromSession(s -> s.createSelectionQuery("select count(*) from " + entity, Long.class).getSingleResult());
+}
+static long statements(SessionFactory factory, java.util.function.Consumer<org.hibernate.Session> work) {
+    factory.getStatistics().clear();
+    factory.inTransaction(work);
+    return factory.getStatistics().getPrepareStatementCount();
+}
+
+SessionFactory factory = factory(Product.class, Order.class, Item.class, Archive.class, Entry.class);
+factory.inTransaction(session -> {
+    Product cup = new Product("kubek"), plate = new Product("talerz");
+    session.persist(cup);
+    session.persist(plate);
+    Order small = new Order(1), big = new Order(2);
+    small.add(cup);
+    small.add(plate);
+    for (int i = 0; i < 200; i++) big.add(cup);
+    session.persist(small);
+    session.persist(big);
+    Archive archive = new Archive();
+    archive.id = 1;
+    session.persist(archive);
+    for (int i = 0; i < 200; i++) {
+        Entry entry = new Entry();
+        entry.archive = archive;
+        session.persist(entry);
+    }
+});
+
+factory.inTransaction(session -> session.remove(session.find(Order.class, 1)));
+System.out.println("zamowien " + count(factory, "Order") + ", pozycji " + count(factory, "Item") + ", produktow " + count(factory, "Product"));
+
+long byHibernate = statements(factory, session -> session.remove(session.find(Order.class, 2)));
+long byDatabase = statements(factory, session -> session.remove(session.find(Archive.class, 1)));
+System.out.println("kaskada Hibernate: ponad 200 polecen: " + (byHibernate > 200));
+System.out.println("@OnDelete: " + byDatabase + " polecenia");
+System.out.println("zostalo: pozycji " + count(factory, "Item") + ", wpisow " + count(factory, "Entry") + ", produktow " + count(factory, "Product"));
+factory.close();
+// Wynik:
+// zamowien 1, pozycji 200, produktow 2
+// kaskada Hibernate: ponad 200 polecen: true
+// @OnDelete: 2 polecenia
+// zostalo: pozycji 0, wpisow 0, produktow 2` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **„references an unsaved transient instance”.** Dziecko nie jest zapisane. Dodaj `PERSIST` albo wywołaj `persist`.\n- **Dziecko zapisane, ale bez rodzica.** Kaskada zapisuje obiekt, a nie ustawia klucza. Ustaw pole z `@ManyToOne`.\n- **Zniknęły dane, których nikt nie usuwał.** `REMOVE` lub `ALL` prowadzi do wspólnych obiektów.\n- **Nowa piosenka dodana do wczytanej playlisty się nie zapisała.** Przy starcie przez `Configuration` samo `PERSIST` działa tylko wtedy, gdy wywołasz `persist`. Daj `ALL` albo zapisz piosenkę sam.\n- **Wyjąłem z listy, a wiersz nadal jest.** Brakuje `orphanRemoval`.\n- **Po zapisie formularza zniknęła część pozycji.** `merge` dostał niepełną listę.\n- **`remove(song)` nic nie usunęło.** Piosenka jest nadal na wczytanej liście rodzica.\n- **„deleted instance passed to merge” lub „re-saved by cascade”.** Ten sam kłopot. Najpierw wyjmij z listy.\n- **Usuwanie trwa minutę.** Kaskada wysyła osobny `DELETE` na każdy wiersz.' },
+];

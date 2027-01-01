@@ -203,3 +203,173 @@ module.exports = {
     100: 'Zapytaj o parę: kiedy, ile, za ile? Jeśli odpowiedź jest ważna, zrób encję. Liczba wierszy nie ma tu znaczenia, a ALL przy wspólnych danych jest wręcz niebezpieczne.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: Set i List, jedno usunięcie', t: 'Ala ma cztery kursy. Rezygnuje z jednego. Robimy to dwa razy: raz z polem `Set`, raz z polem `List`. Liczymy polecenia.\n\n1. **`Set`.** Odczyt studentki, odczyt kursów i **jeden** `DELETE`. Razem trzy polecenia.\n2. **`List`.** Dwa odczyty, potem jedno usunięcie **wszystkich** par i trzy `INSERT`. Razem sześć. Przy stu kursach byłoby sto dwa.\n3. **Powtórzona para.** `Set` ją pomija. `List` próbuje zapisać drugi raz.\n4. **Kto ma Javę i SQL?** Warunek z `and` nie znajduje nikogo. Wybór obu i policzenie trafień działa.\n5. **Kto nie ma Javy?** `title <> ...` pokazuje też Alę, bo ma inne kursy. `not exists` podaje dobrą odpowiedź.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Course {
+    @Id String title;
+
+    Course() { }
+    Course(String title) { this.title = title; }
+}
+
+@Entity
+class Student {
+    @Id String name;
+    @ManyToMany @JoinTable(name = "in_set") Set<Course> courses = new HashSet<>();
+    @ManyToMany @JoinTable(name = "in_list") List<Course> plan = new ArrayList<>();
+
+    Student() { }
+    Student(String name, Course... all) { this.name = name; courses.addAll(List.of(all)); plan.addAll(List.of(all)); }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create")
+            .setProperty("hibernate.generate_statistics", "true");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static long statements(SessionFactory factory, java.util.function.Consumer<org.hibernate.Session> work) {
+    factory.getStatistics().clear();
+    factory.inTransaction(work);
+    return factory.getStatistics().getPrepareStatementCount();
+}
+static List<String> names(SessionFactory factory, String hql) {
+    return factory.fromSession(session -> session.createSelectionQuery(hql, String.class).getResultList());
+}
+
+SessionFactory factory = factory(Course.class, Student.class);
+factory.inTransaction(session -> {
+    Course java = new Course("Java"), sql = new Course("SQL"), git = new Course("Git"), linux = new Course("Linux");
+    for (Course course : List.of(java, sql, git, linux)) session.persist(course);
+    session.persist(new Student("Ala", java, sql, git, linux));
+    session.persist(new Student("Olek", java));
+    session.persist(new Student("Ewa", sql));
+});
+
+System.out.println("1. Set: " + statements(factory, s -> s.find(Student.class, "Ala").courses.removeIf(c -> c.title.equals("Git"))));
+System.out.println("2. List: " + statements(factory, s -> s.find(Student.class, "Ala").plan.removeIf(c -> c.title.equals("Git"))));
+factory.inTransaction(session -> session.find(Student.class, "Olek").courses.add(session.find(Course.class, "Java")));
+System.out.println("3. Olek nadal ma kursow: " + factory.fromSession(s -> s.find(Student.class, "Olek").courses.size()));
+
+System.out.println("4. and: " + names(factory, "select s.name from Student s join s.courses c where c.title = 'Java' and c.title = 'SQL'"));
+System.out.println("   count: " + names(factory, "select s.name from Student s join s.courses c where c.title in ('Java', 'SQL') group by s.name having count(c) = 2"));
+System.out.println("5. <>: " + names(factory, "select distinct s.name from Student s join s.courses c where c.title <> 'Java' order by s.name"));
+System.out.println("   not exists: " + names(factory, "select s.name from Student s where not exists (select 1 from s.courses c where c.title = 'Java')"));
+factory.close();
+// Wynik:
+// 1. Set: 3
+// 2. List: 6
+// 3. Olek nadal ma kursow: 1
+// 4. and: []
+//    count: [Ala]
+// 5. <>: [Ala, Ewa]
+//    not exists: [Ewa]`,
+    grafika: { plik: 'para-czy-encja', svg: ['tabele', { title: 'Zwykła para czy osobna encja?', alt: 'Porównanie ManyToMany i osobnej encji w pięciu sprawach: dodatkowe dane o parze, usuwanie par razem ze studentem, liczba linii kodu, strony wyników i historia.', note: 'Gdy padnie pytanie „kiedy?” albo „ile?”, potrzebujesz encji.', tables: [{ name: 'Student i kurs', cols: ['sprawa', '@ManyToMany', 'encja Enrollment'], rows: [['data, ocena, cena', 'nie zmieści się', 'zwykłe pola'], ['zapis nowej pary', 'courses.add(course)', 'persist(enrollment)'], ['usunięcie studenta', 'pary znikają same', 'najpierw zdecyduj'], ['tysiące par', 'cały zbiór w pamięci', 'strony wyników'], ['historia zmian', 'nie ma', 'da się trzymać']], cell: { '0,1': 'no', '0,2': 'ok', '1,1': 'ok', '1,2': 'ok', '2,1': 'ok', '2,2': 'host', '3,1': 'no', '3,2': 'ok', '4,1': 'no', '4,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: dziennik z ocenami', t: 'Zapis na kurs jest osobną encją `Enrollment`. Ma datę i ocenę, a baza pilnuje, żeby para się nie powtórzyła.\n\n1. **Dwa razy `@ManyToOne`** i własne pola. `Student` i `Course` nie wiedzą o sobie nic.\n2. **`UNIQUE` na parze.** Drugi zapis Ali na Javę kończy się wyjątkiem i cała transakcja się cofa.\n3. **Ocena dotyczy pary.** Szukamy zapisu po studencie i kursie, i zmieniamy jedno pole.\n4. **Średnia** liczy się w bazie. `avg` pomija brakujące oceny, więc kurs bez ocen ma `null`, a nie zero.\n5. **Usunięcie studenta.** Baza odmawia, dopóki są jego zapisy. Kasujemy je jawnie, jednym poleceniem, i dopiero potem osobę. Kurs zostaje.\n\nTaka encja to zwykła tabela, więc łatwo dodać do niej semestr albo prowadzącego.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+import org.hibernate.exception.ConstraintViolationException;
+
+@Entity
+class Student {
+    @Id String name;
+    Student() { }
+    Student(String name) { this.name = name; }
+}
+
+@Entity
+class Course {
+    @Id String title;
+    Course() { }
+    Course(String title) { this.title = title; }
+}
+
+@Entity
+@Table(uniqueConstraints = @UniqueConstraint(columnNames = {"student_name", "course_title"}))
+class Enrollment {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) Integer id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false) Student student;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false) Course course;
+    LocalDate joined;
+    Integer grade;
+
+    Enrollment() { }
+    Enrollment(Student student, Course course, LocalDate joined) { this.student = student; this.course = course; this.joined = joined; }
+}
+
+class School {
+    private final SessionFactory factory;
+    School(SessionFactory factory) { this.factory = factory; }
+
+    void join(String student, String course, LocalDate day) {
+        factory.inTransaction(session -> session.persist(new Enrollment(
+                session.getReference(Student.class, student), session.getReference(Course.class, course), day)));
+    }
+    void grade(String student, String course, int grade) {
+        factory.inTransaction(session -> session
+                .createSelectionQuery("from Enrollment where student.name = :s and course.title = :c", Enrollment.class)
+                .setParameter("s", student).setParameter("c", course).getSingleResult().grade = grade);
+    }
+    void leave(String student) {
+        factory.inTransaction(session -> {
+            session.createMutationQuery("delete from Enrollment where student.name = :s").setParameter("s", student).executeUpdate();
+            session.remove(session.find(Student.class, student));
+        });
+    }
+    void report() {
+        factory.inSession(session -> session.createSelectionQuery("""
+                select c.title, count(e), avg(e.grade) from Course c left join Enrollment e on e.course = c
+                group by c.title order by c.title""", Object[].class).getResultList()
+                .forEach(row -> System.out.println(row[0] + ": osob " + row[1] + ", srednia " + row[2])));
+    }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+
+SessionFactory factory = factory(Student.class, Course.class, Enrollment.class);
+factory.inTransaction(session -> {
+    for (String name : List.of("Ala", "Olek")) session.persist(new Student(name));
+    for (String title : List.of("Java", "SQL")) session.persist(new Course(title));
+});
+School school = new School(factory);
+LocalDate day = LocalDate.of(2027, 1, 4);
+school.join("Ala", "Java", day);
+school.join("Ala", "SQL", day);
+school.join("Olek", "Java", day.plusDays(7));
+try {
+    school.join("Ala", "Java", day.plusDays(30));
+} catch (ConstraintViolationException e) {
+    System.out.println("Ala jest juz zapisana na Jave");
+}
+school.grade("Ala", "Java", 5);
+school.grade("Olek", "Java", 4);
+school.report();
+try {
+    factory.inTransaction(session -> session.remove(session.find(Student.class, "Ala")));
+} catch (ConstraintViolationException e) {
+    System.out.println("nie usunieto: sa zapisy na kursy");
+}
+school.leave("Ala");
+school.report();
+factory.close();
+// Wynik:
+// Ala jest juz zapisana na Jave
+// Java: osob 2, srednia 4.5
+// SQL: osob 1, srednia null
+// nie usunieto: sa zapisy na kursy
+// Java: osob 1, srednia 4.0
+// SQL: osob 0, srednia null` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Para dodana, a w bazie jej nie ma.** Zmieniono tylko stronę `mappedBy`.\n- **Są dwie tabele łączące.** Obie strony są właścicielami. Jednej brakuje `mappedBy`.\n- **Usunięcie jednego kursu wysyła dziesiątki poleceń.** Pole jest typu `List`. Zmień na `Set`.\n- **Usunięcie studenta skasowało kurs albo zgłosiło błąd klucza.** Przy relacji stoi `CascadeType.ALL`.\n- **Kursu nie da się usunąć.** Są na niego zapisani studenci. Najpierw usuń pary.\n- **Zapytanie z dwoma warunkami nic nie zwraca.** Jeden wiersz ma jeden tytuł. Użyj `in` i `count`.\n- **`Set` trzyma dwa takie same kursy.** Brakuje `equals` i `hashCode`.\n- **Kolumna z oceną jest w bazie, a w Javie jej nie widać.** Tabela łącząca nie jest encją.' },
+];

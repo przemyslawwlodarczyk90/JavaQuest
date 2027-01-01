@@ -203,3 +203,184 @@ module.exports = {
     100: 'Liczba zapytań nie powinna rosnąć razem z listą. Jedno wielkie bywa gorsze niż trzy małe, a pula połączeń nie skróci drogi do bazy. Najpierw policz, potem poprawiaj.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: pięć sposobów na ten sam ekran', t: 'Ekran pokazuje klientów i liczbę ich zakupów. Mierzymy zapytania dla 2 i dla 20 klientów. Dobry sposób daje w obu kolumnach tę samą liczbę.\n\n1. **Pętla z `LAZY`.** 3 i 21. Liczba rośnie razem z listą, więc to N+1.\n2. **Pętla z `EAGER`.** Tak samo. Zmieniło się tylko to, że teraz płaci każde zapytanie o klienta, także takie, które zakupów nie potrzebuje.\n3. **`left join fetch`.** Zawsze jedno.\n4. **Paczki (`@BatchSize`).** 2 i 2. Jedno zapytanie po klientów i jedno po zakupy całej paczki. Przy 100 klientach i paczce 25 byłoby ich 5.\n5. **Rekord z `count`.** Zawsze jedno i najmniej danych. Zakupów nie ma w pamięci wcale.\n\nZapisz taki pomiar jako test. Gdy za pół roku ktoś doda pole do encji, test powie, że zapytań przybyło.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.annotations.BatchSize;
+import org.hibernate.cfg.Configuration;
+
+@MappedSuperclass
+abstract class Base {
+    @Id Integer id;
+    abstract List<?> purchases();
+}
+
+@Entity
+class LazyCustomer extends Base {
+    @OneToMany(fetch = FetchType.LAZY) @JoinColumn(name = "lazy_id") List<Purchase> purchases = new ArrayList<>();
+    List<?> purchases() { return purchases; }
+}
+
+@Entity
+class EagerCustomer extends Base {
+    @OneToMany(fetch = FetchType.EAGER) @JoinColumn(name = "eager_id") List<Purchase> purchases = new ArrayList<>();
+    List<?> purchases() { return purchases; }
+}
+
+@Entity
+class BatchCustomer extends Base {
+    @OneToMany @JoinColumn(name = "batch_id") @BatchSize(size = 25) List<Purchase> purchases = new ArrayList<>();
+    List<?> purchases() { return purchases; }
+}
+
+@Entity
+class Purchase {
+    @Id @GeneratedValue Integer id;
+}
+
+record Row(Integer id, Long purchases) { }
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create")
+            .setProperty("hibernate.generate_statistics", "true");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static long loop(Session session, String hql, int limit) {
+    for (Base customer : session.createSelectionQuery(hql + " where c.id <= " + limit, Base.class).getResultList()) customer.purchases().size();
+    return session.getSessionFactory().getStatistics().getPrepareStatementCount();
+}
+static long rows(Session session, int limit) {
+    session.createSelectionQuery("select c.id, count(p) from LazyCustomer c left join c.purchases p where c.id <= " + limit + " group by c.id", Row.class).getResultList();
+    return session.getSessionFactory().getStatistics().getPrepareStatementCount();
+}
+static void measure(SessionFactory factory, String title, BiFunction<Session, Integer, Long> screen) {
+    long[] result = new long[2];
+    for (int i = 0; i < 2; i++) {
+        int limit = i == 0 ? 2 : 20;
+        factory.getStatistics().clear();
+        result[i] = factory.fromSession(session -> screen.apply(session, limit));
+    }
+    System.out.println(title + ": " + result[0] + " i " + result[1] + (result[0] == result[1] ? "" : "   <- rosnie"));
+}
+
+SessionFactory factory = factory(LazyCustomer.class, EagerCustomer.class, BatchCustomer.class, Purchase.class);
+factory.inTransaction(session -> {
+    for (int i = 1; i <= 20; i++) {
+        LazyCustomer lazy = new LazyCustomer(); EagerCustomer eager = new EagerCustomer(); BatchCustomer batch = new BatchCustomer();
+        for (Base customer : List.of(lazy, eager, batch)) customer.id = i;
+        for (List<Purchase> list : List.of(lazy.purchases, eager.purchases, batch.purchases)) {
+            Purchase purchase = new Purchase();
+            session.persist(purchase);
+            list.add(purchase);
+        }
+        session.persist(lazy); session.persist(eager); session.persist(batch);
+    }
+});
+
+measure(factory, "1. LAZY w petli", (s, limit) -> loop(s, "from LazyCustomer c", limit));
+measure(factory, "2. EAGER w petli", (s, limit) -> loop(s, "from EagerCustomer c", limit));
+measure(factory, "3. left join fetch", (s, limit) -> loop(s, "from LazyCustomer c left join fetch c.purchases", limit));
+measure(factory, "4. @BatchSize", (s, limit) -> loop(s, "from BatchCustomer c", limit));
+measure(factory, "5. rekord", (s, limit) -> rows(s, limit));
+factory.close();
+// Wynik:
+// 1. LAZY w petli: 3 i 21   <- rosnie
+// 2. EAGER w petli: 3 i 21   <- rosnie
+// 3. left join fetch: 1 i 1
+// 4. @BatchSize: 2 i 2
+// 5. rekord: 1 i 1`,
+    grafika: { plik: 'co-wybrac', svg: ['tabele', { title: 'Który sposób do którego ekranu?', alt: 'Tabela pięciu sposobów wczytania listy: pętla, join fetch, paczki, rekord i graf encji. Kolumny pokazują liczbę zapytań dla 100 klientów, działanie ze stronami wyników i przeznaczenie.', note: 'Najpierw zapytaj, czy ekran w ogóle potrzebuje encji.', tables: [{ name: '100 klientów z zakupami', cols: ['sposób', 'zapytań', 'strony wyników', 'kiedy'], rows: [['pętla z LAZY', '101', 'działa', 'nigdy dla listy'], ['left join fetch', '1', 'wszystko w pamięci', 'jedna lista, edycja'], ['paczki po 25', '5', 'działa', 'strony, kilka list'], ['rekord', '1', 'działa', 'sam odczyt'], ['EntityGraph', '1', 'jak join fetch', 'różne potrzeby metody']], cell: { '0,1': 'no', '1,1': 'ok', '2,1': 'ok', '3,1': 'ok', '4,1': 'ok', '0,2': 'ok', '1,2': 'no', '2,2': 'ok', '3,2': 'ok', '4,2': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: strona klientów z zakupami', t: 'Ekran pokazuje po dwóch klientów na stronie, razem z listą ich zakupów. Samo `join fetch` z limitem pobrałoby całą tabelę, więc robimy to w dwóch krokach.\n\n1. **Numery jednej strony.** Zwykłe zapytanie z limitem. Zwraca dwie liczby.\n2. **Klienci o tych numerach** z `left join fetch`. Limitu już nie ma, więc Hibernate niczego nie przycina w pamięci.\n3. **Ta sama kolejność.** `order by` musi być w obu zapytaniach. Warunek `in` nie zachowuje kolejności.\n4. **Praca po zamknięciu sesji.** Lista jest już wczytana, więc można ją pokazać. Zakupy zwykłego `find` zgłosiłyby `LazyInitializationException`.\n5. **Strażnik.** `atMost` rzuca wyjątek, gdy ekran wysłał więcej zapytań, niż wolno. Używaj go w testach każdego ekranu z listą.', k: String.raw`import jakarta.persistence.*;
+import java.util.function.Function;
+import org.hibernate.LazyInitializationException;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Customer {
+    @Id Integer id;
+    String name;
+    @OneToMany(mappedBy = "customer", cascade = CascadeType.PERSIST) @OrderBy("id") List<Purchase> purchases = new ArrayList<>();
+
+    Customer() { }
+    Customer(Integer id, String name, String... products) {
+        this.id = id;
+        this.name = name;
+        for (String product : products) purchases.add(new Purchase(this, product));
+    }
+}
+
+@Entity
+class Purchase {
+    @Id @GeneratedValue Integer id;
+    String product;
+    @ManyToOne(fetch = FetchType.LAZY) Customer customer;
+
+    Purchase() { }
+    Purchase(Customer customer, String product) { this.customer = customer; this.product = product; }
+    @Override public String toString() { return product; }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create")
+            .setProperty("hibernate.generate_statistics", "true");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static List<Customer> page(Session session, int number, int size) {
+    List<Integer> ids = session.createSelectionQuery("select id from Customer order by name, id", Integer.class)
+            .setFirstResult(number * size).setMaxResults(size).getResultList();
+    return session.createSelectionQuery("from Customer c left join fetch c.purchases where c.id in :ids order by c.name, c.id", Customer.class)
+            .setParameter("ids", ids).getResultList();
+}
+static <T> T atMost(SessionFactory factory, int limit, Function<Session, T> screen) {
+    factory.getStatistics().clear();
+    T result = factory.fromSession(screen::apply);
+    long used = factory.getStatistics().getPrepareStatementCount();
+    if (used > limit) throw new AssertionError("zapytan " + used + ", wolno " + limit);
+    return result;
+}
+
+SessionFactory factory = factory(Customer.class, Purchase.class);
+factory.inTransaction(session -> {
+    session.persist(new Customer(1, "Zofia", "kubek"));
+    session.persist(new Customer(2, "Ala", "talerz", "lyzka"));
+    session.persist(new Customer(3, "Olek"));
+});
+
+for (int number = 0; number < 2; number++) {
+    int current = number;
+    List<Customer> customers = atMost(factory, 2, session -> page(session, current, 2));
+    for (Customer customer : customers) System.out.println("strona " + (number + 1) + ": " + customer.name + " " + customer.purchases);
+}
+
+Customer alone = factory.fromSession(session -> session.find(Customer.class, 2));
+try {
+    alone.purchases.size();
+} catch (LazyInitializationException e) {
+    System.out.println("bez join fetch: " + e.getClass().getSimpleName());
+}
+try {
+    atMost(factory, 2, session -> {
+        for (Customer customer : session.createSelectionQuery("from Customer", Customer.class).getResultList()) customer.purchases.size();
+        return null;
+    });
+} catch (AssertionError e) {
+    System.out.println("straznik: " + e.getMessage());
+}
+factory.close();
+// Wynik:
+// strona 1: Ala [talerz, lyzka]
+// strona 1: Olek []
+// strona 2: Zofia [kubek]
+// bez join fetch: LazyInitializationException
+// straznik: zapytan 4, wolno 2` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **W logu powtarza się to samo zapytanie z innym numerem.** To N+1.\n- **Szybko u ciebie, wolno na produkcji.** U ciebie jest 5 wierszy i baza na tym samym komputerze.\n- **`LazyInitializationException`.** Zapytanie nie pobrało relacji, a sesja jest zamknięta.\n- **Zmiana na `EAGER` nie pomogła.** HQL i tak pobiera każdą listę osobno.\n- **„firstResult/maxResults specified with collection fetch; applying in memory”.** Limit razem z `join fetch` listy.\n- **„cannot simultaneously fetch multiple bags”.** Dwie listy w jednym `join fetch`. Pobierz drugą osobno.\n- **Klienci bez zakupów zniknęli.** Brakuje `left`.\n- **Zakupy klienta są niepełne.** Warunek `where` dotyczy listy pobranej przez `fetch`.' },
+];
