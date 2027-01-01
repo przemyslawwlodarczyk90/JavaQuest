@@ -188,3 +188,183 @@ module.exports = {
     100: 'A potem licz: powtórzenia, sumę czasu i p95. Średnia ukrywa właśnie te przypadki, o których piszą klienci, a włączenie logu po awarii nie pokaże, co było przed nią.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: jedno kliknięcie, sześć wpisów', t: 'Strona pokazuje pięć zamówień z nazwami klientów. Zapisujemy każde zapytanie, a potem czytamy log jak detektyw.\n\n1. **Pierwsza wersja.** Jedno zapytanie o zamówienia i po jednym o każdego klienta. W logu sześć wpisów.\n2. **Grupowanie po tekście.** Ponieważ w tekście są znaki `?`, pięć zapytań wygląda tak samo. Liczba 5 przy jednym tekście to znak N+1.\n3. **Druga wersja.** Jedno złączenie i jeden wpis. Lista jest identyczna.\n4. **Ten sam `UPDATE` dwa razy.** Raz idzie od razu, a raz czeka, bo inna transakcja trzyma ten wiersz. Tekst SQL i liczba wierszy są takie same, różni się tylko czas. Indeks tu nie pomoże.\n\nW teście zostaw samą liczbę zapytań. Jeśli ktoś za pół roku przywróci pętlę, test od razu pokaże 6 zamiast 1.', k: String.raw`import java.sql.*;
+
+record Entry(String sql, long ms, int rows) { }
+
+static class Sql {
+    final List<Entry> log = new ArrayList<>();
+    private final Connection c;
+    Sql(Connection c) { this.c = c; }
+
+    List<List<Object>> select(String sql, Object... values) throws SQLException {
+        long start = System.nanoTime();
+        try (PreparedStatement p = prepare(sql, values); ResultSet r = p.executeQuery()) {
+            List<List<Object>> rows = new ArrayList<>();
+            while (r.next()) {
+                List<Object> row = new ArrayList<>();
+                for (int i = 1; i <= r.getMetaData().getColumnCount(); i++) row.add(r.getObject(i));
+                rows.add(row);
+            }
+            log.add(new Entry(sql, ms(start), rows.size()));          // po ostatnim wierszu
+            return rows;
+        }
+    }
+    int change(String sql, Object... values) throws SQLException {
+        long start = System.nanoTime();
+        try (PreparedStatement p = prepare(sql, values)) {
+            int rows = p.executeUpdate();
+            log.add(new Entry(sql, ms(start), rows));
+            return rows;
+        }
+    }
+    private PreparedStatement prepare(String sql, Object... values) throws SQLException {
+        PreparedStatement p = c.prepareStatement(sql);
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+        return p;
+    }
+    private static long ms(long start) { return (System.nanoTime() - start) / 1_000_000; }
+    Map<String, Long> repeated() {
+        return log.stream().collect(Collectors.groupingBy(Entry::sql, LinkedHashMap::new, Collectors.counting()));
+    }
+}
+
+String url = "jdbc:h2:mem:log27;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=5000";
+try (Connection c = DriverManager.getConnection(url); Connection inna = DriverManager.getConnection(url)) {
+    try (Statement s = c.createStatement()) {
+        s.execute("CREATE TABLE klienci (id INT PRIMARY KEY, imie VARCHAR(20))");
+        s.execute("CREATE TABLE zamowienia (id INT PRIMARY KEY, klient INT)");
+        s.execute("INSERT INTO klienci SELECT X, 'klient' || X FROM SYSTEM_RANGE(1, 5)");
+        s.execute("INSERT INTO zamowienia SELECT X, X FROM SYSTEM_RANGE(1, 5)");
+    }
+    Sql petla = new Sql(c);
+    List<String> a = new ArrayList<>();
+    for (List<Object> z : petla.select("SELECT id, klient FROM zamowienia ORDER BY id"))
+        a.add(z.get(0) + " " + petla.select("SELECT imie FROM klienci WHERE id = ?", z.get(1)).getFirst().getFirst());
+    System.out.println("wpisów: " + petla.log.size());
+    petla.repeated().forEach((sql, ile) -> System.out.println("  " + ile + " x " + sql));
+
+    Sql razem = new Sql(c);
+    List<String> b = new ArrayList<>();
+    for (List<Object> w : razem.select("SELECT z.id, k.imie FROM zamowienia z JOIN klienci k ON k.id = z.klient ORDER BY z.id"))
+        b.add(w.get(0) + " " + w.get(1));
+    System.out.println("złączenie, wpisów: " + razem.log.size() + ", ta sama lista: " + a.equals(b));
+
+    Sql zmiana = new Sql(c);
+    zmiana.change("UPDATE klienci SET imie = ? WHERE id = ?", "Ola", 1);
+    inna.setAutoCommit(false);
+    try (Statement s = inna.createStatement()) { s.executeUpdate("UPDATE klienci SET imie = 'Jan' WHERE id = 1"); }   // trzyma wiersz
+    Thread oddaje = Thread.ofVirtual().start(() -> {
+        try { Thread.sleep(300); inna.commit(); } catch (Exception e) { throw new IllegalStateException(e); }
+    });
+    zmiana.change("UPDATE klienci SET imie = ? WHERE id = ?", "Ola", 1);
+    oddaje.join();
+    Entry szybki = zmiana.log.get(0), wolny = zmiana.log.get(1);
+    System.out.println("ten sam SQL: " + szybki.sql().equals(wolny.sql()) + ", wierszy " + szybki.rows() + " i " + wolny.rows());
+    System.out.println("drugi trwał ponad 200 ms: " + (wolny.ms() > 200) + ", pierwszy: " + (szybki.ms() > 200));
+}
+// wpisów: 6
+//   1 x SELECT id, klient FROM zamowienia ORDER BY id
+//   5 x SELECT imie FROM klienci WHERE id = ?
+// złączenie, wpisów: 1, ta sama lista: true
+// ten sam SQL: true, wierszy 1 i 1
+// drugi trwał ponad 200 ms: true, pierwszy: false`,
+    grafika: { plik: 'co-mowi-wpis', svg: ['tabele', { title: 'Co mówi wpis w logu', alt: 'Tabela pięciu wzorów w logu. Ten sam tekst sto razy to N+1. Mało wierszy i długi czas to brak indeksu albo blokada. Setki tysięcy wierszy to brak LIMIT. Kod HYT00 to blokada. Zmiana zera wierszy to warunek, który do niczego nie pasował.', note: 'Najpierw odczytaj wzór, dopiero potem poprawiaj.', tables: [{ name: 'Wzór, przyczyna i następny krok', cols: ['co widać', 'co to znaczy', 'co zrobić'], rows: [['ten sam SQL 100 razy', 'N+1', 'złączenie'], ['5 wierszy, 900 ms', 'brak indeksu, blokada', 'EXPLAIN'], ['400 000 wierszy', 'brak LIMIT', 'strony'], ['błąd HYT00', 'czekanie na wiersz', 'krótsza transakcja'], ['UPDATE, 0 wierszy', 'warunek nie pasuje', 'sprawdź wynik']], cell: { '0,1': 'no', '1,1': 'host', '2,1': 'no', '3,1': 'host', '4,1': 'net', '0,2': 'ok', '1,2': 'ok', '2,2': 'ok', '3,2': 'ok', '4,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: log, który można pokazać każdemu', t: 'Jedna klasa zapisuje wszystkie zapytania. Ma próg wolnych zapytań, numer prośby i nie zdradza danych klientów.\n\n1. **Numer prośby.** `ScopedValue` byłby nowszy, a tu wystarcza `ThreadLocal`. W prawdziwym projekcie robi to MDC z biblioteki SLF4J.\n2. **Poziomy.** Zwykłe zapytanie to `DEBUG`, wolne `WARN`, a błąd `ERROR` z kodem. Na produkcji zostawiasz dwa ostatnie.\n3. **Wartości zamienione na typy.** Zamiast nazwiska jest `String(8)`. Długość często wystarcza, żeby znaleźć usterkę.\n4. **Nowa linia od klienta.** Ktoś podał numer prośby z Enterem i udawanym wpisem. Zamieniamy znaki sterujące na `_`, więc fałszywa linia nie powstanie.\n5. **Średnia i p95.** Z dwudziestu czasów dziewiętnaście to 10 ms, a jeden 2000 ms. Średnia 109 ms nie opisuje nikogo. Mediana 10 i najgorszy przypadek mówią prawdę. Przy tej liczbie p95 wynosi jeszcze 10, więc patrz też na p99 lub maksimum.\n\nCzasów w milisekundach program nie wypisuje, bo na każdym komputerze są inne.', k: String.raw`import java.sql.*;
+
+static class SqlLog {
+    private static final ThreadLocal<String> REQUEST = ThreadLocal.withInitial(() -> "-");
+    final List<String> lines = new ArrayList<>();
+    private final long slowMs;
+    SqlLog(long slowMs) { this.slowMs = slowMs; }
+
+    interface Work<T> { T run() throws SQLException; }
+
+    <T> T logged(String sql, Object[] values, ToIntFunction<T> rows, Work<T> work) throws SQLException {
+        long start = System.nanoTime();
+        try {
+            T result = work.run();
+            long ms = (System.nanoTime() - start) / 1_000_000;
+            write(ms >= slowMs ? "WARN wolne" : "DEBUG", sql, values, "wierszy " + rows.applyAsInt(result));
+            return result;
+        } catch (SQLException e) {
+            write("ERROR", sql, values, "kod " + e.getSQLState());
+            throw e;                                         // log tylko obserwuje
+        }
+    }
+    private void write(String level, String sql, Object[] values, String rest) {
+        List<String> types = Arrays.stream(values).map(SqlLog::hide).toList();
+        lines.add(level + " [" + REQUEST.get() + "] " + sql + " " + types + " " + rest);
+    }
+    private static String hide(Object v) {
+        return v == null ? "null" : v.getClass().getSimpleName() + (v instanceof String s ? "(" + s.length() + ")" : "");
+    }
+    void request(String id, Work<?> work) {
+        REQUEST.set(id.replaceAll("\\p{Cntrl}", "_"));       // Enter nie utworzy nowego wpisu
+        try {
+            work.run();
+        } catch (SQLException e) {
+            // odpowiedź dla klienta układa warstwa wyżej
+        } finally {
+            REQUEST.remove();                                // wątek wraca do puli bez cudzego numeru
+        }
+    }
+}
+
+record Db(Connection c, SqlLog log) {
+    int change(String sql, Object... values) throws SQLException {
+        return log.logged(sql, values, n -> n, () -> {
+            try (PreparedStatement p = prepare(sql, values)) { return p.executeUpdate(); }
+        });
+    }
+    List<Object> select(String sql, Object... values) throws SQLException {
+        return log.logged(sql, values, List::size, () -> {
+            try (PreparedStatement p = prepare(sql, values); ResultSet r = p.executeQuery()) {
+                List<Object> all = new ArrayList<>();
+                while (r.next()) all.add(r.getObject(1));
+                return all;
+            }
+        });
+    }
+    private PreparedStatement prepare(String sql, Object... values) throws SQLException {
+        PreparedStatement p = c.prepareStatement(sql);
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+        return p;
+    }
+}
+
+static long percentyl(List<Long> times, double part) {
+    List<Long> sorted = times.stream().sorted().toList();
+    return sorted.get((int) Math.ceil(part * sorted.size()) - 1);
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:dziennik")) {
+    try (Statement s = c.createStatement()) {
+        s.execute("CREATE TABLE klienci (id INT PRIMARY KEY, nazwisko VARCHAR(20))");
+        s.execute("CREATE ALIAS czekaj FOR 'java.lang.Thread.sleep(long)'");              // udaje wolne zapytanie
+    }
+    SqlLog log = new SqlLog(100);
+    Db db = new Db(c, log);
+    log.request("a1", () -> db.change("INSERT INTO klienci VALUES (?, ?)", 1, "Kowalska"));
+    log.request("a2", () -> db.select("SELECT nazwisko FROM klienci WHERE id = ?", 1));
+    log.request("a3", () -> { db.change("CALL czekaj(?)", 150L); return null; });
+    log.request("a4", () -> db.change("INSERT INTO klienci VALUES (?, ?)", 1, "Nowak"));
+    log.request("a5\nERROR baza skasowana", () -> db.select("SELECT id FROM klienci"));
+    log.lines.forEach(System.out::println);
+    System.out.println("nazwisko w logu: " + log.lines.stream().anyMatch(l -> l.contains("Kowalska")) + ", linii " + String.join("\n", log.lines).lines().count());
+
+    List<Long> czasy = new ArrayList<>(Collections.nCopies(19, 10L));
+    czasy.add(2000L);
+    System.out.println("średnia " + (long) czasy.stream().mapToLong(Long::longValue).average().orElse(0)
+            + ", mediana " + percentyl(czasy, 0.5) + ", p95 " + percentyl(czasy, 0.95) + ", p99 " + percentyl(czasy, 0.99));
+}
+// DEBUG [a1] INSERT INTO klienci VALUES (?, ?) [Integer, String(8)] wierszy 1
+// DEBUG [a2] SELECT nazwisko FROM klienci WHERE id = ? [Integer] wierszy 1
+// WARN wolne [a3] CALL czekaj(?) [Long] wierszy 0
+// ERROR [a4] INSERT INTO klienci VALUES (?, ?) [Integer, String(5)] kod 23505
+// DEBUG [a5_ERROR baza skasowana] SELECT id FROM klienci [] wierszy 1
+// nazwisko w logu: false, linii 5
+// średnia 109, mediana 10, p95 10, p99 2000` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Log mówi 2 ms, a strona czeka sekundę.** Mierzysz samo `executeQuery`, bez odczytu wierszy albo bez czekania na połączenie.\n- **Ten sam tekst sto razy przy jednym numerze prośby.** N+1.\n- **Zapytanie raz trwa 1 ms, a raz 700.** Czeka na blokadę. Sprawdź, kto trzyma wiersz.\n- **Po południu wolno, a zapytań tyle samo.** Zmienił się plan albo tabela urosła. Porównaj `EXPLAIN`.\n- **Średnia jest dobra, a klienci narzekają.** Patrz na p99 i maksimum.\n- **W logu jest wpis, którego nikt nie napisał.** Ktoś przysłał tekst z Enterem.\n- **Dwie różne prośby mają ten sam numer.** Wątek wrócił do puli bez `remove()`.\n- **Dysk serwera jest pełny.** Zapis każdego zapytania został włączony po szukaniu usterki.' },
+];

@@ -192,3 +192,180 @@ module.exports = {
     100: 'Zepsuj na chwilę zapytanie. Dobry test od razu to pokaże. Pełne pokrycie znaczy tylko, że linie się wykonały, a udawana baza nie sprawdza SQL wcale.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: który test zauważy usterkę', t: 'Psujemy DAO na cztery sposoby i uruchamiamy na nim dwa testy. Dobry test powinien zauważyć każdą usterkę.\n\n1. **Dobre DAO** przechodzi oba testy. Tak musi być, inaczej test sam jest zepsuty.\n2. **Bez `WHERE`.** Słaby test ma jeden wiersz, który i tak pasuje. Nic nie widzi. Mocny ma towar za 101 i od razu się zapala.\n3. **`<` zamiast `<=`.** Zauważy to tylko test z ceną równo na granicy.\n4. **Bez `ORDER BY`.** Wiersze wstawiono od najdroższego, więc zła kolejność wychodzi na jaw.\n5. **Literówka w tabeli.** Tę złapią oba, bo SQL naprawdę się wykonuje. Atrapa nie złapałaby jej wcale.\n\nW drugiej części dwa testy dzielą jedną bazę. Ta sama para raz przechodzi, a raz nie: zależy to od kolejności. Osobna baza dla każdego testu usuwa kłopot.\n\nPsucie kodu, żeby sprawdzić testy, ma nazwę: testy mutacyjne. W Javie robi to narzędzie PIT.', k: String.raw`import java.sql.*;
+
+record ProductDao(Connection c, String sql) {
+    void insert(String name, int price) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("INSERT INTO towary (nazwa, cena) VALUES (?, ?)")) {
+            p.setString(1, name);
+            p.setInt(2, price);
+            p.executeUpdate();
+        }
+    }
+    List<String> upTo(int price) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+            if (sql.contains("?")) p.setInt(1, price);
+            try (ResultSet r = p.executeQuery()) {
+                List<String> all = new ArrayList<>();
+                while (r.next()) all.add(r.getString("nazwa"));
+                return all;
+            }
+        }
+    }
+}
+
+interface Test { boolean passes(ProductDao dao) throws SQLException; }
+
+static Connection nowaBaza() throws SQLException {
+    Connection c = DriverManager.getConnection("jdbc:h2:mem:");            // tylko dla tego połączenia
+    try (Statement s = c.createStatement()) { s.execute("CREATE TABLE towary (id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, nazwa VARCHAR(20), cena INT)"); }
+    return c;
+}
+static String wynik(Test test, String sql) throws SQLException {
+    try (Connection c = nowaBaza()) {
+        return test.passes(new ProductDao(c, sql)) ? "zielony" : "CZERWONY";
+    } catch (SQLException e) {
+        return "CZERWONY";
+    }
+}
+
+Test slaby = dao -> {
+    dao.insert("kubek", 20);
+    return !dao.upTo(100).isEmpty();
+};
+Test mocny = dao -> {
+    dao.insert("drogi", 101);
+    dao.insert("równy", 100);
+    dao.insert("tani", 99);
+    return dao.upTo(100).equals(List.of("tani", "równy"));
+};
+
+Map<String, String> wersje = new LinkedHashMap<>();
+wersje.put("dobre DAO", "SELECT nazwa FROM towary WHERE cena <= ? ORDER BY cena");
+wersje.put("bez WHERE", "SELECT nazwa FROM towary ORDER BY cena");
+wersje.put("< zamiast <=", "SELECT nazwa FROM towary WHERE cena < ? ORDER BY cena");
+wersje.put("bez ORDER BY", "SELECT nazwa FROM towary WHERE cena <= ?");
+wersje.put("literówka", "SELECT nazwa FROM towarry WHERE cena <= ? ORDER BY cena");
+for (var w : wersje.entrySet()) {
+    System.out.println(w.getKey() + ": słaby " + wynik(slaby, w.getValue()) + ", mocny " + wynik(mocny, w.getValue()));
+}
+
+String dobry = wersje.get("dobre DAO");
+Test dodaje = dao -> { dao.insert("koc", 50); return dao.upTo(100).contains("koc"); };
+Test pusta = dao -> dao.upTo(100).isEmpty();
+for (boolean odwrotnie : new boolean[] {false, true}) {
+    List<Test> kolejnosc = odwrotnie ? List.of(dodaje, pusta) : List.of(pusta, dodaje);
+    try (Connection wspolna = nowaBaza()) {
+        boolean zielone = true;
+        for (Test t : kolejnosc) zielone &= t.passes(new ProductDao(wspolna, dobry));
+        System.out.println("wspólna baza, " + (odwrotnie ? "najpierw dodaje" : "najpierw pusta") + ": " + (zielone ? "zielone" : "CZERWONE"));
+    }
+}
+System.out.println("osobne bazy: " + wynik(dodaje, dobry) + ", " + wynik(pusta, dobry));
+// dobre DAO: słaby zielony, mocny zielony
+// bez WHERE: słaby zielony, mocny CZERWONY
+// < zamiast <=: słaby zielony, mocny CZERWONY
+// bez ORDER BY: słaby zielony, mocny CZERWONY
+// literówka: słaby CZERWONY, mocny CZERWONY
+// wspólna baza, najpierw pusta: zielone
+// wspólna baza, najpierw dodaje: CZERWONE
+// osobne bazy: zielony, zielony`,
+    grafika: { plik: 'co-zauwazy', svg: ['tabele', { title: 'Kto zauważy zepsute DAO', alt: 'Tabela czterech usterek w zapytaniu. Atrapa nie zauważa żadnej. Słaby test z jednym wierszem zauważa tylko literówkę w nazwie tabeli. Test z danymi po obu stronach granicy zauważa wszystkie cztery.', note: 'Zepsuj kod na próbę. Jeśli test jest nadal zielony, dodaj mu dane.', tables: [{ name: 'Usterka w SQL i trzy rodzaje testów', cols: ['usterka', 'atrapa', 'jeden wiersz', 'dane po obu stronach'], rows: [['brak WHERE', 'nie widzi', 'nie widzi', 'łapie'], ['< zamiast <=', 'nie widzi', 'nie widzi', 'łapie'], ['brak ORDER BY', 'nie widzi', 'nie widzi', 'łapie'], ['literówka w tabeli', 'nie widzi', 'łapie', 'łapie']], cell: { '0,1': 'no', '1,1': 'no', '2,1': 'no', '3,1': 'no', '0,2': 'no', '1,2': 'no', '2,2': 'no', '3,2': 'ok', '0,3': 'ok', '1,3': 'ok', '2,3': 'ok', '3,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: klasa testów w JUnit', t: 'To prawdziwa klasa testów. Zwykle leży w `src/test/java`, a uruchamia ją Maven albo IDE. Tutaj uruchamiamy ją z `main`, żeby wszystko było w jednym pliku. Potrzebne są biblioteki `junit-jupiter` i `junit-platform-launcher`.\n\n1. **Każdy test dostaje nową bazę** z `@BeforeEach`, a `@AfterEach` ją zamyka, także po nieudanym teście.\n2. **Numer z `insert`.** Nie wpisujemy `1` na stałe, tylko używamy tego, co oddała baza.\n3. **Pusta cena.** `getInt` oddaje dla `NULL` zero. Test od razu to pokazuje: oczekiwał `null`, a dostał `0`.\n4. **Konkretny błąd.** Sprawdzamy kod 23505, a nie sam fakt wyjątku.\n5. **`BigDecimal`.** `compareTo` uznaje 20 i 20.00 za równe, a `equals` nie.\n6. **Poprawka.** Zamieniamy odczyt na `getObject` i ten sam zestaw jest cały zielony.\n\nTaka jest właściwa kolejność przy naprawianiu usterki: najpierw czerwony test, potem poprawka.', k: String.raw`import java.sql.*;
+import org.junit.jupiter.api.*;
+import org.junit.platform.launcher.core.*;
+import org.junit.platform.launcher.listeners.*;
+import org.junit.platform.engine.discovery.DiscoverySelectors;
+import static org.junit.jupiter.api.Assertions.*;
+
+record Product(int id, String name, Integer stock, BigDecimal price) { }
+
+static class ProductDao {
+    static boolean fixed;                                    // przełącznik: przed i po poprawce
+    private final Connection c;
+    ProductDao(Connection c) { this.c = c; }
+
+    int insert(String name, Integer stock, BigDecimal price) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("INSERT INTO towary (nazwa, sztuk, cena) VALUES (?, ?, ?)", Statement.RETURN_GENERATED_KEYS)) {
+            p.setString(1, name);
+            p.setObject(2, stock);
+            p.setBigDecimal(3, price);
+            p.executeUpdate();
+            try (ResultSet keys = p.getGeneratedKeys()) { keys.next(); return keys.getInt(1); }
+        }
+    }
+    Optional<Product> find(int id) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("SELECT nazwa, sztuk, cena FROM towary WHERE id = ?")) {
+            p.setInt(1, id);
+            try (ResultSet r = p.executeQuery()) {
+                if (!r.next()) return Optional.empty();
+                Integer stock = fixed ? r.getObject("sztuk", Integer.class) : Integer.valueOf(r.getInt("sztuk"));
+                return Optional.of(new Product(id, r.getString("nazwa"), stock, r.getBigDecimal("cena")));
+            }
+        }
+    }
+}
+
+@TestMethodOrder(MethodOrderer.MethodName.class)
+public static class ProductDaoTest {
+    Connection connection;
+    ProductDao dao;
+
+    @BeforeEach
+    void open() throws SQLException {
+        connection = DriverManager.getConnection("jdbc:h2:mem:");
+        try (Statement s = connection.createStatement()) {
+            s.execute("CREATE TABLE towary (id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, nazwa VARCHAR(20) UNIQUE, sztuk INT, cena DECIMAL(10, 2))");
+        }
+        dao = new ProductDao(connection);
+    }
+
+    @AfterEach
+    void close() throws SQLException { connection.close(); }
+
+    @Test
+    void readsWhatItSaved() throws SQLException {
+        int id = dao.insert("kubek", 5, new BigDecimal("20"));
+        Product found = dao.find(id).orElseThrow();
+        assertEquals("kubek", found.name());
+        assertEquals(5, found.stock());
+        assertEquals(0, new BigDecimal("20").compareTo(found.price()));     // equals dałoby fałsz: 20 i 20.00
+    }
+
+    @Test
+    void keepsUnknownStockAsNull() throws SQLException {
+        int id = dao.insert("lampa", null, BigDecimal.TEN);
+        assertNull(dao.find(id).orElseThrow().stock());
+    }
+
+    @Test
+    void returnsEmptyForUnknownId() throws SQLException {
+        int id = dao.insert("koc", 1, BigDecimal.ONE);
+        assertEquals(Optional.empty(), dao.find(id + 1));
+    }
+
+    @Test
+    void rejectsRepeatedName() throws SQLException {
+        dao.insert("kubek", 5, BigDecimal.ONE);
+        SQLException e = assertThrows(SQLException.class, () -> dao.insert("kubek", 6, BigDecimal.TWO));
+        assertEquals("23505", e.getSQLState());
+    }
+}
+
+static void uruchom(String opis) {
+    SummaryGeneratingListener listener = new SummaryGeneratingListener();
+    LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request().selectors(DiscoverySelectors.selectClass(ProductDaoTest.class)).build(), listener);
+    TestExecutionSummary s = listener.getSummary();
+    System.out.println(opis + ": zielone " + s.getTestsSucceededCount() + ", czerwone " + s.getTestsFailedCount());
+    s.getFailures().forEach(f -> System.out.println("  " + f.getTestIdentifier().getDisplayName() + ": " + f.getException().getMessage()));
+}
+
+uruchom("przed poprawką");
+ProductDao.fixed = true;
+uruchom("po poprawce");
+// przed poprawką: zielone 3, czerwone 1
+//   keepsUnknownStockAsNull(): expected: <null> but was: <0>
+// po poprawce: zielone 4, czerwone 0` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Test przechodzi sam, a w zestawie nie.** Inny test zostawił dane we wspólnej bazie.\n- **Wszystko zielone, a na produkcji błąd w SQL.** Testy używają atrapy, więc zapytania nikt nie wykonał.\n- **„Nie ma tabeli”, choć ją utworzono.** Adres `jdbc:h2:mem:` bez nazwy daje każdemu połączeniu własną bazę.\n- **Ktoś usunął `WHERE`, a testy milczą.** Brakuje wierszy, których zapytanie ma nie pokazać.\n- **„Oczekiwano 20, jest 20.00”.** `BigDecimal` porównano przez `equals`.\n- **Test psuje się raz na miesiąc.** Używa bieżącej daty albo kolejności bez `ORDER BY`.\n- **Zielone na H2, czerwone na serwerze.** Zapytanie używa składni PostgreSQL. Uruchom je w Testcontainers.\n- **Oczekiwano `id` 1, jest 2.** Licznik nie cofa się po `rollback`.' },
+];

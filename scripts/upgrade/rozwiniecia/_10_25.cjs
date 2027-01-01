@@ -196,3 +196,165 @@ module.exports = {
     100: 'Numery dają taki sam wynik wszędzie, a zgodność wstecz daje wdrożenie bez przestoju. Flyway pilnuje kolejności, a nie danych, więc kopia zapasowa nadal jest potrzebna.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: pięć uruchomień Flyway', t: 'Program tworzy w katalogu tymczasowym prawdziwe pliki migracji i uruchamia na nich prawdziwy Flyway. Potrzebne są biblioteki `flyway-core` i `h2`.\n\n1. **Pierwszy start.** Wykonują się trzy pliki. `V10` jest po `V2`, bo numery porównuje się jak liczby. Plik `V3_opis.sql` z jednym podkreśleniem został pominięty. Nie ma błędu, jest tylko krótki wpis `INFO` w logu, który łatwo przeoczyć.\n2. **Drugi start.** Zero migracji. Wszystkie numery są już w historii.\n3. **Ktoś poprawił stary plik.** Suma kontrolna się nie zgadza i start się zatrzymuje. Przywracamy plik.\n4. **Migracja z błędem w połowie.** Plik tworzy tabelę, a potem ma literówkę. H2 zostawia tabelę, a w historii jest wpis `false`. Następny start też odmawia.\n5. **Sprzątanie.** Usuwamy resztki ręcznie, `repair` kasuje nieudany wpis, a poprawiony plik wykonuje się normalnie.\n\nFlyway wypisuje też własny log. Poniżej są tylko linie z naszego programu.\n\nW PostgreSQL punkt 4 wyglądałby łagodniej: cała migracja cofnęłaby się sama.', k: String.raw`import java.sql.*;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
+
+static Path katalog;
+static final String URL = "jdbc:h2:mem:migracje;DB_CLOSE_DELAY=-1";
+
+static void plik(String nazwa, String sql) throws IOException { Files.writeString(katalog.resolve(nazwa), sql); }
+
+static Flyway flyway() {
+    return Flyway.configure().dataSource(URL, "sa", "").locations("filesystem:" + katalog).load();
+}
+static void start(String opis) {
+    try {
+        System.out.println(opis + ": wykonane " + flyway().migrate().migrationsExecuted);
+    } catch (FlywayException e) {
+        System.out.println(opis + ": STOP, " + e.getClass().getSimpleName());
+    }
+}
+static List<String> lista(String sql) throws SQLException {
+    try (Connection c = DriverManager.getConnection(URL, "sa", ""); Statement s = c.createStatement(); ResultSet r = s.executeQuery(sql)) {
+        List<String> all = new ArrayList<>();
+        while (r.next()) all.add(r.getString(1));
+        return all;
+    }
+}
+static List<String> historia() throws SQLException {
+    return lista("SELECT \"version\" || ' ' || \"success\" FROM \"flyway_schema_history\" WHERE \"version\" IS NOT NULL ORDER BY \"installed_rank\"");
+}
+static List<String> tabele() throws SQLException {
+    return lista("SELECT table_name FROM information_schema.tables WHERE table_schema = 'PUBLIC' AND table_name <> 'flyway_schema_history' ORDER BY 1");
+}
+
+katalog = Files.createTempDirectory("migracje");
+try {
+    String v1 = "CREATE TABLE towary (id INT PRIMARY KEY, nazwa VARCHAR(20));";
+    plik("V1__utworz_towary.sql", v1);
+    plik("V2__dodaj_cene.sql", "ALTER TABLE towary ADD COLUMN cena INT;");
+    plik("V10__utworz_klientow.sql", "CREATE TABLE klienci (id INT PRIMARY KEY);");
+    plik("V3_opis.sql", "ALTER TABLE towary ADD COLUMN opis VARCHAR(100);");
+    start("1. pierwszy start");
+    System.out.println("   historia " + historia());
+    start("2. drugi start");
+
+    plik("V1__utworz_towary.sql", v1.replace("20", "30"));
+    start("3. zmieniony stary plik");
+    plik("V1__utworz_towary.sql", v1);
+
+    plik("V11__opinie.sql", "CREATE TABLE opinie (id INT);\nINSERT INTO opinieee VALUES (1);");
+    start("4. błąd w połowie");
+    System.out.println("   historia " + historia() + ", tabele " + tabele());
+    start("   jeszcze raz");
+
+    try (Connection c = DriverManager.getConnection(URL, "sa", ""); Statement s = c.createStatement()) { s.execute("DROP TABLE opinie"); }
+    flyway().repair();
+    plik("V11__opinie.sql", "CREATE TABLE opinie (id INT);\nINSERT INTO opinie VALUES (1);");
+    start("5. po sprzątaniu");
+    System.out.println("   historia " + historia());
+} finally {
+    try (Stream<Path> pliki = Files.list(katalog)) { for (Path p : pliki.toList()) Files.delete(p); }
+    Files.delete(katalog);
+}
+// 1. pierwszy start: wykonane 3
+//    historia [1 TRUE, 2 TRUE, 10 TRUE]
+// 2. drugi start: wykonane 0
+// 3. zmieniony stary plik: STOP, FlywayValidateException
+// 4. błąd w połowie: STOP, FlywayMigrateException
+//    historia [1 TRUE, 2 TRUE, 10 TRUE, 11 FALSE], tabele [KLIENCI, OPINIE, TOWARY]
+//    jeszcze raz: STOP, FlywayValidateException
+// 5. po sprzątaniu: wykonane 1
+//    historia [1 TRUE, 2 TRUE, 10 TRUE, 11 TRUE]`,
+    grafika: { plik: 'kto-dziala-kiedy', svg: ['tabele', { title: 'Zmiana nazwy kolumny: który program kiedy działa', alt: 'Tabela czterech etapów zmiany kolumny imie na nazwa i trzech wersji programu. Na początku działa tylko stary. Po dodaniu kolumny działają stary i przejściowy. Po skopiowaniu danych działają wszystkie. Po usunięciu starej kolumny działa tylko nowy.', note: 'W każdym etapie działają dwie sąsiednie wersje, więc wdrożenie nie zatrzyma sklepu.', tables: [{ name: 'Kolumna imie zmienia się w nazwa', cols: ['po migracji', 'stary', 'przejściowy', 'nowy'], rows: [['V1 jest imie', 'działa', 'błąd', 'błąd'], ['V2 dodana nazwa', 'działa', 'działa', 'błąd'], ['V3 dane skopiowane', 'działa', 'działa', 'działa'], ['V4 usunięte imie', 'błąd', 'błąd', 'działa']], cell: { '0,1': 'ok', '0,2': 'no', '0,3': 'no', '1,1': 'ok', '1,2': 'ok', '1,3': 'no', '2,1': 'ok', '2,2': 'ok', '2,3': 'ok', '3,1': 'no', '3,2': 'no', '3,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: własny mały Flyway i zmiana bez przestoju', t: 'Najpierw piszemy narzędzie do migracji. Ma kilkadziesiąt linii i robi to samo, co najważniejsza część Flyway. Potem zmieniamy nim nazwę kolumny, a po każdym kroku pytamy trzy wersje programu, czy jeszcze działają.\n\n1. **`Migrator`** zakłada tabelę historii, czyta wykonane numery i dokłada brakujące.\n2. **Suma kontrolna.** Liczymy ją z treści. Gdy wykonany krok ma dziś inną sumę, zatrzymujemy się.\n3. **Stary program** zna tylko `imie`. Działa aż do usunięcia tej kolumny.\n4. **Przejściowy** pisze do obu kolumn, a czyta nową, z zapasem w postaci starej. Działa od kroku 2 do 3.\n5. **Nowy** zna tylko `nazwa`. Po kroku 2 nie zapisze nic, bo `imie` jest wymagane. Ruszy po kroku 3.\n\nKrok 4 wykonaj dopiero, gdy na serwerach nie ma już ani starej, ani przejściowej wersji. Zwykle jest to następne wdrożenie. W prawdziwym projekcie użyj gotowego Flyway: pilnuje też, żeby dwa serwery nie migrowały naraz.', k: String.raw`import java.sql.*;
+import java.util.zip.CRC32;
+
+record Migration(int version, String name, String... sql) {
+    long checksum() {
+        CRC32 crc = new CRC32();
+        crc.update(String.join("\n", sql).getBytes(StandardCharsets.UTF_8));
+        return crc.getValue();
+    }
+}
+
+record Migrator(Connection c) {
+    int migrate(List<Migration> all) throws SQLException {
+        run("CREATE TABLE IF NOT EXISTS historia (numer INT PRIMARY KEY, nazwa VARCHAR(50), suma BIGINT)");
+        Map<Integer, Long> done = new HashMap<>();
+        try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT numer, suma FROM historia")) {
+            while (r.next()) done.put(r.getInt(1), r.getLong(2));
+        }
+        int count = 0;
+        for (Migration m : all.stream().sorted(Comparator.comparingInt(Migration::version)).toList()) {
+            Long old = done.get(m.version());
+            if (old != null && old != m.checksum()) throw new IllegalStateException("zmieniony krok " + m.version());
+            if (old != null) continue;
+            for (String sql : m.sql()) run(sql);
+            run("INSERT INTO historia VALUES (?, ?, ?)", m.version(), m.name(), m.checksum());
+            count++;
+        }
+        return count;
+    }
+    int run(String sql, Object... values) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+            return p.executeUpdate();
+        }
+    }
+}
+
+record Program(String name, String insert, String select) {
+    String check(Connection c) throws SQLException {         // zapis i odczyt, a potem rollback
+        c.setAutoCommit(false);
+        try (PreparedStatement p = c.prepareStatement(insert)) {
+            for (int i = 1; i <= p.getParameterMetaData().getParameterCount(); i++) p.setString(i, "Olek");
+            p.executeUpdate();
+            try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(select)) {
+                while (r.next()) if (r.getString(1) == null) return "puste imię";
+            }
+            return "działa";
+        } catch (SQLException e) {
+            return "błąd " + e.getSQLState();
+        } finally {
+            c.rollback();
+            c.setAutoCommit(true);
+        }
+    }
+}
+
+List<Migration> kroki = List.of(
+        new Migration(1, "klienci", "CREATE TABLE klienci (imie VARCHAR(20) NOT NULL)", "INSERT INTO klienci VALUES ('Anna')"),
+        new Migration(2, "nowa kolumna", "ALTER TABLE klienci ADD COLUMN nazwa VARCHAR(20)"),
+        new Migration(3, "kopia danych", "UPDATE klienci SET nazwa = imie WHERE nazwa IS NULL", "ALTER TABLE klienci ALTER COLUMN imie DROP NOT NULL"),
+        new Migration(4, "koniec starej", "ALTER TABLE klienci DROP COLUMN imie"));
+List<Program> programy = List.of(
+        new Program("stary", "INSERT INTO klienci (imie) VALUES (?)", "SELECT imie FROM klienci"),
+        new Program("przejściowy", "INSERT INTO klienci (imie, nazwa) VALUES (?, ?)", "SELECT COALESCE(nazwa, imie) FROM klienci"),
+        new Program("nowy", "INSERT INTO klienci (nazwa) VALUES (?)", "SELECT nazwa FROM klienci"));
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:bezprzestoju")) {
+    Migrator migrator = new Migrator(c);
+    for (int n = 1; n <= kroki.size(); n++) {
+        int wykonane = migrator.migrate(kroki.subList(0, n));
+        StringJoiner opis = new StringJoiner(", ");
+        for (Program p : programy) opis.add(p.name() + " " + p.check(c));
+        System.out.println("V" + n + " (nowych " + wykonane + "): " + opis);
+    }
+    System.out.println("jeszcze raz: nowych " + migrator.migrate(kroki));
+    try {
+        migrator.migrate(List.of(new Migration(1, "klienci", "CREATE TABLE klienci (imie VARCHAR(99) NOT NULL)")));
+    } catch (IllegalStateException e) {
+        System.out.println(e.getMessage());
+    }
+}
+// V1 (nowych 1): stary działa, przejściowy błąd 42S22, nowy błąd 42S22
+// V2 (nowych 1): stary działa, przejściowy działa, nowy błąd 23502
+// V3 (nowych 1): stary działa, przejściowy działa, nowy działa
+// V4 (nowych 1): stary błąd 42S22, przejściowy błąd 42S22, nowy działa
+// jeszcze raz: nowych 0
+// zmieniony krok 1` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **„Migration checksum mismatch”.** Ktoś zmienił wykonany plik. Przywróć go z repozytorium i dopisz nowy krok.\n- **Migracja się nie wykonała, a błędu nie ma.** W nazwie jest jedno podkreślenie albo plik leży w złym katalogu.\n- **„Detected failed migration”.** Poprzednia próba padła. Posprzątaj resztki, potem `repair`.\n- **Dwa pliki mają numer 7.** Dwie osoby pracowały równolegle. Drugi plik dostaje następny numer.\n- **Podczas wdrożenia stare serwery sypią błędami o kolumnie.** Usunięto ją za wcześnie.\n- **Na teście działa, na produkcji „kolumna nie może być pusta”.** Na teście tabela była pusta.\n- **Start trwa kwadrans.** Migracja przelicza miliony wierszy. Przenieś to do zadania w porcjach.\n- **Sklep stoi podczas zakładania indeksu.** Zwykły `CREATE INDEX` blokuje zapisy.' },
+];

@@ -183,3 +183,224 @@ module.exports = {
     100: 'Reszta rozdziału to szczegóły tych czterech myśli. Framework skraca zapis, ale nie zdecyduje, które zmiany mają udać się razem, a mała firma traci pieniądze tak samo jak duża.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: ta sama metoda przed i po naprawie', t: 'Zła metoda `buy` z tej lekcji nie wygląda groźnie, a ręczny test „kup kubek” przechodzi. Poddamy obie wersje czterem próbom.\n\n1. **Apostrof w nazwie.** „Kawa O\'Neill” psuje sklejone zapytanie. Zła metoda połyka błąd, a stan się nie zmienia. Nikt się o tym nie dowie.\n2. **Ostatnia sztuka, dwie osoby.** Obie odczytały „jest 1” i obie odjęły. Stan wynosi −1. Jedno `UPDATE` z warunkiem wpuszcza tylko jedną.\n3. **Otwarte połączenia.** Po pięciu zakupach zła wersja zostawia pięć połączeń. Po kilkuset sklep stanie.\n4. **Podrzucony tekst.** Klient wpisuje nazwę, która zmienia warunek na zawsze prawdziwy. Jeden zakup zabiera sztukę z każdego towaru.\n\nDobra wersja jest przy tym krótsza. Bezpieczny kod rzadko jest dłuższy, tylko trzeba wiedzieć, jak wygląda.', k: String.raw`import java.sql.*;
+
+static final String URL = "jdbc:h2:mem:przeglad;DB_CLOSE_DELAY=-1";
+static Runnable pomiedzy = () -> { };                       // tu wchodzi druga osoba
+static final List<Connection> porzucone = new ArrayList<>();
+
+static void zle(String name) {
+    try {
+        Connection c = DriverManager.getConnection(URL);
+        porzucone.add(c);                                    // zapamiętane tylko po to, żeby je policzyć
+        ResultSet r = c.createStatement().executeQuery("SELECT sztuk FROM towary WHERE nazwa = '" + name + "'");
+        r.next();
+        int sztuk = r.getInt(1);
+        pomiedzy.run();
+        if (sztuk > 0) c.createStatement().executeUpdate("UPDATE towary SET sztuk = sztuk - 1 WHERE nazwa = '" + name + "'");
+    } catch (Exception e) { }
+}
+static boolean dobrze(String name) {
+    try (Connection c = DriverManager.getConnection(URL);
+         PreparedStatement p = c.prepareStatement("UPDATE towary SET sztuk = sztuk - 1 WHERE nazwa = ? AND sztuk > 0")) {
+        p.setString(1, name);
+        return p.executeUpdate() == 1;
+    } catch (SQLException e) {
+        throw new IllegalStateException("zakup", e);
+    }
+}
+
+static String stan() throws SQLException {
+    try (Connection c = DriverManager.getConnection(URL); Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT sztuk FROM towary ORDER BY id")) {
+        List<Integer> all = new ArrayList<>();
+        while (r.next()) all.add(r.getInt(1));
+        return all.toString();
+    }
+}
+static void od_nowa() throws SQLException {
+    try (Connection c = DriverManager.getConnection(URL); Statement s = c.createStatement()) {
+        s.execute("DROP TABLE IF EXISTS towary");
+        s.execute("CREATE TABLE towary (id INT, nazwa VARCHAR(30), sztuk INT)");
+        s.execute("INSERT INTO towary VALUES (1, 'kubek', 1), (2, 'Kawa O''Neill', 5), (3, 'koc', 5)");
+    }
+}
+static void dwieOsoby(Runnable zakup) throws Exception {
+    try (ExecutorService threads = Executors.newFixedThreadPool(2)) {
+        for (Future<?> f : List.of(threads.submit(zakup), threads.submit(zakup))) f.get();
+    }
+}
+
+od_nowa();
+System.out.println("na początku: " + stan());
+zle("Kawa O'Neill");
+System.out.println("apostrof, źle: " + stan());
+System.out.println("apostrof, dobrze: " + dobrze("Kawa O'Neill") + " " + stan());
+
+od_nowa();
+CyclicBarrier razem = new CyclicBarrier(2);
+pomiedzy = () -> { try { razem.await(); } catch (Exception e) { throw new IllegalStateException(e); } };
+dwieOsoby(() -> zle("kubek"));
+System.out.println("dwie osoby, źle: " + stan());
+pomiedzy = () -> { };
+od_nowa();
+AtomicInteger udane = new AtomicInteger();
+dwieOsoby(() -> { if (dobrze("kubek")) udane.incrementAndGet(); });
+System.out.println("dwie osoby, dobrze: " + stan() + ", udane " + udane);
+
+porzucone.clear();
+for (int i = 0; i < 5; i++) zle("koc");
+int otwarte = 0;
+for (Connection c : porzucone) if (!c.isClosed()) otwarte++;
+System.out.println("po pięciu zakupach, źle: otwarte " + otwarte);
+
+od_nowa();
+zle("x' OR '1'='1");
+System.out.println("podrzucony tekst, źle: " + stan());
+od_nowa();
+System.out.println("podrzucony tekst, dobrze: " + dobrze("x' OR '1'='1") + " " + stan());
+for (Connection c : porzucone) c.close();
+// na początku: [1, 5, 5]
+// apostrof, źle: [1, 5, 5]
+// apostrof, dobrze: true [1, 4, 5]
+// dwie osoby, źle: [-1, 5, 5]
+// dwie osoby, dobrze: [0, 5, 5], udane 1
+// po pięciu zakupach, źle: otwarte 5
+// podrzucony tekst, źle: [0, 4, 4]
+// podrzucony tekst, dobrze: false [1, 5, 5]`,
+    grafika: { plik: 'kolejnosc-napraw', svg: ['tabele', { title: 'Co naprawić najpierw', alt: 'Tabela pięciu usterek od najgroźniejszej. Sklejany SQL naraża dane wszystkich klientów i trzeba go naprawić dziś. Wyciek połączeń i brak transakcji w tym tygodniu. Pusty catch przy okazji. Nazwy i układ wtedy, gdy plik i tak jest zmieniany.', note: 'O kolejności decyduje cena pomyłki, a nie to, co razi w oczy.', tables: [{ name: 'Usterka, skutek i termin', cols: ['usterka', 'kogo dotyczy', 'kiedy'], rows: [['sklejany SQL', 'wszystkich klientów', 'dziś'], ['brak transakcji', 'zamówień i pieniędzy', 'w tym tygodniu'], ['wyciek połączeń', 'całego sklepu', 'w tym tygodniu'], ['pusty catch', 'szukających usterki', 'przy okazji'], ['nazwy i układ', 'zespołu', 'przy zmianie pliku']], cell: { '0,2': 'no', '1,2': 'host', '2,2': 'host', '3,2': 'net', '4,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: cały rozdział w jednym pliku', t: 'Zamówienie od prośby klienta do bazy. Każda warstwa ma kilka linii, a w komentarzach są numery zasad.\n\n1. **Wartości przez `?`.**\n2. **Nazwa kolumny z enuma.**\n3. **Limit listy.**\n4. **`try` zamyka wszystko.**\n5. **Jedna pula na program.**\n6. **Pusta lista zamiast `null`.**\n7. **Kilka zapisów w jednej transakcji.**\n8. **Warunek w samym `UPDATE`.**\n9. **Ograniczenia także w bazie.**\n10. **Wyjątek z przyczyną.**\n11. **Odmowa to wynik, a awaria to wyjątek.**\n12. **Wynik zmiany jest sprawdzany.**\n\nPrzejdź kod i odszukaj numery. Potem spójrz na wyniki: nieudane zamówienie nie zostawiło śladu, a druga linia listy pokazuje, że limit działa.\n\nSpring zastąpi tu sporo linii: `inTransaction` zmieni się w `@Transactional`, a `query` w `JdbcClient`. Zasady zostaną te same.', k: String.raw`import java.sql.*;
+import javax.sql.DataSource;
+import com.zaxxer.hikari.*;
+
+static class DataException extends RuntimeException { DataException(String m, Throwable c) { super(m, c); } }
+static class OutOfStock extends RuntimeException { }
+
+enum SortKey {                                               // 2. kolumna z kodu, nie od klienta
+    NAZWA("nazwa"), CENA("cena");
+    final String column;
+    SortKey(String column) { this.column = column; }
+}
+record Product(int id, String name, BigDecimal price, int stock) { }
+sealed interface Result permits Placed, Refused { }          // 11. odmowa to zwykły wynik
+record Placed(int orderId, BigDecimal total) implements Result { }
+record Refused(String reason) implements Result { }
+
+interface Work<T> { T run(Connection c) throws SQLException; }
+
+record Db(DataSource source) {
+    <T> T inTransaction(String what, Work<T> work) {         // 7. razem albo wcale
+        try (Connection c = source.getConnection()) {        // 4. zamknie się zawsze
+            c.setAutoCommit(false);
+            try {
+                T result = work.run(c);
+                c.commit();
+                return result;
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        } catch (SQLException e) {
+            throw new DataException(what, e);                // 10. przyczyna zostaje
+        }
+    }
+}
+
+static class ProductDao {
+    List<Product> list(Connection c, BigDecimal max, SortKey sort, int limit) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("SELECT id, nazwa, cena, sztuk FROM towary WHERE cena <= ? ORDER BY " + sort.column + ", id LIMIT ?")) {
+            p.setBigDecimal(1, max);                         // 1. wartość osobno
+            p.setInt(2, Math.clamp(limit, 1, 100));          // 3. rozsądny limit
+            try (ResultSet r = p.executeQuery()) {
+                List<Product> all = new ArrayList<>();       // 6. pusta lista, nigdy null
+                while (r.next()) all.add(map(r));
+                return all;
+            }
+        }
+    }
+    Optional<Product> find(Connection c, int id) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("SELECT id, nazwa, cena, sztuk FROM towary WHERE id = ?")) {
+            p.setInt(1, id);
+            try (ResultSet r = p.executeQuery()) { return r.next() ? Optional.of(map(r)) : Optional.empty(); }
+        }
+    }
+    boolean take(Connection c, int id, int count) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("UPDATE towary SET sztuk = sztuk - ? WHERE id = ? AND sztuk >= ?")) {   // 8.
+            p.setInt(1, count);
+            p.setInt(2, id);
+            p.setInt(3, count);
+            return p.executeUpdate() == 1;                   // 12. zero wierszy to też odpowiedź
+        }
+    }
+    private static Product map(ResultSet r) throws SQLException {
+        return new Product(r.getInt("id"), r.getString("nazwa"), r.getBigDecimal("cena"), r.getInt("sztuk"));
+    }
+}
+
+static class OrderDao {
+    int insert(Connection c, int productId, int count, BigDecimal total) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("INSERT INTO zamowienia (towar, sztuk, kwota) VALUES (?, ?, ?)", Statement.RETURN_GENERATED_KEYS)) {
+            p.setInt(1, productId);
+            p.setInt(2, count);
+            p.setBigDecimal(3, total);
+            p.executeUpdate();
+            try (ResultSet keys = p.getGeneratedKeys()) { keys.next(); return keys.getInt(1); }
+        }
+    }
+}
+
+record Shop(Db db, ProductDao products, OrderDao orders) {
+    Result buy(int productId, int count) {
+        if (count < 1 || count > 20) return new Refused("od 1 do 20 sztuk");
+        try {
+            return db.inTransaction("zakup", c -> {
+                Optional<Product> product = products.find(c, productId);
+                if (product.isEmpty()) return new Refused("nie ma takiego towaru");
+                BigDecimal total = product.get().price().multiply(BigDecimal.valueOf(count));
+                int id = orders.insert(c, productId, count, total);
+                if (!products.take(c, productId, count)) throw new OutOfStock();      // cofnie zamówienie
+                return new Placed(id, total);
+            });
+        } catch (OutOfStock e) {
+            return new Refused("za mało sztuk");
+        }
+    }
+    List<String> offer(String max, SortKey sort, int limit) {
+        return db.inTransaction("oferta", c -> products.list(c, new BigDecimal(max), sort, limit)).stream().map(p -> p.name() + " " + p.stock()).toList();
+    }
+}
+
+HikariConfig config = new HikariConfig();
+config.setJdbcUrl("jdbc:h2:mem:final;DB_CLOSE_DELAY=-1");
+config.setMaximumPoolSize(4);
+try (HikariDataSource pool = new HikariDataSource(config)) {                           // 5. jedna pula
+    Db db = new Db(pool);
+    db.inTransaction("tabele", c -> {
+        try (Statement s = c.createStatement()) {
+            s.execute("CREATE TABLE towary (id INT PRIMARY KEY, nazwa VARCHAR(30) NOT NULL UNIQUE, cena DECIMAL(10, 2) NOT NULL, sztuk INT NOT NULL CHECK (sztuk >= 0))");   // 9.
+            s.execute("CREATE TABLE zamowienia (id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, towar INT NOT NULL REFERENCES towary(id), sztuk INT NOT NULL, kwota DECIMAL(10, 2) NOT NULL)");
+            s.execute("INSERT INTO towary VALUES (1, 'kubek', 19.90, 10), (2, 'Kawa O''Neill', 45.00, 2), (3, 'lampa', 120.00, 4)");
+            return null;
+        }
+    });
+    Shop shop = new Shop(db, new ProductDao(), new OrderDao());
+    System.out.println("oferta: " + shop.offer("100", SortKey.NAZWA, 50));
+    System.out.println("limit 1: " + shop.offer("100", SortKey.CENA, 1));
+    System.out.println(shop.buy(1, 3));
+    System.out.println(shop.buy(2, 5));
+    System.out.println(shop.buy(99, 1));
+    System.out.println(shop.buy(1, 0));
+    int ile = db.inTransaction("liczenie", c -> {
+        try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT COUNT(*) FROM zamowienia")) { r.next(); return r.getInt(1); }
+    });
+    System.out.println("zamówień " + ile + ", oferta: " + shop.offer("100", SortKey.NAZWA, 50) + ", zajęte połączenia " + pool.getHikariPoolMXBean().getActiveConnections());
+}
+// oferta: [Kawa O'Neill 2, kubek 10]
+// limit 1: [kubek 10]
+// Placed[orderId=1, total=59.70]
+// Refused[reason=za mało sztuk]
+// Refused[reason=nie ma takiego towaru]
+// Refused[reason=od 1 do 20 sztuk]
+// zamówień 1, oferta: [Kawa O'Neill 2, kubek 7], zajęte połączenia 0` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Błąd tylko przy niektórych nazwiskach.** Apostrof w sklejonym SQL. To także droga do włamania.\n- **Sklep staje po kilku godzinach, a restart pomaga.** Wyciek połączeń.\n- **Ujemny stan magazynu.** Odczyt i zapis osobno, bez warunku w `UPDATE`.\n- **Zamówienie bez pozycji.** Kilka zapisów bez transakcji.\n- **Przycisk nic nie robi, a w logu pusto.** Pusty `catch`.\n- **Lista ładuje się coraz dłużej z każdym miesiącem.** Brak `LIMIT` albo zapytanie w pętli.\n- **Po naprawie jednej usterki pojawiły się dwie nowe.** Zabrakło testu, który pokazuje, jak kod działał wcześniej.\n- **Uwagi do kodu kończą się kłótnią.** Dotyczą gustu albo osoby. Podaj przykład, który psuje program.' },
+];
