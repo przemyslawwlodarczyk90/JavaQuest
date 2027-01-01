@@ -151,3 +151,123 @@ module.exports = {
     100: 'Do tego regularnie sprawdzaj drzewo i aktualizacje. Maven wybiera według prostej reguły odległości i nie wie, która wersja naprawdę pasuje.',
   },
 };
+const D = '$';
+const pom = (id, ver, deps, extra) => `<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>shop</groupId><artifactId>${id}</artifactId><version>${ver}</version>
+    <properties><maven.compiler.release>21</maven.compiler.release></properties>
+${extra || ''}${deps.length ? '    <dependencies>\n' + deps.map(([a, v]) => `        <dependency><groupId>shop</groupId><artifactId>${a}</artifactId><version>${v}</version></dependency>`).join('\n') + '\n    </dependencies>\n' : ''}</project>`;
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: starsza wersja wygrywa', t: 'Cztery małe biblioteki instalujemy na własnym komputerze. `high` potrzebuje `low 1.0`, a `other` potrzebuje `low 2.0`, bo używa nowej metody. Nasz program wpisuje `high` i `other`.\n\n1. **Budowanie się udaje.** Kompilator nie sprawdza gotowych klas z bibliotek.\n2. **Uruchomienie pada.** `NoSuchMethodError`: w programie jest `low 1.0`.\n3. **Drzewo wyjaśnia dlaczego.** Obie wersje są tak samo daleko, więc wygrała ta od biblioteki wpisanej wcześniej.\n4. **Zmiana kolejności wpisów „naprawia” program.** To przypadek. Następna osoba posortuje wpisy alfabetycznie i błąd wróci.\n5. **`dependencyManagement`.** Wpisujemy `low 2.0` jawnie. Kolejność przestaje mieć znaczenie.\n\nPunkt 4 jest częstą „poprawką” z internetu. Działa do pierwszego porządkowania pliku.', k: [
+'=== low1/pom.xml ===', pom('low', '1.0', []),
+'=== low1/src/main/java/shop/Low.java ===', 'package shop;\npublic class Low { public static String name() { return "low 1.0"; } }',
+'=== low2/pom.xml ===', pom('low', '2.0', []),
+'=== low2/src/main/java/shop/Low.java ===', 'package shop;\npublic class Low {\n    public static String name() { return "low 2.0"; }\n    public static String newName() { return "nowa metoda"; }\n}',
+'=== high/pom.xml ===', pom('high', '1.0', [['low', '1.0']]),
+'=== high/src/main/java/shop/High.java ===', 'package shop;\npublic class High { public static String text() { return "high widzi " + Low.name(); } }',
+'=== other/pom.xml ===', pom('other', '1.0', [['low', '2.0']]),
+'=== other/src/main/java/shop/Other.java ===', 'package shop;\npublic class Other { public static String text() { return "other: " + Low.newName(); } }',
+'=== app/pom.xml ===', pom('app', '1.0', [['high', '1.0'], ['other', '1.0']]),
+'=== app/src/main/java/shop/App.java ===', 'package shop;\npublic class App {\n    public static void main(String[] args) {\n        System.out.println(High.text());\n        System.out.println(Other.text());\n    }\n}',
+'=== polecenia ===',
+`for d in low1 low2 high other; do (cd $d && mvn -q install); done
+cd app
+mvn -q package dependency:copy-dependencies
+java -cp "target/app-1.0.jar;target/dependency/*" shop.App       # błąd
+# high widzi low 1.0
+# Exception in thread "main" java.lang.NoSuchMethodError: 'java.lang.String shop.Low.newName()'
+mvn dependency:tree -Dverbose
+# [INFO] shop:app:jar:1.0
+# [INFO] +- shop:high:jar:1.0:compile
+# [INFO] |  \\- shop:low:jar:1.0:compile
+# [INFO] \\- shop:other:jar:1.0:compile
+# [INFO]    \\- (shop:low:jar:2.0:compile - omitted for conflict with 1.0)
+sed -i 's/>high</>TMP</; s/>other</>high</; s/>TMP</>other</' pom.xml
+mvn -q clean package dependency:copy-dependencies
+java -cp "target/app-1.0.jar;target/dependency/*" shop.App
+# high widzi low 2.0
+# other: nowa metoda
+sed -i 's/>high</>TMP</; s/>other</>high</; s/>TMP</>other</' pom.xml
+sed -i 's|^    <dependencies>|    <dependencyManagement><dependencies><dependency><groupId>shop</groupId><artifactId>low</artifactId><version>2.0</version></dependency></dependencies></dependencyManagement>\\n    <dependencies>|' pom.xml
+mvn -q clean package dependency:copy-dependencies
+java -cp "target/app-1.0.jar;target/dependency/*" shop.App
+# high widzi low 2.0
+# other: nowa metoda`].join('\n').replace(/\\\\n/g, '\\n'),
+    grafika: { plik: 'zakres-gdzie', svg: ['tabele', { title: 'Zakres i miejsca, w których biblioteka jest dostępna', alt: 'Tabela czterech zakresów. Compile jest dostępny w kodzie, w testach i przy uruchomieniu. Provided w kodzie i testach, ale nie przy uruchomieniu. Runtime w testach i przy uruchomieniu, ale nie w kodzie. Test tylko w testach.', note: 'Dobierz zakres do najwęższego miejsca, w którym biblioteka jest potrzebna.', tables: [{ name: 'Zakres (scope)', cols: ['zakres', 'kod', 'testy', 'uruchomienie', 'przykład'], rows: [['compile', 'tak', 'tak', 'tak', 'gson'], ['provided', 'tak', 'tak', 'nie', 'servlet-api'], ['runtime', 'nie', 'tak', 'tak', 'postgresql'], ['test', 'nie', 'tak', 'nie', 'junit']], cell: { '0,1': 'ok', '0,2': 'ok', '0,3': 'ok', '1,1': 'ok', '1,2': 'ok', '1,3': 'no', '2,1': 'no', '2,2': 'ok', '2,3': 'ok', '3,1': 'no', '3,2': 'ok', '3,3': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: wersje pod kontrolą', t: 'Projekt korzysta z Jacksona i JUnit. Obie rodziny mają wiele części, więc ich wersje bierzemy z BOM-ów. Wtyczka enforcer pilnuje, żeby nikt tego nie zepsuł.\n\n1. **Dwa BOM-y.** W `dependencies` nie ma ani jednego numeru. Wszystkie części Jacksona mają tę samą wersję.\n2. **Zakresy.** JUnit jest tylko w testach. Przy `-DincludeScope=runtime` widać dokładnie to, co trafi do klienta.\n3. **Enforcer** sprawdza przy każdym budowaniu, czy każda biblioteka dostała wersję co najmniej taką, jakiej potrzebuje.\n4. **Psujemy zestaw.** Wpisujemy ręcznie starszy `jackson-core`. Budowanie zatrzymuje się, zanim ktokolwiek uruchomi program.\n\nReguła `requireUpperBoundDeps` odrzuca sytuację, w której ktoś dostał wersję niższą, niż potrzebuje. To właśnie ona kończy się potem `NoSuchMethodError`.', k: String.raw`=== pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>shop</groupId>
+    <artifactId>api</artifactId>
+    <version>1.0</version>
+    <properties>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.fasterxml.jackson</groupId><artifactId>jackson-bom</artifactId><version>2.18.3</version>
+                <type>pom</type><scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.junit</groupId><artifactId>junit-bom</artifactId><version>5.12.2</version>
+                <type>pom</type><scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+    <dependencies>
+        <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId></dependency>
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
+    </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>3.6.1</version>
+                <executions>
+                    <execution>
+                        <goals><goal>enforce</goal></goals>
+                        <configuration><rules><requireUpperBoundDeps/></rules></configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+=== src/main/java/shop/Api.java ===
+package shop;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Map;
+
+public class Api {
+    public static String json(String name, int price) throws Exception {
+        return new ObjectMapper().writeValueAsString(new java.util.TreeMap<>(Map.of("name", name, "price", price)));
+    }
+}
+=== src/test/java/shop/ApiTest.java ===
+package shop;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class ApiTest {
+    @Test void writesJson() throws Exception { assertEquals("{\"name\":\"kubek\",\"price\":20}", Api.json("kubek", 20)); }
+}
+=== polecenia ===
+mvn package
+# [INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.RequireUpperBoundDeps passed
+# [INFO] BUILD SUCCESS
+mvn -q dependency:copy-dependencies -DincludeScope=runtime
+ls target/dependency
+# jackson-annotations-2.18.3.jar
+# jackson-core-2.18.3.jar
+# jackson-databind-2.18.3.jar
+sed -i 's|^        <dependency><groupId>com.fasterxml.jackson.core|        <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-core</artifactId><version>2.15.0</version></dependency>\n&|' pom.xml
+mvn package                                 # błąd
+# [INFO] BUILD FAILURE
+# [ERROR] Require upper bound dependencies error for com.fasterxml.jackson.core:jackson-core:2.15.0 …` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Kompiluje się, a przy starcie `NoSuchMethodError`.** W drzewie wygrała starsza wersja. Zobacz `dependency:tree -Dverbose`.\n- **Po uporządkowaniu `pom.xml` program przestał działać.** O wersji decydowała kolejność wpisów.\n- **„package … does not exist” w kodzie, choć biblioteka jest wpisana.** Ma zakres `test` albo `runtime`.\n- **Program działa, dopóki nie usuniesz innej biblioteki.** Używasz klasy z biblioteki przechodniej. Wpisz ją u siebie.\n- **„Could not find artifact”.** Literówka w adresie, prywatne repozytorium albo brak sieci. Po poprawce dodaj `-U`.\n- **Dwa logi naraz i ostrzeżenie SLF4J.** Dwie biblioteki przyniosły dwie różne implementacje. Jedną wyklucz.\n- **U kolegi „system scope … does not exist”.** Ścieżka `systemPath` istnieje tylko u ciebie.\n- **W paczce jest JUnit.** Brakuje `<scope>test</scope>`.' },
+];

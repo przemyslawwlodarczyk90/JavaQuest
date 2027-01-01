@@ -219,3 +219,163 @@ module.exports = {
     100: 'Te same trzy nawyki stosuje się w Mavenie i Gradle. Biblioteki przechodnie to większość kodu w paczce, więc pomijanie ich to złudzenie.',
   },
 };
+const D = '$';
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: konflikt wersji i ruchomy numer', t: 'Nie potrzebujesz internetu: cel `repo` tworzy małe repozytorium na dysku. `high` potrzebuje `low 1.0`, a `other` potrzebuje `low 2.0`. Plik `ivy.jar` podaj przez `ant -lib ivy.jar` albo połóż w katalogu `lib` Anta.\n\n1. **`libs` pobiera wszystko.** Wpisaliśmy dwie biblioteki, a w katalogu są trzy. `low` przyszło samo.\n2. **Konflikt.** Wygrała wersja 2.0, czyli nowsza. Drzewo pokazuje, kto ją przyniósł.\n3. **Ktoś wydał `low 2.1`.** Nasz wpis się nie zmienił, więc wynik też nie.\n4. **Ruchomy numer.** Dopisujemy `low` z wersją `2.+`. Ten sam projekt dostaje nagle 2.1, bo taka jest dziś najnowsza.\n5. **`sync="true"`** usunął przy tym z `lib` plik 2.0. Bez niego byłyby obie wersje naraz.\n\nJutro ktoś wyda 2.2 i budowanie tego samego kodu da inny program. Dlatego numery wpisuj dokładnie.', k: String.raw`=== ivysettings.xml ===
+<ivysettings>
+    <settings defaultResolver="dysk"/>
+    <caches defaultCacheDir="${D}{ivy.settings.dir}/cache"/>
+    <resolvers>
+        <filesystem name="dysk" checkmodified="true">
+            <ivy pattern="${D}{ivy.settings.dir}/repo/[module]-[revision].xml"/>
+            <artifact pattern="${D}{ivy.settings.dir}/repo/[artifact]-[revision].[ext]"/>
+        </filesystem>
+    </resolvers>
+</ivysettings>
+=== repo/low-1.0.xml ===
+<ivy-module version="2.0"><info organisation="shop" module="low" revision="1.0"/></ivy-module>
+=== repo/low-2.0.xml ===
+<ivy-module version="2.0"><info organisation="shop" module="low" revision="2.0"/></ivy-module>
+=== repo/high-1.0.xml ===
+<ivy-module version="2.0"><info organisation="shop" module="high" revision="1.0"/>
+    <dependencies><dependency org="shop" name="low" rev="1.0"/></dependencies></ivy-module>
+=== repo/other-1.0.xml ===
+<ivy-module version="2.0"><info organisation="shop" module="other" revision="1.0"/>
+    <dependencies><dependency org="shop" name="low" rev="2.0"/></dependencies></ivy-module>
+=== ivy.xml ===
+<ivy-module version="2.0">
+    <info organisation="shop" module="app"/>
+    <dependencies>
+        <dependency org="shop" name="high" rev="1.0"/>
+        <dependency org="shop" name="other" rev="1.0"/>
+    </dependencies>
+</ivy-module>
+=== build.xml ===
+<project xmlns:ivy="antlib:org.apache.ivy.ant" default="libs">
+    <macrodef name="wydaj">
+        <attribute name="file"/>
+        <sequential><jar destfile="repo/@{file}.jar" basedir="." includes="ivy.xml"/></sequential>
+    </macrodef>
+    <target name="repo">
+        <wydaj file="low-1.0"/><wydaj file="low-2.0"/><wydaj file="high-1.0"/><wydaj file="other-1.0"/>
+    </target>
+    <target name="libs">
+        <ivy:resolve file="ivy.xml"/>
+        <ivy:retrieve pattern="lib/[artifact]-[revision].[ext]" sync="true"/>
+    </target>
+    <target name="tree" depends="libs"><ivy:dependencytree/></target>
+</project>
+=== polecenia ===
+ant repo
+# BUILD SUCCESSFUL
+ant tree
+# [ivy:resolve] shop#low;1.0 by [shop#low;2.0] in [default]
+# [ivy:dependencytree] +- shop#high;1.0
+# [ivy:dependencytree]    \- shop#low;2.0
+# [ivy:dependencytree] \- shop#other;1.0
+# [ivy:dependencytree]    \- shop#low;2.0
+# BUILD SUCCESSFUL
+ls lib
+# high-1.0.jar
+# low-2.0.jar
+# other-1.0.jar
+sed 's/2.0"\/>/2.1"\/>/; s/revision="2.0"/revision="2.1"/' repo/low-2.0.xml > repo/low-2.1.xml
+cp repo/low-2.0.jar repo/low-2.1.jar
+ant libs
+# BUILD SUCCESSFUL
+ls lib
+# high-1.0.jar
+# low-2.0.jar
+# other-1.0.jar
+sed -i 's|</dependencies>|<dependency org="shop" name="low" rev="2.+"/></dependencies>|' ivy.xml
+ant libs
+# BUILD SUCCESSFUL
+ls lib
+# high-1.0.jar
+# low-2.1.jar
+# other-1.0.jar`,
+    grafika: { plik: 'kto-wygrywa', svg: ['tabele', { title: 'Która wersja wygrywa', alt: 'Porównanie trzech narzędzi dla tego samego konfliktu, w którym high chce low 1.0, a other chce low 2.0. Ivy i Gradle biorą nowszą wersję 2.0. Maven bierze najbliższą, a przy tej samej odległości pierwszą z listy, czyli 1.0.', note: 'Nie zgaduj. Wpisz wersję sam i sprawdź drzewo.', tables: [{ name: 'high chce low 1.0, other chce low 2.0', cols: ['narzędzie', 'zasada', 'wynik', 'podgląd'], rows: [['Ivy', 'nowsza', 'low 2.0', 'ivy:dependencytree'], ['Gradle', 'nowsza', 'low 2.0', 'gradle dependencies'], ['Maven', 'najbliższa, pierwsza', 'low 1.0', 'mvn dependency:tree'], ['ręczny lib', 'kolejność plików', 'przypadek', 'brak']], cell: { '0,2': 'ok', '1,2': 'ok', '2,2': 'host', '3,2': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: program, testy i osobne biblioteki', t: 'Projekt używa biblioteki `money` w programie, a `check` tylko w testach. Obie są w repozytorium na dysku. Układ jest taki jak w prawdziwym projekcie.\n\n1. **Dwie konfiguracje.** `test` dziedziczy po `run`, więc testy widzą wszystko, a program tylko swoje.\n2. **Osobne katalogi.** `lib/run` trafi do klienta. `check` leży tylko w `lib/test`.\n3. **`compile`** używa `lib/run`. Gdyby ktoś użył `check` w kodzie programu, kompilacja by się nie udała. To dobrze, bo u klienta tej biblioteki nie będzie.\n4. **Repozytorium ustawione jawnie.** `ivy:settings` wskazuje plik, więc nikt nie pobierze biblioteki z przypadkowego miejsca.\n5. **Próba na czysto.** Usuwamy `lib`, `cache` i `build`, czyli robimy to, co ma serwer CI. Wszystko wraca samo.\n\nDo Git trafiają `ivy.xml`, `ivysettings.xml` i `build.xml`. Katalogi `lib` i `cache` nie.', k: String.raw`=== libs/money/Money.java ===
+public class Money { public static String show(int grosze) { return grosze / 100 + "," + grosze % 100 + " zl"; } }
+=== libs/check/Check.java ===
+public class Check {
+    public static void same(Object expected, Object actual) {
+        if (!expected.equals(actual)) throw new AssertionError("mialo byc " + expected + ", jest " + actual);
+    }
+}
+=== src/App.java ===
+public class App { public static void main(String[] args) { System.out.println("Razem: " + Money.show(1999)); } }
+=== test/AppTest.java ===
+public class AppTest { public static void main(String[] args) { Check.same("19,99 zl", Money.show(1999)); System.out.println("test przeszedl"); } }
+=== ivysettings.xml ===
+<ivysettings>
+    <settings defaultResolver="dysk"/>
+    <caches defaultCacheDir="${D}{ivy.settings.dir}/cache"/>
+    <resolvers>
+        <filesystem name="dysk">
+            <ivy pattern="${D}{ivy.settings.dir}/repo/[module]-[revision].xml"/>
+            <artifact pattern="${D}{ivy.settings.dir}/repo/[artifact]-[revision].[ext]"/>
+        </filesystem>
+    </resolvers>
+</ivysettings>
+=== repo/money-1.2.xml ===
+<ivy-module version="2.0"><info organisation="shop" module="money" revision="1.2"/></ivy-module>
+=== repo/check-3.0.xml ===
+<ivy-module version="2.0"><info organisation="shop" module="check" revision="3.0"/></ivy-module>
+=== ivy.xml ===
+<ivy-module version="2.0">
+    <info organisation="shop" module="app"/>
+    <configurations>
+        <conf name="run"/>
+        <conf name="test" extends="run"/>
+    </configurations>
+    <dependencies>
+        <dependency org="shop" name="money" rev="1.2" conf="run->default"/>
+        <dependency org="shop" name="check" rev="3.0" conf="test->default"/>
+    </dependencies>
+</ivy-module>
+=== build.xml ===
+<project xmlns:ivy="antlib:org.apache.ivy.ant" default="start">
+    <target name="repo">
+        <mkdir dir="tmp/money"/><mkdir dir="tmp/check"/>
+        <javac srcdir="libs/money" destdir="tmp/money" includeantruntime="false"/>
+        <javac srcdir="libs/check" destdir="tmp/check" includeantruntime="false"/>
+        <jar destfile="repo/money-1.2.jar" basedir="tmp/money"/>
+        <jar destfile="repo/check-3.0.jar" basedir="tmp/check"/>
+    </target>
+    <target name="libs">
+        <ivy:settings file="ivysettings.xml"/>
+        <ivy:resolve file="ivy.xml"/>
+        <ivy:retrieve pattern="lib/[conf]/[artifact]-[revision].[ext]" sync="true"/>
+    </target>
+    <target name="compile" depends="libs">
+        <path id="run"><fileset dir="lib/run" includes="*.jar"/><pathelement location="build/app"/></path>
+        <path id="test"><path refid="run"/><fileset dir="lib/test" includes="*.jar"/><pathelement location="build/test"/></path>
+        <mkdir dir="build/app"/><mkdir dir="build/test"/>
+        <javac srcdir="src" destdir="build/app" classpathref="run" includeantruntime="false"/>
+        <javac srcdir="test" destdir="build/test" classpathref="test" includeantruntime="false"/>
+    </target>
+    <target name="start" depends="compile">
+        <java classname="AppTest" classpathref="test" fork="true" failonerror="true"/>
+        <java classname="App" classpathref="run" fork="true" failonerror="true"/>
+    </target>
+</project>
+=== polecenia ===
+ant repo
+# BUILD SUCCESSFUL
+ant
+# [java] test przeszedl
+# [java] Razem: 19,99 zl
+# BUILD SUCCESSFUL
+ls lib/run lib/test
+# lib/run:
+# money-1.2.jar
+# lib/test:
+# check-3.0.jar
+# money-1.2.jar
+rm -r lib cache build
+ant
+# [java] Razem: 19,99 zl
+# BUILD SUCCESSFUL` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Wczoraj działało, dziś nie, a w Git nic nowego.** W `ivy.xml` jest ruchomy numer: `1.+` albo `latest.integration`.\n- **W `lib` są dwie wersje tej samej biblioteki.** `retrieve` nie ma `sync="true"`.\n- **`NoSuchMethodError` po dodaniu biblioteki.** Poszukaj w logu słowa `evicted`. Wygrała inna wersja.\n- **„unresolved dependency”.** Literówka w `org`, `name` lub `rev` albo złe repozytorium.\n- **U ciebie się pobiera, na serwerze nie.** U ciebie biblioteka leży w pamięci podręcznej. Usuń ją na próbę.\n- **W paczce dla klienta jest JUnit.** Wszystkie biblioteki trafiają do jednego katalogu. Użyj `[conf]`.\n- **Ivy pobiera też źródła i dokumentację.** Przy wpisie brakuje `conf="run->default"`.\n- **„failed to create task ivy:resolve”.** Ant nie widzi `ivy.jar`.' },
+];

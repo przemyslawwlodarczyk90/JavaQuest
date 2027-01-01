@@ -120,3 +120,101 @@ module.exports = {
     100: 'Ten sposób działa niezależnie od narzędzia i języka. Pełny log pomaga dopiero wtedy, gdy wiesz, czego w nim szukasz, a pisanie od nowa gubi stare poprawki.',
   },
 };
+const D = '$';
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: trzy ciche usterki w jednym pliku', t: 'Ten projekt ma trzy usterki. Polecenie `ant` kończy się słowami BUILD SUCCESSFUL, a paczka jest pusta. Szukamy ich po kolei.\n\n1. **Patrzymy na dysk, a nie na napis.** `ls` pokazuje katalog o nazwie `${out}`. Ktoś napisał `${out}`, a właściwość nazywa się `out.dir`.\n2. **`ant -v`.** Mówi wprost, że właściwości nie ustawiono, i podaje jej nazwę. Zwykły log o tym milczy.\n3. **Pominięty cel.** W `if` jest literówka: `relase`. Przy `-v` widać, że cel pominięto i z jakiego powodu.\n4. **Pusty zbiór plików.** Wzorzec `*.clas` do niczego nie pasuje, więc do archiwum nic nie trafia. Dla Anta to poprawny wynik.\n5. **Naprawa.** Poprawiamy po jednej rzeczy i za każdym razem uruchamiamy to samo polecenie.\n\nŻadna z nich nie jest dla Anta błędem. Dlatego po budowaniu zawsze sprawdź wynik, np. przez `jar --list`.', k: String.raw`=== src/App.java ===
+public class App { public static void main(String[] args) { System.out.println("dziala"); } }
+=== build.xml ===
+<project default="all">
+    <property name="out.dir" value="build"/>
+    <target name="compile">
+        <mkdir dir="${D}{out}"/>
+        <javac srcdir="src" destdir="${D}{out}" includeantruntime="false"/>
+    </target>
+    <target name="jar" depends="compile">
+        <jar destfile="app.jar" basedir="${D}{out}" includes="**/*.clas"/>
+    </target>
+    <target name="sign" if="relase"><echo>podpisuje</echo></target>
+    <target name="all" depends="jar, sign"/>
+</project>
+=== polecenia ===
+ant -Drelease=yes
+# [jar] Building MANIFEST-only jar: app.jar
+# BUILD SUCCESSFUL
+ls
+# ${D}{out}
+# app.jar
+# build.xml
+# src
+ant -v -Drelease=yes | grep -E 'has not been set|Skipped'
+# Property "out" has not been set
+# Skipped because property 'relase' not set.
+jar --list --file app.jar
+# META-INF/
+# META-INF/MANIFEST.MF
+sed -i 's/${D}{out}/${D}{out.dir}/g; s/relase/release/; s/\.clas"/.class"/' build.xml
+rm -r '${D}{out}' app.jar
+ant -Drelease=yes
+# [echo] podpisuje
+# BUILD SUCCESSFUL
+jar --list --file app.jar
+# META-INF/
+# META-INF/MANIFEST.MF
+# App.class`,
+    grafika: { plik: 'gdzie-szukac', svg: ['tabele', { title: 'Od objawu do pierwszego polecenia', alt: 'Tabela sześciu objawów i poleceń. Przy komunikacie z numerem linii czytasz pierwszy błąd. Gdy cel się nie wykonał, używasz ant -v. Gdy paczka jest pusta, jar --list. Gdy wartość jest dziwna, echo w nawiasach. Gdy na innym komputerze jest inaczej, ant -diagnostics. Gdy wczoraj działało, git bisect.', note: 'Jedno polecenie, jedna zmiana i jeszcze raz to samo polecenie.', tables: [{ name: 'Co uruchomić najpierw', cols: ['objaw', 'polecenie', 'czego szukać'], rows: [['błąd z numerem linii', 'ant', 'pierwszy komunikat'], ['cel się nie wykonał', 'ant -v', 'Skipped because'], ['pusta paczka', 'jar --list', 'brak .class'], ['dziwna wartość', '<echo>[${x}]</echo>', 'spacja albo ${x}'], ['u kolegi inaczej', 'ant -diagnostics', 'wersja Javy'], ['wczoraj działało', 'git bisect', 'pierwszy zły commit']], cell: { '0,1': 'net', '1,1': 'net', '2,1': 'net', '3,1': 'net', '4,1': 'net', '5,1': 'net' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: budowanie, które samo mówi, czego brakuje', t: 'Ten sam projekt, ale zabezpieczony. Każda cicha usterka z poprzedniego przykładu kończyłaby się tu jasnym komunikatem.\n\n1. **`check` na początku.** Sprawdza wersję Javy, zmienną `SHOP_DB` i katalog `src`. Zatrzymuje się, zanim cokolwiek powstanie.\n2. **Opis błędu mówi, co zrobić.** „Ustaw zmienną SHOP_DB” jest lepsze niż wyjątek sterownika po dwóch minutach.\n3. **`verify` na końcu.** Liczy klasy w gotowym archiwum. Pusty JAR to teraz błąd.\n4. **Uruchomienie z `failonerror`.** Kod wyjścia programu decyduje o wyniku.\n5. **`record`** zapisuje szczegółowy log do pliku, a na ekranie zostaje krótki. Serwer CI może dołączyć ten plik do wyniku.\n6. **`ant -k`.** Nie kończy na pierwszym błędnym celu. Widzisz wszystkie zepsute naraz.\n\nKontrolę dodaje się po każdej usterce, która kogoś zaskoczyła. Po roku plik sam uczy nowe osoby, czego potrzebuje projekt.', k: String.raw`=== src/App.java ===
+public class App { public static void main(String[] args) { System.out.println("baza: " + System.getenv("SHOP_DB")); } }
+=== build.xml ===
+<project default="all">
+    <property environment="env"/>
+    <property name="out" value="build"/>
+
+    <target name="check">
+        <fail message="Potrzebna Java 21 lub nowsza, a jest ${D}{java.specification.version}">
+            <condition><not><javaversion atleast="21"/></not></condition>
+        </fail>
+        <fail unless="env.SHOP_DB" message="Ustaw zmienna SHOP_DB, np. export SHOP_DB=jdbc:h2:mem:sklep"/>
+        <available file="src" type="dir" property="src.ok"/>
+        <fail unless="src.ok" message="Nie ma katalogu src. Uruchom ant w katalogu projektu"/>
+    </target>
+    <target name="jar" depends="check">
+        <record name="build.log" action="start" loglevel="verbose" append="false"/>
+        <delete dir="${D}{out}"/><mkdir dir="${D}{out}"/>
+        <javac srcdir="src" destdir="${D}{out}" includeantruntime="false"/>
+        <jar destfile="app.jar" basedir="${D}{out}"/>
+        <record name="build.log" action="stop"/>
+    </target>
+    <target name="verify" depends="jar">
+        <resourcecount property="classes"><zipfileset src="app.jar" includes="**/*.class"/></resourcecount>
+        <fail message="app.jar jest pusty">
+            <condition><equals arg1="${D}{classes}" arg2="0"/></condition>
+        </fail>
+        <echo>klas w app.jar: ${D}{classes}</echo>
+        <java classname="App" classpath="app.jar" fork="true" failonerror="true"/>
+    </target>
+    <target name="all" depends="verify"/>
+
+    <target name="a"><fail message="usterka A"/></target>
+    <target name="b"><echo>B dziala</echo></target>
+    <target name="c"><fail message="usterka C"/></target>
+</project>
+=== polecenia ===
+ant                                          # błąd
+# BUILD FAILED
+# build.xml:9: Ustaw zmienna SHOP_DB, np. export SHOP_DB=jdbc:h2:mem:sklep
+export SHOP_DB=jdbc:h2:mem:sklep
+ant
+# [echo] klas w app.jar: 1
+# [java] baza: jdbc:h2:mem:sklep
+# BUILD SUCCESSFUL
+grep -c . build.log > /dev/null && echo "log zapisany"
+# log zapisany
+ant -k a b c                                 # błąd
+# [echo] B dziala
+# BUILD FAILED
+mv src kod
+ant                                          # błąd
+# BUILD FAILED
+# build.xml:11: Nie ma katalogu src. Uruchom ant w katalogu projektu` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **BUILD SUCCESSFUL, a pliku nie ma.** Cel został pominięty albo powstał w katalogu o nazwie `${…}`.\n- **Cel nie chce się wykonać.** Literówka w `if`. Zobacz `ant -v` i słowo `Skipped`.\n- **„srcdir … does not exist”.** Uruchamiasz z innego katalogu albo właściwość ma spację na końcu.\n- **Poprawka nic nie zmienia.** Poprawiasz inny plik niż ten, który jest czytany. Sprawdź pierwszą linię `Buildfile:`.\n- **Nie działa żaden cel.** W jednym z nich `depends` wskazuje nazwę, której nie ma.\n- **U ciebie dobrze, na serwerze źle.** Brakuje pliku spoza Git albo zmiennej środowiskowej.\n- **„Unsupported class file major version”.** Ant działa na innej Javie niż polecenie `java`. Sprawdź `JAVA_HOME`.\n- **Budowanie czeka w nieskończoność na serwerze.** Zadanie prosi o wpisanie czegoś. Dodaj `-noinput`.' },
+];

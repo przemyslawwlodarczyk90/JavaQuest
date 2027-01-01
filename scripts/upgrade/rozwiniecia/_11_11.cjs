@@ -143,3 +143,135 @@ module.exports = {
     100: 'Umowa zastępuje instrukcję, więc pom.xml pozostaje krótki. Kroki po kolei zapisywało się w Ancie, a deploy służy do publikowania.',
   },
 };
+const D = '$';
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: BUILD SUCCESS, a czegoś brakuje', t: 'Mały projekt z trzema pomyłkami początkujących. Maven przy żadnej nie zgłasza błędu. Zmieniamy po jednej rzeczy i patrzymy, co jest w pliku JAR.\n\n1. **Kod w katalogu `src`.** Maven szuka go w `src/main/java`, więc nie znajduje nic. JAR jest pusty.\n2. **Przenosimy kod, ale ustawienia zostają obok klas.** Klasa już jest, a pliku `config.properties` brakuje. Z katalogu `java` Maven bierze tylko pliki `.java`.\n3. **Ustawienia w `src/main/resources`.** W środku jest wszystko.\n4. **Test o nazwie `PriceCheck`.** Nie zgadza się z umową o nazwach, więc nikt go nie uruchamia, choć powinien nie przejść.\n5. **`PriceTest`.** Ten sam kod pod dobrą nazwą zatrzymuje budowanie.\n\nPo nowym projekcie zawsze zrób dwie rzeczy: `jar --list` i spojrzenie na liczbę testów.', k: String.raw`=== pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>shop</groupId>
+    <artifactId>app</artifactId>
+    <version>1.0</version>
+    <properties>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+    <dependencies>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>5.12.2</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>
+=== src/Price.java ===
+public class Price { public static int gross(int net) { return net + net * 20 / 100; } }
+=== src/config.properties ===
+name=Kubki
+=== polecenia ===
+mvn package
+# [INFO] No sources to compile
+# [WARNING] JAR will be empty - no content was marked for inclusion!
+# [INFO] BUILD SUCCESS
+mkdir -p src/main/java && mv src/Price.java src/config.properties src/main/java/
+mvn clean package
+# [INFO] BUILD SUCCESS
+jar --list --file target/app-1.0.jar | grep -E 'Price|config'
+# Price.class
+mkdir -p src/main/resources && mv src/main/java/config.properties src/main/resources/
+mvn clean package
+# [INFO] BUILD SUCCESS
+jar --list --file target/app-1.0.jar | grep -E 'Price|config' | sort
+# Price.class
+# config.properties
+mkdir -p src/test/java && printf 'import org.junit.jupiter.api.*;\nclass PriceCheck { @Test void tax() { Assertions.assertEquals(123, Price.gross(100)); } }\n' > src/test/java/PriceCheck.java
+mvn clean package
+# [INFO] BUILD SUCCESS
+sed 's/PriceCheck/PriceTest/' src/test/java/PriceCheck.java > src/test/java/PriceTest.java && rm src/test/java/PriceCheck.java
+mvn clean package                                   # błąd
+# [ERROR]   PriceTest.tax:2 expected: <123> but was: <120>
+# [INFO] BUILD FAILURE`,
+    grafika: { plik: 'co-robi-faza', svg: ['tabele', { title: 'Co robi każda faza', alt: 'Tabela pięciu faz. Compile kompiluje program. Test kompiluje i uruchamia testy. Package robi JAR w target. Verify sprawdza gotową paczkę. Install kopiuje ją do lokalnego repozytorium. Każda faza wykonuje też wszystkie poprzednie.', note: 'Każdy wiersz zawiera w sobie wszystkie wiersze powyżej.', tables: [{ name: 'Polecenie i skutek', cols: ['polecenie', 'nowa praca', 'co powstaje'], rows: [['mvn compile', 'kompilacja, zasoby', 'target/classes'], ['mvn test', 'testy', 'raporty w target'], ['mvn package', 'pakowanie', 'target/app-1.0.jar'], ['mvn verify', 'testy całej paczki', 'dodatkowe raporty'], ['mvn install', 'kopia dla innych', 'plik w ~/.m2']], cell: { '0,2': 'net', '1,2': 'net', '2,2': 'ok', '3,2': 'ok', '4,2': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: projekt, który da się uruchomić', t: 'Kompletny projekt: kod, zasób, test i plik JAR z nazwą klasy startowej. Możesz go skopiować jako początek własnego.\n\n1. **Wersje na górze.** Java, kodowanie i JUnit są w `properties`. Zmieniasz je w jednym miejscu.\n2. **`maven-jar-plugin`** wpisuje `Main-Class` do manifestu. Bez tego `java -jar` nie wie, co uruchomić. Bibliotek nadal nie dodaje, ale ten program ich nie ma.\n3. **Filtrowanie zasobów.** `${project.version}` w pliku zmienia się w numer z `pom.xml`. Program wie, którą jest wersją, i nikt nie wpisuje jej w dwóch miejscach.\n4. **`mvn -q package`.** Cisza oznacza sukces.\n5. **Usterka w kodzie.** `mvn package` zatrzymuje się na testach. Z `clean` starego JAR-a już nie ma, więc nikt nie wyśle go przez pomyłkę.\n6. **`-DskipTests`** omija testy i zepsuty program powstaje. Dlatego na serwerze tej opcji nie używaj.', k: String.raw`=== pom.xml ===
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>shop</groupId>
+    <artifactId>cart</artifactId>
+    <version>1.4.0</version>
+    <properties>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <junit.version>5.12.2</junit.version>
+    </properties>
+    <dependencies>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${D}{junit.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+    <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>true</filtering>
+            </resource>
+        </resources>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <archive><manifest><mainClass>shop.Cart</mainClass></manifest></archive>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+=== src/main/resources/app.properties ===
+version=${D}{project.version}
+=== src/main/java/shop/Cart.java ===
+package shop;
+
+import java.io.InputStream;
+import java.util.*;
+
+public class Cart {
+    public static int sum(List<Integer> prices) {
+        int sum = 0;
+        for (int price : prices) sum += price;
+        return sum;
+    }
+    public static void main(String[] args) throws Exception {
+        Properties app = new Properties();
+        try (InputStream in = Cart.class.getResourceAsStream("/app.properties")) { app.load(in); }
+        System.out.println("Koszyk " + app.getProperty("version") + ", suma " + sum(List.of(20, 30)));
+    }
+}
+=== src/test/java/shop/CartTest.java ===
+package shop;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class CartTest {
+    @Test void sumsPrices() { assertEquals(50, Cart.sum(List.of(20, 30))); }
+    @Test void emptyCartCostsNothing() { assertEquals(0, Cart.sum(List.of())); }
+}
+=== polecenia ===
+mvn -q package
+java -jar target/cart-1.4.0.jar
+# Koszyk 1.4.0, suma 50
+sed -i 's/sum += price/sum -= price/' src/main/java/shop/Cart.java
+mvn clean package                                 # błąd
+# [ERROR]   CartTest.sumsPrices:8 expected: <50> but was: <-50>
+# [INFO] BUILD FAILURE
+ls target/cart-1.4.0.jar                          # błąd
+mvn -q clean package -DskipTests
+java -jar target/cart-1.4.0.jar
+# Koszyk 1.4.0, suma -50` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **„JAR will be empty”.** Kod nie leży w `src/main/java`.\n- **Klasy są, a pliku z ustawieniami nie.** Jest w `src/main/java` zamiast w `src/main/resources`.\n- **„No tests to run”, choć test jest.** Zła nazwa klasy albo katalog inny niż `src/test/java`.\n- **„no main manifest attribute”.** Zwykły JAR nie ma `Main-Class`. Ustaw go we wtyczce jar.\n- **„release version 25 not supported”.** Maven działa na starszej Javie. Sprawdź `mvn -v`, a nie `java -version`.\n- **Drugi projekt widzi starą wersję biblioteki.** Po zmianie zabrakło `mvn install`.\n- **Usunięta klasa nadal jest w JAR.** Buduj przez `mvn clean package`.\n- **„there is no POM in this directory”.** Jesteś w złym katalogu.' },
+];
