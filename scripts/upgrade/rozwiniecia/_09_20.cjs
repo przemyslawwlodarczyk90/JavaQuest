@@ -140,3 +140,145 @@ module.exports = {
     100: 'A w teście różne wartości w każdym polu i jeden wiersz z pustymi. Rabaty zostaw obiektowi, zapytania klasie od bazy, a czytanie kolumn jednej metodzie.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: którą pomyłkę złapie test', t: 'Test „zapisz, odczytaj, porównaj” jest bardzo dobry, ale nie idealny. Sprawdźmy cztery mappery. Trzy z nich są zepsute.\n\n1. **Dobry.** To, co wraca, jest równe temu, co zapisano.\n2. **Zamienione napisy w zapisie.** Nazwa trafia do kolumny `kolor`. Baza nie protestuje, bo to i to jest napisem. Test widzi różnicę.\n3. **Zapomniane pole w odczycie.** Kolor wraca jako `null`. Test też to widzi.\n4. **Zamiana w zapisie i taka sama w odczycie.** Błędy się znoszą i test jest zielony. Dopiero zwykłe `SELECT nazwa` pokazuje w tabeli „czerwony”.\n\nOstatnia próba używa jeszcze raz zepsutego mappera z punktu 2, ale nazwa i kolor mają tę samą wartość. Test przechodzi, choć kod jest zły. Dlatego w danych testowych każde pole ma inną wartość.', k: String.raw`import java.sql.*;
+
+record Product(String name, String color) { }
+interface Bind { void set(PreparedStatement p, Product x) throws SQLException; }
+interface Read { Product get(ResultSet r) throws SQLException; }
+
+static void sprawdz(String nazwa, Product wzor, Bind zapis, Read odczyt) throws SQLException {
+    try (Connection c = DriverManager.getConnection("jdbc:h2:mem:"); Statement s = c.createStatement()) {
+        s.execute("CREATE TABLE produkty (nazwa VARCHAR(20), kolor VARCHAR(20))");
+        try (PreparedStatement p = c.prepareStatement("INSERT INTO produkty (nazwa, kolor) VALUES (?, ?)")) {
+            zapis.set(p, wzor);
+            p.executeUpdate();
+        }
+        boolean tamIZPowrotem, tabela;
+        try (ResultSet r = s.executeQuery("SELECT nazwa, kolor FROM produkty")) {
+            r.next();
+            tamIZPowrotem = wzor.equals(odczyt.get(r));
+            tabela = wzor.name().equals(r.getString("nazwa"));
+        }
+        System.out.println(nazwa + ": test " + (tamIZPowrotem ? "zielony" : "czerwony") + ", nazwa w tabeli " + (tabela ? "dobra" : "zła"));
+    }
+}
+
+Bind dobryZapis = (p, x) -> { p.setString(1, x.name()); p.setString(2, x.color()); };
+Bind zamieniony = (p, x) -> { p.setString(1, x.color()); p.setString(2, x.name()); };
+Read dobryOdczyt = r -> new Product(r.getString("nazwa"), r.getString("kolor"));
+Read bezKoloru = r -> new Product(r.getString("nazwa"), null);
+Read tezZamieniony = r -> new Product(r.getString("kolor"), r.getString("nazwa"));
+
+Product kubek = new Product("kubek", "czerwony");
+sprawdz("dobry", kubek, dobryZapis, dobryOdczyt);
+sprawdz("zamiana w zapisie", kubek, zamieniony, dobryOdczyt);
+sprawdz("zgubiony kolor", kubek, dobryZapis, bezKoloru);
+sprawdz("zamiana w obu", kubek, zamieniony, tezZamieniony);
+sprawdz("zamiana, te same wartości", new Product("x", "x"), zamieniony, dobryOdczyt);
+// dobry: test zielony, nazwa w tabeli dobra
+// zamiana w zapisie: test czerwony, nazwa w tabeli zła
+// zgubiony kolor: test czerwony, nazwa w tabeli dobra
+// zamiana w obu: test zielony, nazwa w tabeli zła
+// zamiana, te same wartości: test zielony, nazwa w tabeli dobra`,
+    grafika: { plik: 'nowe-pole', svg: ['tabele', { title: 'Nowe pole: gdzie ma się pojawić', alt: 'Tabela czterech pól produktu. Nazwa i cena są wszędzie. Koszt jest w bazie i w obiekcie, ale nie w żądaniu ani w odpowiedzi. Numer nadaje baza, więc nie ma go w żądaniu.', note: 'Przy każdym nowym polu przejdź przez wszystkie kolumny tej tabeli.', tables: [{ name: 'Pole produktu a cztery zamiany', cols: ['pole', 'fromRow', 'bind', 'fromRequest', 'toResponse'], rows: [['numer', 'tak', 'nie, nada baza', 'nie', 'tak'], ['nazwa', 'tak', 'tak', 'tak', 'tak'], ['cena', 'tak', 'tak', 'tak', 'tak'], ['koszt', 'tak', 'tak', 'nie', 'nie, tajny']], cell: { '0,2': 'no', '0,3': 'no', '3,3': 'no', '3,4': 'no', '1,1': 'ok', '1,2': 'ok', '1,3': 'ok', '1,4': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: produkt w cztery strony', t: 'Pełna droga: żądanie, zapis, odczyt, odpowiedź, zmiana ceny i raport.\n\n1. **Interfejs `EntityMapper`** opisuje cztery zamiany. Ma trzy typy: obiekt, żądanie i odpowiedź. Warto go mieć, gdy takich klas jest kilka. Przy jednej wystarczą zwykłe metody.\n2. **Zapis i od razu odczyt.** Numer nadała baza, więc obiekt sprzed zapisu ma zero. Odpowiedź budujemy z tego odczytanego.\n3. **Zmiana ceny** zaczyna się od starego wiersza. Koszt zostaje, choć klient nigdy go nie widział. Gdyby zbudować produkt tylko z żądania, koszt zamieniłby się w `NULL`.\n4. **Pusty koszt** zapisuje się bez wyjątku, bo `setBigDecimal` przyjmuje `null`.\n5. **Raport** omija obiekt. Jedna lambda robi z wiersza gotową linijkę. Do samego czytania to rozsądny skrót: nie ma tu żadnych zasad do pilnowania.\n\n`ProductService` przyjmuje żądania i oddaje odpowiedzi. Kto go używa, nie zobaczy ani `Product`, ani niczego z `java.sql` poza wyjątkiem. W następnym rozdziale zapytania przejdą do osobnej klasy, czyli repozytorium.', k: String.raw`import java.sql.*;
+
+record Product(long id, String name, BigDecimal price, BigDecimal cost) { }
+record CreateProductRequest(String name, BigDecimal price) { }
+record ProductResponse(long id, String name, BigDecimal price) { }
+
+interface EntityMapper<E, C, R> {
+    E fromRow(ResultSet row) throws SQLException;
+    void bind(PreparedStatement statement, E item) throws SQLException;
+    E fromRequest(C request);
+    R toResponse(E item);
+}
+
+static class ProductMapper implements EntityMapper<Product, CreateProductRequest, ProductResponse> {
+    static final String INSERT = "INSERT INTO produkty (nazwa, cena, koszt) VALUES (?, ?, ?)";
+    static final String UPDATE = "UPDATE produkty SET nazwa = ?, cena = ?, koszt = ? WHERE id = ?";
+
+    public Product fromRow(ResultSet row) throws SQLException {
+        return new Product(row.getLong("id"), row.getString("nazwa"), row.getBigDecimal("cena"), row.getBigDecimal("koszt"));
+    }
+    public void bind(PreparedStatement statement, Product item) throws SQLException {
+        statement.setString(1, item.name());
+        statement.setBigDecimal(2, item.price());
+        statement.setBigDecimal(3, item.cost());             // null zapisze się jako NULL
+    }
+    public Product fromRequest(CreateProductRequest request) {
+        return new Product(0, request.name().strip(), request.price(), null);
+    }
+    public ProductResponse toResponse(Product item) {
+        return new ProductResponse(item.id(), item.name(), item.price());
+    }
+}
+
+static class ProductService {
+    private final Connection c;
+    private final ProductMapper mapper = new ProductMapper();
+    ProductService(Connection c) { this.c = c; }
+
+    private Product find(long id) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("SELECT id, nazwa, cena, koszt FROM produkty WHERE id = ?")) {
+            p.setLong(1, id);
+            try (ResultSet row = p.executeQuery()) {
+                if (!row.next()) throw new NoSuchElementException("Nie ma produktu " + id);
+                return mapper.fromRow(row);
+            }
+        }
+    }
+
+    ProductResponse create(CreateProductRequest request) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement(ProductMapper.INSERT, Statement.RETURN_GENERATED_KEYS)) {
+            mapper.bind(p, mapper.fromRequest(request));
+            p.executeUpdate();
+            try (ResultSet klucz = p.getGeneratedKeys()) {
+                klucz.next();
+                return mapper.toResponse(find(klucz.getLong(1)));
+            }
+        }
+    }
+
+    ProductResponse changePrice(long id, BigDecimal price) throws SQLException {
+        Product old = find(id);
+        Product changed = new Product(old.id(), old.name(), price, old.cost());    // koszt zostaje
+        try (PreparedStatement p = c.prepareStatement(ProductMapper.UPDATE)) {
+            mapper.bind(p, changed);
+            p.setLong(4, id);
+            p.executeUpdate();
+        }
+        return mapper.toResponse(find(id));
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:cztery"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE produkty (id BIGINT AUTO_INCREMENT PRIMARY KEY, nazwa VARCHAR(50) NOT NULL, "
+            + "cena DECIMAL(10, 2) NOT NULL, koszt DECIMAL(10, 2))");
+    ProductService service = new ProductService(c);
+    System.out.println(service.create(new CreateProductRequest(" kubek ", new BigDecimal("19.9"))));
+    System.out.println(service.create(new CreateProductRequest("lampa", new BigDecimal("250"))));
+    s.executeUpdate("UPDATE produkty SET koszt = 8 WHERE id = 1");       // wpisała księgowość
+    System.out.println(service.changePrice(1, new BigDecimal("25")));
+
+    try (ResultSet row = s.executeQuery("SELECT nazwa, cena - koszt AS zysk FROM produkty ORDER BY id")) {
+        while (row.next()) {
+            BigDecimal zysk = row.getBigDecimal("zysk");
+            System.out.println("raport: " + row.getString("nazwa") + ", zysk " + (zysk == null ? "nieznany" : zysk));
+        }
+    }
+    try {
+        service.changePrice(99, BigDecimal.ONE);
+    } catch (NoSuchElementException e) {
+        System.out.println(e.getMessage());
+    }
+}
+// ProductResponse[id=1, name=kubek, price=19.90]
+// ProductResponse[id=2, name=lampa, price=250.00]
+// ProductResponse[id=1, name=kubek, price=25.00]
+// raport: kubek, zysk 17.00
+// raport: lampa, zysk nieznany
+// Nie ma produktu 99` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Nazwa i kolor są zamienione w tabeli.** Kolejność w `bind` nie zgadza się z SQL. Baza przyjęła, bo oba pola to napisy.\n- **Nowe pole zawsze jest puste.** Dopisane w jednej z metod, zapomniane w drugiej.\n- **`NullPointerException` przy zapisie.** `setInt` dostał `Integer` równy `null`.\n- **Po zmianie ceny zniknął koszt.** Obiekt zbudowano z samego żądania, bez starego wiersza.\n- **Odpowiedź po zapisie ma numer 0.** Zwrócono obiekt sprzed zapisu, a nie odczytany.\n- **Test nie zgadza się na 19.9 i 19.90.** `equals()` w `BigDecimal` porównuje też liczbę miejsc. Użyj `compareTo()`.\n- **Lista ładuje się coraz dłużej.** Mapper sam pyta bazę o dodatkowe dane dla każdego wiersza.\n- **Kolumna ma nową nazwę i działa tylko część ekranów.** Zamiana wiersza jest skopiowana w kilku miejscach.' },
+];

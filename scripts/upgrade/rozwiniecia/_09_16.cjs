@@ -140,3 +140,189 @@ module.exports = {
     100: 'Gdy reguła jest jedna dla wszystkich wierszy, wystarczy jeden UPDATE bez paczki. Większa porcja szybko przestaje pomagać, a transakcja jest potrzebna i tak, bo bez niej błąd zostawi część danych.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: co leży w skrzynce', t: 'Paczka jest niewidoczna, więc łatwo się pomylić, co w niej zostało. Ten program po każdym kroku pokazuje stan. Kolumna `kod` nie pozwala na powtórki.\n\n1. **`commit()` nie wysyła paczki.** Dwa wiersze są odłożone, zatwierdzamy i w tabeli nadal jest zero. Żadnego błędu nie ma.\n2. **`clearBatch()`** wyrzuca odłożone. Następne `executeBatch()` oddaje pustą tablicę.\n3. **`executeBatch()`** wysyła trzy wiersze i opróżnia skrzynkę. Drugie wywołanie nie ma już czego wysłać.\n4. **Numery nadane przez bazę** też da się odebrać. Poproś o nie przy `prepareStatement`, a `getGeneratedKeys()` odda jeden wiersz na każdy dodany produkt.\n5. **Zły wiersz w środku.** Drugi z trzech powtarza kod. H2 dodała pierwszy i trzeci, a `-3` stoi tam, gdzie był błąd. Dopiero `rollback()` wraca do trzech produktów.\n\nPozycja w tablicy to kolejność `addBatch()`. Dzięki temu z `-3` odczytasz, który wiersz pliku był zły. PostgreSQL po błędzie nie próbuje reszty, więc jego tablica nie wskaże wszystkich złych wierszy.', k: String.raw`import java.sql.*;
+
+static void odloz(PreparedStatement p, String kod, int cena) throws SQLException {
+    p.setString(1, kod);
+    p.setInt(2, cena);
+    p.addBatch();
+}
+
+static int ile(Connection c) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT COUNT(*) FROM produkty")) {
+        r.next();
+        return r.getInt(1);
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:skrzynka")) {
+    try (Statement s = c.createStatement()) {
+        s.execute("CREATE TABLE produkty (id INT AUTO_INCREMENT PRIMARY KEY, kod VARCHAR(10) UNIQUE, cena INT)");
+    }
+    c.setAutoCommit(false);
+    String sql = "INSERT INTO produkty (kod, cena) VALUES (?, ?)";
+    try (PreparedStatement p = c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+        odloz(p, "A1", 10);
+        odloz(p, "A2", 20);
+        c.commit();
+        System.out.println("po samym commit: " + ile(c));
+
+        p.clearBatch();
+        System.out.println("po clearBatch: " + Arrays.toString(p.executeBatch()));
+
+        odloz(p, "A1", 10);
+        odloz(p, "A2", 20);
+        odloz(p, "A3", 30);
+        System.out.println("wysłane: " + Arrays.toString(p.executeBatch()));
+        List<Integer> numery = new ArrayList<>();
+        try (ResultSet klucze = p.getGeneratedKeys()) {
+            while (klucze.next()) numery.add(klucze.getInt(1));
+        }
+        System.out.println("numery z bazy: " + numery);
+        System.out.println("drugi raz: " + Arrays.toString(p.executeBatch()));
+        c.commit();
+
+        odloz(p, "B1", 40);
+        odloz(p, "A1", 50);                                  // taki kod już jest
+        odloz(p, "B2", 60);
+        try {
+            p.executeBatch();
+        } catch (BatchUpdateException e) {
+            System.out.println("błąd: " + Arrays.toString(e.getUpdateCounts()) + ", w tabeli " + ile(c));
+            c.rollback();
+        }
+        System.out.println("po rollback: " + ile(c));
+    }
+}
+// po samym commit: 0
+// po clearBatch: []
+// wysłane: [1, 1, 1]
+// numery z bazy: [1, 2, 3]
+// drugi raz: []
+// błąd: [1, -3, 1], w tabeli 5
+// po rollback: 3`,
+    grafika: { plik: 'skrzynka', svg: ['tabele', { title: 'Co jest w skrzynce, a co w bazie', alt: 'Tabela pięciu kroków. Po addBatch i commit skrzynka ma dwa wiersze, a baza zero. clearBatch opróżnia skrzynkę bez wysyłania. executeBatch przenosi trzy wiersze do bazy, a rollback cofa to, czego nie zatwierdzono.', note: 'Do bazy wysyła tylko executeBatch(). commit() zatwierdza to, co już dojechało.', tables: [{ name: 'Krok po kroku', cols: ['krok', 'w skrzynce', 'w bazie'], rows: [['2 × addBatch()', '2', '0'], ['commit()', '2', '0'], ['clearBatch()', '0', '0'], ['3 × addBatch()', '3', '0'], ['executeBatch()', '0', '3, niezatwierdzone'], ['commit()', '0', '3 na stałe']], cell: { '0,1': 'net', '1,1': 'no', '1,2': 'no', '3,1': 'net', '4,2': 'net', '5,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: import, który przeżył awarię', t: 'Plik ma 2503 wiersze. Trzy są złe: cena „abc”, cena ujemna i powtórzony kod. W trzeciej porcji udajemy brak prądu, a potem uruchamiamy import jeszcze raz.\n\n1. **Porcja to 500 wierszy pliku.** Numer wiersza rośnie także wtedy, gdy wiersz jest zły. Inaczej wznowienie trafiłoby w złe miejsce.\n2. **Kontrola w Javie** odrzuca dwa pierwsze błędy, zanim cokolwiek pojedzie do bazy.\n3. **Powtórzony kod** widzi tylko baza. Porcja się cofa i idzie drugi raz, po jednym wierszu. `Savepoint` to zakładka w transakcji: po błędzie wracamy do niej, a nie na początek. PostgreSQL bez niej odrzuciłby wszystkie dalsze polecenia.\n4. **Produkty, odrzucone i postęp** mają wspólny `commit()`. Awaria w trzeciej porcji zostawia więc dokładnie 1000 wierszy i postęp 1000.\n5. **Rachunek na końcu**: wczytane plus odrzucone równa się liczbie wierszy w pliku.\n\nOstatnia porcja ma tylko trzy wiersze. Pętla bierze „do 500”, więc niepełna porcja nie potrzebuje osobnego kodu po pętli.', k: String.raw`import java.sql.*;
+
+record Wiersz(int nr, String kod, int cena) { }
+
+static Wiersz czytaj(int nr, String linia) {
+    String[] pola = linia.split(";");
+    int cena = Integer.parseInt(pola[1]);                    // "abc" rzuci NumberFormatException
+    if (cena <= 0) throw new IllegalArgumentException("cena " + cena);
+    return new Wiersz(nr, pola[0], cena);
+}
+
+static void dodaj(Connection c, List<Wiersz> porcja, Map<Integer, String> zle) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement("INSERT INTO produkty VALUES (?, ?)")) {
+        try {
+            for (Wiersz w : porcja) {
+                p.setString(1, w.kod());
+                p.setInt(2, w.cena());
+                p.addBatch();
+            }
+            p.executeBatch();
+        } catch (BatchUpdateException e) {
+            c.rollback();
+            for (Wiersz w : porcja) {                        // drugi raz, po jednym
+                Savepoint zakladka = c.setSavepoint();
+                try {
+                    p.setString(1, w.kod());
+                    p.setInt(2, w.cena());
+                    p.executeUpdate();
+                    c.releaseSavepoint(zakladka);
+                } catch (SQLException jeden) {
+                    c.rollback(zakladka);
+                    zle.put(w.nr(), "powtórzony kod " + w.kod());
+                }
+            }
+        }
+    }
+}
+
+static void zapisz(Connection c, String sql, Object... wartosci) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < wartosci.length; i++) p.setObject(i + 1, wartosci[i]);
+        p.executeUpdate();
+    }
+}
+
+static int liczba(Connection c, String sql) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(sql)) {
+        r.next();
+        return r.getInt(1);
+    }
+}
+
+static void importuj(Connection c, Path plik, int awariaWPorcji) throws Exception {
+    c.setAutoCommit(false);
+    int nr = liczba(c, "SELECT wiersz FROM postep");
+    System.out.println("start po wierszu " + nr);
+    try (BufferedReader czytnik = Files.newBufferedReader(plik)) {
+        for (int i = 0; i < nr; i++) czytnik.readLine();     // to już jest w bazie
+        for (int numerPorcji = 1; ; numerPorcji++) {
+            List<Wiersz> porcja = new ArrayList<>();
+            Map<Integer, String> zle = new TreeMap<>();
+            String linia;
+            int przeczytane = 0;
+            while (przeczytane < 500 && (linia = czytnik.readLine()) != null) {
+                przeczytane++;
+                nr++;
+                try {
+                    porcja.add(czytaj(nr, linia));
+                } catch (IllegalArgumentException e) {       // obejmuje też NumberFormatException
+                    zle.put(nr, e.getMessage());
+                }
+            }
+            if (przeczytane == 0) return;
+            dodaj(c, porcja, zle);
+            for (var z : zle.entrySet()) zapisz(c, "INSERT INTO odrzucone VALUES (?, ?)", z.getKey(), z.getValue());
+            zapisz(c, "UPDATE postep SET wiersz = ?", nr);
+            if (numerPorcji == awariaWPorcji) throw new IllegalStateException("brak prądu");
+            c.commit();                                      // dane, odrzucone i postęp razem
+        }
+    } catch (Exception e) {
+        c.rollback();
+        throw e;
+    }
+}
+
+Path plik = Files.createTempFile("cennik", ".csv");
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:import")) {
+    List<String> linie = new ArrayList<>();
+    for (int i = 1; i <= 2503; i++) linie.add("K" + i + ";" + (i % 50 + 1));
+    linie.set(699, "K700;abc");
+    linie.set(1499, "K1500;-5");
+    linie.set(2199, "K10;99");
+    Files.write(plik, linie);
+    try (Statement s = c.createStatement()) {
+        s.execute("CREATE TABLE produkty (kod VARCHAR(10) PRIMARY KEY, cena INT)");
+        s.execute("CREATE TABLE odrzucone (wiersz INT PRIMARY KEY, powod VARCHAR(100))");
+        s.execute("CREATE TABLE postep (wiersz INT)");
+        s.execute("INSERT INTO postep VALUES (0)");
+    }
+    try {
+        importuj(c, plik, 3);
+    } catch (IllegalStateException e) {
+        System.out.println(e.getMessage() + ", w bazie: " + liczba(c, "SELECT COUNT(*) FROM produkty")
+                + " + " + liczba(c, "SELECT COUNT(*) FROM odrzucone"));
+    }
+    importuj(c, plik, 0);                                    // 0: bez awarii
+    int dobre = liczba(c, "SELECT COUNT(*) FROM produkty"), zle = liczba(c, "SELECT COUNT(*) FROM odrzucone");
+    System.out.println(dobre + " + " + zle + " = " + (dobre + zle) + ", w pliku " + linie.size());
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT * FROM odrzucone ORDER BY wiersz")) {
+        while (r.next()) System.out.println("wiersz " + r.getInt(1) + ": " + r.getString(2));
+    }
+} finally {
+    Files.delete(plik);
+}
+// start po wierszu 0
+// brak prądu, w bazie: 999 + 1
+// start po wierszu 1000
+// 2500 + 3 = 2503, w pliku 2503
+// wiersz 700: For input string: "abc"
+// wiersz 1500: cena -5
+// wiersz 2200: powtórzony kod K10` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Brakuje końcówki pliku.** Ostatnia niepełna porcja nie została wysłana.\n- **Tabela pusta, błędu brak.** Było `addBatch()` i `commit()`, a zabrakło `executeBatch()`.\n- **Paczki nie przyspieszają.** `prepareStatement` jest w pętli, auto-commit jest włączony albo baza stoi na tym samym komputerze.\n- **`OutOfMemoryError` przy dużym pliku.** Jedna paczka na całość albo `readAllLines()`.\n- **Po wznowieniu są powtórki albo luki.** Postęp zapisano osobno, a nie w tym samym `commit()`.\n- **W PostgreSQL po jednym błędzie pada każde następne polecenie.** Transakcja czeka na `rollback()` albo na powrót do zakładki.\n- **Jeden klient ma telefon innego.** Przy pustym polu zabrakło `setNull` i została poprzednia wartość.' },
+];

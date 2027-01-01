@@ -125,3 +125,124 @@ module.exports = {
     100: 'Do tego jedna wspólna metoda query, która prowadzi pętlę i zamyka zasoby. NULL znaczy „nie wiemy”, a zero to konkretna wartość, więc nie wolno ich mieszać.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: trzy ciche pomyłki w jednym wierszu', t: 'Mamy dwoje autorów. Lem ma dwie książki, a jedna z nich nie ma wpisanej liczby stron. Nowak nie ma żadnej. `LEFT JOIN` daje trzy wiersze. Żadna z pomyłek nie rzuca wyjątku.\n\n1. **Kolumna `id` jest w obu tabelach.** `getInt("id")` zawsze bierze pierwszą, czyli numer autora. Wygląda jak numer książki, a nim nie jest.\n2. **`wasNull()` zapytane za późno.** Odpowiada o ostatnio czytanej kolumnie. Po odczycie tytułu mówi o tytule, więc brak stron przechodzi jako zero.\n3. **`getObject` z klasą `Integer`** oddaje `null` i nie trzeba o nic dopytywać.\n4. **Nowak** ma pustą całą prawą stronę. Numer książki `null` znaczy „nie ma książki”, a nie „książka bez numeru”.\n\nPorównaj w wyniku drugą i trzecią linię. W kolumnie „strony” obie mają zero, choć w jednej brakuje liczby, a w drugiej całej książki.', k: String.raw`import java.sql.*;
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:ciche"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE autorzy (id INT PRIMARY KEY, nazwa VARCHAR(50))");
+    s.execute("CREATE TABLE ksiazki (id INT PRIMARY KEY, tytul VARCHAR(50) NOT NULL, strony INT, autor INT)");
+    s.execute("INSERT INTO autorzy VALUES (1, 'Lem'), (2, 'Nowak')");
+    s.execute("INSERT INTO ksiazki VALUES (10, 'Solaris', 340, 1), (11, 'Cyberiada', NULL, 1)");
+    String zlaczenie = " FROM autorzy a LEFT JOIN ksiazki k ON k.autor = a.id ORDER BY a.id, k.id";
+
+    try (ResultSet r = s.executeQuery("SELECT *" + zlaczenie)) {
+        while (r.next()) {
+            int strony = r.getInt("strony");
+            String tytul = r.getString("tytul");
+            boolean pusto = r.wasNull();                     // pyta o tytuł, nie o strony
+            System.out.println("źle: id=" + r.getInt("id") + " " + tytul + ", strony=" + strony + ", pusto=" + pusto);
+        }
+    }
+    String kolumny = "SELECT a.nazwa AS autor, k.id AS ksiazka_id, k.tytul AS tytul, k.strony AS strony";
+    try (ResultSet r = s.executeQuery(kolumny + zlaczenie)) {
+        while (r.next()) {
+            Integer ksiazka = r.getObject("ksiazka_id", Integer.class);
+            System.out.println("dobrze: " + r.getString("autor") + (ksiazka == null
+                    ? " nie ma książek"
+                    : ", id=" + ksiazka + " " + r.getString("tytul") + ", strony=" + r.getObject("strony", Integer.class)));
+        }
+    }
+}
+// źle: id=1 Solaris, strony=340, pusto=false
+// źle: id=1 Cyberiada, strony=0, pusto=false
+// źle: id=2 null, strony=0, pusto=true
+// dobrze: Lem, id=10 Solaris, strony=340
+// dobrze: Lem, id=11 Cyberiada, strony=null
+// dobrze: Nowak nie ma książek`,
+    grafika: { plik: 'typy', svg: ['tabele', { title: 'Czym czytać kolumnę', alt: 'Tabela typów z bazy. Obowiązkową liczbę czytaj przez getInt, a liczbę, której może nie być, przez getObject z klasą Integer. Kwotę czytaj jako BigDecimal, datę jako LocalDate, a stan zamień na enum.', note: 'getInt() i getBoolean() nie umieją powiedzieć „pusto”. getString() i getBigDecimal() oddają null.', tables: [{ name: 'Kolumna i odczyt', cols: ['kolumna w bazie', 'czytaj przez', 'gdy pusto'], rows: [['INT NOT NULL', 'getInt', 'nie dotyczy'], ['INT', 'getObject(…, Integer.class)', 'null'], ['INT', 'getInt', '0, fałszywe zero'], ['BIGINT NOT NULL', 'getLong', 'nie dotyczy'], ['VARCHAR', 'getString', 'null'], ['DECIMAL', 'getBigDecimal', 'null'], ['DATE', 'getObject(…, LocalDate.class)', 'null'], ['BOOLEAN', 'getObject(…, Boolean.class)', 'null']], cell: { '1,2': 'ok', '2,2': 'no', '4,2': 'ok', '5,2': 'ok', '6,2': 'ok', '7,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: półka z licznikiem zapytań', t: 'Sześć książek i dwoje autorów. Tę samą listę robimy na trzy sposoby, a licznik pokazuje, ile razy pytaliśmy bazę.\n\n1. **`query`** to jedyna pętla w programie. Tu też jest licznik, więc żadne zapytanie się nie ukryje.\n2. **N+1**: jedno zapytanie po książki i sześć po autora. Razem siedem. Przy tysiącu książek byłoby 1001.\n3. **Mapa jako pamięć**: autora pobieramy tylko za pierwszym razem. Są trzy zapytania. To pomaga, gdy te same dane wracają często. Wadą jest to, że zmiany w bazie nie trafią do mapy.\n4. **`JOIN`**: jedno zapytanie i zawsze jedno. Tu wygrywa.\n5. **`queryOne`** pilnuje założenia „najwyżej jeden”. Brak wyniku to `Optional.empty()`, a dwa wyniki to wyjątek. Bez tej kontroli dostałbyś przypadkową książkę.\n\nNa końcu książki są zebrane u autorów. `computeIfAbsent` tworzy listę przy pierwszym spotkaniu autora, a `LinkedHashMap` pilnuje kolejności z zapytania.', k: String.raw`import java.sql.*;
+
+record Book(int id, String title, int authorId) { }
+record BookView(String title, String author) { }
+
+interface RowMapper<T> { T map(ResultSet row) throws SQLException; }
+
+static int zapytania = 0;
+
+static <T> List<T> query(Connection c, String sql, RowMapper<T> mapper, Object... values) throws SQLException {
+    zapytania++;
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+        try (ResultSet rows = p.executeQuery()) {
+            List<T> result = new ArrayList<>();
+            while (rows.next()) result.add(mapper.map(rows));
+            return result;
+        }
+    }
+}
+
+static <T> Optional<T> queryOne(Connection c, String sql, RowMapper<T> mapper, Object... values) throws SQLException {
+    List<T> found = query(c, sql, mapper, values);
+    if (found.size() > 1) throw new IllegalStateException("Miał być jeden wiersz, jest " + found.size());
+    return found.stream().findFirst();
+}
+
+static Book book(ResultSet row) throws SQLException {
+    return new Book(row.getInt("id"), row.getString("tytul"), row.getInt("autor"));
+}
+
+static String author(Connection c, int id) throws SQLException {
+    return queryOne(c, "SELECT nazwa FROM autorzy WHERE id = ?", row -> row.getString("nazwa"), id).orElseThrow();
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:polka")) {
+    try (Statement s = c.createStatement()) {
+        s.execute("CREATE TABLE autorzy (id INT PRIMARY KEY, nazwa VARCHAR(50) NOT NULL)");
+        s.execute("CREATE TABLE ksiazki (id INT PRIMARY KEY, tytul VARCHAR(50) NOT NULL, autor INT NOT NULL REFERENCES autorzy)");
+        s.execute("INSERT INTO autorzy VALUES (1, 'Lem'), (2, 'Tokarczuk')");
+        s.execute("INSERT INTO ksiazki VALUES (1, 'Solaris', 1), (2, 'Bieguni', 2), (3, 'Cyberiada', 1), "
+                + "(4, 'Eden', 1), (5, 'Empuzjon', 2), (6, 'Fiasko', 1)");
+    }
+    String wszystkie = "SELECT id, tytul, autor FROM ksiazki ORDER BY id";
+
+    List<BookView> pierwsza = new ArrayList<>();
+    for (Book b : query(c, wszystkie, row -> book(row))) pierwsza.add(new BookView(b.title(), author(c, b.authorId())));
+    System.out.println("N+1: " + zapytania);
+
+    zapytania = 0;
+    Map<Integer, String> znani = new HashMap<>();
+    List<BookView> druga = new ArrayList<>();
+    for (Book b : query(c, wszystkie, row -> book(row))) {
+        if (!znani.containsKey(b.authorId())) znani.put(b.authorId(), author(c, b.authorId()));
+        druga.add(new BookView(b.title(), znani.get(b.authorId())));
+    }
+    System.out.println("z mapą: " + zapytania);
+
+    zapytania = 0;
+    List<BookView> trzecia = query(c, """
+            SELECT k.tytul AS tytul, a.nazwa AS autor
+            FROM ksiazki k JOIN autorzy a ON a.id = k.autor
+            ORDER BY k.id""", row -> new BookView(row.getString("tytul"), row.getString("autor")));
+    System.out.println("JOIN: " + zapytania);
+    System.out.println("te same listy: " + (pierwsza.equals(druga) && druga.equals(trzecia)));
+
+    Map<String, List<String>> polka = new LinkedHashMap<>();
+    for (BookView b : trzecia) polka.computeIfAbsent(b.author(), x -> new ArrayList<>()).add(b.title());
+    System.out.println(polka);
+
+    System.out.println("nr 99: " + queryOne(c, "SELECT * FROM ksiazki WHERE id = ?", row -> book(row), 99));
+    try {
+        queryOne(c, "SELECT * FROM ksiazki WHERE autor = ?", row -> book(row), 2);
+    } catch (IllegalStateException e) {
+        System.out.println(e.getMessage());
+    }
+}
+// N+1: 7
+// z mapą: 3
+// JOIN: 1
+// te same listy: true
+// {Lem=[Solaris, Cyberiada, Eden, Fiasko], Tokarczuk=[Bieguni, Empuzjon]}
+// nr 99: Optional.empty
+// Miał być jeden wiersz, jest 2` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Książki bez stron mają 0 stron.** `getInt()` na pustej kolumnie. Użyj `getObject(…, Integer.class)`.\n- **Każda książka autora ma ten sam numer.** Dwie kolumny `id` i brak aliasu.\n- **`Column "…" not found` przy pierwszym wierszu.** Literówka albo kolumna, której nie ma w `SELECT`. Przy pustej tabeli ten błąd się nie pokaże.\n- **`No data is available` w H2.** Mapowanie ruszyło przed `next()`.\n- **Brakuje co drugiego wiersza.** Metoda mapująca sama woła `next()`.\n- **Strona działa wolniej z każdą nową książką.** Zapytanie w pętli, czyli N+1.\n- **Autor powtarza się tyle razy, ile ma książek.** Wiersze z `JOIN` nie zostały zebrane w mapie.\n- **Autor bez książek ma na liście jedną pustą.** Po `LEFT JOIN` nie sprawdzono, czy numer książki jest pusty.' },
+];

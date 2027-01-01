@@ -131,3 +131,156 @@ module.exports = {
     100: 'Baza, strona i JSON korzystają z modelu, zamiast być w środku. Settery i zasady w kontrolerze prowadzą z powrotem do worka na dane, którego każdy musi pilnować osobno.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: cztery drogi do zepsutego obiektu', t: 'Obiekt może się zepsuć, choć każda metoda z osobna wygląda niewinnie. Uruchom cztery krótkie próby.\n\n1. **Oddana prawdziwa lista.** Ktoś z zewnątrz dodaje pozycję z ilością −3 i suma spada poniżej zera. Metoda `add()` nic o tym nie wie.\n2. **Kopia listy.** Ta sama próba kończy się wyjątkiem `UnsupportedOperationException`, a koszyk jest cały.\n3. **Najpierw zmiana, potem sprawdzenie.** Wypłata rzuca wyjątek, ale saldo jest już ujemne. Kto złapie wyjątek, pracuje dalej na zepsutym koncie.\n4. **Porównywanie encji po wszystkich polach.** Klientka wychodzi za mąż i `HashSet` przestaje ją widzieć. Zbiór szuka w miejscu wyliczonym z nowego nazwiska, a ona leży w miejscu ze starego.\n\nWspólny wniosek: dobra klasa sprawdza na początku metody, zmienia dopiero na końcu i nie oddaje swoich wnętrzności.', k: String.raw`record Item(String name, int price, int quantity) { int value() { return price * quantity; } }
+
+static class Cart {
+    private final List<Item> items = new ArrayList<>();
+    void add(Item item) {
+        if (item.quantity() <= 0) throw new IllegalArgumentException("Ilość: " + item.quantity());
+        items.add(item);
+    }
+    int total() { return items.stream().mapToInt(Item::value).sum(); }
+    List<Item> prawdziwa() { return items; }
+    List<Item> kopia() { return List.copyOf(items); }
+}
+
+static class Account {
+    int balance = 50;
+    void zle(int amount) {
+        balance -= amount;
+        if (balance < 0) throw new IllegalStateException("Za mało środków");
+    }
+    void dobrze(int amount) {
+        if (amount > balance) throw new IllegalStateException("Za mało środków");
+        balance -= amount;
+    }
+}
+
+static class Customer {
+    final int id;
+    String name;
+    Customer(int id, String name) { this.id = id; this.name = name; }
+    @Override public boolean equals(Object o) { return o instanceof Customer c && id == c.id && name.equals(c.name); }
+    @Override public int hashCode() { return Objects.hash(id, name); }      // nazwisko się zmienia
+}
+
+Cart cart = new Cart();
+cart.add(new Item("kubek", 20, 2));
+cart.prawdziwa().add(new Item("talerz", 30, -3));
+System.out.println("suma po obejściu: " + cart.total());
+
+Cart drugi = new Cart();
+drugi.add(new Item("kubek", 20, 2));
+try {
+    drugi.kopia().add(new Item("talerz", 30, -3));
+} catch (UnsupportedOperationException e) {
+    System.out.println("kopia odmawia, suma: " + drugi.total());
+}
+
+Account a = new Account(), b = new Account();
+try { a.zle(80); } catch (IllegalStateException e) { System.out.println("źle: saldo " + a.balance); }
+try { b.dobrze(80); } catch (IllegalStateException e) { System.out.println("dobrze: saldo " + b.balance); }
+
+Set<Customer> klienci = new HashSet<>();
+Customer anna = new Customer(7, "Nowak");
+klienci.add(anna);
+anna.name = "Kowalska";
+System.out.println("zbiór widzi Annę: " + klienci.contains(anna) + ", a ma elementów: " + klienci.size());
+// suma po obejściu: -50
+// kopia odmawia, suma: 40
+// źle: saldo -30
+// dobrze: saldo 50
+// zbiór widzi Annę: false, a ma elementów: 1`,
+    grafika: { plik: 'encja-wartosc', svg: ['tabele', { title: 'Encja czy wartość', alt: 'Porównanie encji i wartości. Encja ma numer, jest porównywana po numerze i można ją zmieniać metodami. Wartość nie ma numeru, jest porównywana po wszystkich polach i przy zmianie powstaje nowa.', note: 'Pytanie pomocnicze: czy obchodzi mnie, który to egzemplarz?', tables: [{ name: 'Dwa rodzaje obiektów', cols: ['pytanie', 'encja', 'wartość'], rows: [['przykład', 'klient, zamówienie', 'kwota, adres, e-mail'], ['czy ma numer', 'tak', 'nie'], ['kiedy równe', 'ten sam numer', 'te same pola'], ['jak zmienić', 'metodą, np. pay()', 'utworzyć nową'], ['w Javie', 'klasa', 'record']], cell: { '1,1': 'ok', '1,2': 'no', '2,1': 'net', '2,2': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: zamówienie pilnuje samo siebie', t: 'Całe zamówienie ze stanami, kwotą i zasadami. Nie ma tu bazy, a mimo to da się sprawdzić wszystko.\n\n1. **`Money`** pilnuje, żeby nikt nie dodał złotówek do euro.\n2. **`Order.create()`** to jedyny sposób na nowe zamówienie. Zawsze zaczyna jako `NOWE` i puste.\n3. **`Order.restore()`** odtwarza zamówienie z bazy. Ustawia zapisany stan bez płacenia od nowa. Dzięki dwóm nazwom nikt nie pomyli nowego z wczytanym.\n4. **`change()`** sprawdza przejście w jednym miejscu. Metody `pay()` i `ship()` mówią tylko, skąd i dokąd idą.\n5. **Warunki jako `Predicate`**: „opłacone” i „duże” mają nazwy i można je łączyć. Ten pomysł nazywa się Specification. Opłaca się, gdy te same warunki wracają w wielu miejscach.\n\nFunkcja `proba` zastępuje tu test: wykonuje krok i wypisuje odmowę. W projekcie byłby to zwykły test JUnit z `assertThrows`, też bez bazy.', k: String.raw`enum Status { NOWE, OPLACONE, WYSLANE }
+
+record Money(BigDecimal amount, String currency) {
+    Money { amount = amount.setScale(2, RoundingMode.HALF_UP); }
+    static Money zl(String amount) { return new Money(new BigDecimal(amount), "PLN"); }
+    Money plus(Money other) {
+        if (!currency.equals(other.currency)) throw new IllegalArgumentException("Różne waluty");
+        return new Money(amount.add(other.amount), currency);
+    }
+    Money times(int n) { return new Money(amount.multiply(BigDecimal.valueOf(n)), currency); }
+}
+
+record Item(String name, Money price, int quantity) {
+    Item {
+        if (quantity <= 0) throw new IllegalArgumentException("Ilość musi być dodatnia: " + quantity);
+    }
+}
+
+static final class Order {
+    private final long id;
+    private final List<Item> items;
+    private Status status;
+
+    private Order(long id, List<Item> items, Status status) {
+        this.id = id;
+        this.items = new ArrayList<>(items);
+        this.status = status;
+    }
+    static Order create(long id) { return new Order(id, List.of(), Status.NOWE); }
+    static Order restore(long id, List<Item> items, Status status) { return new Order(id, items, status); }
+
+    void add(Item item) {
+        if (status != Status.NOWE) throw new IllegalStateException("Nie można dodać, stan: " + status);
+        items.add(item);
+    }
+    void pay() {
+        if (items.isEmpty()) throw new IllegalStateException("Puste zamówienie");
+        change(Status.NOWE, Status.OPLACONE);
+    }
+    void ship() { change(Status.OPLACONE, Status.WYSLANE); }
+
+    private void change(Status from, Status to) {
+        if (status != from) throw new IllegalStateException("Nie ma drogi " + status + " -> " + to);
+        status = to;
+    }
+    Money total() {
+        return items.stream().map(i -> i.price().times(i.quantity())).reduce(Money.zl("0"), Money::plus);
+    }
+    Status status() { return status; }
+
+    @Override public boolean equals(Object o) { return o instanceof Order other && id == other.id; }
+    @Override public int hashCode() { return Long.hashCode(id); }
+    @Override public String toString() { return "nr " + id + " " + status + " " + total().amount(); }
+}
+
+static void proba(String co, Runnable krok) {
+    try {
+        krok.run();
+        System.out.println(co + ": tak");
+    } catch (IllegalStateException | IllegalArgumentException e) {
+        System.out.println(co + ": nie, " + e.getMessage());
+    }
+}
+
+Order order = Order.create(1);
+proba("zapłać puste", order::pay);
+proba("minus trzy kubki", () -> order.add(new Item("kubek", Money.zl("19.90"), -3)));
+proba("dwa kubki", () -> order.add(new Item("kubek", Money.zl("19.90"), 2)));
+proba("wyślij przed zapłatą", order::ship);
+proba("zapłać", order::pay);
+proba("zapłać drugi raz", order::pay);
+proba("dołóż talerz", () -> order.add(new Item("talerz", Money.zl("30"), 1)));
+System.out.println(order);
+
+Order zBazy = Order.restore(2, List.of(new Item("lampa", Money.zl("250"), 1)), Status.OPLACONE);
+Predicate<Order> oplacone = o -> o.status() == Status.OPLACONE;
+Predicate<Order> duze = o -> o.total().amount().compareTo(new BigDecimal("200")) > 0;
+System.out.println("opłacone i duże: " + Stream.of(order, zBazy).filter(oplacone.and(duze)).toList());
+System.out.println("ta sama encja: " + order.equals(Order.create(1)) + ", ta sama kwota: " + Money.zl("5").equals(Money.zl("5.00")));
+// zapłać puste: nie, Puste zamówienie
+// minus trzy kubki: nie, Ilość musi być dodatnia: -3
+// dwa kubki: tak
+// wyślij przed zapłatą: nie, Nie ma drogi NOWE -> WYSLANE
+// zapłać: tak
+// zapłać drugi raz: nie, Nie ma drogi OPLACONE -> OPLACONE
+// dołóż talerz: nie, Nie można dodać, stan: OPLACONE
+// nr 1 OPLACONE 39.80
+// opłacone i duże: [nr 2 OPLACONE 250.00]
+// ta sama encja: true, ta sama kwota: true` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **W bazie są zamówienia z ujemną ilością.** Zasadę sprawdza tylko formularz, a import ją omija.\n- **Zmieniło się coś, czego nikt nie zmieniał.** Klasa oddała na zewnątrz prawdziwą listę.\n- **`contains()` mówi „nie ma”, a obiekt jest w zbiorze.** `hashCode()` liczony z pola, które się zmieniło.\n- **Po złapanym wyjątku dane są dziwne.** Metoda najpierw zmienia, a dopiero potem sprawdza.\n- **Kwoty 5 i 5.00 nie są równe.** `BigDecimal` bez ustalonej liczby miejsc po przecinku.\n- **Test zasady potrzebuje bazy.** W klasie z dziedziny siedzi SQL albo połączenie.\n- **Wczytanie opłaconego zamówienia rzuca wyjątek.** Odczyt z bazy używa `pay()`, a powinien odtworzyć stan osobną metodą.' },
+];

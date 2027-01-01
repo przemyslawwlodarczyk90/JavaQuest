@@ -143,3 +143,137 @@ module.exports = {
     100: 'Czego klient nie może ustawić ani zobaczyć, tego nie ma w klasie. Jedna klasa do wszystkiego prowadzi do wycieku, a ukrywanie w CSS nie ukrywa niczego.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: pole, które wyszło samo', t: 'Biblioteki takie jak Jackson zamieniają obiekt na JSON, biorąc wszystkie jego pola. Metoda `json` poniżej robi to samo w kilku linijkach, więc zobaczysz cały mechanizm.\n\n1. **Wersja pierwsza.** Obiekt z bazy ma numer i imię. Wysyłamy go wprost i wszystko wygląda dobrze.\n2. **Wersja druga, miesiąc później.** Ktoś dodał skrót hasła. Metody wysyłającej nikt nie ruszał, a skrót jest już w odpowiedzi.\n3. **Odpowiedź jako DTO.** Te same dane, ale wychodzą tylko dwa pola. Nowe pole w środku niczego tu nie zmienia.\n4. **W drugą stronę jest tak samo.** Program wypełnia obiekt tym, co przysłał klient. Kto dopisze `"rola": "ADMIN"`, ten ją dostanie. Żądanie bez tego pola nie ma dokąd wpisać roli.\n\nPrzesłane pole, którego DTO nie zna, jest tu po prostu pomijane. To wystarcza, żeby atak się nie udał.', k: String.raw`record UserV1(long id, String name) { }
+record UserV2(long id, String name, String passwordHash) { }
+record UserResponse(long id, String name) { }
+
+static String json(Record dane) throws Exception {
+    List<String> pola = new ArrayList<>();
+    for (var pole : dane.getClass().getRecordComponents()) {          // wszystkie, bez pytania
+        var metoda = pole.getAccessor();
+        metoda.setAccessible(true);
+        Object wartosc = metoda.invoke(dane);
+        pola.add('"' + pole.getName() + "\": " + (wartosc instanceof Number ? wartosc : "\"" + wartosc + '"'));
+    }
+    return "{" + String.join(", ", pola) + "}";
+}
+
+static class Account { String name; String role = "USER"; }
+static class CreateAccountRequest { String name; }
+
+static <T> T wypelnij(T cel, Map<String, String> przyslane) throws Exception {
+    for (var pole : cel.getClass().getDeclaredFields()) {
+        if (!przyslane.containsKey(pole.getName())) continue;
+        pole.setAccessible(true);
+        pole.set(cel, przyslane.get(pole.getName()));
+    }
+    return cel;
+}
+
+System.out.println("styczeń: " + json(new UserV1(7, "Anna")));
+UserV2 anna = new UserV2(7, "Anna", "$2a$10$Xk...");
+System.out.println("luty:    " + json(anna));
+System.out.println("z DTO:   " + json(new UserResponse(anna.id(), anna.name())));
+
+Map<String, String> przyslane = Map.of("name", "Olek", "role", "ADMIN");
+Account wprost = wypelnij(new Account(), przyslane);
+System.out.println("wprost: " + wprost.name + ", " + wprost.role);
+
+CreateAccountRequest zadanie = wypelnij(new CreateAccountRequest(), przyslane);
+Account przezDto = new Account();
+przezDto.name = zadanie.name;
+System.out.println("przez DTO: " + przezDto.name + ", " + przezDto.role);
+// styczeń: {"id": 7, "name": "Anna"}
+// luty:    {"id": 7, "name": "Anna", "passwordHash": "$2a$10$Xk..."}
+// z DTO:   {"id": 7, "name": "Anna"}
+// wprost: Olek, ADMIN
+// przez DTO: Olek, USER`,
+    grafika: { plik: 'zmiana-umowy', svg: ['tabele', { title: 'Co wolno zmienić w odpowiedzi', alt: 'Tabela zmian w API. Nowe pole w odpowiedzi i nowe nieobowiązkowe pole w żądaniu są zwykle bezpieczne. Usunięcie, zmiana nazwy, zmiana typu i nowe obowiązkowe pole psują działające programy klientów.', note: 'Zmiany w środku programu nie powinny w ogóle dotrzeć do tej tabeli.', tables: [{ name: 'Zmiana i jej skutek', cols: ['zmiana', 'stary klient', 'co zrobić'], rows: [['nowe pole w odpowiedzi', 'zwykle działa', 'dodaj'], ['nowe pole opcjonalne w żądaniu', 'działa', 'dodaj'], ['nowe pole wymagane w żądaniu', 'dostaje błąd', 'daj wartość domyślną'], ['zmiana nazwy pola', 'widzi brak', 'dodaj nowe obok starego'], ['liczba staje się napisem', 'nie odczyta', 'nowe pole albo wersja'], ['usunięcie pola', 'widzi brak', 'uprzedź i poczekaj']], cell: { '0,1': 'ok', '1,1': 'ok', '2,1': 'no', '3,1': 'no', '4,1': 'no', '5,1': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: katalog produktów', t: 'Program przyjmuje kilka żądań naraz, zmienia jeden produkt i buduje dwie różne odpowiedzi.\n\n1. **Wiele żądań.** Jeden zły wpis nie przerywa reszty. `BulkResponse` mówi, co powstało, a przy złych podaje numer i wszystkie powody. Numer jest potrzebny, bo zły wpis nie dostał `id`.\n2. **Zmiana jednego pola.** `null` znaczy „nie ruszaj”, a `clearDescription` kasuje opis. Bez tego drugiego pola opisu nie dałoby się usunąć.\n3. **Sprzeczne żądanie** podaje nowy opis i każe go skasować. Lepiej odmówić niż zgadywać.\n4. **Dwie odpowiedzi** z jednego produktu: klient nie widzi kosztu, a pracownik widzi.\n5. **Płaska odpowiedź z dwóch obiektów**: `OfferResponse` łączy produkt i dostawcę, żeby strona nie musiała pytać dwa razy.\n\nWszystkie obiekty są rekordami, więc zmiana produktu tworzy nowy, a stary pozostaje nienaruszony.', k: String.raw`record CreateProductRequest(String name, Integer price) { }
+record UpdateProductRequest(String name, Integer price, String description, boolean clearDescription) { }
+record Product(long id, String name, int price, int cost, String description) { }
+record Supplier(String name, String city) { }
+
+record ProductResponse(long id, String name, int price, String description) {
+    static ProductResponse from(Product p) { return new ProductResponse(p.id(), p.name(), p.price(), p.description()); }
+}
+record ProductAdminResponse(long id, String name, int price, int cost, int margin) {
+    static ProductAdminResponse from(Product p) {
+        return new ProductAdminResponse(p.id(), p.name(), p.price(), p.cost(), p.price() - p.cost());
+    }
+}
+record OfferResponse(String product, int price, String supplier, String city) { }
+record RowError(int position, List<String> reasons) { }
+record BulkResponse(List<ProductResponse> created, List<RowError> errors) { }
+
+static List<String> validate(CreateProductRequest r) {
+    List<String> errors = new ArrayList<>();
+    if (r.name() == null || r.name().isBlank()) errors.add("podaj nazwę");
+    if (r.price() == null) errors.add("podaj cenę");
+    else if (r.price() <= 0) errors.add("cena musi być większa od zera");
+    return errors;
+}
+
+static BulkResponse createAll(List<CreateProductRequest> requests, Map<Long, Product> baza) {
+    List<ProductResponse> created = new ArrayList<>();
+    List<RowError> errors = new ArrayList<>();
+    for (int i = 0; i < requests.size(); i++) {
+        CreateProductRequest r = requests.get(i);
+        List<String> reasons = validate(r);
+        if (!reasons.isEmpty()) {
+            errors.add(new RowError(i + 1, reasons));
+            continue;
+        }
+        Product p = new Product(baza.size() + 1, r.name().strip(), r.price(), r.price() / 2, null);
+        baza.put(p.id(), p);
+        created.add(ProductResponse.from(p));
+    }
+    return new BulkResponse(created, errors);
+}
+
+static Product update(Product old, UpdateProductRequest r) {
+    if (r.clearDescription() && r.description() != null) throw new IllegalArgumentException("Opis: zmienić czy skasować?");
+    return new Product(old.id(),
+            r.name() == null ? old.name() : r.name(),
+            r.price() == null ? old.price() : r.price(),
+            old.cost(),                                       // klient nie ma na to wpływu
+            r.clearDescription() ? null : r.description() == null ? old.description() : r.description());
+}
+
+Map<Long, Product> baza = new TreeMap<>();
+BulkResponse wynik = createAll(List.of(
+        new CreateProductRequest(" kubek ", 20),
+        new CreateProductRequest("", null),
+        new CreateProductRequest("lampa", -5),
+        new CreateProductRequest("talerz", 30)), baza);
+for (ProductResponse p : wynik.created()) System.out.println("nowy " + p.id() + ": " + p.name());
+for (RowError e : wynik.errors()) System.out.println("wpis " + e.position() + ": " + String.join(", ", e.reasons()));
+
+Product kubek = baza.get(1L);
+Product zOpisem = update(kubek, new UpdateProductRequest(null, null, "niebieski", false));
+Product drozszy = update(zOpisem, new UpdateProductRequest(null, 25, null, false));
+Product bezOpisu = update(drozszy, new UpdateProductRequest(null, null, null, true));
+System.out.println("opis: " + zOpisem.description() + " -> " + drozszy.description() + " -> " + bezOpisu.description());
+System.out.println("cena: " + kubek.price() + " -> " + bezOpisu.price());
+try {
+    update(kubek, new UpdateProductRequest(null, null, "zielony", true));
+} catch (IllegalArgumentException e) {
+    System.out.println(e.getMessage());
+}
+System.out.println(ProductResponse.from(drozszy));
+System.out.println(ProductAdminResponse.from(drozszy));
+Supplier dostawca = new Supplier("Ceramika", "Bolesławiec");
+System.out.println(new OfferResponse(drozszy.name(), drozszy.price(), dostawca.name(), dostawca.city()));
+// nowy 1: kubek
+// nowy 2: talerz
+// wpis 2: podaj nazwę, podaj cenę
+// wpis 3: cena musi być większa od zera
+// opis: niebieski -> niebieski -> null
+// cena: 20 -> 25
+// Opis: zmienić czy skasować?
+// ProductResponse[id=1, name=kubek, price=25, description=niebieski]
+// ProductAdminResponse[id=1, name=kubek, price=25, cost=10, margin=15]
+// OfferResponse[product=kubek, price=25, supplier=Ceramika, city=Bolesławiec]` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **W odpowiedzi jest pole, o którym nikt nie mówił.** Na zewnątrz wychodzi obiekt z bazy.\n- **Zwykły użytkownik ma prawa administratora.** Żądanie pozwala ustawić rolę.\n- **Zmiana ceny skasowała opis.** Brak pola potraktowano jak `null` do zapisania.\n- **Opisu nie da się usunąć.** Brakuje sposobu na odróżnienie „nie ruszaj” od „skasuj”.\n- **Brak ceny zapisał się jako zero.** Pole w żądaniu ma typ `int`, a powinno mieć `Integer`.\n- **Klient poprawia formularz pięć razy.** Kontrola kończy się na pierwszym błędzie.\n- **Aplikacja w telefonie przestała działać po zmianie w bazie.** Nazwa kolumny przeszła aż do odpowiedzi.\n- **Hasła są w logach.** Ktoś wypisał całe żądanie, a rekord pokazuje w `toString()` wszystkie pola.' },
+];
