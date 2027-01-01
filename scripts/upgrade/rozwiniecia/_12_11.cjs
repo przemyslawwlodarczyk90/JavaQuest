@@ -205,3 +205,159 @@ module.exports = {
     100: 'Gdy wiesz, gdzie jest klucz, rozumiesz też zapis, usuwanie i liczbę zapytań. Wspólny numer to tylko jedna z możliwości, a dzielić dane warto dopiero, gdy coś to daje.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: która strona zapisuje i ile pyta', t: 'Czytelnik ma kartę. Klucz obcy leży w tabeli `card`. Sprawdzamy dwie rzeczy: co trafi do bazy i ile zapytań wyśle lista.\n\n1. **Ustawiona tylko strona `mappedBy`.** Oba wiersze są, ale `owner_id` jest pusty.\n2. **Ta sama sesja tego nie pokaże.** W pamięci czytelnik nadal ma kartę. Dopiero nowa sesja mówi prawdę.\n3. **Ustawiona strona z kluczem.** Połączenie jest zapisane.\n4. **Lista czytelników.** Jedno zapytanie po listę i po jednym na każdego, bo Hibernate musi sprawdzić, czy karta istnieje. `LAZY` po tej stronie nic nie daje.\n5. **`left join fetch`.** Jedno zapytanie na wszystko.\n\nPrzy trzech osobach różnica jest mała. Przy tysiącu to tysiąc zapytań więcej.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Member {
+    @Id Integer id;
+    @OneToOne(mappedBy = "owner", cascade = CascadeType.ALL, fetch = FetchType.LAZY) Card card;
+
+    Member() { }
+    Member(Integer id) { this.id = id; }
+}
+
+@Entity
+class Card {
+    @Id String number;
+    @OneToOne(fetch = FetchType.LAZY) Member owner;
+
+    Card() { }
+    Card(String number) { this.number = number; }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create")
+            .setProperty("hibernate.generate_statistics", "true");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+
+SessionFactory factory = factory(Member.class, Card.class);
+factory.inTransaction(session -> {
+    Member ala = new Member(1);
+    ala.card = new Card("K1");                                  // tylko strona mappedBy
+    session.persist(ala);
+    session.flush();
+    System.out.println("1. w tej sesji: " + session.find(Member.class, 1).card.number);
+});
+System.out.println("2. w nowej sesji: " + factory.fromSession(session -> session.find(Member.class, 1).card));
+
+factory.inTransaction(session -> {
+    session.find(Card.class, "K1").owner = session.find(Member.class, 1);      // strona z kluczem
+    for (int i = 2; i <= 3; i++) {
+        Member member = new Member(i);
+        member.card = new Card("K" + i);
+        member.card.owner = member;
+        session.persist(member);
+    }
+});
+System.out.println("3. po poprawce: " + factory.fromSession(session -> session.find(Member.class, 1).card.number));
+
+var statistics = factory.getStatistics();
+statistics.clear();
+factory.inSession(session -> session.createSelectionQuery("from Member", Member.class).getResultList());
+System.out.println("4. lista 3 osob, zapytan: " + statistics.getPrepareStatementCount());
+statistics.clear();
+factory.inSession(session -> session.createSelectionQuery("from Member m left join fetch m.card", Member.class).getResultList());
+System.out.println("5. z join fetch, zapytan: " + statistics.getPrepareStatementCount());
+factory.close();
+// Wynik:
+// 1. w tej sesji: K1
+// 2. w nowej sesji: null
+// 3. po poprawce: K1
+// 4. lista 3 osob, zapytan: 4
+// 5. z join fetch, zapytan: 1`,
+    grafika: { plik: 'trzy-uklady', svg: ['tabele', { title: 'Jeden do jednego: gdzie jest klucz?', alt: 'Porównanie trzech układów tabel: klucz w osobnej kolumnie, wspólny numer przez MapsId i wszystko w jednej tabeli. Porównane są dodatkowa kolumna, zmiana właściciela, sposób szukania i przykłady.', note: 'Część, która nigdy nie zmieni właściciela, może mieć jego numer.', tables: [{ name: 'Trzy układy', cols: ['pytanie', 'osobny klucz', '@MapsId', 'jedna tabela'], rows: [['dodatkowa kolumna', 'owner_id', 'nie ma', 'nie ma'], ['zmiana właściciela', 'można', 'nie można', 'nie dotyczy'], ['szukanie części', 'po owner_id', 'po numerze całości', 'ten sam wiersz'], ['przykład', 'laptop', 'profil konta', 'adres osoby']], cell: { '1,1': 'ok', '1,2': 'no', '0,2': 'ok', '0,3': 'ok', '0,1': 'host', '2,2': 'ok', '2,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: biblioteka, karty i profile', t: 'Czytelnik ma kartę, którą można wymienić, oraz profil na całe życie. To dwie różne relacje jeden do jednego i dwa różne zapisy.\n\n1. **Karta ma własny numer i klucz `owner_id`.** Da się ją wymienić.\n2. **`giveCard`** ustawia obie strony. Stara karta traci właściciela, a `orphanRemoval` usuwa jej wiersz.\n3. **Wymiana wymaga `flush`.** Hibernate wysyła `INSERT` przed `DELETE`. Bez rozdzielenia nowa karta trafiłaby na `UNIQUE`, bo stara jeszcze stoi w tabeli.\n4. **Profil ma numer czytelnika** dzięki `@MapsId`. Nie ma osobnej kolumny, a drugi profil tej samej osoby nie powstanie.\n5. **Usunięcie czytelnika** zabiera kartę przez kaskadę. Profil usuwamy sami, bo czytelnik o nim nie wie. Inaczej baza by odmówiła.\n\nW konstruktorze profilu nie podajemy numeru. Hibernate bierze go z czytelnika.\n\nZwróć uwagę na `profile.member.name()`. Relacja jest leniwa, więc w polu `member` stoi **zastępca**. Wywołanie metody każe mu wczytać dane. Odczyt samego pola, `profile.member.name`, dałby `null`, bo zastępca ma własne, puste pola.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Member {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) Integer id;
+    String name;
+    @OneToOne(mappedBy = "owner", cascade = CascadeType.ALL, orphanRemoval = true) private Card card;
+
+    Member() { }
+    Member(String name) { this.name = name; }
+
+    String name() { return name; }
+    Card card() { return card; }
+    void giveCard(Card next) {
+        if (card != null) card.owner = null;
+        card = next;
+        if (next != null) next.owner = this;
+    }
+}
+
+@Entity
+class Card {
+    @Id String number;
+    @OneToOne(fetch = FetchType.LAZY) Member owner;
+
+    Card() { }
+    Card(String number) { this.number = number; }
+}
+
+@Entity
+class Profile {
+    @Id Integer id;
+    @OneToOne(fetch = FetchType.LAZY) @MapsId Member member;
+    String about;
+
+    Profile() { }
+    Profile(Member member, String about) { this.member = member; this.about = about; }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static void show(SessionFactory factory, String title) {
+    factory.inSession(session -> System.out.println(title + session.createSelectionQuery("select count(*) from Member", Long.class).getSingleResult()
+            + " osob, karty " + session.createSelectionQuery("select number from Card order by number", String.class).getResultList()
+            + ", profile " + session.createSelectionQuery("select id from Profile", Integer.class).getResultList()));
+}
+
+SessionFactory factory = factory(Member.class, Card.class, Profile.class);
+factory.inTransaction(session -> {
+    Member ala = new Member("Ala");
+    ala.giveCard(new Card("K1"));
+    session.persist(ala);                                       // karta idzie razem
+    session.persist(new Profile(ala, "lubi kryminaly"));
+});
+show(factory, "start: ");
+
+factory.inTransaction(session -> {
+    Member ala = session.find(Member.class, 1);
+    ala.giveCard(null);
+    session.flush();                                            // najpierw DELETE starej karty
+    ala.giveCard(new Card("K2"));
+});
+show(factory, "po wymianie: ");
+
+factory.inSession(session -> {
+    Profile profile = session.find(Profile.class, 1);           // numer czytelnika wystarcza
+    System.out.println(profile.member.name() + " " + profile.about + ", karta " + profile.member.card().number);
+});
+factory.inTransaction(session -> {
+    session.remove(session.find(Profile.class, 1));
+    session.remove(session.find(Member.class, 1));
+});
+show(factory, "na koniec: ");
+factory.close();
+// Wynik:
+// start: 1 osob, karty [K1], profile [1]
+// po wymianie: 1 osob, karty [K2], profile [1]
+// Ala lubi kryminaly, karta K2
+// na koniec: 0 osob, karty [], profile []` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Oba wiersze są, a klucz obcy jest pusty.** Ustawiono tylko stronę `mappedBy`.\n- **Test przechodzi, a program nie działa.** Test czytał dane w tej samej sesji. Otwórz nową.\n- **„references an unsaved transient instance”.** Druga strona nie jest zapisana. Użyj `persist` albo kaskady.\n- **„mappedBy … which does not exist”.** Podano nazwę kolumny zamiast pola w Javie.\n- **Lista 100 osób wysyła 101 zapytań.** Dodaj `left join fetch`.\n- **Pole leniwego obiektu jest `null`, a w bazie jest wartość.** Czytasz pole zastępcy. Wywołaj metodę.\n- **Wymiana karty kończy się błędem `UNIQUE`.** Zabrakło `flush` między usunięciem a dodaniem.\n- **`StackOverflowError` w `toString` lub JSON.** Obie strony wypisują siebie nawzajem.\n- **Usunięcie karty skasowało człowieka.** Kaskada stoi po złej stronie.' },
+];

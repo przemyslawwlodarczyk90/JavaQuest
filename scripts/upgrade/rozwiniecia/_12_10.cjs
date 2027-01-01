@@ -201,3 +201,166 @@ module.exports = {
     100: 'Nazwa albo stały kod są bezpieczniejsze niż pozycja w pliku, bo dane żyją dłużej niż jedna wersja programu. Konwerter to narzędzie na szczególne przypadki, a nie obowiązek.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: nowa stała i stare dane', t: 'Program w pierwszej wersji zna trzy priorytety. W drugiej ktoś dopisał `NORMAL` w środku. Obie wersje czytają **tę samą tabelę**. Kolumna `a` jest zapisana jako pozycja, a `b` jako nazwa.\n\n1. **Zapis starą wersją.** Zadanie ma `HIGH` w obu kolumnach. W bazie jest `2` oraz `HIGH`.\n2. **Odczyt nową wersją.** Pozycja `2` znaczy teraz `MEDIUM`. Nikt nie zgłosił błędu. Nazwa nadal znaczy `HIGH`.\n3. **Zapis nowej stałej.** `NORMAL` nie mieści się na liście wartości, którą Hibernate utworzył razem z tabelą. Baza odmawia. To dobrze: lepszy głośny błąd niż ciche zepsucie danych.\n4. **Migracja.** Zmieniamy typ kolumny i zapis działa.\n\nKolejność przy wdrożeniu jest więc zawsze taka sama: najpierw baza, potem program.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.JDBCException;
+import org.hibernate.cfg.Configuration;
+
+enum OldPriority { LOW, MEDIUM, HIGH }
+
+enum NewPriority { LOW, NORMAL, MEDIUM, HIGH }
+
+@Entity
+@Table(name = "task")
+class OldTask {
+    @Id Integer id;
+    @Enumerated(EnumType.ORDINAL) OldPriority a;
+    @Enumerated(EnumType.STRING) OldPriority b;
+}
+
+@Entity
+@Table(name = "task")
+class NewTask {
+    @Id Integer id;
+    @Enumerated(EnumType.ORDINAL) NewPriority a;
+    @Enumerated(EnumType.STRING) NewPriority b;
+}
+
+static SessionFactory factory(Class<?> entity, String schema) {
+    return new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop;DB_CLOSE_DELAY=-1")
+            .setProperty("hibernate.hbm2ddl.auto", schema)
+            .addAnnotatedClass(entity).buildSessionFactory();
+}
+
+SessionFactory v1 = factory(OldTask.class, "create");                // pierwsza wersja tworzy tabele
+v1.inTransaction(session -> {
+    OldTask task = new OldTask();
+    task.id = 1; task.a = OldPriority.HIGH; task.b = OldPriority.HIGH;
+    session.persist(task);
+    session.flush();
+    Object[] row = session.createNativeQuery("select a, cast(b as varchar) from task", Object[].class).getSingleResult();
+    System.out.println("1. w bazie: " + row[0] + " oraz " + row[1]);
+});
+v1.close();
+
+SessionFactory v2 = factory(NewTask.class, "none");                  // druga wersja, ta sama tabela
+v2.inSession(session -> {
+    NewTask task = session.find(NewTask.class, 1);
+    System.out.println("2. pozycja: " + task.a + ", nazwa: " + task.b);
+});
+
+Runnable save = () -> v2.inTransaction(session -> {
+    NewTask task = new NewTask();
+    task.id = 2; task.a = NewPriority.NORMAL; task.b = NewPriority.NORMAL;
+    session.persist(task);
+});
+try {
+    save.run();
+} catch (JDBCException e) {
+    System.out.println("3. baza odmawia, zadan: " + v2.fromSession(s -> s.createSelectionQuery("select count(*) from NewTask", Long.class).getSingleResult()));
+}
+
+v2.inTransaction(session -> session.createNativeMutationQuery("alter table task alter column b varchar(20)").executeUpdate());
+save.run();
+System.out.println("4. po migracji: " + v2.fromSession(s -> s.find(NewTask.class, 2).b));
+v2.close();
+// Wynik:
+// 1. w bazie: 2 oraz HIGH
+// 2. pozycja: MEDIUM, nazwa: HIGH
+// 3. baza odmawia, zadan: 1
+// 4. po migracji: NORMAL`,
+    grafika: { plik: 'zmiana-enuma', svg: ['tabele', { title: 'Zmieniasz enum. Co ze starymi wierszami?', alt: 'Tabela czterech zmian w enumie i trzech sposobów zapisu. Stała dopisana na końcu jest bezpieczna dla pozycji i kodu. Stała w środku i zmiana kolejności psują pozycje po cichu. Zmiana nazwy psuje zapis nazwy, a własny kod wytrzymuje wszystko.', note: 'Własny kod wytrzymuje najwięcej, ale trzeba napisać konwerter.', tables: [{ name: 'Stare dane po zmianie kodu', cols: ['zmiana w enumie', 'ORDINAL', 'STRING', 'własny kod'], rows: [['nowa stała na końcu', 'dobrze', 'dobrze', 'dobrze'], ['nowa stała w środku', 'ciche zło', 'dobrze', 'dobrze'], ['inna kolejność', 'ciche zło', 'dobrze', 'dobrze'], ['zmiana nazwy stałej', 'dobrze', 'wyjątek', 'dobrze']], cell: { '0,1': 'ok', '0,2': 'ok', '0,3': 'ok', '1,1': 'no', '1,2': 'ok', '1,3': 'ok', '2,1': 'no', '2,2': 'ok', '2,3': 'ok', '3,1': 'ok', '3,2': 'host', '3,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: stara baza z kodami', t: 'Tabela `product` istnieje od lat. Rozmiar trzyma jako `10` i `30`, dostępność jako `T` i `N`, a tagi jako tekst po przecinku. Encja ma wyglądać normalnie, więc trzy konwertery tłumaczą w obie strony.\n\n1. **Test bez bazy.** Każdą wartość zamieniamy tam i z powrotem. Ma wyjść to samo, także dla `null`. Taki test działa w ułamku sekundy i łapie większość błędów.\n2. **`SizeConverter`** szuka stałej po kodzie. Nieznany kod to wyjątek z podaną wartością.\n3. **`YesNoConverter`** nie ma `autoApply`. Dotyczy tylko pola, nad którym stoi `@Convert`.\n4. **`TagsConverter`** pilnuje pustej listy i przecinka w środku tagu.\n5. **Szukanie.** W zapytaniu piszesz `Size.LARGE`, a do bazy idzie `30`.\n6. **Zły wiersz.** Ktoś wpisał ręcznie `99`. Odczyt kończy się jasnym błędem, a nie produktem bez rozmiaru.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+enum Size {
+    SMALL(10), LARGE(30);
+    final int code;
+    Size(int code) { this.code = code; }
+    static Size of(int code) {
+        for (Size size : values()) if (size.code == code) return size;
+        throw new IllegalArgumentException("nieznany kod rozmiaru: " + code);
+    }
+}
+
+@Converter
+class SizeConverter implements AttributeConverter<Size, Integer> {
+    @Override public Integer convertToDatabaseColumn(Size value) { return value == null ? null : value.code; }
+    @Override public Size convertToEntityAttribute(Integer column) { return column == null ? null : Size.of(column); }
+}
+
+@Converter
+class YesNoConverter implements AttributeConverter<Boolean, String> {
+    @Override public String convertToDatabaseColumn(Boolean value) { return value == null ? null : value ? "T" : "N"; }
+    @Override public Boolean convertToEntityAttribute(String column) { return column == null ? null : column.equals("T"); }
+}
+
+@Converter
+class TagsConverter implements AttributeConverter<List<String>, String> {
+    @Override public String convertToDatabaseColumn(List<String> value) {
+        if (value == null || value.isEmpty()) return null;
+        for (String tag : value) if (tag.contains(",")) throw new IllegalArgumentException("przecinek w tagu: " + tag);
+        return String.join(",", value);
+    }
+    @Override public List<String> convertToEntityAttribute(String column) {
+        return column == null ? new ArrayList<>() : new ArrayList<>(List.of(column.split(",")));
+    }
+}
+
+@Entity
+class Product {
+    @Id Integer id;
+    @Convert(converter = SizeConverter.class) Size size;
+    @Convert(converter = YesNoConverter.class) @Column(name = "in_stock") Boolean inStock;
+    @Convert(converter = TagsConverter.class) List<String> tags = new ArrayList<>();
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static <J, D> void roundTrip(AttributeConverter<J, D> converter, List<J> values) {
+    for (J value : values) {
+        J back = converter.convertToEntityAttribute(converter.convertToDatabaseColumn(value));
+        if (!Objects.equals(value, back)) throw new AssertionError(value + " wrocilo jako " + back);
+    }
+}
+
+roundTrip(new SizeConverter(), Arrays.asList(Size.SMALL, Size.LARGE, null));
+roundTrip(new YesNoConverter(), Arrays.asList(true, false, null));
+roundTrip(new TagsConverter(), List.of(List.of(), List.of("java"), List.of("java", "sql")));
+System.out.println("1. konwertery w porzadku");
+
+SessionFactory factory = factory(Product.class);
+factory.inTransaction(session -> {
+    Product cup = new Product();
+    cup.id = 1; cup.size = Size.LARGE; cup.inStock = true; cup.tags.addAll(List.of("nowy", "promocja"));
+    session.persist(cup);
+});
+factory.inSession(session -> {
+    Object[] row = session.createNativeQuery("select size, in_stock, tags from product", Object[].class).getSingleResult();
+    System.out.println("2. w bazie: " + Arrays.toString(row));
+    Product found = session.createSelectionQuery("from Product where size = :size", Product.class).setParameter("size", Size.LARGE).getSingleResult();
+    System.out.println("3. w Javie: " + found.size + " " + found.inStock + " " + found.tags);
+});
+
+factory.inTransaction(session -> session.createNativeMutationQuery("insert into product (id, size, in_stock) values (2, 99, 'N')").executeUpdate());
+try {
+    factory.inSession(session -> session.find(Product.class, 2));
+} catch (PersistenceException e) {
+    System.out.println("4. " + e.getCause().getMessage());
+}
+factory.close();
+// Wynik:
+// 1. konwertery w porzadku
+// 2. w bazie: [30, T, nowy,promocja]
+// 3. w Javie: LARGE true [nowy, promocja]
+// 4. nieznany kod rozmiaru: 99` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **W kolumnie są liczby 0, 1, 2.** Brakuje `@Enumerated(EnumType.STRING)`.\n- **Po wydaniu priorytety się pomieszały.** Ktoś dopisał stałą w środku enuma zapisanego jako pozycja.\n- **„No enum constant …” przy odczycie.** Zmieniono nazwę stałej, a w bazie jest stara.\n- **Zapis nowej stałej kończy się błędem bazy.** Kolumna zna tylko stare nazwy. Potrzebna migracja.\n- **Sortowanie po priorytecie jest dziwne.** Nazwy układają się alfabetycznie.\n- **Konwerter się nie uruchamia.** Jest obok niego `@Enumerated` albo klasy nie zarejestrowano.\n- **Przy każdym zapisie leci zbędny `UPDATE`.** Po zamianie tam i z powrotem wychodzi inna wartość.\n- **Pusta lista tagów ma jeden pusty element.** To `"".split(",")`. Pustą listę zapisuj jako `null`.' },
+];

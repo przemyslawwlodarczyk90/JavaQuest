@@ -200,3 +200,142 @@ module.exports = {
     100: 'Tabela zostaje jedna i tak samo szybka, a w kodzie pojawia się nazwa i miejsce na reguły. Nie rób osobnego typu z każdego pola: zysk jest dopiero tam, gdzie dane naprawdę chodzą razem.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: co wraca z bazy i kiedy jest UPDATE', t: 'Klient ma adres z dwóch kolumn. Zapisujemy trzech klientów i sprawdzamy, co z nich wróci. Potem liczymy polecenia `UPDATE`.\n\n1. **Pełny adres** wraca w całości. Rekord po odczycie jest równy temu sprzed zapisu, choć to inny obiekt.\n2. **Adres z samymi pustymi polami** wraca jako `null`. W tabeli są tylko dwie puste kolumny, więc nie da się odróżnić go od braku adresu.\n3. **Adres z jednym polem** wraca, a brakująca ulica jest `null`.\n4. **Wstawiamy taki sam adres.** Zero `UPDATE`. Hibernate porównuje treść.\n5. **Wstawiamy inny.** Jeden `UPDATE`, który dotyczy wiersza klienta. Osobnej tabeli z adresami nie ma.\n\nGdyby `Address` był zwykłą klasą bez `equals`, porównanie w punkcie 1 dałoby `false`.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Embeddable
+record Address(String street, String city) { }
+
+@Entity
+class Customer {
+    @Id Integer id;
+    String name;
+    Address address;
+
+    Customer() { }
+    Customer(Integer id, String name, Address address) { this.id = id; this.name = name; this.address = address; }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create")
+            .setProperty("hibernate.generate_statistics", "true");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+
+SessionFactory factory = factory(Customer.class);
+Address krakow = new Address("Dluga 1", "Krakow");
+factory.inTransaction(session -> {
+    session.persist(new Customer(1, "Ala", krakow));
+    session.persist(new Customer(2, "Olek", new Address(null, null)));
+    session.persist(new Customer(3, "Ewa", new Address(null, "Gdynia")));
+});
+
+factory.inSession(session -> {
+    Address loaded = session.find(Customer.class, 1).address;
+    System.out.println("1. rowny: " + loaded.equals(krakow) + ", ten sam obiekt: " + (loaded == krakow));
+    System.out.println("2. " + session.find(Customer.class, 2).address);
+    System.out.println("3. " + session.find(Customer.class, 3).address);
+});
+
+factory.inTransaction(session -> session.find(Customer.class, 1).address = new Address("Dluga 1", "Krakow"));
+System.out.println("4. po takim samym: " + factory.getStatistics().getEntityUpdateCount());
+factory.inTransaction(session -> session.find(Customer.class, 1).address = new Address("Nowa 5", "Krakow"));
+System.out.println("5. po innym: " + factory.getStatistics().getEntityUpdateCount());
+
+factory.inSession(session -> System.out.println("tabele: " + session.createNativeQuery("select table_name from information_schema.tables where table_schema = 'PUBLIC'", String.class).getResultList()));
+factory.close();
+// Wynik:
+// 1. rowny: true, ten sam obiekt: false
+// 2. null
+// 3. Address[street=null, city=Gdynia]
+// 4. po takim samym: 0
+// 5. po innym: 1
+// tabele: [CUSTOMER]`,
+    grafika: { plik: 'co-wraca', svg: ['tabele', { title: 'Zapisany adres i adres po odczycie', alt: 'Tabela czterech przypadków zapisu adresu. Pełny adres wraca pełny. Adres null wraca jako null. Adres z samymi pustymi polami też wraca jako null. Adres z jednym polem wraca z jednym polem.', note: 'Baza widzi tylko kolumny. Dwa środkowe wiersze są dla niej takie same.', tables: [{ name: 'Ta sama encja przed zapisem i po odczycie', cols: ['w Javie przed zapisem', 'street', 'city', 'po odczycie'], rows: [['Address(Dluga 1, Krakow)', 'Dluga 1', 'Krakow', 'taki sam'], ['null', 'NULL', 'NULL', 'null'], ['Address(null, null)', 'NULL', 'NULL', 'null, a nie pusty'], ['Address(null, Gdynia)', 'NULL', 'Gdynia', 'taki sam']], cell: { '0,3': 'ok', '1,3': 'ok', '2,3': 'no', '3,3': 'ok', '1,1': 'net', '1,2': 'net', '2,1': 'net', '2,2': 'net' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: zamówienie, które pamięta cenę i adres', t: 'Zamówienie przechowuje kwotę i adres z dnia zakupu. Oba są typami osadzalnymi z własnymi regułami.\n\n1. **`Money` pilnuje siebie.** Konstruktor ustala dwa miejsca po przecinku, więc `10.5` i `10.50` są równe także po odczycie z bazy. Walutę podaje się zawsze.\n2. **`plus` odmawia dodania euro do złotych.** Reguła jest w jednym miejscu i działa w całym programie.\n3. **Dwa razy ten sam typ.** Zamówienie ma kwotę towaru i kwotę dostawy. Druga dostaje własne nazwy kolumn przez `@AttributeOverride`.\n4. **Kopia adresu.** Ala się przeprowadza. Jej adres się zmienia, a adres w starym zamówieniu nie. Rekordu nie da się zmienić w środku, więc wspólny obiekt jest bezpieczny.\n5. **Szukanie i suma** po polach w środku: `o.price.amount`.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Embeddable
+record Address(String street, String city) { }
+
+@Embeddable
+record Money(BigDecimal amount, String currency) {
+    Money {
+        if (amount != null) amount = amount.setScale(2, RoundingMode.HALF_UP);
+    }
+    static Money pln(String amount) { return new Money(new BigDecimal(amount), "PLN"); }
+    Money plus(Money other) {
+        if (!currency.equals(other.currency)) throw new IllegalArgumentException("rozne waluty: " + currency + " i " + other.currency);
+        return new Money(amount.add(other.amount), currency);
+    }
+}
+
+@Entity
+class Customer {
+    @Id Integer id;
+    Address address;
+
+    Customer() { }
+    Customer(Integer id, Address address) { this.id = id; this.address = address; }
+}
+
+@Entity
+@Table(name = "orders")
+class Order {
+    @Id Integer id;
+    Money price;
+    @AttributeOverride(name = "amount", column = @Column(name = "delivery_amount"))
+    @AttributeOverride(name = "currency", column = @Column(name = "delivery_currency"))
+    Money delivery;
+    Address address;
+
+    Order() { }
+    Order(Integer id, Money price, Money delivery, Customer customer) {
+        this.id = id; this.price = price; this.delivery = delivery; this.address = customer.address;
+    }
+    Money total() { return price.plus(delivery); }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+
+SessionFactory factory = factory(Customer.class, Order.class);
+factory.inTransaction(session -> {
+    Customer ala = new Customer(1, new Address("Dluga 1", "Krakow"));
+    session.persist(ala);
+    session.persist(new Order(10, Money.pln("10.5"), Money.pln("9"), ala));
+});
+factory.inTransaction(session -> session.find(Customer.class, 1).address = new Address("Morska 7", "Gdynia"));
+
+factory.inSession(session -> {
+    Order order = session.find(Order.class, 10);
+    System.out.println("klient: " + session.find(Customer.class, 1).address.city() + ", zamowienie: " + order.address.city());
+    System.out.println("cena rowna: " + order.price.equals(Money.pln("10.50")));
+    System.out.println("razem: " + order.total());
+    try {
+        order.price.plus(new Money(new BigDecimal("3"), "EUR"));
+    } catch (IllegalArgumentException e) {
+        System.out.println(e.getMessage());
+    }
+    System.out.println("sprzedaz: " + session.createSelectionQuery("select sum(o.price.amount) from Order o where o.address.city = 'Krakow'", BigDecimal.class).getSingleResult());
+});
+factory.close();
+// Wynik:
+// klient: Gdynia, zamowienie: Krakow
+// cena rowna: true
+// razem: Money[amount=19.50, currency=PLN]
+// rozne waluty: PLN i EUR
+// sprzedaz: 10.50` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **„Column … is duplicated in mapping”.** Dwa pola tego samego typu. Dodaj `@AttributeOverride`.\n- **`NullPointerException` przy `customer.address.city()`.** Wszystkie kolumny były puste, więc adres to `null`.\n- **Dwa takie same adresy nie są równe.** Zwykła klasa bez `equals`. Zamień ją na rekord.\n- **Zmienił się adres u dwóch klientów.** Mają wspólny obiekt, który da się zmienić.\n- **Kwota 10.5 nie równa się 10.50.** `BigDecimal` porównuje też liczbę miejsc. Ustal ją w konstruktorze.\n- **Wyjątek przy samym odczycie starego wiersza.** Konstruktor rekordu sprawdza dane, a stare dane są złe.\n- **Po dodaniu pola do `Address` psuje się inna encja.** Jej tabela też potrzebuje nowej kolumny.\n- **Zmiana jednego elementu listy wysyła dziesiątki poleceń.** To `@ElementCollection`. Duże listy rób jako encje.' },
+];

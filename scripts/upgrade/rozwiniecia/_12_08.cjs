@@ -195,3 +195,179 @@ module.exports = {
     100: 'Zapisz wszystko albo nic, a na resztę świata poczekaj do commit. Zbyt długa transakcja blokuje innych, a osobna dla każdego polecenia nie chroni całości. Miarą jest zadanie, a nie liczba poleceń.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: pięć zakończeń tej samej zmiany', t: 'Ala ma 100 zł. W każdym kroku próbujemy odjąć 30 i patrzymy, co naprawdę zostało w bazie. Za każdym razem czytamy saldo w nowej sesji.\n\n1. **Blok kończy się normalnie.** Jest `commit`, w bazie 70.\n2. **Wyjątek po zmianie.** Jest `rollback`. W bazie nadal 70, ale obiekt w pamięci ma 40. Takiego obiektu nie używaj dalej.\n3. **`return` po zmianie.** Kod miał zrezygnować, ale wyszedł bez wyjątku, więc jest `commit`. W bazie 40, choć nikt tego nie chciał.\n4. **`markRollbackOnly`.** Wychodzimy bez wyjątku, a zmiana i tak jest cofnięta. Tak poprawia się punkt 3.\n5. **Połknięty wyjątek bazy.** Nikt nie zgłosił błędu, a zmiana salda przepadła razem z nieudanym zapisem.\n\nPunkty 3 i 5 są najgroźniejsze, bo program działa dalej i niczego nie mówi.', k: String.raw`import jakarta.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.HibernateException;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Wallet {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) Integer id;
+    @Column(unique = true) String owner;
+    int balance;
+
+    Wallet() { }
+    Wallet(String owner, int balance) { this.owner = owner; this.balance = balance; }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+static int inDatabase(SessionFactory factory) {                 // zawsze nowa sesja
+    return factory.fromSession(session -> session.find(Wallet.class, 1).balance);
+}
+
+SessionFactory factory = factory(Wallet.class);
+factory.inTransaction(session -> session.persist(new Wallet("Ala", 100)));
+
+factory.inTransaction(session -> session.find(Wallet.class, 1).balance -= 30);
+System.out.println("1. normalnie: " + inDatabase(factory));
+
+Wallet[] memory = new Wallet[1];
+try {
+    factory.inTransaction(session -> {
+        memory[0] = session.find(Wallet.class, 1);
+        memory[0].balance -= 30;
+        throw new IllegalStateException("awaria");
+    });
+} catch (IllegalStateException e) {
+    System.out.println("2. wyjatek: " + inDatabase(factory) + ", w pamieci " + memory[0].balance);
+}
+
+factory.inTransaction(session -> {
+    Wallet ala = session.find(Wallet.class, 1);
+    ala.balance -= 30;
+    if (ala.balance < 50) return;                               // "rezygnuje"
+});
+System.out.println("3. return: " + inDatabase(factory));
+
+factory.inTransaction(session -> {
+    Wallet ala = session.find(Wallet.class, 1);
+    ala.balance -= 30;
+    if (ala.balance < 50) session.getTransaction().markRollbackOnly();
+});
+System.out.println("4. markRollbackOnly: " + inDatabase(factory));
+
+factory.inTransaction(session -> {
+    session.find(Wallet.class, 1).balance = 0;
+    try {
+        session.persist(new Wallet("Ala", 5));                  // Ala juz jest
+    } catch (HibernateException e) {
+        System.out.println("5. polkniety: " + e.getClass().getSimpleName());
+    }
+});
+System.out.println("   saldo: " + inDatabase(factory));
+factory.close();
+// Wynik:
+// 1. normalnie: 70
+// 2. wyjatek: 70, w pamieci 40
+// 3. return: 40
+// 4. markRollbackOnly: 40
+// 5. polkniety: ConstraintViolationException
+//    saldo: 40`,
+    grafika: { plik: 'piec-zakonczen', svg: ['tabele', { title: 'Jak skończył się blok i co zostało w bazie?', alt: 'Tabela pięciu zakończeń transakcji. Normalne wyjście i return zapisują zmianę. Wyjątek i markRollbackOnly ją cofają. Połknięty wyjątek bazy cofa zmianę, ale program o tym nie wie.', note: 'Bez wyjątku zawsze jest próba commit, nawet gdy miałeś zrezygnować.', tables: [{ name: 'Zmiana salda w jednej transakcji', cols: ['koniec bloku', 'w bazie', 'czy program wie?'], rows: [['normalnie', 'zapisane', 'tak'], ['wyjątek wylatuje', 'cofnięte', 'tak'], ['return po zmianie', 'zapisane', 'nie, myśli inaczej'], ['markRollbackOnly', 'cofnięte', 'tak'], ['połknięty błąd bazy', 'cofnięte', 'nie']], cell: { '0,1': 'ok', '1,1': 'host', '2,1': 'ok', '3,1': 'host', '4,1': 'host', '0,2': 'ok', '1,2': 'ok', '2,2': 'no', '3,2': 'ok', '4,2': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: przelewy z historią i e-mailem', t: 'Klasa `Bank` ma jedną metodę dla użytkownika: `transfer`. Każda próba zostawia ślad w historii, także nieudana, a e-mail wychodzi tylko po prawdziwym zapisie.\n\n1. **Jedna transakcja na zadanie.** Sprawdzenie, dwie zmiany sald i wpis do historii są razem.\n2. **Stała kolejność.** Portfele czytamy od mniejszego numeru. Dwa przelewy w przeciwne strony nie zablokują się wtedy nawzajem.\n3. **Blokada wierszy.** `PESSIMISTIC_WRITE` sprawia, że nikt nie zmieni salda między sprawdzeniem a odjęciem.\n4. **E-mail po zapisie.** `registerSynchronization` uruchamia kod po zakończeniu transakcji i mówi, jak się skończyła.\n5. **Nieudana próba.** Transakcja się cofa, razem z wpisem do historii. Dlatego informację o odmowie zapisujemy w **nowej**, osobnej transakcji, już w bloku `catch`.\n\nNa końcu suma pieniędzy jest taka jak na początku. Taki test warto mieć w każdym programie, który coś przenosi.', k: String.raw`import jakarta.persistence.*;
+import jakarta.transaction.Status;
+import jakarta.transaction.Synchronization;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+@Entity
+class Wallet {
+    @Id Integer id;
+    String owner;
+    int balance;
+
+    Wallet() { }
+    Wallet(Integer id, String owner, int balance) { this.id = id; this.owner = owner; this.balance = balance; }
+}
+
+@Entity
+class History {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) Integer id;
+    String text;
+
+    History() { }
+    History(String text) { this.text = text; }
+}
+
+class Bank {
+    private final SessionFactory factory;
+    final List<String> emails = new ArrayList<>();
+
+    Bank(SessionFactory factory) { this.factory = factory; }
+
+    void transfer(int from, int to, int amount) {
+        try {
+            factory.inTransaction(session -> {
+                sendAfterCommit(session, "Przelano " + amount + " zl");
+                move(session, from, to, amount);
+                session.persist(new History(from + " -> " + to + ": " + amount));
+            });
+        } catch (IllegalArgumentException e) {
+            factory.inTransaction(session -> session.persist(new History("odmowa: " + e.getMessage())));
+            throw e;
+        }
+    }
+
+    private void move(Session session, int from, int to, int amount) {   // nie otwiera wlasnej transakcji
+        for (int id : new TreeSet<>(List.of(from, to))) session.find(Wallet.class, id, LockModeType.PESSIMISTIC_WRITE);
+        Wallet source = session.find(Wallet.class, from), target = session.find(Wallet.class, to);
+        target.balance += amount;
+        source.balance -= amount;
+        if (source.balance < 0) throw new IllegalArgumentException(source.owner + " ma za malo");
+    }
+
+    private void sendAfterCommit(Session session, String text) {
+        session.getTransaction().registerSynchronization(new Synchronization() {
+            @Override public void beforeCompletion() { }
+            @Override public void afterCompletion(int status) { if (status == Status.STATUS_COMMITTED) emails.add(text); }
+        });
+    }
+}
+
+static SessionFactory factory(Class<?>... entities) {
+    Configuration configuration = new Configuration()
+            .setProperty("hibernate.connection.url", "jdbc:h2:mem:shop")
+            .setProperty("hibernate.hbm2ddl.auto", "create");
+    for (Class<?> entity : entities) configuration.addAnnotatedClass(entity);
+    return configuration.buildSessionFactory();
+}
+
+SessionFactory factory = factory(Wallet.class, History.class);
+factory.inTransaction(session -> {
+    session.persist(new Wallet(1, "Ala", 100));
+    session.persist(new Wallet(2, "Olek", 20));
+});
+
+Bank bank = new Bank(factory);
+bank.transfer(1, 2, 30);
+try {
+    bank.transfer(2, 1, 500);
+} catch (IllegalArgumentException e) {
+    System.out.println("odmowa: " + e.getMessage());
+}
+
+factory.inSession(session -> {
+    for (Wallet w : session.createSelectionQuery("from Wallet order by id", Wallet.class).getResultList()) System.out.println(w.owner + " " + w.balance);
+    for (History h : session.createSelectionQuery("from History order by id", History.class).getResultList()) System.out.println("historia: " + h.text);
+    System.out.println("suma: " + session.createSelectionQuery("select sum(balance) from Wallet", Long.class).getSingleResult());
+});
+System.out.println("e-maile: " + bank.emails);
+factory.close();
+// Wynik:
+// odmowa: Olek ma za malo
+// Ala 70
+// Olek 50
+// historia: 1 -> 2: 30
+// historia: odmowa: Olek ma za malo
+// suma: 120
+// e-maile: [Przelano 30 zl]` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Brak wyjątku, a w bazie nic nowego.** Zapis był poza transakcją albo ktoś połknął błąd w środku.\n- **Zmiana została, choć metoda zrezygnowała.** Był `return` zamiast wyjątku.\n- **`TransactionRequiredException`.** Wywołano `flush` albo `UPDATE` bez otwartej transakcji.\n- **Klient dostał e-mail o zamówieniu, którego nie ma.** Wysłano go przed `commit`.\n- **Saldo na ekranie jest inne niż w bazie.** Po `rollback` używasz starego obiektu z pamięci.\n- **`Deadlock detected`.** Dwie transakcje biorą te same wiersze w różnej kolejności.\n- **W Springu mimo wyjątku jest zapis.** To był `Exception`, a nie `RuntimeException`. Dodaj `rollbackFor`.\n- **Program stoi i nikt nie może nic zapisać.** Ktoś w środku transakcji czeka na cudzy serwer.' },
+];
