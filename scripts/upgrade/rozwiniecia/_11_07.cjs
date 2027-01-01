@@ -209,3 +209,128 @@ module.exports = {
     100: 'Ta kolejność myślenia przyda się też przy Mavenie, Gradle i Dockerze. Wysyłanie całego projektu to ryzyko wycieku haseł i kodu.',
   },
 };
+const D = '$';
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: trzy paczki i uruchomienie z innego miejsca', t: 'Ten sam program pakujemy na trzy sposoby, kopiujemy do osobnych katalogów i uruchamiamy tam. Tak jak zrobi to klient.\n\n1. **Biblioteka w środku JAR-a.** Plik `lib/tool.jar` jest w archiwum, ale Java szuka go obok. Błąd.\n2. **Biblioteka obok.** Ten sam wpis `Class-Path`, a program działa. Działa też wtedy, gdy stoisz w innym katalogu, bo ścieżka liczy się od pliku JAR.\n3. **Duży JAR.** Jeden plik wystarcza.\n4. **Wersja z manifestu.** Program pyta o nią przez `getImplementationVersion()`. Przy zgłoszeniu usterki od razu wiesz, co ma klient.\n5. **`update="true"`.** Usuwamy ze źródeł klasę `Old`, budujemy klasy od zera i dopakowujemy do starego archiwum. Klasa `Old` nadal w nim jest. Archiwum do wydania twórz zawsze od nowa.', k: String.raw`=== tool/Tool.java ===
+package tool;
+public class Tool { public static String name() { return "biblioteka"; } }
+=== src/shop/App.java ===
+package shop;
+public class App {
+    public static void main(String[] args) {
+        System.out.println("wersja " + App.class.getPackage().getImplementationVersion() + ", " + tool.Tool.name());
+    }
+}
+=== src/shop/Old.java ===
+package shop;
+class Old { }
+=== build.xml ===
+<project default="all">
+    <property name="version" value="1.4"/>
+    <target name="classes">
+        <delete dir="tmp"/><delete dir="build"/>
+        <mkdir dir="tmp"/><mkdir dir="build"/><mkdir dir="lib"/>
+        <javac srcdir="tool" destdir="tmp" includeantruntime="false"/>
+        <jar destfile="lib/tool.jar" basedir="tmp"/>
+        <javac srcdir="src" destdir="build" classpath="lib/tool.jar" includeantruntime="false"/>
+    </target>
+    <target name="all" depends="classes">
+        <manifestclasspath property="cp" jarfile="app.jar"><classpath location="lib/tool.jar"/></manifestclasspath>
+        <manifest file="manifest.txt">
+            <attribute name="Main-Class" value="shop.App"/>
+            <attribute name="Class-Path" value="${D}{cp}"/>
+            <section name="shop/"><attribute name="Implementation-Version" value="${D}{version}"/></section>
+        </manifest>
+        <jar destfile="a/app.jar" manifest="manifest.txt">
+            <fileset dir="build"/>
+            <zipfileset dir="lib" prefix="lib"/>
+        </jar>
+        <jar destfile="b/app.jar" manifest="manifest.txt" basedir="build"/>
+        <copy file="lib/tool.jar" todir="b/lib"/>
+        <jar destfile="c/app.jar" manifest="manifest.txt">
+            <fileset dir="build"/>
+            <zipfileset src="lib/tool.jar" excludes="META-INF/**"/>
+        </jar>
+    </target>
+    <target name="update" depends="classes">
+        <jar destfile="b/app.jar" basedir="build" update="true"/>
+    </target>
+</project>
+=== polecenia ===
+ant
+# BUILD SUCCESSFUL
+java -jar a/app.jar                       # błąd
+# Exception in thread "main" java.lang.NoClassDefFoundError: tool/Tool
+java -jar b/app.jar
+# wersja 1.4, biblioteka
+java -jar c/app.jar
+# wersja 1.4, biblioteka
+rm src/shop/Old.java
+ant update
+# BUILD SUCCESSFUL
+jar --list --file b/app.jar | grep class
+# shop/App.class
+# shop/Old.class`,
+    grafika: { plik: 'ktora-paczka', svg: ['tabele', { title: 'Cztery paczki u klienta', alt: 'Tabela czterech sposobów pakowania. Mały JAR bez biblioteki i JAR z biblioteką schowaną w środku nie działają. Mały JAR z katalogiem lib obok i duży JAR działają. Obraz z jlink nie wymaga nawet zainstalowanej Javy.', note: 'Sprawdzaj w pustym katalogu. W projekcie działa prawie wszystko.', tables: [{ name: 'Co dostaje klient i czy to działa', cols: ['paczka', 'biblioteka', 'Java klienta', 'działa?'], rows: [['mały JAR', 'zapomniana', 'potrzebna', 'nie'], ['JAR w JAR-ze', 'schowana w środku', 'potrzebna', 'nie'], ['mały JAR i lib', 'obok pliku', 'potrzebna', 'tak'], ['duży JAR', 'wsypana do środka', 'potrzebna', 'tak'], ['jlink', 'wsypana', 'niepotrzebna', 'tak']], cell: { '0,3': 'no', '1,3': 'no', '2,3': 'ok', '3,3': 'ok', '4,3': 'ok', '4,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: wydanie, które da się powtórzyć', t: 'Cel `release` tworzy paczkę ZIP z programem, biblioteką i instrukcją. Obok zapisuje sumę kontrolną i sam sprawdza wynik.\n\n1. **Numer wersji jest wymagany.** Bez `-Dversion=…` cel się zatrzymuje. Nie powstanie plik o nazwie z `${version}` w środku.\n2. **`duplicate="fail"`** przerywa, gdy dwa pliki mają w archiwum tę samą nazwę.\n3. **Stała data.** `modificationtime` wpisuje we wszystkie pliki ten sam czas. Dzięki temu dwa budowania dają identyczny plik i tę samą sumę.\n4. **Suma SHA-256.** Klient może sprawdzić, czy pobrał dokładnie to, co wydałeś.\n5. **`verify`** rozpakowuje ZIP w osobnym katalogu i uruchamia stamtąd program. Jeśli zapomnisz biblioteki, dowiesz się teraz, a nie od klienta.\n\nPorównaj sumę z obu budowań. Gdy usuniesz `modificationtime`, będą różne, choć kod jest ten sam.', k: String.raw`=== tool/Tool.java ===
+package tool;
+public class Tool { public static String name() { return "biblioteka"; } }
+=== src/App.java ===
+public class App {
+    public static void main(String[] args) { System.out.println("Sklep dziala, " + tool.Tool.name()); }
+}
+=== README.txt ===
+Uruchom: java -jar app.jar
+=== build.xml ===
+<project default="release">
+    <property name="date" value="2027-01-01 12:00"/>
+    <target name="check">
+        <fail unless="version" message="Podaj wersje: ant -Dversion=1.4"/>
+        <property name="zip" value="dist/sklep-${D}{version}.zip"/>
+    </target>
+    <target name="package" depends="check">
+        <delete dir="build"/><delete dir="dist"/>
+        <mkdir dir="build/tool"/><mkdir dir="build/app"/><mkdir dir="build/out/lib"/><mkdir dir="dist"/>
+        <javac srcdir="tool" destdir="build/tool" includeantruntime="false"/>
+        <jar destfile="build/out/lib/tool.jar" basedir="build/tool" modificationtime="${D}{date}"/>
+        <javac srcdir="src" destdir="build/app" classpath="build/tool" includeantruntime="false"/>
+        <jar destfile="build/out/app.jar" basedir="build/app" modificationtime="${D}{date}" duplicate="fail">
+            <manifest>
+                <attribute name="Main-Class" value="App"/>
+                <attribute name="Class-Path" value="lib/tool.jar"/>
+                <attribute name="Implementation-Version" value="${D}{version}"/>
+            </manifest>
+        </jar>
+        <copy file="README.txt" todir="build/out"/>
+        <zip destfile="${D}{zip}" basedir="build/out" modificationtime="${D}{date}" duplicate="fail"/>
+        <checksum file="${D}{zip}" algorithm="SHA-256" fileext=".sha256"/>
+    </target>
+    <target name="verify" depends="package">
+        <unzip src="${D}{zip}" dest="build/klient"/>
+        <java jar="build/klient/app.jar" fork="true" dir="build/klient" failonerror="true"/>
+    </target>
+    <target name="release" depends="verify">
+        <echo>Gotowe: ${D}{zip}</echo>
+    </target>
+</project>
+=== polecenia ===
+ant                                        # błąd
+# BUILD FAILED
+# build.xml:4: Podaj wersje: ant -Dversion=1.4
+ant -Dversion=1.4
+# [java] Sklep dziala, biblioteka
+# [echo] Gotowe: dist/sklep-1.4.zip
+# BUILD SUCCESSFUL
+cp dist/sklep-1.4.zip.sha256 pierwsza.txt
+sleep 2
+ant -Dversion=1.4
+# BUILD SUCCESSFUL
+cmp dist/sklep-1.4.zip.sha256 pierwsza.txt && echo "ta sama suma"
+# ta sama suma
+unzip -Z1 dist/sklep-1.4.zip | sort
+# README.txt
+# app.jar
+# lib/
+# lib/tool.jar` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **`NoClassDefFoundError` dopiero u klienta.** Biblioteki nie ma obok albo jest schowana w środku JAR-a.\n- **„Invalid signature file digest”.** Do dużego JAR-a trafiły cudze pliki `.SF` i `.RSA`.\n- **„No suitable driver” tylko w dużym JAR.** Zgubił się jeden z plików `META-INF/services`.\n- **Usunięta klasa wróciła.** Archiwum było dopakowane przez `update="true"`.\n- **Program działa tylko z katalogu projektu.** Czyta plik ze ścieżki względnej, a nie z `Class-Path`.\n- **Klient ma „1.4” i kolega ma „1.4”, a działają inaczej.** Pod jednym numerem wydano dwa pliki.\n- **Suma kontrolna jest za każdym razem inna.** W archiwum są daty plików. Dodaj `modificationtime`.\n- **Powstał plik `sklep-${version}.zip`.** Nikt nie podał wersji, a zabrakło `<fail unless="version">`.' },
+];

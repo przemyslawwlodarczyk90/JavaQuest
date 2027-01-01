@@ -196,3 +196,128 @@ module.exports = {
     100: 'Te same zasady działają w Mavenie i Gradle, gdzie listę układa narzędzie. Błędy mają te same nazwy, więc ta wiedza zostaje z tobą.',
   },
 };
+const D = '$';
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: ten sam program, cztery listy', t: 'Program używa biblioteki `Tool` w wersji 2.0. Kompilujemy go raz, a potem uruchamiamy z różnymi listami. Listę podajesz z polecenia przez `-Dcp=…`. Załóż pliki w pustym katalogu i wpisuj polecenia po kolei. Pod każdym są najważniejsze linie wyniku.\n\n1. **Dobra wersja.** Program działa, a `where` mówi, z którego pliku pochodzi klasa.\n2. **Stara wersja.** Klasa `Tool` jest, ale metody `hello` w niej nie ma: `NoSuchMethodError`. Ta nazwa zawsze znaczy „inna wersja niż przy kompilacji”.\n3. **Obie wersje, stara pierwsza.** Ten sam błąd, choć dobra wersja też jest na liście. Java nie szuka dalej.\n4. **Literówka w nazwie pliku.** Ant nie ostrzega o brakującym miejscu. Dostajesz `NoClassDefFoundError`, jakby biblioteki nigdy nie było.\n\nW punktach 2 i 3 nie pomoże dopisanie nowej biblioteki na końcu listy. Trzeba usunąć starą.', k: String.raw`=== tool/v1/Tool.java ===
+package tool;
+public class Tool {
+    public static String version() { return "1.0"; }
+}
+=== tool/v2/Tool.java ===
+package tool;
+public class Tool {
+    public static String version() { return "2.0"; }
+    public static String hello() { return "Dzien dobry"; }
+}
+=== src/Main.java ===
+public class Main {
+    public static void main(String[] args) {
+        System.out.println(tool.Tool.hello() + ", Tool " + tool.Tool.version());
+    }
+}
+=== build.xml ===
+<project default="start">
+    <target name="build">
+        <mkdir dir="tmp/v1"/><mkdir dir="tmp/v2"/><mkdir dir="classes"/>
+        <javac srcdir="tool/v1" destdir="tmp/v1" includeantruntime="false"/>
+        <javac srcdir="tool/v2" destdir="tmp/v2" includeantruntime="false"/>
+        <jar destfile="lib/tool-1.0.jar" basedir="tmp/v1"/>
+        <jar destfile="lib/tool-2.0.jar" basedir="tmp/v2"/>
+        <javac srcdir="src" destdir="classes" classpath="lib/tool-2.0.jar" includeantruntime="false"/>
+    </target>
+    <target name="start">
+        <whichresource class="tool.Tool" property="where" classpath="${D}{cp}"/>
+        <echo>Tool pochodzi z: ${D}{where}</echo>
+        <java classname="Main" classpath="classes;${D}{cp}" fork="true" failonerror="true"/>
+    </target>
+</project>
+=== polecenia ===
+ant build
+# BUILD SUCCESSFUL
+ant "-Dcp=lib/tool-2.0.jar"
+# [echo] Tool pochodzi z: …
+# [java] Dzien dobry, Tool 2.0
+# BUILD SUCCESSFUL
+ant "-Dcp=lib/tool-1.0.jar"                       # błąd
+# [java] Exception in thread "main" java.lang.NoSuchMethodError: 'java.lang.String tool.Tool.hello()'
+# BUILD FAILED
+ant "-Dcp=lib/tool-1.0.jar;lib/tool-2.0.jar"      # błąd
+# [java] Exception in thread "main" java.lang.NoSuchMethodError: 'java.lang.String tool.Tool.hello()'
+# BUILD FAILED
+ant "-Dcp=lib/tol-2.0.jar"                        # błąd
+# [echo] Tool pochodzi z: ${D}{where}
+# [java] Exception in thread "main" java.lang.NoClassDefFoundError: tool/Tool
+# BUILD FAILED`,
+    grafika: { plik: 'lista-a-wynik', svg: ['tabele', { title: 'Lista na classpath i wynik', alt: 'Tabela pięciu list dla programu skompilowanego z Tool 2.0. Sama wersja 2.0 działa. Sama 1.0 oraz 1.0 przed 2.0 dają NoSuchMethodError. Wersja 2.0 przed 1.0 działa przypadkiem. Brak pliku daje NoClassDefFoundError.', note: 'Liczy się pierwszy plik z daną klasą. Reszty Java nie czyta.', tables: [{ name: 'Program skompilowany z Tool 2.0', cols: ['na liście', 'wczytana klasa', 'wynik'], rows: [['2.0', '2.0', 'działa'], ['1.0', '1.0', 'NoSuchMethodError'], ['1.0, 2.0', '1.0', 'NoSuchMethodError'], ['2.0, 1.0', '2.0', 'działa przypadkiem'], ['literówka w nazwie', 'żadna', 'NoClassDefFoundError']], cell: { '0,2': 'ok', '1,2': 'no', '2,2': 'no', '3,2': 'host', '4,2': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: podmiana biblioteki bez niespodzianek', t: 'Biblioteka zmienia wynik metody z `int` na `long`. W kodzie programu nie trzeba poprawiać niczego, a mimo to stara klasa przestaje działać. Zobacz, jak temu zapobiec.\n\n1. **Trzy listy.** `compile.path` do kompilacji, `run.path` do uruchomienia. Sterownik z `lib/runtime` jest potrzebny dopiero w działaniu.\n2. **`show`** wypisuje listę, po jednym wpisie w wierszu. Zacznij od niego każde szukanie błędu.\n3. **Podmieniamy bibliotekę.** Cel `lib` buduje nową wersję pod tą samą nazwą pliku. Dwie sekundy przerwy są po to, żeby daty plików się różniły.\n4. **Zwykła kompilacja nic nie robi.** Źródła `Main` się nie zmieniły, więc `javac` go pomija. W klasie nadal jest zapisane „metoda oddaje int”. Program pada.\n5. **`dependset`** widzi, że biblioteka jest nowsza niż klasy, i je usuwa. `javac` buduje je od nowa i wszystko działa.\n\nTen sam błąd zdarza się na serwerze, gdy ktoś podmieni jeden plik w `lib` bez budowania programu.', k: String.raw`=== tool/Tool.java ===
+package tool;
+public class Tool {
+    public static int price() { return 20; }
+}
+=== driver/Driver.java ===
+package driver;
+public class Driver { public String toString() { return "sterownik gotowy"; } }
+=== src/Main.java ===
+public class Main {
+    public static void main(String[] args) throws Exception {
+        System.out.println("cena " + tool.Tool.price());
+        System.out.println(Class.forName("driver.Driver").getDeclaredConstructor().newInstance());
+    }
+}
+=== build.xml ===
+<project default="start">
+    <path id="compile.path">
+        <fileset dir="lib/compile" includes="*.jar"/>
+    </path>
+    <path id="run.path">
+        <pathelement location="classes"/>
+        <path refid="compile.path"/>
+        <fileset dir="lib/runtime" includes="*.jar"/>
+    </path>
+
+    <target name="lib">
+        <delete dir="tmp"/>
+        <mkdir dir="tmp/tool"/><mkdir dir="tmp/driver"/>
+        <javac srcdir="tool" destdir="tmp/tool" includeantruntime="false"/>
+        <javac srcdir="driver" destdir="tmp/driver" includeantruntime="false"/>
+        <jar destfile="lib/compile/tool.jar" basedir="tmp/tool"/>
+        <jar destfile="lib/runtime/driver.jar" basedir="tmp/driver"/>
+    </target>
+    <target name="show">
+        <pathconvert property="text" refid="run.path" pathsep="${D}{line.separator}">
+            <map from="${D}{basedir}" to="."/>
+        </pathconvert>
+        <echo>${D}{text}</echo>
+    </target>
+    <target name="compile">
+        <mkdir dir="classes"/>
+        <javac srcdir="src" destdir="classes" classpathref="compile.path" includeantruntime="false"/>
+    </target>
+    <target name="fresh">
+        <dependset>
+            <srcfileset dir="lib/compile" includes="*.jar"/>
+            <targetfileset dir="classes" includes="**/*.class"/>
+        </dependset>
+    </target>
+    <target name="start" depends="compile">
+        <java classname="Main" classpathref="run.path" fork="true" failonerror="true"/>
+    </target>
+</project>
+=== polecenia ===
+ant lib start
+# [java] cena 20
+# [java] sterownik gotowy
+# BUILD SUCCESSFUL
+sleep 2
+sed -i 's/int price/long price/' tool/Tool.java
+ant lib
+# BUILD SUCCESSFUL
+ant start                                  # błąd
+# [java] Exception in thread "main" java.lang.NoSuchMethodError: 'int tool.Tool.price()'
+# BUILD FAILED
+ant fresh start
+# [javac] Compiling 1 source file to classes
+# [java] cena 20
+# BUILD SUCCESSFUL` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **„package tool does not exist” przy kompilacji.** Biblioteki nie ma na liście w `<javac>`.\n- **Kompiluje się, a przy starcie `NoClassDefFoundError`.** Brakuje jej na liście w `<java>`.\n- **`NoSuchMethodError`.** Klasa jest, ale w innej wersji. Sprawdź `whichresource`.\n- **U ciebie działa, na serwerze nie.** W `lib` są dwie wersje, a kolejność plików jest inna.\n- **Dopisałem nowszą bibliotekę, a błąd został.** Stara stoi wcześniej. Usuń ją.\n- **Po podmianie JAR-a program pada, choć kod się nie zmienił.** Klasy nie zostały zbudowane od nowa.\n- **`Tool pochodzi z: ${where}`.** Klasy nie ma na żadnym miejscu listy albo w ścieżce jest literówka.\n- **Działa w Ancie, a u klienta nie.** Uruchamiasz bez `fork`, więc program widzi klasy Anta.' },
+];

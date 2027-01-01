@@ -207,3 +207,136 @@ module.exports = {
     100: 'Te same pomysły wrócą w Mavenie (plik nadrzędny) i w Gradle (wtyczki). Kopie w każdym module szybko zaczynają się różnić.',
   },
 };
+const D = '$';
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: antcall, depends i makro bez local', t: 'Jeden plik i cztery krótkie cele. Każdy pokazuje pułapkę, która w dużym projekcie kosztuje godziny.\n\n1. **`przez-antcall`.** Cel `wersja` ustawia właściwość, ale po powrocie jej nie ma. W wyniku zostaje goły tekst. Cel `start` wykonał się przy tym dwa razy: raz dla nas i raz w środku `antcall`.\n2. **`przez-depends`.** Ta sama robota przez `depends`. Wartość jest, a `start` wykonał się raz.\n3. **Makro bez `local`.** Przy drugim użyciu właściwość `cel` ma nadal wartość z pierwszego. Oba moduły trafiłyby do jednego katalogu.\n4. **Makro z `local`.** Każde użycie ma własną wartość.\n\nAtrybut `@{name}` jest za każdym razem dobry. Myli się tylko właściwość `${cel}`, bo ustawia się ją raz na cały projekt.', k: String.raw`=== build.xml ===
+<project>
+    <target name="start"><echo>start</echo></target>
+    <target name="wersja" depends="start">
+        <property name="wersja" value="1.4"/>
+    </target>
+    <target name="przez-antcall" depends="start">
+        <antcall target="wersja"/>
+        <echo>wersja: ${D}{wersja}</echo>
+    </target>
+    <target name="przez-depends" depends="start, wersja">
+        <echo>wersja: ${D}{wersja}</echo>
+    </target>
+
+    <macrodef name="zle">
+        <attribute name="name"/>
+        <sequential>
+            <property name="cel" value="build/@{name}"/>
+            <echo>@{name} do ${D}{cel}</echo>
+        </sequential>
+    </macrodef>
+    <macrodef name="dobrze">
+        <attribute name="name"/>
+        <sequential>
+            <local name="out"/>
+            <property name="out" value="build/@{name}"/>
+            <echo>@{name} do ${D}{out}</echo>
+        </sequential>
+    </macrodef>
+    <target name="makra">
+        <zle name="core"/>
+        <zle name="app"/>
+        <dobrze name="core"/>
+        <dobrze name="app"/>
+    </target>
+</project>
+=== polecenia ===
+ant przez-antcall
+# [echo] start
+# [echo] start
+# [echo] wersja: ${D}{wersja}
+ant przez-depends
+# [echo] start
+# [echo] wersja: 1.4
+ant makra
+# [echo] core do build/core
+# [echo] app do build/core
+# [echo] core do build/core
+# [echo] app do build/app`,
+    grafika: { plik: 'antcall-depends', svg: ['tabele', { title: 'depends, antcall i macrodef', alt: 'Porównanie trzech sposobów ponownego użycia kroków. Depends działa w tym samym projekcie, wykonuje krok raz i zachowuje właściwości. Antcall działa jak osobne uruchomienie, powtarza zależności i gubi właściwości. Macrodef można użyć wiele razy z różnymi parametrami.', note: 'Kolejność: depends. Powtarzanie z parametrami: macrodef. Antcall zostaw na wyjątki.', tables: [{ name: 'Trzy sposoby użycia tego samego kroku', cols: ['pytanie', 'depends', 'antcall', 'macrodef'], rows: [['ile razy się wykona', 'raz', 'za każdym razem', 'za każdym razem'], ['powtarza zależności', 'nie', 'tak', 'nie ma ich'], ['właściwości wracają', 'tak', 'nie', 'tak'], ['ma parametry', 'nie', 'tak, param', 'tak, attribute']], cell: { '0,1': 'ok', '1,1': 'ok', '2,1': 'ok', '3,1': 'host', '0,2': 'host', '1,2': 'no', '2,2': 'no', '3,2': 'ok', '0,3': 'ok', '1,3': 'ok', '2,3': 'ok', '3,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: dwa moduły i własne zadanie', t: 'Projekt ma moduły `core` i `app`, wspólny plik z celami oraz własne zadanie napisane w Javie. Główny plik dzięki temu ma kilkanaście linii.\n\n1. **Ustawienia przed importem.** `out` ustawiamy, zanim wczyta się `common.xml`. Wygrywa nasza wartość, a nie domyślna.\n2. **`module`** to makro: kompiluje jeden katalog. `app` dostaje `core` na classpath.\n3. **Nadpisany `clean`.** Nasz cel najpierw woła `common.clean`, a potem usuwa jeszcze raport.\n4. **Własne zadanie `checkconfig`.** Zwykła klasa Javy, która dziedziczy po `Task`. Ant wywołuje `setFile`, bo w XML jest atrybut `file`, a potem `execute`. Kompilujemy ją tu w tym samym budowaniu. Na to zadanie `includeantruntime` musi mieć wartość `true`, bo używa klas Anta.\n5. **Błąd w ustawieniach** zatrzymuje budowanie z jasnym opisem i numerem linii w `build.xml`.\n\nW samym XML taka kontrola miałaby kilkanaście linii i nikt by jej nie przetestował. Klasę w Javie sprawdzisz zwykłym testem.', k: String.raw`=== core/Price.java ===
+public class Price { public static int vat(int net) { return net * 23 / 100; } }
+=== app/Main.java ===
+public class Main { public static void main(String[] a) { System.out.println("VAT od 200: " + Price.vat(200)); } }
+=== config.properties ===
+shop.name=Kubki
+shop.port=8080
+=== tasks/CheckConfig.java ===
+import java.io.*;
+import java.util.*;
+import org.apache.tools.ant.*;
+
+public class CheckConfig extends Task {
+    private File file;
+    private String required;
+
+    public void setFile(File file) { this.file = file; }                 // atrybut file="…"
+    public void setRequired(String required) { this.required = required; }
+
+    @Override
+    public void execute() {
+        Properties config = new Properties();
+        try (Reader in = new FileReader(file)) {
+            config.load(in);
+        } catch (IOException e) {
+            throw new BuildException("nie mozna odczytac " + file, e, getLocation());
+        }
+        for (String name : required.split(",")) {
+            if (config.getProperty(name.trim(), "").isBlank()) throw new BuildException("brak ustawienia " + name.trim(), getLocation());
+        }
+        log("ustawienia w porzadku: " + config.size());
+    }
+}
+=== common.xml ===
+<project name="common">
+    <property name="out" value="build"/>
+    <target name="clean"><delete dir="${D}{out}"/></target>
+    <macrodef name="module">
+        <attribute name="name"/>
+        <attribute name="cp" default=""/>
+        <sequential>
+            <mkdir dir="${D}{out}/@{name}"/>
+            <javac srcdir="@{name}" destdir="${D}{out}/@{name}" classpath="@{cp}" includeantruntime="false"/>
+        </sequential>
+    </macrodef>
+</project>
+=== build.xml ===
+<project default="start">
+    <property name="out" value="wynik"/>
+    <import file="common.xml"/>
+
+    <target name="clean" depends="common.clean"><delete file="raport.txt"/></target>
+    <target name="check">
+        <mkdir dir="${D}{out}/tasks"/>
+        <javac srcdir="tasks" destdir="${D}{out}/tasks" includeantruntime="true"/>
+        <taskdef name="checkconfig" classname="CheckConfig" classpath="${D}{out}/tasks"/>
+        <checkconfig file="config.properties" required="shop.name, shop.port"/>
+    </target>
+    <target name="start" depends="check">
+        <module name="core"/>
+        <module name="app" cp="${D}{out}/core"/>
+        <java classname="Main" classpath="${D}{out}/core;${D}{out}/app" fork="true" failonerror="true"/>
+    </target>
+</project>
+=== polecenia ===
+ant
+# [checkconfig] ustawienia w porzadku: 2
+# [java] VAT od 200: 46
+# BUILD SUCCESSFUL
+ls wynik
+# app
+# core
+# tasks
+sed -i 's/shop.port=8080/shop.port=/' config.properties
+ant                                       # błąd
+# BUILD FAILED
+ant clean
+# BUILD SUCCESSFUL
+ls wynik                                  # błąd` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **W wyniku widać `${wersja}` zamiast numeru.** Właściwość ustawiono w `antcall`, który jej nie oddaje.\n- **Ten sam krok wykonuje się trzy razy.** Każde `antcall` zaczyna zależności od nowa.\n- **Wszystkie moduły trafiają do jednego katalogu.** W `macrodef` brakuje `local`.\n- **Moje ustawienie nie działa po dodaniu `import`.** Wspólny plik ustawił je wcześniej. Przenieś swoje nad `import`.\n- **„Problem: failed to create task or type module”.** Makro jest zdefiniowane w celu, który się jeszcze nie wykonał.\n- **Nadpisany cel robi tylko moją część.** Zabrakło `depends="common.clean"`.\n- **`taskdef class … cannot be found`.** Na `classpath` nie ma skompilowanego zadania.\n- **Po zmianie wspólnego pliku psuje się inny projekt.** Nikt nie sprawdził, kto jeszcze go używa.' },
+];

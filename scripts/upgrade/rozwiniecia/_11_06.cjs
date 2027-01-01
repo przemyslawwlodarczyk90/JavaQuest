@@ -207,3 +207,134 @@ module.exports = {
     100: 'Te same zasady obowiązują w Mavenie, Gradle i w CI. Zmieniają się tylko nazwy ustawień, a fałszywy sukces wygląda wszędzie tak samo.',
   },
 };
+const D = '$';
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: trzy razy BUILD SUCCESSFUL mimo usterki', t: 'Metoda `gross` źle liczy cenę z podatkiem. Test to wykrywa, ale tylko wtedy, gdy ktoś go naprawdę uruchomi i posłucha wyniku. Do `lib/junit.jar` zapisz plik `junit-platform-console-standalone`.\n\n1. **Nazwa nie pasuje do wzorca.** Klasa nazywa się `PriceTests`, a wzorzec to `*Test.class`. Nie znaleziono ani jednego testu i budowanie się udało.\n2. **Zmieniamy nazwę na `PriceTest`.** Teraz test się uruchamia i nie przechodzi. Widać `Failures: 1`, a pod spodem i tak BUILD SUCCESSFUL.\n3. **`-Dhalt=true`** włącza `haltOnFailure`. Dopiero teraz budowanie się zatrzymuje.\n4. **Poprawiamy kod** i dostajemy prawdziwy sukces.\n\nSłowa BUILD SUCCESSFUL znaczą tylko, że żadne zadanie nie przerwało pracy. O tym, czy testy coś sprawdziły, mówi dopiero ich liczba.', k: String.raw`=== src/Price.java ===
+public class Price {
+    public static int gross(int net) { return net + net * 20 / 100; }      // ma być 23
+}
+=== test/PriceTests.java ===
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class PriceTests {
+    @Test
+    void addsTax() { assertEquals(123, Price.gross(100)); }
+}
+=== build.xml ===
+<project default="test">
+    <property name="halt" value="false"/>
+    <path id="test.path">
+        <pathelement location="build/classes"/>
+        <pathelement location="build/test"/>
+        <pathelement location="lib/junit.jar"/>
+    </path>
+    <target name="compile">
+        <delete dir="build"/>
+        <mkdir dir="build/classes"/><mkdir dir="build/test"/>
+        <javac srcdir="src" destdir="build/classes" includeantruntime="false" encoding="UTF-8"/>
+        <javac srcdir="test" destdir="build/test" classpathref="test.path" includeantruntime="false"/>
+    </target>
+    <target name="test" depends="compile">
+        <junitlauncher haltOnFailure="${D}{halt}" printSummary="true">
+            <classpath refid="test.path"/>
+            <testclasses outputdir="build">
+                <fileset dir="build/test" includes="**/*Test.class"/>
+            </testclasses>
+        </junitlauncher>
+    </target>
+</project>
+=== polecenia ===
+ant
+# BUILD SUCCESSFUL
+mv test/PriceTests.java test/PriceTest.java
+sed -i 's/class PriceTests/class PriceTest/' test/PriceTest.java
+ant
+# [junitlauncher] Tests run: 1, Failures: 1, …
+# BUILD SUCCESSFUL
+ant -Dhalt=true                          # błąd
+# [junitlauncher] Tests run: 1, Failures: 1, …
+# BUILD FAILED
+sed -i 's/20 \/ 100/23 \/ 100/' src/Price.java
+ant -Dhalt=true
+# [junitlauncher] Tests run: 1, Failures: 0, …
+# BUILD SUCCESSFUL`,
+    grafika: { plik: 'falszywy-sukces', svg: ['tabele', { title: 'Kiedy BUILD SUCCESSFUL kłamie', alt: 'Tabela pięciu sytuacji. Gdy wzorzec nie pasuje, testów jest zero i budowanie się udaje. Bez haltOnFailure test nie przechodzi, a budowanie się udaje. Przy System.exit testy znikają w połowie. Z haltOnFailure błąd zatrzymuje budowanie. Gdy testy przechodzą, sukces jest prawdziwy.', note: 'Patrz na liczbę testów, a nie tylko na ostatnią linię.', tables: [{ name: 'Testy i wynik budowania', cols: ['sytuacja', 'testów', 'Ant pisze', 'prawda'], rows: [['nazwa nie pasuje', '0', 'SUCCESSFUL', 'nic nie sprawdzono'], ['błąd bez haltOnFailure', '1', 'SUCCESSFUL', 'jest usterka'], ['kod woła System.exit(0)', 'część', 'SUCCESSFUL', 'nie wiadomo'], ['błąd z haltOnFailure', '1', 'FAILED', 'jest usterka'], ['wszystko dobrze', '1', 'SUCCESSFUL', 'działa']], cell: { '0,2': 'no', '1,2': 'no', '2,2': 'no', '3,2': 'ok', '4,2': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: testy, raport i dopiero potem JAR', t: 'Pełny plik z kolejnością, która dobrze działa na serwerze: testy, raport, błąd, pakowanie.\n\n1. **Strażnik liczby testów.** `<fail>` z `resourcecount` zatrzymuje budowanie, gdy nie ma czego uruchomić.\n2. **`failureProperty`** zapamiętuje porażkę, ale pozwala iść dalej.\n3. **Dwa raporty.** `legacy-plain` do czytania i `legacy-xml`, z którego powstaje strona HTML.\n4. **`<fail if="tests.failed">`** stoi po raporcie. Raport jest potrzebny właśnie wtedy, gdy coś nie działa.\n5. **`jar` zależy od `test`.** Po porażce pliku nie ma, więc nikt go nie wyśle.\n6. **Jeden szybki sprawdzian.** Testy z etykietą `slow` pomijasz przez `-Dskip=slow`. Na serwerze uruchamiaj wszystkie.\n\nPo nieudanym teście otwórz `build/reports/TEST-CartTest.txt`. Linia `expected: <5> but was: <6>` mówi, czego oczekiwano i co wyszło.', k: String.raw`=== src/Cart.java ===
+public class Cart {
+    public static int sum(int a, int b) { return a * b; }                  // usterka
+}
+=== test/CartTest.java ===
+import org.junit.jupiter.api.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class CartTest {
+    @Test
+    void sumsTwoPrices() { assertEquals(5, Cart.sum(2, 3)); }
+
+    @Test
+    @Tag("slow")
+    void sumsManyPrices() { assertEquals(4, Cart.sum(2, 2)); }
+}
+=== build.xml ===
+<project default="jar">
+    <property name="skip" value="nothing"/>
+    <path id="test.path">
+        <pathelement location="build/classes"/>
+        <pathelement location="build/test"/>
+        <pathelement location="lib/junit.jar"/>
+    </path>
+    <target name="compile">
+        <delete dir="build"/><delete dir="dist"/>
+        <mkdir dir="build/classes"/><mkdir dir="build/test"/><mkdir dir="build/reports"/>
+        <javac srcdir="src" destdir="build/classes" includeantruntime="false"/>
+        <javac srcdir="test" destdir="build/test" classpathref="test.path" includeantruntime="false"/>
+    </target>
+    <target name="test" depends="compile">
+        <fail message="Nie znaleziono testow">
+            <condition>
+                <resourcecount when="equal" count="0">
+                    <fileset dir="build/test" includes="**/*Test.class"/>
+                </resourcecount>
+            </condition>
+        </fail>
+        <junitlauncher failureProperty="tests.failed" printSummary="true" excludeTags="${D}{skip}">
+            <classpath refid="test.path"/>
+            <testclasses outputdir="build/reports">
+                <fileset dir="build/test" includes="**/*Test.class"/>
+                <listener type="legacy-plain" resultFile="TEST-CartTest.txt"/>
+                <listener type="legacy-xml" resultFile="TEST-CartTest.xml"/>
+            </testclasses>
+        </junitlauncher>
+        <junitreport todir="build/reports">
+            <fileset dir="build/reports" includes="TEST-*.xml"/>
+            <report format="noframes" todir="build/html"/>
+        </junitreport>
+        <fail if="tests.failed" message="Testy nie przeszly. Zobacz build/html"/>
+    </target>
+    <target name="jar" depends="test">
+        <jar destfile="dist/cart.jar" basedir="build/classes"/>
+        <echo>Gotowe: dist/cart.jar</echo>
+    </target>
+</project>
+=== polecenia ===
+ant                                          # błąd
+# [junitlauncher] Tests run: 2, Failures: 1, …
+# BUILD FAILED
+grep -o 'expected: <5> but was: <6>' build/reports/TEST-CartTest.txt | head -1
+# expected: <5> but was: <6>
+ls build/html
+# junit-noframes.html
+ls dist/cart.jar                             # błąd
+sed -i 's/a \* b/a + b/' src/Cart.java
+ant
+# [echo] Gotowe: dist/cart.jar
+# BUILD SUCCESSFUL
+grep -o 'tests="[0-9]*"' build/reports/TEST-CartTest.xml
+# tests="2"
+ant -Dskip=slow
+# BUILD SUCCESSFUL
+grep -o 'tests="[0-9]*"' build/reports/TEST-CartTest.xml
+# tests="1"` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Dopisałem test, a liczba się nie zmieniła.** Nazwa klasy nie pasuje do wzorca albo brakuje `@Test`.\n- **W logu jest `Failures: 1`, a JAR powstał.** Brakuje `haltOnFailure` albo `<fail if="…">`.\n- **Testy kończą się w połowie, bez błędu.** Kod woła `System.exit`.\n- **„Problem: failed to create task junitlauncher”.** Ant jest starszy niż 1.10.3 albo brakuje jego biblioteki.\n- **„package org.junit.jupiter.api does not exist”.** Brakuje `lib/junit.jar` na liście przy kompilacji testów.\n- **Nie ma raportu z nieudanych testów.** `haltOnFailure` przerwał pracę przed `junitreport`.\n- **`-DskipTests=false` też pomija testy.** `unless` sprawdza samo istnienie właściwości.\n- **Test przechodzi z Anta, a z IDE nie.** Inny katalog roboczy albo inna wersja biblioteki na liście.' },
+];
