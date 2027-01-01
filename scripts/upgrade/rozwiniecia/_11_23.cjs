@@ -201,3 +201,135 @@ module.exports = {
     100: 'Mało dobrze dobranych pluginów łatwo zrozumieć i aktualizować. Każdy kolejny wydłuża budowanie i jest obcym kodem z twoimi uprawnieniami, także ten z oficjalnego portalu.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: jeden program, trzy paczki', t: 'Program używa biblioteki Gson. Budujemy go na trzy sposoby i każdą paczkę uruchamiamy w osobnym katalogu, jak u klienta.\n\n1. **`app.jar`** ma tylko naszą klasę. Startuje i zaraz pada, bo nie ma Gsona.\n2. **`app-all.jar`** z pluginu Shadow ma wszystko w jednym pliku.\n3. **`installDist`** daje katalog: nasz JAR, biblioteki osobno i skrypt. Łatwo podmienić jedną bibliotekę i widać, co jest w środku.\n4. **`relocate`** zmienia nazwę pakietu w dużym pliku. Klasy Gsona leżą teraz w `shop/libs/gson`. Nie pogryzą się z inną wersją u tego, kto dołączy nasz plik.\n\nW dużym pliku jest prawie dwieście cudzych klas i jedna nasza. Dlatego biblioteki nie publikuje się w tej postaci.', k: String.raw`=== settings.gradle.kts ===
+rootProject.name = "app"
+=== build.gradle.kts ===
+plugins {
+    application
+    id("com.gradleup.shadow") version "9.2.2"
+}
+repositories { mavenCentral() }
+dependencies { implementation("com.google.code.gson:gson:2.11.0") }
+application { mainClass = "shop.App" }
+tasks.withType<JavaCompile> { options.release = 21 }
+// tu dopiszemy relocate
+=== src/main/java/shop/App.java ===
+package shop;
+import com.google.gson.Gson;
+import java.util.Map;
+public class App { public static void main(String[] args) { System.out.println(new Gson().toJson(Map.of("kubek", 20))); } }
+=== polecenia ===
+gradle -q jar shadowJar installDist
+mkdir klient && cp build/libs/*.jar klient/ && cp -r build/install/app klient/katalog
+ls klient
+# app-all.jar
+# app.jar
+# katalog
+java -cp klient/app.jar shop.App                   # błąd
+# Exception in thread "main" java.lang.NoClassDefFoundError: com/google/gson/Gson
+java -jar klient/app-all.jar
+# {"kubek":20}
+bash klient/katalog/bin/app
+# {"kubek":20}
+echo 'tasks.shadowJar { relocate("com.google.gson", "shop.libs.gson") }' >> build.gradle.kts
+gradle -q shadowJar
+jar --list --file build/libs/app-all.jar | grep '/Gson.class'
+# shop/libs/gson/Gson.class
+java -jar build/libs/app-all.jar
+# {"kubek":20}`,
+    grafika: { plik: 'ktory-plik', svg: ['tabele', { title: 'Który plik z build/libs wziąć?', alt: 'Tabela pięciu plików i katalogów. app.jar z pluginu java nie ma bibliotek. app-all.jar z Shadow ma je rozpakowane. app.jar ze Spring Boot ma je jako osobne pliki w środku. app-plain.jar ze Spring Boot nie ma bibliotek. Katalog z installDist ma je obok.', note: 'Ta sama nazwa app.jar znaczy co innego w zwykłym projekcie i w Spring Boot.', tables: [{ name: 'Co uruchomi się samo?', cols: ['plik', 'skąd', 'biblioteki', 'java -jar'], rows: [['app.jar', 'plugin java', 'brak', 'nie'], ['app-all.jar', 'Shadow', 'rozpakowane', 'tak'], ['app.jar', 'Spring Boot', 'pliki JAR w środku', 'tak'], ['app-plain.jar', 'Spring Boot', 'brak', 'nie'], ['install/app', 'installDist', 'obok, w lib', 'skrypt w bin']], cell: { '0,3': 'no', '1,3': 'ok', '2,3': 'ok', '3,3': 'no', '4,3': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: własny plugin dla dwóch modułów', t: 'Moduły `core` i `app` mają te same zasady: wersja Javy, kodowanie i limit słów TODO. Zamiast kopiować ustawienia, piszemy plugin w zwykłej Javie.\n\n1. **Katalog `buildSrc`.** Gradle buduje go sam, przed resztą projektu. Wszystko, co w nim jest, widzą pliki build modułów.\n2. **`gradlePlugin`** nadaje klasie nazwę `shop.rules`. Moduł wpisuje ją w `plugins` bez numeru wersji, bo plugin jest w tym samym projekcie.\n3. **`RulesPlugin`** dodaje plugin `java`, ustawienia i task `checkTodo`. Podłącza go do `check`, więc działa w każdym `gradle build`.\n4. **`RulesExtension`** to blok `rules { }`. Każdy moduł może podać własny limit, a domyślny to 0.\n5. **`@InputFiles` i `@OutputFile`.** Dzięki nim drugi raz jest `UP-TO-DATE`. Bez wyniku na dysku task działałby zawsze.\n6. **`app` ma dwa TODO.** Budowanie się zatrzymuje. Podnosimy limit tylko w tym module.\n\nGdy pluginu potrzebuje też inny projekt, przenieś go do osobnego repozytorium i opublikuj.', k: String.raw`=== settings.gradle.kts ===
+rootProject.name = "shop"
+include("core", "app")
+=== buildSrc/build.gradle.kts ===
+plugins { ${'`'}java-gradle-plugin${'`'} }
+gradlePlugin {
+    plugins.create("rules") {
+        id = "shop.rules"
+        implementationClass = "rules.RulesPlugin"
+    }
+}
+=== buildSrc/src/main/java/rules/RulesExtension.java ===
+package rules;
+import org.gradle.api.provider.Property;
+public interface RulesExtension { Property<Integer> getMax(); }
+=== buildSrc/src/main/java/rules/CheckTodo.java ===
+package rules;
+
+import java.io.*;
+import java.nio.file.*;
+import org.gradle.api.*;
+import org.gradle.api.file.*;
+import org.gradle.api.provider.Property;
+import org.gradle.api.tasks.*;
+
+public abstract class CheckTodo extends DefaultTask {
+    @InputFiles public abstract ConfigurableFileCollection getSources();
+    @Input public abstract Property<Integer> getMax();
+    @OutputFile public abstract RegularFileProperty getReport();
+
+    @TaskAction
+    public void check() throws IOException {
+        long count = 0;
+        for (File file : getSources()) {
+            count += Files.readString(file.toPath()).lines().filter(line -> line.contains("TODO")).count();
+        }
+        if (count > getMax().get()) throw new GradleException("Za duzo TODO: " + count + ", dozwolone: " + getMax().get());
+        Files.writeString(getReport().get().getAsFile().toPath(), "TODO: " + count);
+    }
+}
+=== buildSrc/src/main/java/rules/RulesPlugin.java ===
+package rules;
+
+import org.gradle.api.*;
+import org.gradle.api.plugins.JavaPluginExtension;
+import org.gradle.api.tasks.compile.JavaCompile;
+
+public class RulesPlugin implements Plugin<Project> {
+    @Override
+    public void apply(Project project) {
+        project.getPlugins().apply("java");
+        project.getTasks().withType(JavaCompile.class).configureEach(task -> {
+            task.getOptions().getRelease().set(21);
+            task.getOptions().setEncoding("UTF-8");
+        });
+        RulesExtension rules = project.getExtensions().create("rules", RulesExtension.class);
+        rules.getMax().convention(0);
+        var sources = project.getExtensions().getByType(JavaPluginExtension.class).getSourceSets().getByName("main").getAllJava();
+        var checkTodo = project.getTasks().register("checkTodo", CheckTodo.class, task -> {
+            task.getSources().from(sources);
+            task.getMax().set(rules.getMax());
+            task.getReport().set(project.getLayout().getBuildDirectory().file("todo.txt"));
+        });
+        project.getTasks().named("check").configure(task -> task.dependsOn(checkTodo));
+    }
+}
+=== core/build.gradle.kts ===
+plugins { id("shop.rules") }
+=== core/src/main/java/Price.java ===
+public class Price { public static int cup() { return 20; } }
+=== app/build.gradle.kts ===
+plugins { id("shop.rules") }
+dependencies { implementation(project(":core")) }
+=== app/src/main/java/App.java ===
+public class App {
+    // TODO rabat
+    // TODO okno
+    public static void main(String[] args) { System.out.println(Price.cup()); }
+}
+=== polecenia ===
+gradle build --continue                          # błąd
+# > Task :app:checkTodo FAILED
+# > Za duzo TODO: 2, dozwolone: 0
+# BUILD FAILED …
+echo 'rules { max = 2 }' >> app/build.gradle.kts
+gradle build
+# > Task :app:checkTodo
+# BUILD SUCCESSFUL …
+cat app/build/todo.txt; echo
+# TODO: 2
+gradle :app:checkTodo
+# > Task :app:checkTodo UP-TO-DATE` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **„no main manifest attribute” na serwerze.** Wysłano `app-plain.jar` albo zwykły `jar`.\n- **`NoClassDefFoundError` po `java -jar`.** W pliku nie ma bibliotek. Weź `app-all.jar`.\n- **„Plugin … was not found”.** Brakuje `version`, jest literówka albo `pluginManagement` nie zna repozytorium.\n- **Biblioteki się pobierają, a plugin nie.** To dwie osobne listy adresów.\n- **Duży JAR nie znajduje sterownika bazy.** Zabrakło `mergeServiceFiles()`.\n- **Checkstyle nie przechodzi w starym projekcie na setkach plików.** Zacznij od progu albo tylko od nowych plików.\n- **Task z własnego pluginu działa za każdym razem.** Nie ma podanych wejść i wyniku.\n- **Po podniesieniu Gradle plugin przestał działać.** Jest za stary. Sprawdź jego zgodność i podnieś wersję.' },
+];

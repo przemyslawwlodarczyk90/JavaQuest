@@ -205,3 +205,82 @@ module.exports = {
     100: 'Tak samo rozwiązuje się problemy w kodzie, bazie i sieci. clean na początku usuwa ślady, które mogły wskazać przyczynę, a kilka zmian naraz nie mówi, która pomogła.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: kto wypisuje tekst przy gradle help?', t: 'Plik build jest programem i ma dwie pory działania: **przygotowanie** i **wykonanie**. Każdy `println` mówi, kiedy się uruchomił.\n\n1. **`gradle help`.** Nie prosimy o żaden nasz task, a i tak widać A i B. Linia A stoi wprost w pliku, a B w `tasks.create`, które działa od razu.\n2. **C nie widać.** `tasks.register` czeka, aż ktoś poprosi o ten task.\n3. **`gradle late`.** Najpierw A, B i C, bo trwa przygotowanie. Dopiero potem D z `doLast`.\n4. **`gradle late -m`.** To tylko plan. Widać A, B i C, ale D już nie.\n\nGdyby w miejscu A było czytanie z sieci, każde polecenie trwałoby dłużej, nawet wypisanie pomocy. Z tego bierze się większość wolnych projektów: praca stoi nie w tej porze.', k: String.raw`=== settings.gradle.kts ===
+rootProject.name = "app"
+=== build.gradle.kts ===
+println("A: wprost w pliku")
+
+tasks.create("early") {
+    println("B: w tasks.create")
+}
+tasks.register("late") {
+    println("C: w tasks.register")
+    doLast { println("D: w doLast") }
+}
+=== polecenia ===
+gradle help
+# A: wprost w pliku
+# B: w tasks.create
+# > Task :help
+gradle late
+# A: wprost w pliku
+# B: w tasks.create
+# C: w tasks.register
+# > Task :late
+# D: w doLast
+gradle late -m
+# C: w tasks.register
+# :late SKIPPED`,
+    grafika: { plik: 'kiedy-dziala', svg: ['tabele', { title: 'Kiedy działa kod z pliku build?', alt: 'Tabela czterech miejsc w pliku build i trzech poleceń. Kod wprost w pliku i w tasks create działa przy każdym poleceniu. Kod w tasks register działa, gdy poproszono o task, także w trybie planu. Kod w doLast działa tylko przy prawdziwym wykonaniu.', note: 'Długa praca ma jedno dobre miejsce: doLast albo klasa taska.', tables: [{ name: 'Miejsce kodu i polecenie', cols: ['gdzie', 'gradle help', 'gradle late -m', 'gradle late'], rows: [['wprost w pliku', 'działa', 'działa', 'działa'], ['tasks.create', 'działa', 'działa', 'działa'], ['tasks.register', 'nie', 'działa', 'działa'], ['doLast', 'nie', 'nie', 'działa']], cell: { '0,1': 'no', '1,1': 'no', '0,2': 'no', '1,2': 'no', '2,2': 'host', '2,1': 'ok', '3,1': 'ok', '3,2': 'ok', '3,3': 'ok', '2,3': 'host', '0,3': 'host', '1,3': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: naprawiamy wolny projekt', t: 'Task `raport` liczy długo, a wynik zwykle jest taki sam. Zmieniamy po jednej rzeczy.\n\n1. **Godzina w wyniku.** Jest podana jako wejście, więc przy każdym uruchomieniu jest inna. Task działa zawsze.\n2. **`--info` mówi dlaczego.** Szukaj zdania z „has changed”. Podaje nazwę wejścia: `czas`.\n3. **Usuwamy godzinę.** Drugi raz jest `UP-TO-DATE`.\n4. **`clean` psuje zysk.** Kasuje wynik i task liczy od nowa.\n5. **Pamięć podręczna.** `cacheIf` pozwala zapisać wynik. Teraz nawet po `clean` task dostaje `FROM-CACHE`, czyli gotowy plik. Na serwerze CI taka pamięć może być wspólna dla zespołu.\n6. **Zmiana danych** i znów prawdziwa praca. Pamięć nie oddaje starych wyników, bo kluczem jest treść wejść.\n\nDlatego wejścia muszą być podane wszystkie. Gdy jakiegoś zabraknie, dostaniesz stary wynik mimo zmiany.', k: String.raw`=== settings.gradle.kts ===
+rootProject.name = "app"
+buildCache { local { directory = file("pamiec") } }
+=== gradle.properties ===
+org.gradle.caching=true
+=== dane.txt ===
+20
+30
+=== build.gradle.kts ===
+plugins { base }
+
+tasks.register("raport") {
+    val input = file("dane.txt")
+    val output = layout.buildDirectory.file("raport.txt").get().asFile
+    inputs.file(input)
+    inputs.property("czas", System.nanoTime())
+    outputs.file(output)
+    // tu dopiszemy cacheIf
+    doLast {
+        Thread.sleep(1000)                                   // udaje dlugie liczenie
+        output.writeText("suma " + input.readLines().sumOf { it.toInt() })
+        println("policzono")
+    }
+}
+=== polecenia ===
+gradle raport
+# policzono
+gradle raport --info | grep -E 'has changed|policzono'
+# Value of input property 'czas' has changed for task ':raport'
+# policzono
+sed -i '/czas/d' build.gradle.kts
+gradle -q raport
+# policzono
+gradle raport
+# > Task :raport UP-TO-DATE
+gradle clean raport
+# > Task :raport
+# policzono
+sed -i 's|// tu dopiszemy cacheIf|outputs.cacheIf { true }|' build.gradle.kts
+gradle -q clean raport
+# policzono
+gradle clean raport
+# > Task :raport FROM-CACHE
+cat build/raport.txt; echo
+# suma 50
+echo 40 >> dane.txt
+gradle -q clean raport && cat build/raport.txt; echo
+# policzono
+# suma 90` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **Nawet `gradle help` trwa długo.** Praca stoi w czasie przygotowania. Przenieś ją do `doLast`.\n- **Task nigdy nie jest `UP-TO-DATE`.** Na wejściu jest godzina, losowa liczba albo brakuje wyniku. Zobacz `--info`.\n- **Zmieniłem plik, a wynik jest stary.** Ten plik nie jest podany jako wejście taska.\n- **„Unsupported class file major version”.** Gradle jest starszy niż twoja Java. Podnieś wrapper.\n- **`OutOfMemoryError` w testach mimo `-Xmx` w `gradle.properties`.** Testy mają własny proces. Ustaw `maxHeapSize`.\n- **Plik w `build` jest zajęty i nie da się go usunąć.** Trzyma go demon albo uruchomiony program. Spróbuj `gradle --stop`.\n- **Szybko u ciebie, wolno na CI.** Tam nie ma demona ani zapisanych bibliotek. Zachowuj pamięć między zadaniami.\n- **Nowa wersja SNAPSHOT się nie pobiera.** Minęło mniej niż 24 godziny. Użyj `--refresh-dependencies`.' },
+];

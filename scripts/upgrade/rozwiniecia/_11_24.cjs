@@ -199,3 +199,120 @@ module.exports = {
     100: 'Testy, właściwy numer i dobry POM oszczędzą kłopotów wszystkim użytkownikom. Podpis mówi, kto wydał plik, ale nie czy działa. Błąd naprawisz tylko nowym numerem, a stary zostanie w sieci.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: trzy paczki z wadą', t: 'Biblioteka `report` zwraca w publicznej metodzie typ z Gsona. Publikujemy ją do katalogu na dysku i za każdym razem oglądamy wynik.\n\n1. **Bez `from(components["java"])`.** Budowanie zielone, a w repozytorium jest sam plik POM. Nie ma czego pobrać.\n2. **Bez `version`.** Katalog nazywa się `unspecified`.\n3. **Gson w `implementation`.** W POM ma zakres `runtime`. Projekt, który woła naszą metodę, się nie skompiluje: nie widzi typu `JsonObject`.\n4. **Gson w `api`.** Zakres to `compile` i ten sam projekt działa.\n\nTestami w samej bibliotece żadnej z tych wad nie znajdziesz, bo ona ma Gsona u siebie. Widzi je dopiero osobny projekt. Dlatego przed wydaniem zawsze uruchamiaj małego „klienta”.', k: String.raw`=== lib/settings.gradle.kts ===
+rootProject.name = "report"
+=== lib/build.gradle.kts ===
+plugins {
+    ${'`'}java-library${'`'}
+    ${'`'}maven-publish${'`'}
+}
+group = "demo"
+repositories { mavenCentral() }
+dependencies { implementation("com.google.code.gson:gson:2.11.0") }
+publishing {
+    publications { create<MavenPublication>("lib") { /* co */ } }
+    repositories { maven { name = "dysk"; url = uri("../repo") } }
+}
+=== lib/src/main/java/report/Report.java ===
+package report;
+import com.google.gson.JsonObject;
+public class Report {
+    public static JsonObject day(int sum) { JsonObject json = new JsonObject(); json.addProperty("sum", sum); return json; }
+}
+=== klient/settings.gradle.kts ===
+rootProject.name = "klient"
+=== klient/build.gradle.kts ===
+plugins { application }
+repositories { maven { url = uri("../repo") }; mavenCentral() }
+dependencies { implementation("demo:report:" + providers.gradleProperty("ver").get()) }
+application { mainClass = "Client" }
+=== klient/src/main/java/Client.java ===
+public class Client { public static void main(String[] args) { System.out.println(report.Report.day(50)); } }
+=== polecenia ===
+gradle -q -p lib publish
+ls repo/demo/report/unspecified | grep -v -E 'md5|sha'
+# report-unspecified.pom
+sed -i 's|/\* co \*/|from(components["java"])|; s|^group = "demo"|&\nversion = "1.0"|' lib/build.gradle.kts
+gradle -q -p lib publish
+ls repo/demo/report/1.0 | grep -v -E 'md5|sha'
+# report-1.0.jar
+# report-1.0.module
+# report-1.0.pom
+grep scope repo/demo/report/1.0/report-1.0.pom
+# <scope>runtime</scope>
+gradle -q -p klient run -Pver=1.0                  # błąd
+sed -i 's|implementation("com|api("com|; s|"1.0"|"1.1"|' lib/build.gradle.kts
+gradle -q -p lib publish
+grep scope repo/demo/report/1.1/report-1.1.pom
+# <scope>compile</scope>
+gradle -q -p klient run -Pver=1.1
+# {"sum":50}`,
+    grafika: { plik: 'zakres-w-pom', svg: ['tabele', { title: 'Co z zależności trafi do klienta?', alt: 'Tabela pięciu konfiguracji Gradle. api ma w POM zakres compile, klient może używać typów. implementation ma zakres runtime, klient ich nie widzi przy kompilacji. runtimeOnly też ma runtime. compileOnly i testImplementation nie trafiają do POM wcale.', note: 'Typ jest w publicznej metodzie? Użyj api. W innych przypadkach implementation.', tables: [{ name: 'Zależność w bibliotece', cols: ['w Gradle', 'w POM', 'klient kompiluje', 'klient uruchamia'], rows: [['api', 'compile', 'widzi', 'ma'], ['implementation', 'runtime', 'nie widzi', 'ma'], ['runtimeOnly', 'runtime', 'nie widzi', 'ma'], ['compileOnly', 'nie ma wpisu', 'nie widzi', 'nie ma'], ['testImplementation', 'nie ma wpisu', 'nie widzi', 'nie ma']], cell: { '0,2': 'ok', '0,3': 'ok', '1,2': 'host', '1,3': 'ok', '2,2': 'host', '2,3': 'ok', '3,2': 'no', '3,3': 'no', '4,2': 'no', '4,3': 'no' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: wydanie z kontrolą', t: 'Biblioteka `money` z testem, źródłami i trzema zabezpieczeniami. Wersję podaje ten, kto wydaje.\n\n1. **Domyślnie SNAPSHOT.** Bez `-Pver` powstaje wersja robocza i idzie do osobnego katalogu.\n2. **Testy przed wysłaniem.** `publish` sam ich nie uruchamia, więc podłączamy `check`.\n3. **Nie nadpisuj wydania.** Przed wysłaniem sprawdzamy, czy taki numer już jest. Firmowy serwer zwykle też odmówi, ale ten komunikat jest czytelniejszy.\n4. **Źródła.** `withSourcesJar()` dodaje plik, dzięki któremu IDE pokaże prawdziwy kod.\n5. **Usterka.** Zepsuty kod nie trafia do repozytorium, nawet z nowym numerem.\n\nWarunek w `isSnapshot` stoi pod linią z `version`. Wyżej widziałby jeszcze wartość `unspecified`.', k: String.raw`=== settings.gradle.kts ===
+rootProject.name = "money"
+=== build.gradle.kts ===
+plugins {
+    ${'`'}java-library${'`'}
+    ${'`'}maven-publish${'`'}
+}
+
+group = "demo"
+version = providers.gradleProperty("ver").getOrElse("1.1.0-SNAPSHOT")
+val isSnapshot = version.toString().endsWith("-SNAPSHOT")
+val target = file(if (isSnapshot) "repo/snapshots" else "repo/releases")
+
+repositories { mavenCentral() }
+dependencies {
+    testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+java { withSourcesJar() }
+tasks.test { useJUnitPlatform() }
+
+publishing {
+    publications {
+        create<MavenPublication>("lib") {
+            from(components["java"])
+            pom { name = "Money"; description = "Kwoty w groszach" }
+        }
+    }
+    repositories { maven { name = "firma"; url = uri(target) } }
+}
+
+val checkVersion = tasks.register("checkVersion") {
+    val folder = target.resolve("demo/money/$version")
+    val release = !isSnapshot
+    doLast { if (release && folder.exists()) throw GradleException("Wersja ${'$'}{folder.name} juz wydana") }
+}
+tasks.withType<PublishToMavenRepository>().configureEach { dependsOn(tasks.check, checkVersion) }
+=== src/main/java/money/Money.java ===
+package money;
+public class Money { public static String show(int grosze) { return grosze / 100 + "," + "%02d".formatted(grosze % 100) + " zl"; } }
+=== src/test/java/money/MoneyTest.java ===
+package money;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+class MoneyTest { @Test void keepsZero() { assertEquals("19,05 zl", Money.show(1905)); } }
+=== polecenia ===
+gradle -q publish
+ls repo
+# snapshots
+gradle publish -Pver=1.0.0
+# > Task :test UP-TO-DATE
+# > Task :publishLibPublicationToFirmaRepository
+# BUILD SUCCESSFUL …
+ls repo/releases/demo/money/1.0.0 | grep 'jar$'
+# money-1.0.0-sources.jar
+# money-1.0.0.jar
+gradle publish -Pver=1.0.0                         # błąd
+# > Wersja 1.0.0 juz wydana
+# BUILD FAILED …
+sed -i 's/%02d/%d/' src/main/java/money/Money.java
+gradle publish -Pver=1.0.1                         # błąd
+# MoneyTest > keepsZero() FAILED
+# BUILD FAILED …
+ls repo/releases/demo/money | grep '^1'
+# 1.0.0` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **W repozytorium jest tylko plik `.pom`.** Brakuje `from(components["java"])`.\n- **Katalog nazywa się `unspecified`.** Nie ustawiono `version`.\n- **Klient nie kompiluje się: „class file for … not found”.** Typ z publicznej metody jest w `implementation`. Zmień na `api`.\n- **401 przy wysyłaniu.** Nazwa repozytorium nie pasuje do nazw właściwości z hasłem.\n- **„Cannot publish … no repository”.** Uruchamiasz `publish`, a blok `repositories` jest poza `publishing`.\n- **Wydano bibliotekę z błędem, choć jest na niego test.** `publish` nie uruchamia testów. Podłącz `check`.\n- **Projekt działa tylko u ciebie.** Bierze bibliotekę z `mavenLocal()`.\n- **Poprawka nie dociera do kolegi.** Wydano ją pod starym numerem. Podnieś wersję.' },
+];

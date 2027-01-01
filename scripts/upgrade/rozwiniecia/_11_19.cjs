@@ -158,3 +158,114 @@ module.exports = {
     100: 'Do cudzego projektu wystarczy Java i ./gradlew build. Gdy coś cię zdziwi, zadaj dwa pytania: który plugin dał ten task i czemu ruszył albo został pominięty. Na oba odpowie wynik z --info.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: co Gradle pomija i dlaczego', t: 'Mały projekt i kilka razy to samo polecenie `gradle jar`. Patrz na słowa obok nazw tasków.\n\n1. **Pierwszy raz.** Obie prace się wykonują, obok nazw nie ma nic.\n2. **Drugi raz, bez zmian.** `UP-TO-DATE`. Gradle porównał pliki wejściowe i wynik, i nie znalazł różnic.\n3. **Zmiana komentarza.** `compileJava` działa, bo plik źródłowy jest inny. Skompilowana klasa wyszła jednak **taka sama**, więc `jar` jest pominięty. Gradle patrzy na treść, a nie na datę.\n4. **Zmiana kodu.** Teraz działają oba taski.\n5. **Usunięty wynik.** Kasujemy sam JAR. Kompilacja jest pominięta, a pakowanie nie.\n6. **Literówka w katalogu.** Kod w `src/java` nie jest widziany. Budowanie się udaje, a w JAR-ze nie ma klasy. Tu Gradle nie pomoże, trzeba zajrzeć do środka.', k: String.raw`=== settings.gradle.kts ===
+rootProject.name = "app"
+=== build.gradle.kts ===
+plugins { java }
+=== src/main/java/App.java ===
+public class App { public static void main(String[] args) { System.out.println("kubek 20"); } }
+=== polecenia ===
+gradle jar
+# > Task :compileJava
+# > Task :jar
+# BUILD SUCCESSFUL …
+gradle jar
+# > Task :compileJava UP-TO-DATE
+# > Task :jar UP-TO-DATE
+echo '// komentarz na koncu' >> src/main/java/App.java
+gradle jar
+# > Task :compileJava
+# > Task :jar UP-TO-DATE
+sed -i 's/kubek 20/kubek 30/' src/main/java/App.java
+gradle jar
+# > Task :compileJava
+# > Task :jar
+rm build/libs/app.jar
+gradle jar
+# > Task :compileJava UP-TO-DATE
+# > Task :jar
+mkdir src/java && mv src/main/java/App.java src/java/ && rm -r src/main
+gradle clean jar
+# BUILD SUCCESSFUL …
+jar --list --file build/libs/app.jar
+# META-INF/
+# META-INF/MANIFEST.MF`,
+    grafika: { plik: 'slowo-obok', svg: ['tabele', { title: 'Co znaczy słowo obok nazwy taska?', alt: 'Tabela pięciu oznaczeń. Brak słowa oznacza, że task się wykonał. UP-TO-DATE, że nic się nie zmieniło. FROM-CACHE, że wynik wzięto z pamięci podręcznej. NO-SOURCE, że nie było plików wejściowych. SKIPPED, że task wyłączono.', note: 'NO-SOURCE przy compileJava prawie zawsze znaczy zły katalog.', tables: [{ name: 'Oznaczenia w logu', cols: ['w logu', 'znaczenie', 'czy to dobrze?'], rows: [['(nic)', 'task się wykonał', 'tak'], ['UP-TO-DATE', 'nic się nie zmieniło', 'tak, oszczędność'], ['FROM-CACHE', 'wynik z pamięci', 'tak, oszczędność'], ['NO-SOURCE', 'brak plików', 'sprawdź katalog'], ['SKIPPED', 'task wyłączony', 'sprawdź dlaczego']], cell: { '0,2': 'ok', '1,2': 'ok', '2,2': 'ok', '3,2': 'no', '4,2': 'host' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: aplikacja z biblioteką i testem', t: 'Kompletny projekt. Możesz go skopiować jako początek własnego.\n\n1. **`application`** daje taski `run` i `installDist`. Zawiera w sobie plugin `java`.\n2. **`options.release`** ustala wersję Javy, dla której powstaje program. Kod działa wtedy także na starszej niż twoja.\n3. **Gson w `implementation`**, JUnit w `testImplementation`. Biblioteka testowa nie trafi do gotowego programu.\n4. **`gradle run --args`** podaje argumenty programowi.\n5. **`gradle build`** uruchamia też test. Gdy kod jest zepsuty, budowanie się zatrzymuje. `gradle jar` testów nie uruchamia.\n6. **`installDist`** tworzy katalog z programem, bibliotekami i skryptem startowym. Taki katalog możesz skopiować na inny komputer z Javą.\n\nPorównaj to z `pom.xml` z lekcji o Mavenie. Informacje są te same, tylko zapis krótszy.', k: String.raw`=== settings.gradle.kts ===
+rootProject.name = "cart"
+=== build.gradle.kts ===
+plugins {
+    application
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation("com.google.code.gson:gson:2.11.0")
+    testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.withType<JavaCompile> {
+    options.release = 21
+    options.encoding = "UTF-8"
+}
+
+application {
+    mainClass = "shop.Cart"
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+=== src/main/java/shop/Cart.java ===
+package shop;
+
+import com.google.gson.Gson;
+import java.util.*;
+
+public class Cart {
+    record Line(String name, int price) { }
+
+    public static int sum(List<Line> lines) { return lines.stream().mapToInt(Line::price).sum(); }
+
+    public static void main(String[] args) {
+        List<Line> lines = new ArrayList<>();
+        for (String arg : args) lines.add(new Line(arg.split("=")[0], Integer.parseInt(arg.split("=")[1])));
+        System.out.println(new Gson().toJson(lines) + " razem " + sum(lines));
+    }
+}
+=== src/test/java/shop/CartTest.java ===
+package shop;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class CartTest {
+    @Test void sumsPrices() { assertEquals(50, Cart.sum(List.of(new Cart.Line("kubek", 20), new Cart.Line("talerz", 30)))); }
+}
+=== polecenia ===
+gradle -q run --args="kubek=20 talerz=30"
+# [{"name":"kubek","price":20},{"name":"talerz","price":30}] razem 50
+gradle build
+# > Task :test
+# BUILD SUCCESSFUL …
+sed -i 's/mapToInt(Line::price).sum()/mapToInt(Line::price).max().orElse(0)/' src/main/java/shop/Cart.java
+gradle build                                      # błąd
+# CartTest > sumsPrices() FAILED
+# BUILD FAILED …
+gradle -q jar
+sed -i 's/max().orElse(0)/sum()/' src/main/java/shop/Cart.java
+gradle -q build installDist
+ls build/install/cart/lib
+# cart.jar
+# error_prone_annotations-2.27.0.jar
+# gson-2.11.0.jar
+bash build/install/cart/bin/cart kubek=20
+# [{"name":"kubek","price":20}] razem 20` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **„no repositories are defined”.** Brakuje `repositories { mavenCentral() }`.\n- **Budowanie zielone, a JAR pusty.** Kod leży poza `src/main/java`. W logu jest `NO-SOURCE`.\n- **Testy się nie uruchamiają albo brakuje im silnika.** Sprawdź `useJUnitPlatform()` i `junit-platform-launcher`.\n- **Test nie ruszył, choć go uruchamiasz.** Jest `UP-TO-DATE`. Nic się nie zmieniło. Ponów przez `--rerun`.\n- **„Unresolved reference” albo dziwny błąd składni.** Przykład w Groovym wklejono do pliku `.kts`.\n- **`java -jar` nie widzi biblioteki.** Zwykły JAR jej nie zawiera. Użyj `installDist`.\n- **„Could not find or load main class”.** W `mainClass` brakuje pakietu.\n- **U kolegi budowanie nie działa, choć kod jest ten sam.** Używa polecenia `gradle` zamiast `./gradlew`.' },
+];
