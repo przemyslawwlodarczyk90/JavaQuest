@@ -196,3 +196,149 @@ module.exports = {
     100: 'To dwie informacje, bez których wywołujący nie wie, co się stało. Brak wiersza jest zwykłym wynikiem, a nie wyjątkiem. Do tego COUNT do liczenia i wersja, gdy kilka osób zmienia to samo.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: dwie osoby i jeden formularz', t: 'Anna i Olek otwierają kartę tego samego klienta. Anna poprawia telefon, a Olek miasto. Każde zapisuje cały formularz.\n\n1. **Zwykły `UPDATE` wszystkich pól.** Oba zapisy mówią „zmieniono 1 wiersz”. Olek miał jednak na ekranie stary telefon i właśnie go przywrócił. Zmiana Anny zniknęła po cichu.\n2. **Osobne metody na osobne pola.** `updatePhone` i `updateCity` nie wchodzą sobie w drogę. Obie zmiany zostają.\n3. **Kolumna `wersja`.** Zapis Olka ma warunek `wersja = 1`, a po zapisie Anny jest już 2. Wynik to zero wierszy i metoda oddaje `false`. Olek dostaje świeże dane i próbuje jeszcze raz.\n\nDwa pierwsze sposoby różnią się tylko nazwami kolumn w jednym zdaniu SQL. Trzeci działa nawet wtedy, gdy obie osoby zmieniają to samo pole.', k: String.raw`import java.sql.*;
+
+record Client(int id, String phone, String city, int version) { }
+
+static int run(Connection c, String sql, Object... values) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement(sql)) {
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+        return p.executeUpdate();
+    }
+}
+
+static Client read(Connection c) throws SQLException {
+    try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT * FROM klienci WHERE id = 1")) {
+        r.next();
+        return new Client(r.getInt("id"), r.getString("telefon"), r.getString("miasto"), r.getInt("wersja"));
+    }
+}
+
+static void odNowa(Connection c) throws SQLException {
+    run(c, "UPDATE klienci SET telefon = '111', miasto = 'Łódź', wersja = 1 WHERE id = 1");
+}
+
+static boolean updateAll(Connection c, Client x) throws SQLException {
+    return run(c, "UPDATE klienci SET telefon = ?, miasto = ? WHERE id = ?", x.phone(), x.city(), x.id()) == 1;
+}
+
+static boolean updateVersioned(Connection c, Client x) throws SQLException {
+    return run(c, "UPDATE klienci SET telefon = ?, miasto = ?, wersja = wersja + 1 WHERE id = ? AND wersja = ?",
+            x.phone(), x.city(), x.id(), x.version()) == 1;
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:formularz")) {
+    run(c, "CREATE TABLE klienci (id INT PRIMARY KEY, telefon VARCHAR(20), miasto VARCHAR(20), wersja INT)");
+    run(c, "INSERT INTO klienci VALUES (1, '', '', 0)");
+
+    odNowa(c);
+    Client anna = read(c), olek = read(c);                   // oboje widzą to samo
+    boolean a = updateAll(c, new Client(1, "999", anna.city(), anna.version()));
+    boolean o = updateAll(c, new Client(1, olek.phone(), "Kraków", olek.version()));
+    System.out.println("całe formularze: " + a + ", " + o + " -> " + read(c));
+
+    odNowa(c);
+    run(c, "UPDATE klienci SET telefon = ? WHERE id = ?", "999", 1);
+    run(c, "UPDATE klienci SET miasto = ? WHERE id = ?", "Kraków", 1);
+    System.out.println("osobne pola: " + read(c));
+
+    odNowa(c);
+    anna = read(c);
+    olek = read(c);
+    a = updateVersioned(c, new Client(1, "999", anna.city(), anna.version()));
+    o = updateVersioned(c, new Client(1, olek.phone(), "Kraków", olek.version()));
+    System.out.println("z wersją: " + a + ", " + o);
+    Client fresh = read(c);                                  // Olek odświeża i próbuje ponownie
+    o = updateVersioned(c, new Client(1, fresh.phone(), "Kraków", fresh.version()));
+    System.out.println("po odświeżeniu: " + o + " -> " + read(c));
+}
+// całe formularze: true, true -> Client[id=1, phone=111, city=Kraków, version=1]
+// osobne pola: Client[id=1, phone=999, city=Kraków, version=1]
+// z wersją: true, false
+// po odświeżeniu: true -> Client[id=1, phone=999, city=Kraków, version=3]`,
+    grafika: { plik: 'nikt-nie-zgubil', svg: ['tabele', { title: 'Kto zgubił nowy telefon', alt: 'Porównanie trzech sposobów zapisu. Przy zapisie całego formularza telefon Anny wraca do starej wartości. Przy osobnych polach obie zmiany zostają. Z kolumną wersja drugi zapis jest odrzucony, a po odświeżeniu obie zmiany zostają.', note: 'Na początku telefon 111 i miasto Łódź. Anna wpisuje 999, a Olek Kraków.', tables: [{ name: 'Stan po dwóch zapisach', cols: ['sposób', 'zapis Olka', 'telefon', 'miasto'], rows: [['cały formularz', 'true', '111, zgubiony', 'Kraków'], ['osobne pola', 'true', '999', 'Kraków'], ['wersja, pierwsza próba', 'false', '999', 'Łódź'], ['wersja, po odświeżeniu', 'true', '999', 'Kraków']], cell: { '0,2': 'no', '1,2': 'ok', '1,3': 'ok', '2,1': 'host', '3,2': 'ok', '3,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: kompletne DAO kontaktów', t: 'Wszystkie metody w jednej klasie. Na dole przechodzimy przez całe życie jednego kontaktu.\n\n1. **Jedna metoda `run`** dla `INSERT`, `UPDATE` i `DELETE` oraz jedna `number` do liczenia.\n2. **Interfejs `Crud<T>`** opisuje wspólny zestaw. Nowa tabela to nowa klasa z tymi samymi nazwami metod.\n3. **Usuwanie jest miękkie.** Wiersz zostaje z datą usunięcia. Każdy odczyt ma warunek `usuniety IS NULL`. Trzymamy go w jednej stałej, żeby nikt o nim nie zapomniał.\n4. **`restore`** przywraca kontakt. Przy zwykłym `DELETE` nie byłoby czego przywracać.\n5. **Drugie usunięcie** tego samego numeru oddaje `false`, tak jak usunięcie numeru, którego nigdy nie było.\n\nZwróć uwagę na `count()`: kontakt usunięty miękko nie jest liczony, choć w tabeli nadal leży.', k: String.raw`import java.sql.*;
+
+record Contact(int id, String name, String phone) { }
+
+interface Crud<T> {
+    T insert(T item);
+    Optional<T> findById(int id);
+    List<T> findAll();
+    boolean update(T item);
+    boolean deleteById(int id);
+    boolean existsById(int id);
+    long count();
+}
+
+static class ContactDao implements Crud<Contact> {
+    private static final String ACTIVE = " FROM kontakty WHERE usuniety IS NULL";
+    private final Connection c;
+    ContactDao(Connection c) { this.c = c; }
+
+    interface Work<T> { T run(PreparedStatement p) throws SQLException; }
+    private <T> T with(String sql, Work<T> work, Object... values) {
+        try (PreparedStatement p = c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+            return work.run(p);
+        } catch (SQLException e) {
+            throw new IllegalStateException("Nie udało się: " + sql, e);
+        }
+    }
+    private int run(String sql, Object... values) { return with(sql, p -> p.executeUpdate(), values); }
+    private long number(String sql, Object... values) {
+        return with(sql, p -> { try (ResultSet r = p.executeQuery()) { r.next(); return r.getLong(1); } }, values);
+    }
+    private List<Contact> query(String sql, Object... values) {
+        return with(sql, p -> {
+            try (ResultSet r = p.executeQuery()) {
+                List<Contact> result = new ArrayList<>();
+                while (r.next()) result.add(new Contact(r.getInt("id"), r.getString("imie"), r.getString("telefon")));
+                return result;
+            }
+        }, values);
+    }
+
+    public Contact insert(Contact x) {
+        return with("INSERT INTO kontakty (imie, telefon) VALUES (?, ?)", p -> {
+            p.executeUpdate();
+            try (ResultSet k = p.getGeneratedKeys()) { k.next(); return new Contact(k.getInt("id"), x.name(), x.phone()); }
+        }, x.name(), x.phone());
+    }
+    public Optional<Contact> findById(int id) { return query("SELECT *" + ACTIVE + " AND id = ?", id).stream().findFirst(); }
+    public List<Contact> findAll() { return query("SELECT *" + ACTIVE + " ORDER BY id"); }
+    public boolean update(Contact x) {
+        return run("UPDATE kontakty SET imie = ?, telefon = ? WHERE id = ? AND usuniety IS NULL", x.name(), x.phone(), x.id()) == 1;
+    }
+    public boolean deleteById(int id) {
+        return run("UPDATE kontakty SET usuniety = CURRENT_TIMESTAMP WHERE id = ? AND usuniety IS NULL", id) == 1;
+    }
+    public boolean existsById(int id) { return number("SELECT COUNT(*)" + ACTIVE + " AND id = ?", id) > 0; }
+    public long count() { return number("SELECT COUNT(*)" + ACTIVE); }
+    boolean restore(int id) { return run("UPDATE kontakty SET usuniety = NULL WHERE id = ? AND usuniety IS NOT NULL", id) == 1; }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:kontakty")) {
+    try (Statement s = c.createStatement()) {
+        s.execute("CREATE TABLE kontakty (id INT AUTO_INCREMENT PRIMARY KEY, imie VARCHAR(50) NOT NULL, telefon VARCHAR(20), usuniety TIMESTAMP)");
+    }
+    ContactDao dao = new ContactDao(c);
+    Contact anna = dao.insert(new Contact(0, "Anna", "111"));
+    dao.insert(new Contact(0, "Olek", null));
+    System.out.println(dao.findAll());
+
+    System.out.println("zmiana: " + dao.update(new Contact(anna.id(), "Anna", "999")) + " " + dao.findById(anna.id()));
+    System.out.println("zmiana nr 50: " + dao.update(new Contact(50, "Nikt", null)));
+    System.out.println("usunięcie: " + dao.deleteById(anna.id()) + ", drugi raz: " + dao.deleteById(anna.id()));
+    System.out.println("jest: " + dao.existsById(anna.id()) + ", razem: " + dao.count() + ", " + dao.findById(anna.id()));
+    System.out.println("przywrócenie: " + dao.restore(anna.id()) + ", razem: " + dao.count());
+}
+// [Contact[id=1, name=Anna, phone=111], Contact[id=2, name=Olek, phone=null]]
+// zmiana: true Optional[Contact[id=1, name=Anna, phone=999]]
+// zmiana nr 50: false
+// usunięcie: true, drugi raz: false
+// jest: false, razem: 1, Optional.empty
+// przywrócenie: true, razem: 2` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **„Zapisano”, a dane są stare.** Nikt nie sprawdził wyniku `update`. Było zero wierszy.\n- **Zmiany innej osoby znikają.** `UPDATE` wszystkich pól bez kolumny `wersja`.\n- **Wszyscy klienci mają to samo miasto.** `UPDATE` bez `WHERE`.\n- **Licznik na stronie ładuje się długo.** `findAll().size()` zamiast `count()`.\n- **Usunięte osoby wracają na listę.** Miękkie usuwanie, a w jednym z zapytań brakuje warunku.\n- **Nie da się założyć konta na adres usuniętej osoby.** Miękko usunięty wiersz nadal zajmuje miejsce w `UNIQUE`.\n- **Usunięcie klienta kończy się wyjątkiem.** Ma jeszcze zamówienia, a pilnuje ich klucz obcy.' },
+];

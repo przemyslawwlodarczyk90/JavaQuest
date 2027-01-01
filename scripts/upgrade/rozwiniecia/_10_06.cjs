@@ -184,3 +184,143 @@ module.exports = {
     100: 'Raz będzie to 404, raz „Gość”, a raz dobra wiadomość: adres jest wolny. DAO tego nie wie, więc tylko odpowiada. Awaria to wyjątek, a dla wielu wyników zostaje lista.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: co się naprawdę uruchomiło', t: 'Każda metoda zastępcza wypisuje, że ruszyła. Dzięki temu widać to, czego zwykle nie widać.\n\n1. **`orElse(gość())`** uruchamia `gość()`, choć Anna jest. Java liczy argument przed wywołaniem metody.\n2. **`orElseGet(() -> gość())`** przy pełnym wyniku milczy. Funkcja ruszy dopiero dla pustego.\n3. **`map` na pustym** nie woła swojej funkcji. Dlatego w środku nie trzeba sprawdzać `null`.\n4. **`or`** pyta drugie źródło tylko wtedy, gdy pierwsze nic nie miało.\n5. **`map`, które daje `null`**, zamienia całość na puste. Ewa jest, ale nie ma telefonu, i wynik wygląda tak samo jak dla osoby, której nie ma.\n6. **`map` a `flatMap`.** Gdy funkcja sama oddaje `Optional`, po `map` masz pudełko w pudełku.\n\nPunkt piąty bywa przyczyną mylących komunikatów: „nie ma takiej osoby”, choć brakuje tylko telefonu.', k: String.raw`record User(int id, String name, String phone) { }
+
+static final Map<Integer, User> BAZA = Map.of(1, new User(1, "Anna", "111"), 2, new User(2, "Ewa", null));
+static final Map<String, Integer> ADRESY = Map.of("Anna", 10);
+
+static Optional<User> findById(int id) { return Optional.ofNullable(BAZA.get(id)); }
+static Optional<Integer> findAddress(User u) { return Optional.ofNullable(ADRESY.get(u.name())); }
+
+static User gosc() {
+    System.out.println("   (tworzę gościa)");
+    return new User(0, "Gość", null);
+}
+static Optional<User> zArchiwum(int id) {
+    System.out.println("   (pytam archiwum o " + id + ")");
+    return Optional.of(new User(id, "Dawny", null));
+}
+
+System.out.println("orElse, Anna jest:");
+System.out.println("   " + findById(1).orElse(gosc()).name());
+System.out.println("orElseGet, Anna jest:");
+System.out.println("   " + findById(1).orElseGet(() -> gosc()).name());
+System.out.println("orElseGet, nr 9 nie ma:");
+System.out.println("   " + findById(9).orElseGet(() -> gosc()).name());
+
+System.out.println("or: ");
+System.out.println("   " + findById(1).or(() -> zArchiwum(1)).map(User::name));
+System.out.println("   " + findById(9).or(() -> zArchiwum(9)).map(User::name));
+
+System.out.println("telefon Anny: " + findById(1).map(User::phone));
+System.out.println("telefon Ewy:  " + findById(2).map(User::phone));
+System.out.println("telefon nr 9: " + findById(9).map(User::phone));
+
+System.out.println("map:     " + findById(1).map(u -> findAddress(u)));
+System.out.println("flatMap: " + findById(1).flatMap(u -> findAddress(u)));
+
+try {
+    Optional.of(BAZA.get(9));
+} catch (NullPointerException e) {
+    System.out.println("of(null): NullPointerException");
+}
+// orElse, Anna jest:
+//    (tworzę gościa)
+//    Anna
+// orElseGet, Anna jest:
+//    Anna
+// orElseGet, nr 9 nie ma:
+//    (tworzę gościa)
+//    Gość
+// or: 
+//    Optional[Anna]
+//    (pytam archiwum o 9)
+//    Optional[Dawny]
+// telefon Anny: Optional[111]
+// telefon Ewy:  Optional.empty
+// telefon nr 9: Optional.empty
+// map:     Optional[Optional[10]]
+// flatMap: Optional[10]
+// of(null): NullPointerException`,
+    grafika: { plik: 'co-ruszy', svg: ['tabele', { title: 'Która funkcja ruszy', alt: 'Tabela metod Optional. Argument orElse jest liczony zawsze. Funkcje w orElseGet, or i orElseThrow ruszają tylko dla pustego wyniku, a funkcje w map, flatMap, filter i ifPresent tylko dla pełnego.', note: 'Funkcję w nawiasie Java uruchomi w razie potrzeby. Gotowy argument policzy od razu.', tables: [{ name: 'Pełny i pusty wynik', cols: ['metoda', 'gdy jest', 'gdy pusto'], rows: [['orElse(policz())', 'liczy na darmo', 'liczy'], ['orElseGet(() -> policz())', 'nic', 'liczy'], ['orElseThrow(() -> …)', 'nic', 'tworzy wyjątek'], ['or(() -> drugie())', 'nic', 'pyta drugie'], ['map, flatMap, filter', 'rusza', 'nic'], ['ifPresent(…)', 'rusza', 'nic']], cell: { '0,1': 'no', '0,2': 'net', '1,2': 'net', '2,2': 'net', '3,2': 'net', '4,1': 'ok', '5,1': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: logowanie i profil', t: 'Trzy różne odpowiedzi na „nie ma”. DAO za każdym razem robi to samo: oddaje `Optional`.\n\n1. **Profil**: brak osoby to błąd. `orElseThrow` daje wyjątek z numerem, a Controller zamienia go na 404.\n2. **Rejestracja**: brak to dobra wiadomość, bo adres jest wolny.\n3. **Logowanie**: `filter` sprawdza hasło. Zły adres i złe hasło dają tę samą odpowiedź. Inaczej obcy mógłby sprawdzać, kto ma konto.\n4. **Szukanie dwoma sposobami**: najpierw po adresie, a gdy brak, po nazwie. Drugie zapytanie idzie tylko w razie potrzeby i widać to po liczniku.\n5. **Awaria to nie brak.** Po usunięciu tabeli `findByEmail` rzuca wyjątek. Gdyby oddało `Optional.empty()`, strona powiedziałaby „adres wolny”.\n\nHasło jest tu zwykłym napisem, żeby kod był krótki. W prawdziwym programie zapisuje się jego skrót, np. bcrypt.', k: String.raw`import java.sql.*;
+
+record User(int id, String email, String login, String password) { }
+
+static class UserDao {
+    private final Connection c;
+    int questions = 0;
+    UserDao(Connection c) { this.c = c; }
+
+    private Optional<User> one(String column, Object value) {          // nazwa kolumny tylko z tej klasy
+        questions++;
+        String sql = "SELECT id, email, login, haslo FROM uzytkownicy WHERE " + column + " = ?";
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+            p.setObject(1, value);
+            try (ResultSet r = p.executeQuery()) {
+                if (!r.next()) return Optional.empty();
+                return Optional.of(new User(r.getInt(1), r.getString(2), r.getString(3), r.getString(4)));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Nie odczytano użytkownika", e);   // awaria, nie brak
+        }
+    }
+    Optional<User> findById(int id) { return one("id", id); }
+    Optional<User> findByEmail(String email) { return one("email", email); }
+    Optional<User> findByLogin(String login) { return one("login", login); }
+}
+
+record Pages(UserDao users) {
+    String profile(int id) {
+        try {
+            User user = users.findById(id).orElseThrow(() -> new NoSuchElementException("nie ma użytkownika nr " + id));
+            return "200 " + user.login();
+        } catch (NoSuchElementException e) {
+            return "404 " + e.getMessage();
+        }
+    }
+    String canRegister(String email) {
+        return users.findByEmail(email).isEmpty() ? "adres wolny" : "adres zajęty";
+    }
+    String login(String who, String password) {
+        return users.findByEmail(who)
+                .or(() -> users.findByLogin(who))
+                .filter(u -> u.password().equals(password))
+                .map(u -> "witaj, " + u.login())
+                .orElse("zły login lub hasło");
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:logowanie"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE uzytkownicy (id INT PRIMARY KEY, email VARCHAR(50) UNIQUE, login VARCHAR(20) UNIQUE, haslo VARCHAR(50))");
+    s.execute("INSERT INTO uzytkownicy VALUES (1, 'anna@x.pl', 'ania', 'kot')");
+    UserDao users = new UserDao(c);
+    Pages pages = new Pages(users);
+
+    System.out.println(pages.profile(1) + " | " + pages.profile(7));
+    System.out.println(pages.canRegister("anna@x.pl") + " | " + pages.canRegister("olek@x.pl"));
+
+    for (String[] proba : new String[][]{{"anna@x.pl", "kot"}, {"ania", "kot"}, {"ania", "pies"}, {"nikt", "kot"}}) {
+        users.questions = 0;
+        System.out.println(proba[0] + "/" + proba[1] + ": " + pages.login(proba[0], proba[1]) + ", zapytań " + users.questions);
+    }
+
+    users.findById(1).ifPresentOrElse(u -> System.out.println("wysyłam do " + u.email()), () -> System.out.println("nie ma do kogo"));
+    s.execute("DROP TABLE uzytkownicy");
+    try {
+        System.out.println(pages.canRegister("nowy@x.pl"));
+    } catch (IllegalStateException e) {
+        System.out.println("awaria: " + e.getMessage());
+    }
+}
+// 200 ania | 404 nie ma użytkownika nr 7
+// adres zajęty | adres wolny
+// anna@x.pl/kot: witaj, ania, zapytań 1
+// ania/kot: witaj, ania, zapytań 2
+// ania/pies: zły login lub hasło, zapytań 2
+// nikt/kot: zły login lub hasło, zapytań 2
+// wysyłam do anna@x.pl
+// awaria: Nie odczytano użytkownika` },
+  { po: 14, h: 'Po objawie poznasz pomyłkę', t: '- **W bazie przybywa kont gościa.** `orElse(createGuest())` zamiast `orElseGet`.\n- **`No value present` bez słowa o numerze.** Ktoś użył `get()`. Daj `orElseThrow` z opisem.\n- **`NullPointerException` w samym `Optional.of`.** Wartość może być pusta. Użyj `ofNullable`.\n- **`NullPointerException` na metodzie `isPresent()`.** DAO oddało `null` zamiast pustego `Optional`.\n- **W wyniku jest `Optional[Optional[…]]`.** `map` tam, gdzie powinno być `flatMap`.\n- **„Nie ma takiej osoby”, choć jest.** Pusty był telefon, a nie osoba.\n- **Podczas awarii każdy adres jest „wolny”.** `catch` oddaje `Optional.empty()`.' },
+];

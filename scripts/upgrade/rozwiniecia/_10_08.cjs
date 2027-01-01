@@ -203,3 +203,169 @@ module.exports = {
     100: 'Jedno zapytanie o wszystkie dzieci i mapa w pamięci: tyle wystarczy, by uniknąć N+1. Baza oddaje płaskie wiersze, a obiekty składasz sam. I pamiętaj o rodzicu bez dzieci: ma być na liście, z pustą listą pozycji.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: cztery pułapki jednego JOIN', t: 'Trzy zamówienia. Anna ma trzy pozycje i dwie wpłaty, Olek jedną pozycję, a Ewa nic.\n\n1. **Zwykły `JOIN`** gubi Ewę. Nie ma pozycji, więc nie ma z czym jej połączyć.\n2. **Warunek w `WHERE`** psuje `LEFT JOIN`. Dla Ewy i Olka towar jest pusty albo inny, więc warunek ich wyrzuca. Ten sam warunek w `ON` zostawia wszystkich.\n3. **`LIMIT 2`** liczy wiersze, a nie zamówienia. Oba wiersze należą do Anny, więc na „stronie z dwoma zamówieniami” jest jedno i to niepełne.\n4. **Dwie listy naraz.** Trzy pozycje i dwie wpłaty dają u Anny sześć wierszy. Suma wpłat wychodzi 300 zamiast 100.\n\nW czwartym przypadku nie pomaga `DISTINCT`, bo dwie wpłaty po 50 zł zlałyby się w jedną. Pomaga osobne zapytanie dla każdej listy.', k: String.raw`import java.sql.*;
+
+static String wynik(Statement s, String sql) throws SQLException {
+    try (ResultSet r = s.executeQuery(sql)) {
+        List<String> wiersze = new ArrayList<>();
+        int kolumn = r.getMetaData().getColumnCount();
+        while (r.next()) wiersze.add(r.getString(1) + (kolumn > 1 ? "/" + r.getString(2) : ""));
+        return wiersze.toString();
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:pulapki"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE zamowienia (nr INT PRIMARY KEY, klient VARCHAR(20))");
+    s.execute("CREATE TABLE pozycje (id INT AUTO_INCREMENT PRIMARY KEY, nr INT NOT NULL REFERENCES zamowienia, towar VARCHAR(20))");
+    s.execute("CREATE TABLE wplaty (id INT AUTO_INCREMENT PRIMARY KEY, nr INT NOT NULL REFERENCES zamowienia, kwota INT)");
+    s.execute("INSERT INTO zamowienia VALUES (1, 'Anna'), (2, 'Olek'), (3, 'Ewa')");
+    s.execute("INSERT INTO pozycje (nr, towar) VALUES (1, 'kubek'), (1, 'talerz'), (1, 'lampa'), (2, 'talerz')");
+    s.execute("INSERT INTO wplaty (nr, kwota) VALUES (1, 50), (1, 50)");
+
+    String kto = "SELECT DISTINCT z.nr, z.klient FROM zamowienia z ";
+    System.out.println("JOIN:      " + wynik(s, kto + "JOIN pozycje p ON p.nr = z.nr ORDER BY z.nr"));
+    System.out.println("LEFT JOIN: " + wynik(s, kto + "LEFT JOIN pozycje p ON p.nr = z.nr ORDER BY z.nr"));
+
+    String co = "SELECT z.klient, p.towar FROM zamowienia z LEFT JOIN pozycje p ON p.nr = z.nr ";
+    System.out.println("WHERE: " + wynik(s, co + "WHERE p.towar = 'kubek' ORDER BY z.nr"));
+    System.out.println("ON:    " + wynik(s, co + "AND p.towar = 'kubek' ORDER BY z.nr"));
+
+    System.out.println("LIMIT 2: " + wynik(s, co + "ORDER BY z.nr, p.id LIMIT 2"));
+
+    String obie = "FROM zamowienia z JOIN pozycje p ON p.nr = z.nr JOIN wplaty w ON w.nr = z.nr WHERE z.nr = 1";
+    System.out.println("dwie listy: wierszy " + wynik(s, "SELECT COUNT(*) " + obie) + ", suma wpłat " + wynik(s, "SELECT SUM(w.kwota) " + obie));
+    System.out.println("osobno: suma wpłat " + wynik(s, "SELECT SUM(kwota) FROM wplaty WHERE nr = 1"));
+}
+// JOIN:      [1/Anna, 2/Olek]
+// LEFT JOIN: [1/Anna, 2/Olek, 3/Ewa]
+// WHERE: [Anna/kubek]
+// ON:    [Anna/kubek, Olek/null, Ewa/null]
+// LIMIT 2: [Anna/kubek, Anna/talerz]
+// dwie listy: wierszy [6], suma wpłat [300]
+// osobno: suma wpłat [100]`,
+    grafika: { plik: 'ile-zapytan', svg: ['tabele', { title: 'Ile zapytań i ile wierszy', alt: 'Porównanie trzech sposobów dla 20 zamówień po 5 pozycji. Pytanie w pętli to 21 zapytań i 120 wierszy. JOIN to jedno zapytanie i 100 szerszych wierszy z powtórzonym zamówieniem. Dwa zapytania z IN oddają 120 wierszy bez powtórzeń.', note: 'Przykład: 20 zamówień, każde ma 5 pozycji.', tables: [{ name: 'Trzy sposoby na rodziców z dziećmi', cols: ['sposób', 'zapytań', 'wierszy', 'powtórzenia'], rows: [['pytanie w pętli', '21', '20 + 100', 'nie'], ['JOIN i mapa', '1', '100', 'nagłówek po 5 razy'], ['lista i jedno IN', '2', '20 + 100', 'nie']], cell: { '0,1': 'no', '1,1': 'ok', '1,3': 'host', '2,1': 'ok', '2,3': 'ok' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: zamówienia z pozycjami', t: 'DAO zapisuje całość, czyta ją na dwa sposoby i usuwa. Licznik pokazuje liczbę zapytań.\n\n1. **Zapis w transakcji.** Najpierw rodzic, bo daje numer. Potem dzieci jedną paczką. Pozycja z ilością 0 łamie regułę tabeli, więc znika też jej zamówienie.\n2. **`findSummaries`** nie pobiera dzieci. Liczy je baza. To wystarcza dla listy na stronie.\n3. **`findWithItems`** pobiera rodziców i wszystkie ich dzieci przez jedno `IN`. Są dwa zapytania, niezależnie od liczby zamówień.\n4. **Dwie metody zamiast jednej** to wybór dla wywołującego. Pobieranie dzieci od razu nazywa się po angielsku *eager*, a dopiero na żądanie *lazy*.\n5. **Usuwanie od dzieci.** Próba usunięcia samego rodzica kończy się kodem 23503, czyli „ktoś na mnie wskazuje”.\n\nZamówienie bez pozycji dostaje pustą listę. `getOrDefault` dba o to w jednym miejscu.', k: String.raw`import java.sql.*;
+
+record Item(String product, int quantity) { }
+record Order(int number, String customer, List<Item> items) { }
+record Summary(int number, String customer, int items) { }
+
+static class OrderDao {
+    private final Connection c;
+    int questions = 0;
+    OrderDao(Connection c) { this.c = c; }
+
+    private PreparedStatement prepare(String sql, Object... values) throws SQLException {
+        questions++;
+        PreparedStatement p = c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+        return p;
+    }
+
+    int insert(String customer, List<Item> items) throws SQLException {
+        c.setAutoCommit(false);
+        try {
+            int number;
+            try (PreparedStatement p = prepare("INSERT INTO zamowienia (klient) VALUES (?)", customer)) {
+                p.executeUpdate();
+                try (ResultSet k = p.getGeneratedKeys()) { k.next(); number = k.getInt(1); }
+            }
+            if (!items.isEmpty()) {
+                try (PreparedStatement p = prepare("INSERT INTO pozycje (nr, towar, ile) VALUES (?, ?, ?)")) {
+                    for (Item item : items) {
+                        p.setInt(1, number);
+                        p.setString(2, item.product());
+                        p.setInt(3, item.quantity());
+                        p.addBatch();
+                    }
+                    p.executeBatch();
+                }
+            }
+            c.commit();
+            return number;
+        } catch (SQLException | RuntimeException e) {
+            c.rollback();
+            throw e;
+        } finally {
+            c.setAutoCommit(true);
+        }
+    }
+
+    List<Summary> findSummaries() throws SQLException {
+        String sql = "SELECT z.nr, z.klient, COUNT(p.id) AS ile FROM zamowienia z LEFT JOIN pozycje p ON p.nr = z.nr GROUP BY z.nr, z.klient ORDER BY z.nr";
+        try (PreparedStatement p = prepare(sql); ResultSet r = p.executeQuery()) {
+            List<Summary> result = new ArrayList<>();
+            while (r.next()) result.add(new Summary(r.getInt("nr"), r.getString("klient"), r.getInt("ile")));
+            return result;
+        }
+    }
+
+    List<Order> findWithItems(int limit) throws SQLException {
+        Map<Integer, String> heads = new LinkedHashMap<>();
+        try (PreparedStatement p = prepare("SELECT nr, klient FROM zamowienia ORDER BY nr LIMIT ?", limit); ResultSet r = p.executeQuery()) {
+            while (r.next()) heads.put(r.getInt("nr"), r.getString("klient"));
+        }
+        if (heads.isEmpty()) return List.of();
+        Map<Integer, List<Item>> items = new HashMap<>();
+        String marks = String.join(", ", Collections.nCopies(heads.size(), "?"));
+        try (PreparedStatement p = prepare("SELECT nr, towar, ile FROM pozycje WHERE nr IN (" + marks + ") ORDER BY id", heads.keySet().toArray());
+             ResultSet r = p.executeQuery()) {
+            while (r.next()) {
+                items.computeIfAbsent(r.getInt("nr"), x -> new ArrayList<>()).add(new Item(r.getString("towar"), r.getInt("ile")));
+            }
+        }
+        return heads.entrySet().stream()
+                .map(h -> new Order(h.getKey(), h.getValue(), items.getOrDefault(h.getKey(), List.of()))).toList();
+    }
+
+    boolean delete(int number) throws SQLException {
+        c.setAutoCommit(false);
+        try (PreparedStatement children = prepare("DELETE FROM pozycje WHERE nr = ?", number);
+             PreparedStatement parent = prepare("DELETE FROM zamowienia WHERE nr = ?", number)) {
+            children.executeUpdate();
+            boolean existed = parent.executeUpdate() == 1;
+            c.commit();
+            return existed;
+        } catch (SQLException e) {
+            c.rollback();
+            throw e;
+        } finally {
+            c.setAutoCommit(true);
+        }
+    }
+}
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:rodzice"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE zamowienia (nr INT AUTO_INCREMENT PRIMARY KEY, klient VARCHAR(20))");
+    s.execute("CREATE TABLE pozycje (id INT AUTO_INCREMENT PRIMARY KEY, nr INT NOT NULL REFERENCES zamowienia, towar VARCHAR(20), ile INT CHECK (ile > 0))");
+    OrderDao dao = new OrderDao(c);
+    dao.insert("Anna", List.of(new Item("kubek", 2), new Item("talerz", 1)));
+    dao.insert("Ewa", List.of());
+    try {
+        dao.insert("Olek", List.of(new Item("lampa", 1), new Item("kubek", 0)));
+    } catch (SQLException e) {
+        System.out.println("Olek odrzucony w całości");
+    }
+    dao.questions = 0;
+    System.out.println(dao.findSummaries() + " zapytań " + dao.questions);
+    dao.questions = 0;
+    for (Order o : dao.findWithItems(20)) System.out.println(o);
+    System.out.println("zapytań " + dao.questions);
+
+    try {
+        s.executeUpdate("DELETE FROM zamowienia WHERE nr = 1");
+    } catch (SQLException e) {
+        System.out.println("sam rodzic: błąd " + e.getSQLState());
+    }
+    System.out.println("całość: " + dao.delete(1) + ", drugi raz: " + dao.delete(1) + ", zostało " + dao.findSummaries().size());
+}
+// Olek odrzucony w całości
+// [Summary[number=1, customer=Anna, items=2], Summary[number=2, customer=Ewa, items=0]] zapytań 1
+// Order[number=1, customer=Anna, items=[Item[product=kubek, quantity=2], Item[product=talerz, quantity=1]]]
+// Order[number=2, customer=Ewa, items=[]]
+// zapytań 2
+// sam rodzic: błąd 23503
+// całość: true, drugi raz: false, zostało 1` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Na liście brakuje zamówień bez pozycji.** `JOIN` zamiast `LEFT JOIN` albo warunek na pozycję w `WHERE`.\n- **Zamówienie bez pozycji ma jedną pustą.** Po `LEFT JOIN` nie sprawdzono, czy pozycja istnieje.\n- **Ostatnie zamówienie na stronie jest niepełne.** `LIMIT` policzył wiersze z `JOIN`.\n- **Suma jest dwa albo trzy razy za duża.** Rodzic powtórzył się po złączeniu z dziećmi.\n- **W logu SQL to samo zdanie powtarza się sto razy.** N+1.\n- **Błąd 23503 przy usuwaniu.** Najpierw usuń pozycje, potem zamówienie.\n- **Są zamówienia bez żadnej pozycji, których nikt tak nie złożył.** Zapis rodzica i dzieci nie był w jednej transakcji.' },
+];

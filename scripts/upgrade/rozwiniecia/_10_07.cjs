@@ -190,3 +190,154 @@ module.exports = {
     100: 'Pętla po pustej liście niczego nie robi i niczego nie psuje, a WHERE przesyła tylko to, co potrzebne. Lista nie odświeża się sama, a kolejność daje tylko ORDER BY. Awaria to wyjątek, a nie pusta lista.',
   },
 };
+module.exports.nowe = [
+  { po: 9, h: 'Prześledź to sam: pięć list, pięć niespodzianek', t: 'Każda próba używa tej samej tabeli z pięcioma zamówieniami. Jedno nie ma wpisanego statusu.\n\n1. **Brak wyników.** Lista jest pusta, a suma wynosi 0. Żadnego `if`.\n2. **`NOT IN` i puste pole.** Pytamy o wszystkie poza opłaconymi. Zamówienie bez statusu nie trafia na listę, bo porównanie z pustą wartością daje „nie wiadomo”. Trzeba dopisać `OR status IS NULL`.\n3. **Apostrof w danych.** Wartość `o\'k` przechodzi przez `?` jak każda inna. Sklejamy tylko znaki zapytania.\n4. **Lista to zdjęcie.** Po pobraniu dodajemy zamówienie. Lista nadal ma pięć elementów, a tabela sześć.\n5. **Zamrożona kopia.** `List.copyOf` nie pozwala nic dodać. Zwykła `ArrayList` pozwala, ale tabela i tak się nie zmieni.\n\nDrugi punkt jest najgroźniejszy: wynik wygląda sensownie, tylko brakuje w nim wiersza.', k: String.raw`import java.sql.*;
+
+record Order(int number, String status, int amount) { }
+
+static List<Order> query(Connection c, String where, Object... values) throws SQLException {
+    try (PreparedStatement p = c.prepareStatement("SELECT nr, status, kwota FROM zamowienia " + where + " ORDER BY nr")) {
+        for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+        try (ResultSet r = p.executeQuery()) {
+            List<Order> result = new ArrayList<>();
+            while (r.next()) result.add(new Order(r.getInt(1), r.getString(2), r.getInt(3)));
+            return result;
+        }
+    }
+}
+
+static String marks(Collection<?> values) {
+    return String.join(", ", Collections.nCopies(values.size(), "?"));
+}
+
+static List<Integer> numery(List<Order> orders) { return orders.stream().map(Order::number).toList(); }
+
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:listy"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE zamowienia (nr INT PRIMARY KEY, status VARCHAR(20), kwota INT)");
+    s.execute("INSERT INTO zamowienia VALUES (1, 'nowe', 10), (2, 'opłacone', 20), (3, NULL, 30), (4, 'nowe', 40), (5, 'o''k', 50)");
+
+    List<Order> brak = query(c, "WHERE status = ?", "zwrot");
+    System.out.println("brak: " + brak + ", suma " + brak.stream().mapToInt(Order::amount).sum());
+
+    System.out.println("NOT IN: " + numery(query(c, "WHERE status NOT IN (?)", "opłacone")));
+    System.out.println("z pustymi: " + numery(query(c, "WHERE status NOT IN (?) OR status IS NULL", "opłacone")));
+
+    List<String> wybrane = List.of("nowe", "o'k");
+    System.out.println("IN (" + marks(wybrane) + "): "
+            + numery(query(c, "WHERE status IN (" + marks(wybrane) + ")", wybrane.toArray())));
+
+    List<Order> zdjecie = query(c, "");
+    s.execute("INSERT INTO zamowienia VALUES (6, 'nowe', 60)");
+    System.out.println("zdjęcie: " + zdjecie.size() + ", teraz w tabeli: " + query(c, "").size());
+
+    zdjecie.clear();
+    System.out.println("po clear(): " + zdjecie.size() + ", w tabeli: " + query(c, "").size());
+    try {
+        List.copyOf(query(c, "")).clear();
+    } catch (UnsupportedOperationException e) {
+        System.out.println("kopia: UnsupportedOperationException");
+    }
+}
+// brak: [], suma 0
+// NOT IN: [1, 4, 5]
+// z pustymi: [1, 3, 4, 5]
+// IN (?, ?): [1, 4, 5]
+// zdjęcie: 5, teraz w tabeli: 6
+// po clear(): 0, w tabeli: 6
+// kopia: UnsupportedOperationException`,
+    grafika: { plik: 'co-oddac', svg: ['tabele', { title: 'Jaki typ wyniku wybrać', alt: 'Tabela pięciu pytań do bazy. Szukanie po kluczu oddaje Optional, szukanie po statusie listę, liczenie zwykłą liczbę, suma w grupach mapę, a eksport miliona wierszy nie buduje listy.', note: 'Awaria bazy to w każdym wierszu wyjątek, a nie pusty wynik.', tables: [{ name: 'Pytanie i odpowiedź', cols: ['pytanie', 'typ wyniku', 'gdy nic nie ma'], rows: [['zamówienie nr 7', 'Optional<Order>', 'Optional.empty()'], ['nowe zamówienia', 'List<Order>', 'pusta lista'], ['ile jest nowych', 'long', '0'], ['suma w każdym statusie', 'Map<String, Integer>', 'pusta mapa'], ['milion wierszy do pliku', 'po jednym wierszu', 'pusty plik']], cell: { '0,1': 'net', '1,1': 'ok', '2,1': 'host', '3,1': 'host', '4,1': 'net' } }] }] } },
+  { po: 9, h: 'Mały program od początku do końca: panel zamówień', t: 'Panel sklepu potrzebuje kilku widoków tych samych danych. Każdy pobiera tylko to, co pokaże.\n\n1. **Lista z granicą.** Ktoś prosi o milion wierszy, a usługa i tak obcina do 100.\n2. **Filtr z kilku statusów.** Pusty wybór kończy się od razu, bez pytania bazy. Widać to po liczniku.\n3. **Sumy w grupach** liczy baza. Przyjeżdża jeden wiersz na status, a nie tysiąc zamówień.\n4. **`groupingBy`** ma sens, gdy i tak masz pełne obiekty na stronie i chcesz je poukładać.\n5. **Eksport** czyta wiersz po wierszu i od razu pisze do pliku. Lista nie powstaje, więc pamięci wystarczy dla dowolnie dużej tabeli. Do tego służy metoda, która dostaje funkcję dla pojedynczego wiersza.\n6. **Słownik statusów** jest zapamiętany. Drugie wywołanie nie pyta bazy. Po dodaniu statusu pamięć trzeba wyczyścić.', k: String.raw`import java.sql.*;
+
+record Order(int number, String status, int amount) { }
+interface RowMapper<T> { T map(ResultSet row) throws SQLException; }
+
+static class OrderDao {
+    private final Connection c;
+    private List<String> statuses;                           // zapamiętany słownik
+    int questions = 0;
+    OrderDao(Connection c) { this.c = c; }
+
+    private static Order order(ResultSet r) throws SQLException { return new Order(r.getInt("nr"), r.getString("status"), r.getInt("kwota")); }
+
+    private <T> void each(String sql, RowMapper<T> mapper, Consumer<T> action, Object... values) {
+        questions++;
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) p.setObject(i + 1, values[i]);
+            try (ResultSet r = p.executeQuery()) { while (r.next()) action.accept(mapper.map(r)); }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Nie odczytano zamówień", e);
+        }
+    }
+    private <T> List<T> list(String sql, RowMapper<T> mapper, Object... values) {
+        List<T> result = new ArrayList<>();
+        each(sql, mapper, result::add, values);
+        return result;
+    }
+
+    List<Order> findByStatuses(List<String> wanted, int limit) {
+        if (wanted.isEmpty()) return List.of();
+        String marks = String.join(", ", Collections.nCopies(wanted.size(), "?"));
+        List<Object> values = new ArrayList<>(wanted);
+        values.add(limit);
+        return list("SELECT nr, status, kwota FROM zamowienia WHERE status IN (" + marks + ") ORDER BY nr LIMIT ?",
+                r -> order(r), values.toArray());
+    }
+    Map<String, Integer> totals() {
+        Map<String, Integer> result = new TreeMap<>();
+        each("SELECT status, SUM(kwota) AS razem FROM zamowienia GROUP BY status",
+                r -> Map.entry(r.getString("status"), r.getInt("razem")), e -> result.put(e.getKey(), e.getValue()));
+        return result;
+    }
+    void export(Consumer<Order> action) { each("SELECT nr, status, kwota FROM zamowienia ORDER BY nr", r -> order(r), action); }
+
+    List<String> statuses() {
+        if (statuses == null) statuses = List.copyOf(list("SELECT nazwa FROM statusy ORDER BY nazwa", r -> r.getString(1)));
+        return statuses;
+    }
+    void addStatus(String name) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("INSERT INTO statusy VALUES (?)")) { p.setString(1, name); p.executeUpdate(); }
+        statuses = null;                                     // następne pytanie pójdzie do bazy
+    }
+}
+
+static int granica(int prosba) { return Math.max(1, Math.min(prosba, 100)); }
+
+Path plik = Files.createTempFile("zamowienia", ".csv");
+try (Connection c = DriverManager.getConnection("jdbc:h2:mem:panel"); Statement s = c.createStatement()) {
+    s.execute("CREATE TABLE statusy (nazwa VARCHAR(20) PRIMARY KEY)");
+    s.execute("INSERT INTO statusy VALUES ('nowe'), ('wysłane')");
+    s.execute("CREATE TABLE zamowienia AS SELECT x AS nr, CASE WHEN MOD(x, 4) = 0 THEN 'wysłane' ELSE 'nowe' END AS status, "
+            + "10 AS kwota FROM SYSTEM_RANGE(1, 1000)");
+    OrderDao dao = new OrderDao(c);
+
+    System.out.println("prośba o milion: " + dao.findByStatuses(List.of("nowe"), granica(1_000_000)).size());
+    dao.questions = 0;
+    System.out.println("nic nie wybrano: " + dao.findByStatuses(List.of(), 10) + ", zapytań " + dao.questions);
+    System.out.println("sumy: " + dao.totals());
+
+    Map<String, List<Integer>> strona = dao.findByStatuses(List.of("nowe", "wysłane"), 6).stream()
+            .collect(Collectors.groupingBy(Order::status, TreeMap::new, Collectors.mapping(Order::number, Collectors.toList())));
+    System.out.println("strona: " + strona);
+
+    try (PrintWriter out = new PrintWriter(Files.newBufferedWriter(plik))) {
+        dao.export(o -> out.println(o.number() + ";" + o.status() + ";" + o.amount()));
+    }
+    System.out.println("linii w pliku: " + Files.readAllLines(plik).size());
+
+    dao.questions = 0;
+    dao.statuses();
+    dao.statuses();
+    System.out.print("słownik: zapytań " + dao.questions);
+    dao.addStatus("zwrot");
+    System.out.println(", po zmianie " + dao.statuses());
+} finally {
+    Files.delete(plik);
+}
+// prośba o milion: 100
+// nic nie wybrano: [], zapytań 0
+// sumy: {nowe=7500, wysłane=2500}
+// strona: {nowe=[1, 2, 3, 5, 6], wysłane=[4]}
+// linii w pliku: 1000
+// słownik: zapytań 1, po zmianie [nowe, wysłane, zwrot]` },
+  { po: 13, h: 'Po objawie poznasz pomyłkę', t: '- **Błąd tylko u nowych klientów.** Metoda oddaje `null`, gdy nic nie znalazła.\n- **Lista zmienia kolejność po odświeżeniu.** Brakuje `ORDER BY`.\n- **Brakuje wierszy z pustym polem.** `NOT IN` albo `<>` nie obejmuje `NULL`.\n- **Błąd składni, gdy nic nie zaznaczono w filtrze.** Powstało `IN ()`.\n- **Strona zwalnia co miesiąc.** `findAll()` na tabeli, która rośnie.\n- **Ten sam klient trzy razy na liście.** `JOIN` z tabelą, w której ma trzy wiersze.\n- **Nowy status nie pojawia się na liście.** Zapamiętany słownik nie został wyczyszczony.\n- **Podczas awarii strona pokazuje „brak zamówień”.** `catch` oddaje pustą listę.' },
+];
