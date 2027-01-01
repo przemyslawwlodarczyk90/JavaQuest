@@ -30,7 +30,9 @@ function rysuj({ plik, svg: [wzorzec, dane] }) {
   const image = `${prefiks}${plik}.svg`;
   if (!/^[a-z0-9-]+$/.test(plik) || pliki.has(image)) throw Error('Zla albo powtorzona nazwa: ' + image);
   pliki.add(image);
-  fs.writeFileSync(path.join(ASSETS, image), wzorce[wzorzec](dane));
+  const rysunek = wzorce[wzorzec](dane);
+  if (/>undefined</.test(rysunek)) throw Error('Zle pola danych grafiki: ' + image);
+  fs.writeFileSync(path.join(ASSETS, image), rysunek);
   return { image, imageAlt: dane.alt };
 }
 for (const t of opis.teoria || []) {
